@@ -31,8 +31,10 @@ public:
 	bool selected;
 	bool currentlyDown;
 	NinePatchLayer* ninePatch;
+	NinePatchLayer* ninePatchPressed;
 
 	void setNinePatch(NinePatchLayer* patch) { ninePatch = patch; }
+	void setPressedNinePatch(NinePatchLayer* patch) { ninePatchPressed = patch; }
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__BUTTON_H__*/

@@ -27,13 +27,19 @@ void PlayScreen::init()
 		if (!buttons[0]->ninePatch) {
 			buttons[0]->setNinePatch(factory.createSymmetrical(
 				IntRectangle(34, 43, 14, 14), 3, 3, 200.0f, 40.0f));
+			buttons[0]->setPressedNinePatch(factory.createSymmetrical(
+				IntRectangle(49, 43, 14, 14), 3, 3, 200.0f, 40.0f));
 		}
 		if (!buttons[1]->ninePatch) {
 			buttons[1]->setNinePatch(factory.createSymmetrical(
 				IntRectangle(8, 32, 8, 8), 2, 2, 44.0f, 44.0f));
+			buttons[1]->setPressedNinePatch(factory.createSymmetrical(
+				IntRectangle(0, 32, 8, 8), 2, 2, 44.0f, 44.0f));
 		}
 		if (!buttons[2]->ninePatch) {
 			buttons[2]->setNinePatch(factory.createSymmetrical(
+				IntRectangle(8, 32, 8, 8), 2, 2, 44.0f, 44.0f));
+			buttons[2]->setPressedNinePatch(factory.createSymmetrical(
 				IntRectangle(0, 32, 8, 8), 2, 2, 44.0f, 44.0f));
 		}
 	}
@@ -41,9 +47,8 @@ void PlayScreen::init()
 
 void PlayScreen::setupPositions()
 {
-	int playWidth = width / 3;
-	if (playWidth < 180) playWidth = 180;
-	if (playWidth > 240) playWidth = 240;
+	int playWidth = 200;
+	if (playWidth > width - 20) playWidth = width - 20;
 	int playHeight = 40;
 	int centerX = (width - playWidth) / 2;
 	int playY = height / 2 - 10;
@@ -96,9 +101,9 @@ void PlayScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
 	context.drawSkybox(skyboxYaw, skyboxPitch);
 	context.fill(0, 0, width, height, 0x33000000u);
 
-	int titleW = width / 2;
-	if (titleW > 512) titleW = 512;
-	int titleH = titleW / 8;
+	int titleW = width - 40;
+	if (titleW > 274) titleW = 274;
+	int titleH = 44;
 	int titleXPos = (width - titleW) / 2;
 	int titleYPos = height / 8;
 	context.drawTexture("gui/title.png", titleXPos, titleYPos, titleW, titleH, 0, 0);

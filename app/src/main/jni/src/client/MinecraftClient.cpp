@@ -19,6 +19,9 @@ MinecraftClient::MinecraftClient()
 	: Minecraft(0),
 	  width(854),
 	  height(480),
+	  displayWidth(854),
+	  displayHeight(480),
+	  guiScale(1),
 	  suspended(false),
 	  running(false),
 	  initialized(false),
@@ -80,8 +83,20 @@ void MinecraftClient::update()
 	if (platform) {
 		int w = platform->getScreenWidth();
 		int h = platform->getScreenHeight();
-		if (w > 0) width = w;
-		if (h > 0) height = h;
+		if (w > 0) displayWidth = w;
+		if (h > 0) displayHeight = h;
+
+		int scale = displayWidth / 320;
+		int scaleY = displayHeight / 240;
+		if (scaleY < scale) scale = scaleY;
+		if (scale < 1) scale = 1;
+		if (scale > 4) scale = 4;
+		guiScale = scale;
+
+		width = displayWidth / guiScale;
+		height = displayHeight / guiScale;
+		if (width < 1) width = 1;
+		if (height < 1) height = 1;
 		if (screen) screen->setSize(width, height);
 	}
 
@@ -106,7 +121,7 @@ void MinecraftClient::renderFrame()
 	if (!platform->hasSurface()) return;
 	if (!platform->lockFrame()) return;
 
-	renderer->beginFrame(width, height);
+	renderer->beginFrame(displayWidth, displayHeight, width, height);
 	renderer->clear(0xFF87CEEBu);
 	if (screen) {
 		screen->setRenderContext(renderer);

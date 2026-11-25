@@ -22,6 +22,8 @@ public:
 	virtual ~GLGuiRenderContext();
 
 	void beginFrame(int width, int height) override;
+	void beginFrame(int physicalWidth, int physicalHeight, int logicalWidth,
+	                int logicalHeight) override;
 	void endFrame() override;
 	void clear(unsigned color) override;
 	void fill(int x, int y, int width, int height, unsigned color) override;

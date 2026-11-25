@@ -99,7 +99,7 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 | 箱子/熔炉 | `src/world/level/tile/entity/{ChestTileEntity,FurnaceTileEntity}.{h,cpp}` | 箱子 27 格 FillingContainer、开合计数/相邻大箱子配对、NBT；熔炉 3 格、燃料/熔炼进度、基础燃料与熔炼表 |
 | 容器菜单 | `src/world/inventory/{BaseContainerMenu,ContainerMenu,InventoryMenu}.{h,cpp}` | 菜单窗口 ID/监听器/槽同步、箱子菜单、物品栏菜单（9..36 槽） |
 | GUI 框架 | `src/client/gui/{GuiComponent,GuiElement,Button,Screen}.{h,cpp}` + `GuiRenderContext.h` | 控件基类/坐标/点击、按钮、屏幕尺寸/初始化/事件/背景，渲染通过 `GuiRenderContext` 抽象发出 draw 命令 |
-| 九宫格 | `src/client/gui/NinePatch.{h,cpp}` | `NinePatchDescription` 对称切分/UV 归一化、`NinePatchLayer` 9 格缓存与排除位、`NinePatchFactory` 按图片尺寸创建；`Button` 可挂九宫格背景，PlayScreen 使用 `spritesheet.png` |
+| 九宫格 | `src/client/gui/NinePatch.{h,cpp}` | `NinePatchDescription` 对称切分/UV 归一化、`NinePatchLayer` 9 格缓存与排除位、`NinePatchFactory` 按图片尺寸创建；`Button` 支持普通/按下两套九宫格背景，PlayScreen 使用 `spritesheet.png` |
 | 容器 GUI | `src/client/gui/{BaseContainerScreen,ChestScreen,FurnaceScreen,SurvivalInventoryScreen}.{h,cpp}` | 箱子 27 槽布局、熔炉 3 槽+燃烧/熔炼进度、生存物品栏 3x9+热键栏+护甲+2x2 合成台；已能用记录型 RenderContext 验证绘制命令 |
 | 客户端骨架 | `src/client/{Minecraft,MinecraftClient}.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick/渲染循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子 |
 | Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
@@ -280,9 +280,11 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
   后的世界创建、完整 Mob AI / MobEffect、网络包与
   `ServerPlayer`/`RemotePlayer`、SignTileEntity/
   NetherReactorTileEntity/MobSpawnerTileEntity。
-- 资源 PNG 解码与 GL 纹理绘制已接入：主菜单使用 6 面 panorama cubemap
-  天空盒 + `title.png`。字体仍是内置 5×7 字模；原版 256×256 离屏渲染 +
-  多级模糊的 skybox blur 尚未实现，当前为单遍低分辨率近似。
+- GUI 已加入自动缩放：按显示尺寸计算 `guiScale`，屏幕坐标按逻辑尺寸布局，
+  GL 视口仍使用物理像素；按钮普通/按下使用 `spritesheet.png` 的两组九宫格。
+- 主菜单使用 6 面 panorama cubemap 天空盒 + `title.png`。字体仍是内置
+  5×7 字模；原版 256×256 离屏渲染 + 多级模糊的 skybox blur 尚未实现，
+  当前为单遍低分辨率近似。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
   `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位

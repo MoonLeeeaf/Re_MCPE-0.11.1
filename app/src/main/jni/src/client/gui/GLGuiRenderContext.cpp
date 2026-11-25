@@ -242,10 +242,18 @@ void GLGuiRenderContext::initGL()
 
 void GLGuiRenderContext::beginFrame(int w, int h)
 {
+	beginFrame(w, h, w, h);
+}
+
+void GLGuiRenderContext::beginFrame(int physicalWidth, int physicalHeight,
+                                    int logicalWidth, int logicalHeight)
+{
 	initGL();
-	width = w > 0 ? w : 1;
-	height = h > 0 ? h : 1;
-	glViewport(0, 0, width, height);
+	width = logicalWidth > 0 ? logicalWidth : 1;
+	height = logicalHeight > 0 ? logicalHeight : 1;
+	int viewportWidth = physicalWidth > 0 ? physicalWidth : width;
+	int viewportHeight = physicalHeight > 0 ? physicalHeight : height;
+	glViewport(0, 0, viewportWidth, viewportHeight);
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

@@ -59,6 +59,9 @@ public:
 
 	int width;
 	int height;
+	int displayWidth;
+	int displayHeight;
+	int guiScale;
 	bool suspended;
 	bool running;
 	bool initialized;

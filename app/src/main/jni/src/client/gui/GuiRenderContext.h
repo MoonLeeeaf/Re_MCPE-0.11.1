@@ -16,6 +16,11 @@ public:
 	virtual ~GuiRenderContext() {}
 
 	virtual void beginFrame(int width, int height) { (void)width; (void)height; }
+	virtual void beginFrame(int physicalWidth, int physicalHeight,
+	                        int logicalWidth, int logicalHeight) {
+		beginFrame(logicalWidth, logicalHeight);
+		(void)physicalWidth; (void)physicalHeight;
+	}
 	virtual void endFrame() {}
 	virtual void clear(unsigned color) { (void)color; }
 

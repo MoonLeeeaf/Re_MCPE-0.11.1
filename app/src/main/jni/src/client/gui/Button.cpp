@@ -10,7 +10,8 @@ Button::Button(int id_, const std::string& msg_)
 	  id(id_),
 	  selected(false),
 	  currentlyDown(false),
-	  ninePatch(0)
+	  ninePatch(0),
+	  ninePatchPressed(0)
 {
 }
 
@@ -20,7 +21,8 @@ Button::Button(int id_, int x_, int y_, const std::string& msg_)
 	  id(id_),
 	  selected(false),
 	  currentlyDown(false),
-	  ninePatch(0)
+	  ninePatch(0),
+	  ninePatchPressed(0)
 {
 }
 
@@ -31,7 +33,8 @@ Button::Button(int id_, int x_, int y_, int width_, int height_,
 	  id(id_),
 	  selected(false),
 	  currentlyDown(false),
-	  ninePatch(0)
+	  ninePatch(0),
+	  ninePatchPressed(0)
 {
 }
 
@@ -39,15 +42,19 @@ Button::~Button()
 {
 	delete ninePatch;
 	ninePatch = 0;
+	delete ninePatchPressed;
+	ninePatchPressed = 0;
 }
 
 // _ZN6Button6renderER15MinecraftClientii
 void Button::render(GuiRenderContext& context, int mouseX, int mouseY)
 {
 	if (!visible) return;
-	if (ninePatch) {
-		ninePatch->setSize((float)width, (float)height);
-		ninePatch->draw(context, (float)x, (float)y);
+	NinePatchLayer* background = (currentlyDown && ninePatchPressed)
+		? ninePatchPressed : ninePatch;
+	if (background) {
+		background->setSize((float)width, (float)height);
+		background->draw(context, (float)x, (float)y);
 	} else {
 		renderBg(context, mouseX, mouseY);
 	}
