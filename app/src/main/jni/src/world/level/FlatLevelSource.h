@@ -26,6 +26,7 @@ public:
 	LevelChunk* getExistingChunk(const ChunkPos& pos) override;
 	LevelChunk* requestChunk(const ChunkPos& pos, LoadMode mode) override;
 	void loadChunk(LevelChunk* chunk) override;
+	void tickChunks(TileSource& source) override;
 
 	void setLayers(const unsigned char* layers, int count);
 	const unsigned char* getLayers() const { return layers; }

@@ -172,6 +172,9 @@ void Level::tickTiles()
 	if (tickingQueue && tileSource) {
 		tickingQueue->tickAllPendingTicks(*tileSource);
 	}
+	if (chunkSource && tileSource) {
+		chunkSource->tickChunks(*tileSource);
+	}
 }
 
 void Level::tickEntities()

@@ -5,6 +5,8 @@
 #include "TileSource.h"
 #include "material/Material.h"
 #include "tile/Tile.h"
+#include "tile/entity/TileEntity.h"
+#include "tile/entity/TileEntityFactory.h"
 
 #include <cstring>
 
@@ -30,9 +32,9 @@ LevelChunk::~LevelChunk()
 {
 	for (std::map<int, TileEntity*>::iterator it = tileEntities.begin();
 	     it != tileEntities.end(); ++it) {
-		// TileEntity destruction is reconstructed with the tile-entity layer.
-		(void)it->second;
+		delete it->second;
 	}
+	tileEntities.clear();
 }
 
 // _ZN10LevelChunk4isAtEii @ 0x1d53a8
@@ -106,6 +108,13 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 	}
 
 	if (outTile != tile) {
+		TileEntity* oldEntity = getTileEntity(x, y, z);
+		if (oldEntity) {
+			oldEntity->setRemoved();
+			delete oldEntity;
+			setTileEntity(x, y, z, 0);
+		}
+
 		tileData[idx] = (uint8_t)tile;
 
 		Tile* oldTile = (outTile > 0 && outTile < 256) ? Tile::tiles[outTile] : 0;
@@ -113,6 +122,13 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 		if (fireSource) {
 			if (oldTile) oldTile->onRemove(fireSource, x, y, z);
 			if (newTile) newTile->onPlace(fireSource, x, y, z);
+		}
+
+		if (newTile && newTile->tileEntityType != 0) {
+			TileEntity* entity = TileEntityFactory::createTileEntity(
+				newTile->tileEntityType,
+				TilePos(pos.x + (x & 15), y, pos.z + (z & 15)));
+			if (entity) setTileEntity(x, y, z, entity);
 		}
 	}
 
@@ -236,5 +252,14 @@ void LevelChunk::setTileEntity(int x, int y, int z, TileEntity* entity)
 		tileEntities[idx] = entity;
 	} else {
 		tileEntities.erase(idx);
+	}
+}
+
+void LevelChunk::tickTileEntities(TileSource& source)
+{
+	for (std::map<int, TileEntity*>::iterator it = tileEntities.begin();
+	     it != tileEntities.end(); ++it) {
+		TileEntity* entity = it->second;
+		if (entity && !entity->removed) entity->tick(source);
 	}
 }

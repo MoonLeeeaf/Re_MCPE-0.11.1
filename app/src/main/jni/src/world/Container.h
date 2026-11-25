@@ -3,9 +3,10 @@
 
 //package net.minecraft.world;
 
+#include <string>
+
 class Player;
 class ItemInstance;
-
 class Container
 {
 public:
@@ -18,6 +19,9 @@ public:
 	virtual ItemInstance* getItem(int slot) = 0;
 	virtual void setItem(int slot, ItemInstance* item) = 0;
 	virtual void setContainerChanged();
+	virtual bool stillValid(Player* player);
+	virtual std::string getName() const;
+	virtual int getMaxStackSize() const;
 };
 
 #endif /*NET_MINECRAFT_WORLD_CONTAINER__CONTAINER_H__*/

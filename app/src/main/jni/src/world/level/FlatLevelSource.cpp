@@ -72,3 +72,11 @@ void FlatLevelSource::setLayers(const unsigned char* source, int count)
 	if (count > LEVEL_HEIGHT) count = LEVEL_HEIGHT;
 	for (int i = 0; i < count; ++i) layers[i] = source[i];
 }
+
+void FlatLevelSource::tickChunks(TileSource& source)
+{
+	for (std::map<ChunkPos, LevelChunk*>::iterator it = chunks.begin();
+	     it != chunks.end(); ++it) {
+		if (it->second) it->second->tickTileEntities(source);
+	}
+}

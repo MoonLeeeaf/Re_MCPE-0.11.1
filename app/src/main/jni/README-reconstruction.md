@@ -69,6 +69,9 @@
 | 玩家核心 | `src/world/entity/player/Player.{h,cpp}` | 继承 Mob；score/name/abilities/foodData/containerMenu/guid/rideID/床/teleport/skin/itemInUse/armor[4]/spawn/睡眠状态；构造/受伤/死亡/重生、物品栏与护甲、吃东西、使用物品、攻击/交互、床与睡眠、NBT、基础 tick；GUI/网络方法为 TODO |
 | 玩家属性/食物/皮肤 | `src/world/entity/player/{Abilities,SimpleFoodData,SkinInfo}.{h,cpp}` | invulnerable/flying/mayfly/instabuild、食物等级与进食、皮肤数据包装 |
 | 容器/物品栏 | `src/world/{Container,FillingContainer}.{h,cpp}` + `src/world/entity/player/Inventory.{h,cpp}` | 容器接口、FillingContainer 的堆叠/合并/移除/清空、Inventory 的选中槽/攻击力/破坏速度/拾取 |
+| 方块实体 | `src/world/level/tile/entity/TileEntity.{h,cpp}` + `TileEntityFactory.{h,cpp}` | 0.11.1 TileEntity 布局（pos/AABB/type/runningId/removed/wobble）、tick/load/save、工厂 type 1..5（箱子/熔炉已实现） |
+| 箱子/熔炉 | `src/world/level/tile/entity/{ChestTileEntity,FurnaceTileEntity}.{h,cpp}` | 箱子 27 格 FillingContainer、开合计数/相邻大箱子配对、NBT；熔炉 3 格、燃料/熔炼进度、基础燃料与熔炼表 |
+| 容器菜单 | `src/world/inventory/{BaseContainerMenu,ContainerMenu,InventoryMenu}.{h,cpp}` | 菜单窗口 ID/监听器/槽同步、箱子菜单、物品栏菜单（9..36 槽） |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
 | 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |
 | 盔甲/打火石/钟表/指南针 | `src/world/item/{ArmorItem,FlintAndSteelItem,ClockItem,CompassItem}.{h,cpp}` | 盔甲五档材质与槽位耐久/防御、打火石 64 耐久、时钟 64 帧 8x8 贴图、指南针占位 |
@@ -233,9 +236,13 @@
 - `LightUpdate` 已实现有界 BFS 光照传播，并在方块改变后同时更新天空光与
   方块光。天空光高度图仍是整区块重算，复杂遮檐下的远距离天光传播为简化
   版本。
-- 按当前范围，以下部分明确保留为 TODO：容器/GUI（ContainerMenu、
-  InventoryMenu、Chest/Furnace TileEntity）、`LocalPlayer`、完整 Mob AI /
-  MobEffect、网络包与 `ServerPlayer`/`RemotePlayer`。
+- 容器/菜单逻辑已实现：`Container`、`FillingContainer`、`Inventory`、
+  `BaseContainerMenu`/`ContainerMenu`/`InventoryMenu`、`TileEntity` 基类、
+  `ChestTileEntity`（27 格/配对/NBT）与 `FurnaceTileEntity`（燃料/熔炼）。
+- 按当前范围，以下部分明确保留为 TODO：GUI 屏幕渲染（ChestScreen/
+  FurnaceScreen/SurvivalInventoryScreen 等）、`LocalPlayer`、完整 Mob AI /
+  MobEffect、网络包与 `ServerPlayer`/`RemotePlayer`、SignTileEntity/
+  NetherReactorTileEntity/MobSpawnerTileEntity。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
   `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位

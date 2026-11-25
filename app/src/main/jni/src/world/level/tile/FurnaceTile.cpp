@@ -1,6 +1,7 @@
 #include "FurnaceTile.h"
 
 #include "../TileSource.h"
+#include "../tile/entity/TileEntity.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 #include "../../entity/Mob.h"
 
@@ -21,6 +22,7 @@ FurnaceTile::FurnaceTile(int id, bool lit_)
 	texC = item[2];
 	texD = item[3];
 	tex = texA;
+	tileEntityType = TILE_ENTITY_FURNACE;
 }
 
 // _ZN11FurnaceTile11getResourceEiP6Random @ 0x286ca8

@@ -1,6 +1,7 @@
 #include "ChestTile.h"
 
 #include "../TileSource.h"
+#include "../tile/entity/TileEntity.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 #include "../../entity/Mob.h"
 
@@ -18,6 +19,7 @@ ChestTile::ChestTile(int id)
 	texB = item[1];
 	texC = item[2];
 	tex = texA;
+	tileEntityType = TILE_ENTITY_CHEST;
 }
 
 // _ZN9ChestTile10getTextureEa @ 0x1961a0

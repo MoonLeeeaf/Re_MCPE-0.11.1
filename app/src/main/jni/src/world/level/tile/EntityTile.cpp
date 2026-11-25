@@ -2,6 +2,8 @@
 
 #include "../TileSource.h"
 #include "../TilePos.h"
+#include "entity/TileEntity.h"
+#include "entity/TileEntityFactory.h"
 
 // _ZN10EntityTileC2EiPK8Material @ 0x1d88e8
 EntityTile::EntityTile(int id, const Material* material)
@@ -16,21 +18,25 @@ EntityTile::EntityTile(int id, const std::string& name, const Material* material
 }
 
 // _ZN10EntityTile13newTileEntityERK7TilePos @ 0x1c49e4
-TileEntity* EntityTile::newTileEntity(const TilePos&)
+TileEntity* EntityTile::newTileEntity(const TilePos& pos)
 {
-	// TODO(reconstruction): TileEntityFactory::createTileEntity(tileEntityType, pos).
-	return 0;
+	return TileEntityFactory::createTileEntity(tileEntityType, pos);
 }
 
 // _ZN10EntityTile12triggerEventEP10TileSourceiiii @
 void EntityTile::triggerEvent(TileSource* level, int x, int y, int z, int a, int b)
 {
 	if (level) {
-		// TODO(reconstruction): dispatch to TileEntity::triggerEvent.
-		(void)x; (void)y; (void)z; (void)a; (void)b;
+		TileEntity* entity = level->getTileEntity(x, y, z);
+		if (entity) entity->triggerEvent(a, b);
 	}
 }
 
-void EntityTile::neighborChanged(TileSource*, int, int, int, int, int, int)
+void EntityTile::neighborChanged(TileSource* level, int x, int y, int z,
+                                 int a, int b, int c)
 {
+	if (level) {
+		TileEntity* entity = level->getTileEntity(x, y, z);
+		if (entity) entity->onNeighborChanged(*level, a, b, c);
+	}
 }

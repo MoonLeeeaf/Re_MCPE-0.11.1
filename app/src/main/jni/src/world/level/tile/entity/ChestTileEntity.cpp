@@ -1,0 +1,217 @@
+#include "ChestTileEntity.h"
+
+#include "../../TileSource.h"
+#include "../../tile/Tile.h"
+#include "../../../entity/player/Player.h"
+#include "../../../item/ItemInstance.h"
+#include "../../../../nbt/CompoundTag.h"
+
+#include <cmath>
+
+// _ZN15ChestTileEntityC1ERK7TilePos @ 0x298ac8
+ChestTileEntity::ChestTileEntity(const TilePos& pos)
+	: TileEntity(TILE_ENTITY_CHEST, pos, "Chest"),
+	  FillingContainer(27, 0, false),
+	  openness(0.0f),
+	  oOpenness(0.0f),
+	  openCount(0),
+	  hasCheckedNeighbors(false),
+	  north(0), east(0), west(0), south(0),
+	  tickInterval(0)
+{
+}
+
+ChestTileEntity::~ChestTileEntity()
+{
+}
+
+bool ChestTileEntity::stillValid(Player* player)
+{
+	return canOpen(player);
+}
+
+// _ZN15ChestTileEntity7setItemEiP12ItemInstance @ 0x28a6a0
+void ChestTileEntity::setItem(int slot, ItemInstance* item)
+{
+	FillingContainer::setItem(slot, item);
+	setChanged();
+}
+
+// _ZN15ChestTileEntity9startOpenER6Player @ 0x289290
+void ChestTileEntity::startOpen(Player&)
+{
+	++openCount;
+	setChanged();
+}
+
+// _ZN15ChestTileEntity8stopOpenER6Player @ 0x28a230
+void ChestTileEntity::stopOpen(Player&)
+{
+	if (openCount > 0) --openCount;
+	setChanged();
+}
+
+// _ZN15ChestTileEntity7canOpenER6Player @ 0x298ca0
+bool ChestTileEntity::canOpen(Player* player)
+{
+	if (removed || !player) return false;
+	return _canOpenThis(*player);
+}
+
+// _ZN15ChestTileEntity12_canOpenThisER6Player @ 0x298c28
+bool ChestTileEntity::_canOpenThis(Player& player)
+{
+	float dx = (pos.x + 0.5f) - player.posX;
+	float dy = (pos.y + 0.5f) - player.posY;
+	float dz = (pos.z + 0.5f) - player.posZ;
+	return (dx * dx + dy * dy + dz * dz) <= 64.0f;
+}
+
+void ChestTileEntity::openBy(Player& player)
+{
+	startOpen(player);
+}
+
+// _ZN15ChestTileEntity12_canPairWithEP10TileEntityR10TileSource @ 0x298ccc
+bool ChestTileEntity::_canPairWith(TileEntity* entity, TileSource& source)
+{
+	if (!entity || !entity->isType(TILE_ENTITY_CHEST)) return false;
+	ChestTileEntity* other = (ChestTileEntity*)entity;
+	if (other == this) return false;
+	int dx = other->pos.x - pos.x;
+	int dy = other->pos.y - pos.y;
+	int dz = other->pos.z - pos.z;
+	if (dy != 0) return false;
+	if (dx == -1 && dz == 0) return true;
+	if (dx == 1 && dz == 0) return true;
+	if (dx == 0 && dz == -1) return true;
+	if (dx == 0 && dz == 1) return true;
+	(void)source;
+	return false;
+}
+
+// _ZN15ChestTileEntity8pairWithEPS_b @ 0x298d34
+void ChestTileEntity::pairWith(ChestTileEntity* other, bool)
+{
+	if (!other) return;
+	unpair();
+	other->unpair();
+	north = east = west = south = 0;
+	int dx = other->pos.x - pos.x;
+	int dz = other->pos.z - pos.z;
+	if (dx == -1) west = other;
+	else if (dx == 1) east = other;
+	else if (dz == -1) north = other;
+	else if (dz == 1) south = other;
+}
+
+// _ZN15ChestTileEntity6unpairEv @ 0x298dec
+void ChestTileEntity::unpair()
+{
+	_unpair();
+}
+
+// _ZN15ChestTileEntity7_unpairEv @ 0x298ddc
+void ChestTileEntity::_unpair()
+{
+	if (north) north->south = 0;
+	if (south) south->north = 0;
+	if (east) east->west = 0;
+	if (west) west->east = 0;
+	north = east = west = south = 0;
+}
+
+// _ZN15ChestTileEntity17onNeighborChangedER10TileSourceiii @ 0x298d74
+void ChestTileEntity::onNeighborChanged(TileSource& source, int x, int y, int z)
+{
+	if (source.getTile(x, y, z) != (Tile::chest ? Tile::chest->id : 0)) {
+		unpair();
+	}
+}
+
+// _ZN15ChestTileEntity4tickEP10TileSource @ 0x2adcd0
+void ChestTileEntity::tick(TileSource& source)
+{
+	TileEntity::tick(source);
+
+	oOpenness = openness;
+	float target = openCount > 0 ? 1.0f : 0.0f;
+	float delta = target - openness;
+	if (delta > 0.1f) delta = 0.1f;
+	if (delta < -0.1f) delta = -0.1f;
+	openness += delta;
+	if (openness < 0.0f) openness = 0.0f;
+	if (openness > 1.0f) openness = 1.0f;
+}
+
+// _ZN15ChestTileEntity12triggerEventEii @ 0x286ed8
+void ChestTileEntity::triggerEvent(int a, int b)
+{
+	(void)a; (void)b;
+}
+
+// _ZN15ChestTileEntity10clearCacheEv @ 0x289354
+void ChestTileEntity::clearCache()
+{
+	TileEntity::clearCache();
+}
+
+// _ZN15ChestTileEntity10setRemovedEv @ 0x2aed70
+void ChestTileEntity::setRemoved()
+{
+	unpair();
+	TileEntity::setRemoved();
+}
+
+// _ZN15ChestTileEntity15getModelOffsetXEv @ 0x298b80
+float ChestTileEntity::getModelOffsetX()
+{
+	return 0.0f;
+}
+
+// _ZN15ChestTileEntity10_getCenterERfS0_S0_ @ 0x298bc4
+void ChestTileEntity::_getCenter(float& x, float& y, float& z)
+{
+	x = pos.x + 0.5f;
+	y = pos.y + 0.5f;
+	z = pos.z + 0.5f;
+}
+
+// _ZN15ChestTileEntity4saveEP11CompoundTag @ 0x2ae534
+bool ChestTileEntity::save(CompoundTag& tag)
+{
+	TileEntity::save(tag);
+	tag.putShort("OpenCount", (short)openCount);
+
+	for (int i = 0; i < (int)items.size(); ++i) {
+		if (!items[i] || items[i]->isNull()) continue;
+		std::string key = "Item" + std::to_string(i);
+		tag.putCompound(key, new CompoundTag(items[i]->save()));
+	}
+	return true;
+}
+
+// _ZN15ChestTileEntity4loadEP11CompoundTag @ 0x2ae0d4
+void ChestTileEntity::load(CompoundTag& tag)
+{
+	TileEntity::load(tag);
+	openCount = tag.getShort("OpenCount");
+
+	for (int i = 0; i < (int)items.size(); ++i) {
+		std::string key = "Item" + std::to_string(i);
+		CompoundTag* itemTag = tag.getCompound(key);
+		if (!itemTag) continue;
+		if (!items[i]) items[i] = new ItemInstance();
+		items[i]->load(*itemTag);
+	}
+}
+
+void ChestTileEntity::_saveClientSideState(CompoundTag& tag)
+{
+	tag.putFloat("Openness", openness);
+}
+
+CompoundTag* ChestTileEntity::getUpdatePacket()
+{
+	return 0;
+}

@@ -40,6 +40,7 @@ public:
 	                               class Random& random) {
 		(void)source; (void)x; (void)z; (void)random;
 	}
+	virtual void tickChunks(class TileSource& source) { (void)source; }
 
 	// _ZN11ChunkSource17getAvailableChunkERK8ChunkPos @ 0x17bcc8
 	LevelChunk* getAvailableChunk(const ChunkPos& pos);

@@ -73,6 +73,8 @@ public:
 	void setUnsaved() { unsaved = true; }
 	void setSaved() { unsaved = false; }
 
+	void tickTileEntities(TileSource& source);
+
 	Level* level;      // 0
 	TilePos pos;       // 4
 	TilePos maxPos;    // 16
