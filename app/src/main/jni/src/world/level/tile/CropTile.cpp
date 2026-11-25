@@ -1,0 +1,115 @@
+#include "CropTile.h"
+
+#include "../TileSource.h"
+#include "../../phys/Vec3.h"
+
+// _ZN8CropTileC2EiRKSs @ 0x1ac6e4
+CropTile::CropTile(int id, const std::string& name)
+	: BushTile(id, name, Material::plant),
+	  textures(getTextureItem("wheat"))
+{
+	Tile::shouldTick[id] = true;
+	setShape(0.0f, 0.0f, 0.0f, 1.0f, 0.25f, 1.0f);
+	if (textures.uvCount() > 0) {
+		tex = textures[0];
+	}
+	renderShape = 6;
+}
+
+// _ZN8CropTile11getResourceEiP6Random @ 0x195d88
+int CropTile::getResource(int data, Random*)
+{
+	if (data == 7) return getBaseSeed();
+	return -1;
+}
+
+// _ZN8CropTile16getResourceCountEP6Random @ 0x195da0
+int CropTile::getResourceCount(Random*)
+{
+	return 1;
+}
+
+// _ZN8CropTile10mayPlaceOnEi @ 0x195da4
+bool CropTile::mayPlaceOn(int tileId)
+{
+	return Tile::farmland && Tile::farmland->id == tileId;
+}
+
+// _ZN8CropTile10getBaseSeedEv
+int CropTile::getBaseSeed()
+{
+	return Item::seeds_wheat ? Item::seeds_wheat->id : 0;
+}
+
+// _ZN8CropTile14getBasePlantIdEv @ 0x195dd8
+int CropTile::getBasePlantId()
+{
+	return Item::wheat ? Item::wheat->id : 0;
+}
+
+// _ZN8CropTile10getTextureEai @ 0x196dcc
+TextureUVCoordinateSet* CropTile::getTexture(int, int data)
+{
+	return &textures[data > 6 ? 7 : data];
+}
+
+// _ZN8CropTile10getTextureEP10TileSourceiiia @ 0x197110
+TextureUVCoordinateSet* CropTile::getTexture(TileSource* level, int x, int y, int z, int)
+{
+	int data = level->getData(x, y, z);
+	return &textures[data > 6 ? 7 : data];
+}
+
+// _ZN8CropTile7getAABBEP10TileSourceiiiR4AABBibi @ 0x19956c
+AABB* CropTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
+                        int, bool unknown2, int)
+{
+	if (!unknown2) return const_cast<AABB*>(&AABB::EMPTY);
+
+	int data = level->getData(x, y, z);
+	float height = (data > 6) ? 1.1429f : (float)(data + 1) * 0.14286f;
+	out.set(Vec3::ZERO, Vec3(1.0f, height, 1.0f));
+	out.move((float)x, (float)y, (float)z);
+	return &out;
+}
+
+// _ZN8CropTile14getGrowthSpeedEP10TileSourceiii @ 0x1a0c98
+float CropTile::getGrowthSpeed(TileSource* level, int x, int y, int z)
+{
+	float speed = 1.0f;
+
+	if (Tile::farmland && level->getTile(x, y - 1, z) == Tile::farmland->id) {
+		// Farmland moisture raises growth speed.
+		int moisture = level->getData(x, y - 1, z);
+		if (moisture > 0) speed += 3.0f;
+	}
+
+	// Simplified neighbour bonus (the decompile counts same-crop rows).
+	int same = 0;
+	for (int dx = -1; dx <= 1; ++dx) {
+		for (int dz = -1; dz <= 1; ++dz) {
+			if (dx == 0 && dz == 0) continue;
+			if (level->getTile(x + dx, y, z + dz) == (int)id) ++same;
+		}
+	}
+	speed += (float)same * 0.5f;
+	return speed;
+}
+
+// _ZN8CropTile4tickEP10TileSourceiiiP6Random @ 0x1a0eb0
+void CropTile::tick(TileSource* level, int x, int y, int z, Random* random)
+{
+	BushTile::tick(level, x, y, z, random);
+
+	int light = level->getRawBrightness(x, y, z, true);
+	if (light < Brightness::MAX - 6) return;
+
+	int data = level->getData(x, y, z);
+	if (data > 6) return;
+
+	float speed = getGrowthSpeed(level, x, y, z);
+	int chance = speed <= 0.0f ? 0 : (int)(25.0f / speed);
+	if (chance <= 0 || random->nextInt(chance) == 0) {
+		level->setTileAndData(x, y, z, (TileID)id, data + 1, 2);
+	}
+}

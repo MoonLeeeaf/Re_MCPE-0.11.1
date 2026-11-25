@@ -45,6 +45,93 @@
 | 视角 | `src/world/Facing.{h,cpp}`, `src/world/Direction.{h,cpp}` | 0.11.1 字节表 `OPPOSITE_FACING/STEP_*/DIRECTIONS/BY2DDATA`、平面的 `HORIZONTAL`，新增 `getClockWise` |
 | 字符串 | `src/util/StringUtils.{h,cpp}` | `startsWith/endsWith/getExtension/getFileName/getDirectory/stringReplace/removeIllegalChars/hashCode/removeAll/utf8len/utf8substring/simpleFormat/toString/toNiceString/toLower/compareNoCase/freeStringMemory/countWordOccurrences/isValidPath/safeString/stringContains/formatTickDuration/stringTrim/split/splitString/base64_encode/base64_decode` |
 | 哈希表 | `src/util/IntHashMap.h` | `hash(key)` + 开放寻址链地址法（Table of `Entry`） |
+| 材质 | `src/world/level/material/Material.{h,cpp}` | 0.11.1 取消 `GasMaterial/LiquidMaterial/DecorationMaterial/WebMaterial` 子类，改为无虚表的 `Type` + 单类；布局 16 字节（偏移 8 为新增 `translucency`，12 `blocksMotion`，13 `isSolid`）；新增 `bed`、`setNotBlockingMotion`；`teardownMaterials` 按 0.11.1 原样漏删 `bed` |
+| 亮度 / 光照层 | `src/world/level/Brightness.{h,cpp}`, `src/world/level/LightLayer.{h,cpp}`, `src/world/level/LevelConstants.h` | 0.11.1 新增 `Brightness::MIN/MAX`（0/15）；`LightLayer::Sky/Block` 仍为地址比较的静态实例（15/0）；区块常量沿用 0.6.1（16x128x16）；`Brightness` 同时是 1 字节值类型（`setLightBlock` 按值传递） |
+| 纹理坐标 | `src/client/renderer/TextureUVCoordinateSet.{h,cpp}` | 0.11.1 用 32 字节 UV 集合替代 0.6.1 的 `int tex`；含 `fix()` 与 `TextureFile` |
+| 纹理图集条目 | `src/client/renderer/TextureAtlasTextureItem.{h,cpp}`, `TextureAtlas.{h,cpp}` | 名称 + `vector<TextureUVCoordinateSet>`；`TextureAtlas` 暂为 Tile 所需的静态查询桩 |
+| 完整方块 | `src/world/level/FullTile.{h,cpp}` | 0.11.1 新增：打包 tile id/data 的两字节结构、`FullTile::AIR`、`TileType`（0/4/5/7/8 已确认） |
+| 方块源接口 | `src/world/level/TileSource.{h,cpp}` | 0.11.1 的 `LevelSource` 演进版；布局 vptr/threadId/flag8/flag9/Level*/ChunkSource*/listeners；目前只声明 Tile 用到的接口 |
+| 方块 ID | `src/world/level/TileID.h` | 0.11.1 的 1 字节 `TileID`（已确认 `AIR=0`，其余 id 由字节转换） |
+| 方块 tick 队列 | `src/world/level/{Tick,TickNextTickData,TileTickingQueue}.{h,cpp}` | 0.11.1 新调度结构：`Tick` 8 字节、`TickNextTickData` 24 字节（pos/tileID/pad/tick）、`TileTickingQueue`（currentTick@0、vector@8、ticking@20，最小堆） |
+| 下落方块实体 | `src/world/entity/FallingTile.{h,cpp}` | 继承 Entity；`state@324`、`waitCounter@328`、`ticks@332`，重力/着地放置/AIR 清理/`Tile`+`Data`+`Time` NBT |
+| 数据物品 | `src/world/item/DataItem.{h,cpp}` | 无额外字段的 Item 子类，仅用于给纯数据物品独立身份 |
+| 掉落物实体 | `src/world/entity/item/ItemEntity.{h,cpp}` | 继承 Entity；item@324、age@340、pickupDelay@344、bobOffs@348、health@352、lifespan@356；重力/岩浆/地面摩擦/`checkInTile`/受伤/燃烧/NBT；拾取与渲染 ID 待 Player/物品栏 |
+| 物品打包 | `src/world/item/ItemPack.{h,cpp}` | 配方用 `std::map<int,int>`，`(itemId << 9) + aux` 编码、any-aux 判定与 `getItemInstanceForId` 解码 |
+| 宝箱权重物品 | `src/world/item/WeighedTreasureItem.{h,cpp}` | weight/ItemInstance/min/max 布局，按权重抽取循环；FillingContainer 落袋待补 |
+| 重力方块 | `src/world/level/tile/{HeavyTile,SandTile,GravelTile}.{h,cpp}` | HeavyTile 用 `TileTickingQueue` 调度、`_startFalling` 生成 FallingTile、`isHeavy@100`；Sand 双贴图、Gravel 燧石掉落 |
+| 关卡占位 | `src/world/level/Level.{h,cpp}` | 仅含 `isClientSide`/`addEntity`/`destroyEffect` 的最小声明与桩，供 Entity/HeavyTile 使用 |
+| 实体基类 | `src/world/entity/Entity.{h,cpp}` | 0.11.1 布局（SynchedEntityData@8、pos@24、region@48、bb@140、bbWidth@172/bbHeight@176、air@220、riders@236、uniqueID@280、isInWater@304、airCapacity@308、尾部标志@320..323；sizeof=328）；核心 setPos/setSize/getCenter/距离/朝向/NBT，物理/AI/网络方法暂为 TODO |
+| 生物基类 | `src/world/entity/Mob.{h,cpp}` | 复用 Entity 尾部 padding，`field_144@324`、attackAnim@356、health@364 等；health/heal/isAlive/animateHurt/getAttackAnim/setSpeed 已实现，AI/效果/Goal 留在 tail 数组 |
+| 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
+| 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |
+| 盔甲/打火石/钟表/指南针 | `src/world/item/{ArmorItem,FlintAndSteelItem,ClockItem,CompassItem}.{h,cpp}` | 盔甲五档材质与槽位耐久/防御、打火石 64 耐久、时钟 64 帧 8x8 贴图、指南针占位 |
+| 鞍/挂画/床 | `src/world/item/{SaddleItem,HangingEntityItem,BedItem}.{h,cpp}` | 鞍交互/攻击接口、挂画类型字段与实体创建桩、双格床放置桩 |
+| 方块变体物品 | `src/world/item/{ClothTileItem,LeafTileItem,SaplingTileItem,AuxDataTileItem}.{h,cpp}` | 羊毛/树叶（持久位）/树苗/父方块 aux 变体的按数据堆叠与等级数据映射 |
+| 放置类物品 | `src/world/item/{TilePlanterItem,StoneSlabTileItem,WaterLilyTileItem}.{h,cpp}` | 甘蔗/蛋糕放置字段、半砖合并 useOn、睡莲水面放置桩 |
+| 桶/船/染料/刷怪蛋物品 | `src/world/item/{BucketItem,BoatItem,DyePowderItem,MonsterPlacerItem}.{h,cpp}` | 桶四态贴图与堆叠规则、船/染料/刷怪蛋放置桩、染料按 aux 堆叠 |
+| 弓/鱼竿/蛋/矿车物品 | `src/world/item/{BowItem,FishingRodItem,EggItem,MinecartItem}.{h,cpp}` | 弓三段拉弓贴图与 384 耐久、鱼竿两贴图、蛋/雪球投掷桩、矿车类型+放置桩 |
+| 剪刀/雪球/门/告示牌物品 | `src/world/item/{ShearsItem,SnowballItem,DoorItem,SignItem}.{h,cpp}` | 剪刀对蛛网/树叶/羊毛速度与耐久、雪球投掷桩、门材质字段+64 耐久、告示牌放置桩 |
+| 食物变种 | `src/world/item/{BowlFoodItem,FishItem,SeedFoodItem,CoalItem}.{h,cpp}` | 碗装食物返还碗、鱼随机中毒/饥饿、种子食物种植字段、煤炭物品 |
+| 食物基类 | `src/world/item/FoodItem.{h,cpp}` | 营养/饱和度/可食用/药水效果字段与接口 |
+| 方块物品 | `src/world/item/TileItem.{h,cpp}` | `tileId`、图标取自方块贴图；放置逻辑待 Player/TileSource |
+| 种子 | `src/world/item/SeedItem.{h,cpp}` | `resultId`/`targetLand` 字节字段；种地逻辑待 Player/TileSource |
+| 物品基类 | `src/world/item/Item.{h,cpp}` | 0.11.1 布局（maxStackSize@4、iconFile@8、iconFrame@12、id@18、maxDamage@20、icon@24、category@56、handEquipped@60、stackedByData@61、descriptionId@68）；`Tier` 静态常量、`items[512]`、`random`、`creativeList`、117 个物品静态指针与贴图/名称辅助函数 |
+| 物品实例 | `src/world/item/ItemInstance.{h,cpp}` | 16 字节布局（count/aux/item/tile/valid）；`_setItem` 的 tile/item 双表逻辑、堆叠/克隆/比较、`useOn` 等 Item 分派、`getMaxStackSize`、NBT `save/load/fromTag` |
+| 铁轨 | `src/world/level/tile/{BaseRailTile,RailTile}.{h,cpp}` | 0.11.1 基础层 + 内嵌 `Rail` 连接图：0..9 共 10 种轨道形状、连接坐标表、`hasConnection/connectsTo/canConnectTo/countPotentialConnections/hasNeighborRail/getRail/removeSoftConnections/place`；`onPlace/neighborChanged/updateDir` 已接入，普通铁轨 +144 `rail_normal_turned` 贴图 |
+| 红石矿 | `src/world/level/tile/RedStoneOreTile.{h,cpp}` | +140 `lit`、30 tick、红石掉落、点亮/熄灭切换 |
+| 火把 | `src/world/level/tile/TorchTile.{h,cpp}` | renderShape=2、按 data 的贴墙形状、连接判定、放置朝向、失去附着移除 |
+| 液体子类 | `src/world/level/tile/{LiquidTileStatic,LiquidTileDynamic}.{h,cpp}` | 静态/动态液体类、静态→动态转换、动态流动接口骨架（完整流动算法仍 TODO） |
+| 火 | `src/world/level/tile/FireTile.{h,cpp}` | 基础层：火焰形状/不可拾取/30 tick、可燃表数组、`mayPlace`/`isValidFireLocation`/`ignite`/`tryIgnite`；完整蔓延与燃烧表待补 |
+| 液体基类 | `src/world/level/tile/LiquidTile.{h,cpp}` | 静止/流动贴图 + 图集、水面高度、tick 延迟（水 5/岩浆 30）、AABB、水/岩浆渲染层；Dynamic/Static 子类待补 |
+| 双格植物 | `src/world/level/tile/DoublePlantTile.{h,cpp}` | 上下半 data、四组图集、AABB/掉落/放置/存活核心；完整 TessellatedUVs 待补 |
+| 可可果 | `src/world/level/tile/CocoaTile.{h,cpp}` | `cocoa` 图集、方向位 + 年龄位、按年龄的挂墙形状、需要丛林原木侧面、生长 tick、失支撑移除 |
+| 床 | `src/world/level/tile/BedTile.{h,cpp}` | 六张贴图（床头/床尾 × 方向）、头/尾 data、占用位、第二段坐标、失去配对时移除；睡眠逻辑待 Player |
+| 下界反应核 | `src/world/level/tile/NetherReactorTile.{h,cpp}` | EntityTile + 三张 `reactor_core` 贴图、`setPhase`；激活图案/玩家检测待 Level |
+| 树叶变种 | `src/world/level/tile/{OldLeafTile,NewLeafTile}.{h,cpp}` | `leaves_opaque` / `leaves_opaque2` 图集、fancy/非 fancy 与携带纹理、aux 偏移 |
+| 蘑菇 | `src/world/level/tile/Mushroom.{h,cpp}` | 0.3~0.7×0.4 形状、固体可种植、灰化土/菌丝或低光存活；巨型蘑菇生长待补 |
+| 树苗 | `src/world/level/tile/Sapling.{h,cpp}` | 6 种树苗贴图、data&7 变体、0.9 高形状、`isSapling`；树木生成待 TreeFeature |
+| 箱子 | `src/world/level/tile/ChestTile.{h,cpp}` | EntityTile + 三张 chest 贴图、朝向 data、部分 GUI/双箱逻辑待 ChestTileEntity |
+| 熔炉 | `src/world/level/tile/FurnaceTile.{h,cpp}` | EntityTile + `lit` 标志与四张贴图、朝向 data、`setLit` 切换普通/燃烧熔炉 |
+| 动力铁轨 | `src/world/level/tile/PoweredRailTile.{h,cpp}` | 继承 BaseRailTile（usesDataBit），金轨/充能金轨贴图，供电状态更新 |
+| 作物茎 | `src/world/level/tile/StemTile.{h,cpp}` | 西瓜/南瓜茎、连接纹理、7 阶段生长、耕地放置、面连接方向 |
+| 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、方向感知 AABB、放置朝向、`use` 开关待 Level 事件 |
+| 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；GUI 打开逻辑待 Player 接口 |
+| 作物变种 | `src/world/level/tile/{CarrotTile,PotatoTile,BeetrootTile}.{h,cpp}` | 继承 CropTile，各自图集（carrots/potatoes/beetroot）与 4 阶段贴图、种子/果实 ID 虚函数 |
+| 刷怪笼 | `src/world/level/tile/MobSpawnerTile.{h,cpp}` | EntityTile + `tileEntityType=5`，无掉落 |
+| 银鱼蛋 | `src/world/level/tile/MonsterEggTile.{h,cpp}` | 伪装石/石砖/石砖变种贴图、宿主方块映射、银鱼生成待 Entity |
+| 末地传送门框架 | `src/world/level/tile/EndPortalFrameTile.{h,cpp}` | 四张贴图、眼睛 `addAABBs` 第二盒、无掉落 |
+| 圆石墙 | `src/world/level/tile/WallTile.{h,cpp}` | 继承基础方块材质/硬度，renderShape=32、tileType=9，四邻连接形状与 1.0/1.5 高选择盒，苔石/石砖贴图 |
+| 雪层 | `src/world/level/tile/TopSnowTile.{h,cpp}` | 1/8 形状、`unknown96=0.375`、雪球掉落、光照 >11 融化、失支撑移除 |
+| 巨型蘑菇 | `src/world/level/tile/HugeMushroomTile.{h,cpp}` | 四张贴图、`mushroomType`、按面/data 选纹理、红/棕蘑菇掉落 |
+| 西瓜 | `src/world/level/tile/MelonTile.{h,cpp}` | 侧面/顶底贴图、3~7 个西瓜片掉落 |
+| 南瓜 | `src/world/level/tile/PumpkinTile.{h,cpp}` | 顶/侧/雕刻面贴图、朝向 data、点亮南瓜构造参数 |
+| 羊毛地毯 | `src/world/level/tile/WoolCarpetTile.{h,cpp}` | 1/16 薄片、tileType=10、透明度 0.89、贴图委托 `Tile::cloth`、失支撑掉落 |
+| 梯子 | `src/world/level/tile/LadderTile.{h,cpp}` | renderShape=8、四面附着判定、按 data 生成贴墙 AABB、失去附着掉落 |
+| 告示牌 | `src/world/level/tile/EntityTile.{h,cpp}` + `SignTile.{h,cpp}` | 实体方块基类；告示牌墙面/地面贴图、AABB、掉落、路径可通行、失去支撑移除 |
+| TNT | `src/world/level/tile/TntTile.{h,cpp}` | 三张贴图（侧/顶/底）、资源数量；点火/爆炸生成 PrimedTnt 留 TODO |
+| 耕地 | `src/world/level/tile/FarmTile.{h,cpp}` | 干/湿顶面与泥土侧面、近水保持湿润、远离水变干、上方固体回泥土、掉落泥土 |
+| 作物基类 | `src/world/level/tile/CropTile.{h,cpp}` | `wheat` 图集、8 个生长阶段、生长速度与随机刻、 farmland 放置、AABB 随阶段增高 |
+| 蛋糕 | `src/world/level/tile/CakeTile.{h,cpp}` | 四张贴图（顶/底/内部/侧）、按 data 缩进的 0.5 高形状、仅顶面放置、下方固体存活、无掉落；吃蛋糕逻辑待 Player 食物 API |
+| 活板门 | `src/world/level/tile/TrapDoorTile.{h,cpp}` | 木/铁贴图、方向位/开启位、`getShape` 开启后贴边、`attachesTo` 判定、`mayPlace/getPlacementDataValue`；开关与音效待 Level 事件 |
+| 栅栏 | `src/world/level/tile/FenceTile.{h,cpp}` | `planks` 图集、`connectsTo` 连接规则、按四邻生成 0.375/0.625 碰撞盒与 1.0/1.5 高选择盒 |
+| 高草 | `src/world/level/tile/TallGrass.{h,cpp}` | 三种草（+140/+204/+268 与携带贴图 +172/+236/+300）、种子掉落、图形模式切换、草颜色委托 |
+| 甘蔗 | `src/world/level/tile/ReedTile.{h,cpp}` | 水边沙/土/草可种、三格生长、掉落甘蔗、透明度渲染层切换 |
+| 藤蔓 | `src/world/level/tile/VineTile.{h,cpp}` | 方向位 SOUTH/WEST/NORTH/EAST、`getShape` 分面碰撞、`updateSurvival` 自动去面、附着侧判断 |
+| 树叶基类 | `src/world/level/tile/LeafTile.{h,cpp}` | +140 fancy、+144 衰减计数、+148 fancy2、12 组纹理；掉落树苗/aux、图形模式、`isDeepLeafTile` 基础版，完整衰减扫描待补 |
+| 植物基类 | `src/world/level/tile/BushTile.{h,cpp}` | 0.11.1 花/枯木等基类：十字形状、0.3..0.7 碰撞盒、`mayPlaceOn`、光照/天空存活检查、`checkAlive` 自动移除 |
+| 睡莲 | `src/world/level/tile/WaterlilyTile.{h,cpp}` | 仅水面可放置、`renderShape=23`、扁平方块、船（Entity id 90）进入时减速并破坏睡莲 |
+| 仙人掌 | `src/world/level/tile/CactusTile.{h,cpp}` | 三张贴图、侧面需空、下方沙/仙人掌、`getAABB` 缩进 1/16、生长 tick、不可存活时自动移除 |
+| 花 / 枯木 | `src/world/level/tile/{FlowerTile,DeadBush}.{h,cpp}` | 花两种 `flower1/flower2` 图集与 aux 数据；枯木沙/硬化黏土/染色黏土存活、无掉落（剪刀逻辑待补） |
+| 门 | `src/world/level/tile/DoorTile.{h,cpp}` | 四张贴图（木/铁上下半），data 方向/开关/上下/铰链位；`mayPlace`、`getCompositeData`、`getShape`、`getSecondPart`、掉落已实现；`setOpen/neighborChanged/use` 依赖 Level 广播与 Player level，暂留 TODO |
+| 台阶 | `src/world/level/tile/{SlabTile,StoneSlabTile,WoodSlabTile}.{h,cpp}` | 0.11.1 新增 `SlabTile` 基类（+140 `isDoubleSlab`、放置半砖 data bit3、形状 0.5 盒）；石台阶 10 组变体贴图、木台阶 `planks` 图集 |
+| 楼梯 | `src/world/level/tile/StairTile.{h,cpp}` | +140 `baseTile`、+144 `baseData`；贴图/资源/刻/音效委托基方块；`addAABBs` 已包含基础盒、阶梯盒与内角盒（`setInnerPieceShape` 完整移植） |
+| 细栅栏/玻璃板 | `src/world/level/tile/ThinFenceTile.{h,cpp}` | 铁栏杆/玻璃板；+140 顶部贴图、+172 `isIronBars`；按四方向连接与 `tileType` 计算 `getShape()`；`addAABBs()` 已按 0x1f4470 完整移植，交叉连接时追加第二个碰撞盒 |
+| 草方块 | `src/world/level/tile/GrassTile.{h,cpp}` | 0.11.1 贴图布局：泥土底、草顶、16 个侧面变体、手持侧面；已恢复 `v85[0..63]` 的 64 个 float（16 个 `Color`，RGB+alpha=0），`getGrassSide()` 使用精确位模式匹配 |
+| 方块子类（第四批） | `QuartzBlockTile`, `LogTile`, `OldLogTile`, `NewLogTile`, `PodzolTile`, `MyceliumTile`, `GrassPathTile` | 石英 7 组 UV、原木/新原木多贴图与 `log/log2` 掉落、灰化土/菌丝/草径顶底侧贴图（菌丝含雪覆盖侧面） |
+| 方块子类（第三批） | `ClayTile`, `ObsidianTile`, `LightGemTile`, `SandStoneTile`, `RotatedPillarTile`, `HayBlockTile` | 黏土/黑曜石/萤石掉落、砂岩多面贴图、旋转柱（轴位 data）与干草块 |
+| 方块子类（第二批） | `OreTile`, `SnowTile`, `IceTile`, `WebTile`, `BookshelfTile` | 矿石掉落表、雪/冰融化 tick、蛛网 AABB/掉落、书架贴图与书本掉落 |
+| 方块子类（第一批） | `src/world/level/tile/{HalfTransparent,Transparent,Glass,Dirt,Metal,Invisible,Stone,Cloth,Wood,MultiTexture,Colored}Tile.{h,cpp}` | 0.11.1 的简单方块类：透明/半透明判定、玻璃无掉落、石头变种贴图、羊毛/木板多贴图、金属/隐形方块；构造函数签名按 `initTiles()` 内联调用点还原 |
+| 方块基类 | `src/world/level/tile/Tile.{h,cpp}` | 0.11.1 布局（id@68、renderLayer@76、renderShape@84、tileType@88、tileEntityType@92、gravity@104、material@108、friction@112、destroyTime@116、explosionResistance@120、category@124、fancyGraphics@128、faceRandomizeMask@132、descriptionId@136）；三种构造、`initTiles`（全部具名方块 + 方块物品）、`teardownTiles`、静态 `tiles/solid/shouldTick/lightBlock/translucency/lightEmission`、139 个方块静态指针、全部基础虚函数与 10 个 `SOUND_*` |
 
 ## 待办 / 已知缺口
 
@@ -57,16 +144,99 @@
   （比较器、分配器）按 libstdc++ 默认推断，不与反编译字节级布局冲突。
 - NBT 序列化（`Tag::writeNamedTag` / `readNamedTag` / `ListTag` 等）尚未
   接入真实 `IDataInput/IDataOutput`，当前为行为等价的简化实现。
+- `Material::blocksLight()` 在 0.11.1 中被删除（`Material` 没有对应字段，
+  光照阻挡改由 `Tile::lightBlock[]` 承担），因此未重建该接口。
+- `Material` 的 `Type` 枚举名（`TYPE_NORMAL` / `TYPE_GAS` / `TYPE_LIQUID` /
+  `TYPE_DECORATION` / `TYPE_PORTAL`）是根据 0.6.1 的子类与构造参数推断的，
+  数值 0..4 已由 `initMaterials()` 的实参确认。
+- `LevelConstants.h` 的常量为编译期内联，反汇编中没有符号，数值沿用
+  0.6.1；`LEVEL_HEIGHT=128` 已由 LightUpdate 的 y 上限 127 佐证。
+- ~~`Tile::initTiles()` 为空~~：已回填 0.11.1 反汇编中的全部具名方块
+  （id 1..255 中实际出现的构造），并按原顺序设置硬度/爆炸抗性/光照/音效/
+  分类/描述 ID；函数尾部同时创建带 aux 变体的专用方块物品，并为剩余方块
+  生成 `TileItem`。未出现的 id（如 23/25/28/29/...）在 0.11.1 中本就没有
+  构造语句。
+- `Tile::spawnResources/popResource/playerDestroy/destroyEffect` 仍为 TODO：
+  需要 `Level`、`Random`、`ItemEntity`、`ItemInstance`。控制流位置已在注释中标出。
+- `Tile` 的 `std::string descriptionId`（+136）在 0.11.1 中是旧的 4 字节
+  COW 字符串，宿主/NDK 的 libc++ 字符串更大，因此子类在 `descriptionId`
+  之后的绝对偏移会变化；字段顺序已保留，比较时以 32 位 ARM 目标的
+  vptr=4 布局为准。
+- 0.11.1 `Tile` 的完整 vtable 顺序无法从截断的 DATA 中全部恢复；当前按
+  功能可读顺序声明虚函数，子类重建时应改用命名调用而非裸 vtable 偏移。
+- `Player` 目前只有 `Tile::getDestroyProgress` 所需的两个虚函数声明与
+  `entityId` 字段，随 Entity/Mob 重建补齐。
+- 方块子类尚未全部重建。`ThinFenceTile` 依赖邻居连接逻辑；草方块/
+  菌丝/灰化土等依赖 `Level`/tick；下半砖/楼梯/门等依赖各自的附加状态。
+- `TileTickingQueue::load` 尚未解析 NBT tickList；`HeavyTile::animateTick`
+  粒子与 `Level::addEntity` 仍为最小占位；`Level` 目前只有 3 个成员/方法。
+- `FallingTile` 的放置路径使用 `TileSource::setTile` 简化，原版还调用
+  `TileSource::mayPlace(FullTile,...)` 与 `ItemInstance` 掉落。
+- `WorkbenchTile`/`StonecutterTile` 的 `use()` 需要 Player 的 GUI 打开方法。
+- `WoodSlabTile::Item`（双层合并放置物品）尚未实现。
+- `BushTile` 的 `mayPlaceOn` 已覆盖草/泥土/耕地/灰化土；`FlowerTile` 的
+  `getTessellatedUVs`、`_randomWalk`、`onFertilized` 仍未实现；
+  `DeadBush::playerDestroy` 的剪刀掉落逻辑待 Player 物品 API。
+- `CactusTile::entityInside` 的接触伤害仍为 TODO；`WaterlilyTile` 的船
+  （Entity id 90）减速/破坏逻辑已实现。
+- `CakeTile::use` 的吃蛋糕/回血、`TrapDoorTile::use/setOpen` 的开关与
+  Level 事件仍待补。
+- `SignTile` 的 TileEntity 数据（文本/朝向）与 `TntTile` 的
+  `PrimedTnt` 生成、点燃/爆炸逻辑仍待补。
+- `FarmTile`/`CropTile` 的 `getGrowthSpeed` 为简化版（水分 + 同类作物邻居），
+  `CropTile::spawnResources` 的种子掉落尚未实现。
+- `VineTile` 的 `getColor` / `playerDestroy` 与 `getTessellatedUVs` 待补；
+  `LeafTile::runDecay` 的 9×9×9 衰减扫描、`tick` 衰减计时仍未实现；
+  `OldLeafTile` / `NewLeafTile` 的 12 组纹理填充尚未接入。
+- `DoorTile::setOpen/neighborChanged/use/playerWillDestroy` 仍需
+  `Level::broadcastLevelEvent`、`TileSource::updateNeighborsAt`、Player level
+  字段；`getTexture(LevelSource,...)` 暂用材质基础贴图。
+- `Rail::connectTo` 已加入连接坐标，但尚未像原版一样立即重算并写回轨道 data；
+  `place()` 的强力连接优先/弯道择优逻辑是标准 Minecraft 规则近似，后续可
+  对照 0x2a7c34 的完整布尔组合微调。
+- `TileSource::setTile/setTileAndData/hasNeighborSignal` 目前只有声明，
+  Level/ChunkSource 实现后才能真正运行时生效。
+- 0.11.1 反汇编中未发现活塞类（`class_Piston*` 不存在），该分支可能属于后续版本。
+
+- `GrassTile` 的 `tick/onFertilized/_randomWalk` 尚未实现（64 个 float 的
+  侧面颜色表已用精确 IEEE-754 位模式恢复；反编译中的 64 色实际是 16 个
+  `Color`，每项 4 个 float）。
+- `GrassTile::getColor(LevelSource,...)` 的生物群系染色和 `getTexture`
+  的环境分支仍待 Level/Biome 完成后补齐。
+- `LogTile::onRemove` 的树叶衰减、`GrassPathTile::neighborChanged` 的
+  支撑检查仍为 TODO。
+- `Item::initItems()` / `Item::initCreativeItems()` 目前为空（依赖全部
+  Item 子类，约 3000 行）；`ItemInstance::hurtAndBreak`、`IceTile::
+  playerDestroy`、`WebTile::entityInside` 仍需 Mob/Entity/Level 的字段与
+  虚函数，已标 TODO。方块物品已由 `Tile::initTiles()` 尾部创建，`Item` 的
+  注册表按完整物品 id（`items[256 + arg]`，方块物品为 `items[tileId]`）填充。
+- `Entity` 的物理（`move`）、tick、光照、骑乘、网络同步与 `SynchedEntityData`
+  数据项仍是 TODO；`Mob` 只实现了基础 health 层，AI/GoalSelector/
+  Navigation/Sensing/MobEffect 都在 tail 中占位，待对应类重建。
+- `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
+  对齐，对象大小为 328；`Mob` 的第一个字段复用 Entity 的 4 字节尾部
+  padding（+324），`sizeof(Mob)=0x1C70`（结构转储的 0x1C6C 未含末尾对齐）。
+
 
 ## 下一步（按依赖顺序）
 
 1. ~~`nbt/*`~~：已完成（0.11.1 API 重写完毕，`NbtIo::read/write` 已编译验证）。
 2. ~~`util/StringUtils`、`IntHashMap`~~：已完成。
-3. ~~`world/level/Tile`、`world/item/Item`、`world/entity/Entity` 等大类~~：
-   尚未开始，依赖面：Entity → AABB/HitResult/Vec3/Random/Mth/TilePos/ChunkPos/
-   Item/ItemInstance/MobEffect/Mth/Random/Tile/TilePos/Vec3。
-4. 渲染/GUI/网络层（`Packet`、`RakNet::BitStream`、`Tessellator`...）。
-5. 服务端世界模拟（`Level`、`ChunkSource`、`TileSource`...）。
+3. ~~`world/level/Material`、`Brightness`、`LightLayer`、`LevelConstants`~~：
+   已完成（`Tile` 的前置依赖）。
+4. ~~`world/level/Tile` 基类~~：已完成（布局、静态表、构造/析构、基础虚函数、
+   `SoundType`、`TextureUVCoordinateSet`、`FullTile`、`TileSource` 接口）。
+   接着重建 100+ 方块子类并补 `initTiles()`，依赖 `Material`（已就绪）。
+   `initTiles()` 已回填，`Tile::tiles[]` 与方块物品在启动时可完整建立。
+5. ~~`world/item/Item` 基类、`ItemInstance`~~：已完成（子类与
+   `initItems()` 待补）。
+6. ~~`world/entity/Entity`、`Mob` 基础层~~：已完成布局与核心方法；
+   物理/AI/效果/网络留待后续。
+7. ~~`TileTickingQueue`、`Tick`、`FallingTile`、`HeavyTile`/`SandTile`/
+   `GravelTile`~~：已完成（调度/下落链路打通）。
+   方块子类与 `Tile::initTiles()` 已完成；下一步补 `Item::initItems()`。
+7. 渲染/GUI/网络层（`Packet`、`RakNet::BitStream`、`Tessellator`...）。
+8. 服务端世界模拟（`Level`、`ChunkSource`、`TileSource`...）。
 
 ## 检查方式
 

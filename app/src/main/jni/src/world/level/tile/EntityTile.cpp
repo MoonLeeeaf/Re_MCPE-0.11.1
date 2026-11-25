@@ -1,0 +1,36 @@
+#include "EntityTile.h"
+
+#include "../TileSource.h"
+#include "../TilePos.h"
+
+// _ZN10EntityTileC2EiPK8Material @ 0x1d88e8
+EntityTile::EntityTile(int id, const Material* material)
+	: Tile(id, material)
+{
+}
+
+// _ZN10EntityTileC2EiRKSsPK8Material @ 0x1d890c
+EntityTile::EntityTile(int id, const std::string& name, const Material* material)
+	: Tile(id, name, material)
+{
+}
+
+// _ZN10EntityTile13newTileEntityERK7TilePos @ 0x1c49e4
+TileEntity* EntityTile::newTileEntity(const TilePos&)
+{
+	// TODO(reconstruction): TileEntityFactory::createTileEntity(tileEntityType, pos).
+	return 0;
+}
+
+// _ZN10EntityTile12triggerEventEP10TileSourceiiii @
+void EntityTile::triggerEvent(TileSource* level, int x, int y, int z, int a, int b)
+{
+	if (level) {
+		// TODO(reconstruction): dispatch to TileEntity::triggerEvent.
+		(void)x; (void)y; (void)z; (void)a; (void)b;
+	}
+}
+
+void EntityTile::neighborChanged(TileSource*, int, int, int, int, int, int)
+{
+}
