@@ -2,6 +2,8 @@
 
 #include "Button.h"
 #include "GuiRenderContext.h"
+#include "../MinecraftClient.h"
+#include "../../platform/AppPlatform.h"
 
 StartMenuScreen::StartMenuScreen()
 	: Screen(),
@@ -60,8 +62,22 @@ void StartMenuScreen::buttonClicked(Button* button)
 {
 	if (!button) return;
 	lastAction = button->id;
-	// TODO: id 0 starts a local world (needs LocalPlayer/World selection),
-	// id 1 opens OptionsScreen, id 2 finishes the activity.
+	switch (button->id) {
+	case 0:
+		// TODO: create LocalPlayer and start a flat world.
+		status = "PLAY: WORLD CREATION NOT IMPLEMENTED YET";
+		break;
+	case 1:
+		status = "OPTIONS: NOT IMPLEMENTED YET";
+		break;
+	case 2:
+		if (minecraft && minecraft->getPlatform()) {
+			minecraft->getPlatform()->finish();
+		}
+		break;
+	default:
+		break;
+	}
 }
 
 void StartMenuScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
@@ -81,6 +97,10 @@ void StartMenuScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
 
 	for (size_t i = 0; i < buttons.size(); ++i) {
 		buttons[i]->render(context, mouseX, mouseY);
+	}
+
+	if (!status.empty()) {
+		context.drawTextScaled(status, 8, height - 34, 0xFFFFFF00u, 1, true);
 	}
 
 	context.drawTextScaled("GUI RENDER TEST", 8, height - 18, 0xFF808080u, 1,

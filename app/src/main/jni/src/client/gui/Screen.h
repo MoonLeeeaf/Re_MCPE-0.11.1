@@ -59,6 +59,10 @@ public:
 
 	void setRenderContext(GuiRenderContext* context) { renderContext = context; }
 
+	void onMouseDown(int x, int y, int button) { mouseClicked(x, y, button); }
+	void onMouseUp(int x, int y, int button) { mouseReleased(x, y, button); }
+	void onMouseMove(int x, int y) { (void)x; (void)y; }
+
 	int width;
 	int height;
 	bool passEvents;

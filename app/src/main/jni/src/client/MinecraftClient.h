@@ -43,6 +43,7 @@ public:
 	void renderFrame();
 
 	void handleBack(bool isDown);
+	void handleTouch(int action, float x, float y);
 	void onAppSuspended();
 	void onAppResumed();
 	void onAppFocusLost();

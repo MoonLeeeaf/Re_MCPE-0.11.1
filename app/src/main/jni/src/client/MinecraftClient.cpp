@@ -151,6 +151,21 @@ void MinecraftClient::handleBack(bool isDown)
 	// TODO: return to the previous screen once the screen stack exists.
 }
 
+void MinecraftClient::handleTouch(int action, float x, float y)
+{
+	if (!screen) return;
+	const int AMOTION_EVENT_ACTION_DOWN = 0;
+	const int AMOTION_EVENT_ACTION_UP = 1;
+	const int AMOTION_EVENT_ACTION_MOVE = 2;
+	if (action == AMOTION_EVENT_ACTION_DOWN) {
+		screen->onMouseDown((int)x, (int)y, 0);
+	} else if (action == AMOTION_EVENT_ACTION_UP) {
+		screen->onMouseUp((int)x, (int)y, 0);
+	} else if (action == AMOTION_EVENT_ACTION_MOVE) {
+		screen->onMouseMove((int)x, (int)y);
+	}
+}
+
 // _ZN15MinecraftClient14onAppSuspendedEv @ 0x1c50c0
 void MinecraftClient::onAppSuspended()
 {

@@ -198,6 +198,13 @@ void AppPlatform_android::tick()
 {
 }
 
+void AppPlatform_android::finish()
+{
+	if (activity) {
+		ANativeActivity_finish(activity);
+	}
+}
+
 std::string AppPlatform_android::readAssetFile(const std::string& name)
 {
 	if (!activity || !activity->assetManager) return std::string();

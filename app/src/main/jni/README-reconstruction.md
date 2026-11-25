@@ -26,6 +26,11 @@
 
 因此理论上设备启动后应能看到一个可绘制的主菜单界面，但还不能进入实际游戏。
 
+注意：当前 `StartMenuScreen` 是重建占位版（色带背景 + 内置 5×7 字模），
+**不是**原版 `title.png`/`background.png` 菜单。如果设备上显示的是原版
+Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
+`com.mojang.minecraftpe` 再安装当前构建。
+
 ## 目录约定
 
 - `classes/` —— IDA/Hex-Rays 导出的原始伪代码，**只读参考**，不参与编译。
@@ -99,7 +104,7 @@
 | Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
 | GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色着色器、像素正交投影、矩形/文本/物品占位绘制、内置 5×7 字模 |
 | 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` | 背景条带、标题、Play/Options/Quit 按钮、按钮事件记录 |
-| Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法 |
+| Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法；独立输入线程消费 `AInputQueue`，触摸转发到 Screen、Back 转发到客户端 |
 | JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
 | 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |

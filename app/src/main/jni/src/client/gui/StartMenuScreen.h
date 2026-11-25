@@ -9,6 +9,8 @@
 
 #include "Screen.h"
 
+#include <string>
+
 class Button;
 
 class StartMenuScreen : public Screen
@@ -29,6 +31,7 @@ public:
 	int lastAction;
 	int titleX;
 	int titleY;
+	std::string status;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__STARTMENUSCREEN_H__*/

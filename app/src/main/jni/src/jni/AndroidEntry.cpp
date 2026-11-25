@@ -58,14 +58,20 @@ static int onInputEvent(int, int, void* data)
 		}
 
 		int handled = 1;
-		if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY) {
+		int type = AInputEvent_getType(event);
+		if (type == AINPUT_EVENT_TYPE_KEY) {
 			int code = AKeyEvent_getKeyCode(event);
 			int action = AKeyEvent_getAction(event);
 			if (code == AKEYCODE_BACK && action == AKEY_EVENT_ACTION_UP && g_client) {
 				g_client->handleBack(true);
 			}
+		} else if (type == AINPUT_EVENT_TYPE_MOTION && g_client) {
+			int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+			float x = AMotionEvent_getX(event, 0);
+			float y = AMotionEvent_getY(event, 0);
+			g_client->handleTouch(action, x, y);
 		}
-		// TODO: forward touch/key events to the active Screen/input handler.
+		// TODO: forward remaining key/touch details to the active Screen.
 
 		AInputQueue_finishEvent(app->inputQueue, event, handled);
 	}

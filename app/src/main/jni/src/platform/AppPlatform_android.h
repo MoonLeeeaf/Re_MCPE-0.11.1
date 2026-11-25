@@ -28,6 +28,7 @@ public:
 	void unlockFrame() override;
 	void swapBuffers() override;
 	void tick() override;
+	void finish() override;
 	std::string readAssetFile(const std::string& name) override;
 
 	static AppPlatform_android* instance;

@@ -219,8 +219,13 @@ void Screen::mouseClicked(int x, int y, int button)
 // _ZN6Screen13mouseReleasedEiii @ 0x2e991c
 void Screen::mouseReleased(int x, int y, int)
 {
+	Button* clicked = clickedButton;
+	clickedButton = 0;
 	for (size_t i = 0; i < buttons.size(); ++i) {
 		if (buttons[i]) buttons[i]->released(x, y);
+	}
+	if (clicked && clicked->pointInside(x, y)) {
+		buttonClicked(clicked);
 	}
 }
 

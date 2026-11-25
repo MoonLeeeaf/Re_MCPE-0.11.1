@@ -20,6 +20,7 @@ public:
 	virtual void unlockFrame() {}
 	virtual void swapBuffers() {}
 	virtual void tick() {}
+	virtual void finish() {}
 	virtual std::string readAssetFile(const std::string& name) {
 		(void)name;
 		return std::string();
