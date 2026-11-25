@@ -1,0 +1,104 @@
+#include "PlayScreen.h"
+
+#include "Button.h"
+#include "GuiRenderContext.h"
+
+PlayScreen::PlayScreen()
+	: StartMenuScreen()
+{
+}
+
+PlayScreen::~PlayScreen()
+{
+}
+
+void PlayScreen::init()
+{
+	Screen::init();
+	if (buttons.empty()) {
+		buttons.push_back(new Button(0, "PLAY"));
+		buttons.push_back(new Button(1, "LANG"));
+		buttons.push_back(new Button(2, "OPT"));
+	}
+}
+
+void PlayScreen::setupPositions()
+{
+	int playWidth = width / 3;
+	if (playWidth < 180) playWidth = 180;
+	if (playWidth > 240) playWidth = 240;
+	int playHeight = 40;
+	int centerX = (width - playWidth) / 2;
+	int playY = height / 2 - 10;
+
+	if (buttons.size() >= 1) {
+		buttons[0]->x = centerX;
+		buttons[0]->y = playY;
+		buttons[0]->width = playWidth;
+		buttons[0]->height = playHeight;
+	}
+	if (buttons.size() >= 2) {
+		buttons[1]->x = width - 104;
+		buttons[1]->y = height - 92;
+		buttons[1]->width = 44;
+		buttons[1]->height = 44;
+	}
+	if (buttons.size() >= 3) {
+		buttons[2]->x = width - 54;
+		buttons[2]->y = height - 92;
+		buttons[2]->width = 44;
+		buttons[2]->height = 44;
+	}
+
+	titleX = width / 2;
+	titleY = height / 8;
+}
+
+void PlayScreen::buttonClicked(Button* button)
+{
+	if (!button) return;
+	lastAction = button->id;
+	switch (button->id) {
+	case 0:
+		status = "PLAY: WORLD CREATION NOT IMPLEMENTED YET";
+		break;
+	case 1:
+		status = "LANGUAGE: NOT IMPLEMENTED YET";
+		break;
+	case 2:
+		status = "OPTIONS: NOT IMPLEMENTED YET";
+		break;
+	default:
+		break;
+	}
+}
+
+void PlayScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
+                        float)
+{
+	context.drawSkybox(skyboxYaw, skyboxPitch);
+	context.fill(0, 0, width, height, 0x33000000u);
+
+	int titleW = width / 2;
+	if (titleW > 512) titleW = 512;
+	int titleH = titleW / 8;
+	int titleXPos = (width - titleW) / 2;
+	int titleYPos = height / 8;
+	context.drawTexture("gui/title.png", titleXPos, titleYPos, titleW, titleH, 0, 0);
+	context.drawTextScaled("0.11.1 RECONSTRUCTION",
+	                       (width - 21 * 6) / 2, titleYPos + titleH + 8,
+	                       0xFFE0E0E0u, 1, true);
+
+	for (size_t i = 0; i < buttons.size(); ++i) {
+		buttons[i]->render(context, mouseX, mouseY);
+	}
+
+	if (!status.empty()) {
+		context.drawTextScaled(status, 8, height - 34, 0xFFFFFF00u, 1, true);
+	}
+
+	context.drawTextScaled("v0.11.1 alpha", 8, height - 18, 0xFFE0E0E0u, 1,
+	                       true);
+	context.drawTextScaled("Copyright Mojang AB", 8, height - 8,
+	                       0xFFA0A0A0u, 1, false);
+}

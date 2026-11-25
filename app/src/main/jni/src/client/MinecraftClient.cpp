@@ -1,7 +1,7 @@
 #include "MinecraftClient.h"
 
 #include "gui/Screen.h"
-#include "gui/StartMenuScreen.h"
+#include "gui/PlayScreen.h"
 #include "gui/GuiRenderContext.h"
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
@@ -53,7 +53,7 @@ void MinecraftClient::init()
 	level.reset(new Level(false));
 	level->initializeSources();
 
-	if (!screen) setScreen(new StartMenuScreen());
+	if (!screen) setScreen(new PlayScreen());
 }
 
 void MinecraftClient::start()

@@ -104,7 +104,7 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 | Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
 | GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色/纹理/天空盒三套着色器、像素正交投影、矩形/文本/物品绘制、PNG 纹理缓存、6 面 cubemap 全景与 `drawSkybox(yaw,pitch)`、内置 5×7 字模 |
 | PNG 解码 | `src/client/renderer/PNG.{h,cpp}` | zlib 解压 IDAT，支持 8-bit 非交错 RGBA/RGB/灰度/灰度+Alpha/调色板 PNG；输出 RGBA |
-| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` | `gui/background/panorama_0..5` cubemap 天空盒、`title.png` 标题、Play/Options/Quit 按钮、点击状态提示；旋转/俯仰参考 1.12.2 `GuiMainMenu.drawPanorama` |
+| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` + `PlayScreen.{h,cpp}` | `PlayScreen` 作为实际主菜单：cubemap 全景 + `title.png` + 单个大 Play 按钮 + LANG/OPT 小按钮 + 版本/版权文字；StartMenuScreen 保留为三按钮备用布局 |
 | Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法；独立输入线程消费 `AInputQueue`，触摸转发到 Screen、Back 转发到客户端 |
 | JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
