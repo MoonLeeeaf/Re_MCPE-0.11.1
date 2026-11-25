@@ -84,6 +84,12 @@ void MinecraftClient::update()
 		if (h > 0) height = h;
 		if (screen) screen->setSize(width, height);
 	}
+
+	if (renderer && screen && screen->renderContext != renderer) {
+		screen->setRenderContext(renderer);
+		screen->init(*this, width, height);
+	}
+
 	tick(0, 0);
 }
 

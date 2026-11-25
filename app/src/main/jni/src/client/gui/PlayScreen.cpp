@@ -18,8 +18,8 @@ void PlayScreen::init()
 	Screen::init();
 	if (buttons.empty()) {
 		buttons.push_back(new Button(0, "PLAY"));
-		buttons.push_back(new Button(1, "LANG"));
-		buttons.push_back(new Button(2, "OPT"));
+		buttons.push_back(new Button(1, "L"));
+		buttons.push_back(new Button(2, "O"));
 	}
 
 	if (renderContext) {
