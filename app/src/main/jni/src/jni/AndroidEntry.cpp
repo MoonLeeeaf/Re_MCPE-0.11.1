@@ -91,7 +91,7 @@ static void onWindowCreated(ANativeActivity*, ANativeWindow* window)
 	if (!g_platform) return;
 	g_platform->setNativeWindow(window);
 	if (!g_renderer) {
-		g_renderer = new GLGuiRenderContext();
+		g_renderer = new GLGuiRenderContext(g_platform);
 		AndroidRuntime_setRenderer(g_renderer);
 		if (g_client) g_client->setRenderer(g_renderer);
 	}

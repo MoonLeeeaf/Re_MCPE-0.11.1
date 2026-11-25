@@ -3,8 +3,11 @@
 #if defined(__ANDROID__)
 
 #include "../../world/item/ItemInstance.h"
+#include "../../platform/AppPlatform.h"
+#include "../renderer/PNG.h"
 
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -22,6 +25,22 @@ const char* FRAGMENT_SHADER =
 	"precision mediump float;\n"
 	"varying vec4 vColor;\n"
 	"void main() { gl_FragColor = vColor; }\n";
+
+const char* TEX_VERTEX_SHADER =
+	"attribute vec2 aPos;\n"
+	"attribute vec2 aTex;\n"
+	"uniform mat4 uProjection;\n"
+	"varying vec2 vTex;\n"
+	"void main() {\n"
+	"  gl_Position = uProjection * vec4(aPos, 0.0, 1.0);\n"
+	"  vTex = aTex;\n"
+	"}\n";
+
+const char* TEX_FRAGMENT_SHADER =
+	"precision mediump float;\n"
+	"varying vec2 vTex;\n"
+	"uniform sampler2D uTex;\n"
+	"void main() { gl_FragColor = texture2D(uTex, vTex); }\n";
 
 GLuint compile(unsigned type, const char* source)
 {
@@ -115,15 +134,24 @@ const unsigned char* glyphRows(char c)
 
 }
 
-GLGuiRenderContext::GLGuiRenderContext()
+GLGuiRenderContext::GLGuiRenderContext(AppPlatform* platform_)
 	: program(0), vbo(0), projection(-1), position(-1), colorAttr(-1),
-	  width(0), height(0), initialized(false)
+	  texProgram(0), texVbo(0), texProjection(-1), texPosition(-1),
+	  texCoord(-1), texSampler(-1),
+	  platform(platform_), textures(), width(0), height(0), initialized(false)
 {
 }
 
 GLGuiRenderContext::~GLGuiRenderContext()
 {
 	if (initialized) {
+		for (std::map<std::string, GLuint>::iterator it = textures.begin();
+		     it != textures.end(); ++it) {
+			if (it->second) glDeleteTextures(1, &it->second);
+		}
+		textures.clear();
+		if (texVbo) glDeleteBuffers(1, &texVbo);
+		if (texProgram) glDeleteProgram(texProgram);
 		if (vbo) glDeleteBuffers(1, &vbo);
 		if (program) glDeleteProgram(program);
 	}
@@ -147,6 +175,21 @@ void GLGuiRenderContext::initGL()
 	position = glGetAttribLocation(program, "aPos");
 	colorAttr = glGetAttribLocation(program, "aColor");
 	glGenBuffers(1, &vbo);
+
+	GLuint tvs = compile(GL_VERTEX_SHADER, TEX_VERTEX_SHADER);
+	GLuint tfs = compile(GL_FRAGMENT_SHADER, TEX_FRAGMENT_SHADER);
+	texProgram = glCreateProgram();
+	glAttachShader(texProgram, tvs);
+	glAttachShader(texProgram, tfs);
+	glLinkProgram(texProgram);
+	glDeleteShader(tvs);
+	glDeleteShader(tfs);
+
+	texProjection = glGetUniformLocation(texProgram, "uProjection");
+	texPosition = glGetAttribLocation(texProgram, "aPos");
+	texCoord = glGetAttribLocation(texProgram, "aTex");
+	texSampler = glGetUniformLocation(texProgram, "uTex");
+	glGenBuffers(1, &texVbo);
 }
 
 void GLGuiRenderContext::beginFrame(int w, int h)
@@ -167,12 +210,19 @@ void GLGuiRenderContext::beginFrame(int w, int h)
 		-1, 1, 0, 1
 	};
 	glUniformMatrix4fv(projection, 1, GL_FALSE, matrix);
+	if (texProgram) {
+		glUseProgram(texProgram);
+		glUniformMatrix4fv(texProjection, 1, GL_FALSE, matrix);
+		glUseProgram(program);
+	}
 }
 
 void GLGuiRenderContext::endFrame()
 {
 	glDisableVertexAttribArray(position);
 	glDisableVertexAttribArray(colorAttr);
+	glDisableVertexAttribArray(texPosition);
+	glDisableVertexAttribArray(texCoord);
 }
 
 void GLGuiRenderContext::clear(unsigned color)
@@ -276,10 +326,70 @@ void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
 	drawVertices(batch);
 }
 
-void GLGuiRenderContext::drawTexture(const std::string&, int x, int y,
+GLuint GLGuiRenderContext::loadTexture(const std::string& name)
+{
+	std::map<std::string, GLuint>::iterator it = textures.find(name);
+	if (it != textures.end()) return it->second;
+	if (!platform) return 0;
+
+	std::string path = name;
+	while (!path.empty() && path[0] == '/') path.erase(0, 1);
+	if (path.compare(0, 7, "images/") != 0) path = "images/" + path;
+
+	std::string bytes = platform->readAssetFile(path);
+	if (bytes.empty()) return 0;
+
+	PNGImage image;
+	if (!decodePNG((const unsigned char*)bytes.data(), bytes.size(), image)) {
+		return 0;
+	}
+
+	GLuint texture = 0;
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0,
+	             GL_RGBA, GL_UNSIGNED_BYTE, &image.pixels[0]);
+
+	textures[name] = texture;
+	return texture;
+}
+
+void GLGuiRenderContext::drawTexture(const std::string& name, int x, int y,
                                      int w, int h, int, int)
 {
-	fill(x, y, w, h, 0xFFCCCCCCu);
+	GLuint texture = loadTexture(name);
+	if (!texture || !texProgram) {
+		fill(x, y, w, h, 0xFFCCCCCCu);
+		return;
+	}
+
+	float vertices[6 * 4] = {
+		(float)x,     (float)y,     0.0f, 0.0f,
+		(float)(x+w), (float)y,     1.0f, 0.0f,
+		(float)x,     (float)(y+h), 0.0f, 1.0f,
+		(float)(x+w), (float)y,     1.0f, 0.0f,
+		(float)(x+w), (float)(y+h), 1.0f, 1.0f,
+		(float)x,     (float)(y+h), 0.0f, 1.0f
+	};
+
+	glUseProgram(texProgram);
+	glBindBuffer(GL_ARRAY_BUFFER, texVbo);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
+	glEnableVertexAttribArray(texPosition);
+	glEnableVertexAttribArray(texCoord);
+	glVertexAttribPointer(texPosition, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+	                      (void*)0);
+	glVertexAttribPointer(texCoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+	                      (void*)(2 * sizeof(float)));
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glUniform1i(texSampler, 0);
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+	glUseProgram(program);
 }
 
 void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)

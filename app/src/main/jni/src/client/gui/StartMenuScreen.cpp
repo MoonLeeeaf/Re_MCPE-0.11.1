@@ -83,17 +83,18 @@ void StartMenuScreen::buttonClicked(Button* button)
 void StartMenuScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
                              float)
 {
-	// Simple vertical "dirt" style background made of bands.
-	for (int i = 0; i < 16; ++i) {
-		int shade = 48 + (i % 2) * 8;
-		unsigned color = 0xFF000000u | (shade << 16) | (shade << 8) | shade;
-		context.fill(0, height * i / 16, width, height / 16 + 1, color);
-	}
+	context.drawTexture("gui/background/panorama_0.png", 0, 0, width, height, 0, 0);
+	context.fill(0, 0, width, height, 0x33000000u);
 
-	context.drawTextScaled("MINECRAFT PE", titleX - 6 * 12 * 3 / 2,
-	                       titleY, 0xFFFFFFFFu, 3, true);
-	context.drawTextScaled("0.11.1 RECONSTRUCTION", titleX - 6 * 21 * 1 / 2,
-	                       titleY + 34, 0xFFC0C0C0u, 1, true);
+	int titleW = width / 2;
+	if (titleW > 512) titleW = 512;
+	int titleH = titleW / 8;
+	int titleXPos = (width - titleW) / 2;
+	int titleYPos = height / 8;
+	context.drawTexture("gui/title.png", titleXPos, titleYPos, titleW, titleH, 0, 0);
+	context.drawTextScaled("0.11.1 RECONSTRUCTION",
+	                       (width - 21 * 6) / 2, titleYPos + titleH + 8,
+	                       0xFFE0E0E0u, 1, true);
 
 	for (size_t i = 0; i < buttons.size(); ++i) {
 		buttons[i]->render(context, mouseX, mouseY);

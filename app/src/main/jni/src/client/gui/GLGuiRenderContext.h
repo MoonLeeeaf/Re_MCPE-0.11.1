@@ -9,12 +9,16 @@
 
 #include <GLES2/gl2.h>
 
+#include <map>
+#include <string>
 #include <vector>
+
+class AppPlatform;
 
 class GLGuiRenderContext : public GuiRenderContext
 {
 public:
-	GLGuiRenderContext();
+	explicit GLGuiRenderContext(AppPlatform* platform = 0);
 	virtual ~GLGuiRenderContext();
 
 	void beginFrame(int width, int height) override;
@@ -31,6 +35,7 @@ public:
 
 private:
 	void initGL();
+	GLuint loadTexture(const std::string& name);
 	void drawQuad(float x, float y, float width, float height, unsigned color);
 	void drawVertices(const std::vector<float>& vertices);
 	void appendQuad(std::vector<float>& vertices, float x, float y,
@@ -43,6 +48,16 @@ private:
 	GLint projection;
 	GLint position;
 	GLint colorAttr;
+
+	GLuint texProgram;
+	GLuint texVbo;
+	GLint texProjection;
+	GLint texPosition;
+	GLint texCoord;
+	GLint texSampler;
+
+	AppPlatform* platform;
+	std::map<std::string, GLuint> textures;
 	int width;
 	int height;
 	bool initialized;
