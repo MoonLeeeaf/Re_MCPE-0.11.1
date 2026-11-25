@@ -60,10 +60,10 @@ const char* SKY_FRAGMENT_SHADER =
 	"uniform float uAspect;\n"
 	"void main() {\n"
 	"  vec3 dir = vec3((vUV.x * 2.0 - 1.0) * uAspect, vUV.y * 2.0 - 1.0, 1.0);\n"
-	"  float cy = cos(uYaw), sy = sin(uYaw);\n"
-	"  dir = vec3(cy * dir.x - sy * dir.z, dir.y, sy * dir.x + cy * dir.z);\n"
 	"  float cp = cos(uPitch), sp = sin(uPitch);\n"
 	"  dir = vec3(dir.x, cp * dir.y - sp * dir.z, sp * dir.y + cp * dir.z);\n"
+	"  float cy = cos(uYaw), sy = sin(uYaw);\n"
+	"  dir = vec3(cy * dir.x - sy * dir.z, dir.y, sy * dir.x + cy * dir.z);\n"
 	"  gl_FragColor = textureCube(uSky, dir);\n"
 	"}\n";
 
