@@ -1,0 +1,155 @@
+#include "MinecraftClient.h"
+
+#include "gui/Screen.h"
+#include "../world/level/Level.h"
+#include "../world/level/material/Material.h"
+#include "../world/level/tile/Tile.h"
+#include "../world/item/Item.h"
+
+#include <chrono>
+
+namespace {
+bool g_worldRegistriesInitialized = false;
+}
+
+MinecraftClient::MinecraftClient()
+	: width(854),
+	  height(480),
+	  suspended(false),
+	  running(false),
+	  initialized(false),
+	  tickCounter(0),
+	  screen(0),
+	  level(),
+	  player(0),
+	  shouldRun(false)
+{
+}
+
+MinecraftClient::~MinecraftClient()
+{
+	stop();
+	setScreen(0);
+}
+
+// _ZN15MinecraftClient4initEv @ 0x20ac68 (skeleton)
+void MinecraftClient::init()
+{
+	if (initialized) return;
+	initialized = true;
+
+	if (!g_worldRegistriesInitialized) {
+		Material::initMaterials();
+		Tile::initTiles();
+		Item::initItems();
+		g_worldRegistriesInitialized = true;
+	}
+
+	level.reset(new Level(false));
+	level->initializeSources();
+}
+
+void MinecraftClient::start()
+{
+	if (running) return;
+	shouldRun = true;
+	running = true;
+	loopThread = std::thread(&MinecraftClient::run, this);
+}
+
+// _ZN15MinecraftClient9tickEii @ 0x20c82c (skeleton)
+void MinecraftClient::tick(int, int)
+{
+	++tickCounter;
+	if (screen) screen->tick();
+	if (level) level->tick();
+}
+
+// Main update entry. Rendering is still handled by the missing
+// MinecraftClient renderer; this is the logic half of the frame.
+void MinecraftClient::update()
+{
+	if (suspended) return;
+	tick(0, 0);
+}
+
+void MinecraftClient::run()
+{
+	init();
+	while (shouldRun) {
+		update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	}
+	running = false;
+}
+
+void MinecraftClient::stop()
+{
+	shouldRun = false;
+	if (loopThread.joinable()) loopThread.join();
+	running = false;
+}
+
+// _ZN15MinecraftClient9setScreenEP6Screen @ 0x1ee568
+void MinecraftClient::setScreen(Screen* screen_)
+{
+	if (screen == screen_) return;
+	Screen* old = screen;
+	screen = screen_;
+	if (old) {
+		old->removed();
+		delete old;
+	}
+	if (screen) screen->setSize(width, height);
+}
+
+// _ZN15MinecraftClient10handleBackEb @ 0x1eeae0
+void MinecraftClient::handleBack(bool isDown)
+{
+	if (screen && screen->handleBackEvent(isDown)) return;
+	// TODO: return to the previous screen once the screen stack exists.
+}
+
+// _ZN15MinecraftClient14onAppSuspendedEv @ 0x1c50c0
+void MinecraftClient::onAppSuspended()
+{
+	suspended = true;
+}
+
+// _ZN15MinecraftClient12onAppResumedEv @ 0x1da200
+void MinecraftClient::onAppResumed()
+{
+	suspended = false;
+}
+
+// _ZN15MinecraftClient14onAppFocusLostEv @ 0x1c1e38
+void MinecraftClient::onAppFocusLost()
+{
+	if (screen) screen->lostFocus();
+}
+
+// _ZN15MinecraftClient16onAppFocusGainedEv @ 0x1c1e7c
+void MinecraftClient::onAppFocusGained()
+{
+}
+
+// _ZN15MinecraftClient11onLowMemoryEv @ 0x1d4f68
+void MinecraftClient::onLowMemory()
+{
+}
+
+// _ZN15MinecraftClient16onInternetUpdateEv @ 0x1c1e84
+void MinecraftClient::onInternetUpdate()
+{
+}
+
+// _ZN15MinecraftClient14setTextboxTextERKSs @ 0x1c1e28
+void MinecraftClient::setTextboxText(const std::string& text)
+{
+	if (screen) screen->setTextboxText(text);
+}
+
+void MinecraftClient::typeCharacter(const std::string& text)
+{
+	if (screen) screen->typeText(text);
+}

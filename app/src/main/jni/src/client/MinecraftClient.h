@@ -1,0 +1,67 @@
+#ifndef NET_MINECRAFT_CLIENT__MINECRAFTCLIENT_H__
+#define NET_MINECRAFT_CLIENT__MINECRAFTCLIENT_H__
+
+//package net.minecraft.client;
+//
+// Skeleton of the 0.11.1 MinecraftClient. The real class derives from
+// Minecraft and owns the renderer/audio/input/screen stack; those subsystems
+// are still missing. This version provides the lifecycle and main loop hooks
+// so the JNI entry point can start/stop a native tick loop.
+
+#include <atomic>
+#include <memory>
+#include <string>
+#include <thread>
+
+class Screen;
+class Level;
+class Player;
+class Timer;
+
+class MinecraftClient
+{
+public:
+	MinecraftClient();
+	virtual ~MinecraftClient();
+
+	void init();
+	void run();
+	void update();
+	void tick(int mouseX, int mouseY);
+
+	void start();
+	void stop();
+
+	void setScreen(Screen* screen);
+	Screen* getScreen() const { return screen; }
+
+	void handleBack(bool isDown);
+	void onAppSuspended();
+	void onAppResumed();
+	void onAppFocusLost();
+	void onAppFocusGained();
+	void onLowMemory();
+	void onInternetUpdate();
+
+	void setTextboxText(const std::string& text);
+	void typeCharacter(const std::string& text);
+
+	Player* getPlayer() const { return player; }
+	Level* getLevel() const { return level.get(); }
+
+	int width;
+	int height;
+	bool suspended;
+	bool running;
+	bool initialized;
+	int tickCounter;
+	Screen* screen;
+	std::unique_ptr<Level> level;
+	Player* player;
+
+private:
+	std::atomic<bool> shouldRun;
+	std::thread loopThread;
+};
+
+#endif /*NET_MINECRAFT_CLIENT__MINECRAFTCLIENT_H__*/

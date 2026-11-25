@@ -7,18 +7,17 @@
 
 ## 当前运行状态（重要）
 
-**目前还不能进入主菜单。** 构建产物是一个只包含已重建 `src/` 的
-`libminecraftpe.so`，但工程里仍然缺少：
+**目前还不能进入主菜单。** 当前原生库已经可以被 `MainActivity` 加载，
+`nativeRegisterThis`/`nativeStopThis` 等 JNI 符号已存在，且会启动/停止一个
+后台 tick 循环；但工程里仍然缺少：
 
-- `JNI_OnLoad` / `android_main` 等原生入口，`MainActivity` 的 native 方法
-  没有实现；
-- `Minecraft` / `MinecraftClient` / `AppPlatform` 客户端主循环；
+- `Minecraft` / `AppPlatform` 客户端主循环与 Android 平台事件桥接；
 - OpenGL 渲染器、纹理/字体/资源加载、`Tessellator`、`Textures`；
 - `StartMenuScreen` 等主菜单屏幕与屏幕栈；
-- 音频、输入法、Android 平台事件桥接。
+- 音频、输入法、Surface/EGL 生命周期。
 
-当前已完成的是**世界/方块/物品/实体/玩家/容器/GUI 布局层**，可以在宿主机
-上做逻辑与渲染命令测试，但还不能作为可启动的 Android 游戏运行。
+因此现在即使启动 App，也只能到达“原生循环已运行、但没有画面”的状态，
+还不能进入主菜单。
 
 ## 目录约定
 
@@ -89,6 +88,8 @@
 | 容器菜单 | `src/world/inventory/{BaseContainerMenu,ContainerMenu,InventoryMenu}.{h,cpp}` | 菜单窗口 ID/监听器/槽同步、箱子菜单、物品栏菜单（9..36 槽） |
 | GUI 框架 | `src/client/gui/{GuiComponent,GuiElement,Button,Screen}.{h,cpp}` + `GuiRenderContext.h` | 控件基类/坐标/点击、按钮、屏幕尺寸/初始化/事件/背景，渲染通过 `GuiRenderContext` 抽象发出 draw 命令 |
 | 容器 GUI | `src/client/gui/{BaseContainerScreen,ChestScreen,FurnaceScreen,SurvivalInventoryScreen}.{h,cpp}` | 箱子 27 槽布局、熔炉 3 槽+燃烧/熔炼进度、生存物品栏 3x9+热键栏+护甲+2x2 合成台；已能用记录型 RenderContext 验证绘制命令 |
+| 客户端骨架 | `src/client/MinecraftClient.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick 循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子；渲染仍 TODO |
+| JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
 | 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |
 | 盔甲/打火石/钟表/指南针 | `src/world/item/{ArmorItem,FlintAndSteelItem,ClockItem,CompassItem}.{h,cpp}` | 盔甲五档材质与槽位耐久/防御、打火石 64 耐久、时钟 64 帧 8x8 贴图、指南针占位 |

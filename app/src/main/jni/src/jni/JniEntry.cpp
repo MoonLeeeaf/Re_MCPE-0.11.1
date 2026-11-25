@@ -1,0 +1,214 @@
+// JNI entry skeleton for the Android build. The real 0.11.1 native layer
+// registers many more entry points and bridges AppPlatform/Activity events;
+// this file provides the symbols declared by MainActivity.java so the
+// library can be loaded and a native tick loop can be started/stopped.
+
+#if defined(__ANDROID__)
+
+#include <jni.h>
+
+#include <atomic>
+#include <mutex>
+#include <string>
+
+#include "../client/MinecraftClient.h"
+
+namespace {
+JavaVM* g_vm = 0;
+std::atomic<MinecraftClient*> g_client(0);
+std::mutex g_clientMutex;
+jobject g_activity = 0;
+
+std::string jstringToUtf8(JNIEnv* env, jstring value)
+{
+	if (!value) return std::string();
+	const char* chars = env->GetStringUTFChars(value, 0);
+	if (!chars) return std::string();
+	std::string result(chars);
+	env->ReleaseStringUTFChars(value, chars);
+	return result;
+}
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*)
+{
+	g_vm = vm;
+	return JNI_VERSION_1_6;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeRegisterThis(JNIEnv* env, jobject thiz)
+{
+	std::lock_guard<std::mutex> lock(g_clientMutex);
+	if (g_client.load()) return;
+
+	MinecraftClient* client = new MinecraftClient();
+	g_client.store(client);
+	if (thiz) g_activity = env->NewGlobalRef(thiz);
+	client->init();
+	client->start();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeUnregisterThis(JNIEnv* env, jobject)
+{
+	std::lock_guard<std::mutex> lock(g_clientMutex);
+	MinecraftClient* client = g_client.exchange(0);
+	if (client) {
+		client->stop();
+		delete client;
+	}
+	if (g_activity) {
+		env->DeleteGlobalRef(g_activity);
+		g_activity = 0;
+	}
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeStopThis(JNIEnv*, jobject)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->stop();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeSuspend(JNIEnv*, jobject)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->onAppSuspended();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeBackPressed(JNIEnv*, jobject)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->handleBack(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeBackSpacePressed(JNIEnv*, jobject)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->typeCharacter("\b");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeReturnKeyPressed(JNIEnv*, jobject)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->typeCharacter("\n");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeSetTextboxText(JNIEnv* env, jobject,
+                                                              jstring text)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->setTextboxText(jstringToUtf8(env, text));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeTypeCharacter(JNIEnv* env, jobject,
+                                                             jstring text)
+{
+	MinecraftClient* client = g_client.load();
+	if (client) client->typeCharacter(jstringToUtf8(env, text));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeLoginData(JNIEnv*, jobject,
+                                                         jstring, jstring,
+                                                         jstring, jstring)
+{
+	// TODO: store the Xbox Live credentials once the login layer exists.
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeOnPickImageCanceled(JNIEnv*, jobject,
+                                                                  jlong)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeOnPickImageSuccess(JNIEnv*, jobject,
+                                                                 jlong, jstring)
+{
+}
+
+// ---------------------------------------------------------------------------
+// Input-device callbacks (JellyBeanDeviceManager.java)
+// ---------------------------------------------------------------------------
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_input_JellyBeanDeviceManager_onInputDeviceAddedNative(
+	JNIEnv*, jobject, jint)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_input_JellyBeanDeviceManager_onInputDeviceChangedNative(
+	JNIEnv*, jobject, jint)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_input_JellyBeanDeviceManager_onInputDeviceRemovedNative(
+	JNIEnv*, jobject, jint)
+{
+}
+
+// ---------------------------------------------------------------------------
+// Store callbacks (NativeStoreListener.java)
+// ---------------------------------------------------------------------------
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onPurchaseCanceled(
+	JNIEnv*, jobject, jlong, jstring)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onPurchaseFailed(
+	JNIEnv*, jobject, jlong, jstring)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onPurchaseSuccessful(
+	JNIEnv*, jobject, jlong, jstring)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onQueryProductsFail(
+	JNIEnv*, jobject, jlong)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onQueryProductsSuccess(
+	JNIEnv*, jobject, jlong, jobjectArray)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onQueryPurchasesFail(
+	JNIEnv*, jobject, jlong)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onQueryPurchasesSuccess(
+	JNIEnv*, jobject, jlong, jobjectArray)
+{
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_store_NativeStoreListener_onStoreInitialized(
+	JNIEnv*, jobject, jlong, jboolean)
+{
+}
+
+#else
+
+// Host builds intentionally provide no JNI symbols.
+
+#endif

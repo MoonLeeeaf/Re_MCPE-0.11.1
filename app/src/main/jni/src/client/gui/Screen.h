@@ -55,6 +55,7 @@ public:
 	virtual void lostFocus();
 	virtual void toGUICoordinate(int& x, int& y);
 	virtual void setTextboxText(const std::string& text);
+	void typeText(const std::string& text) { keyboardNewChar(text, false); }
 
 	void setRenderContext(GuiRenderContext* context) { renderContext = context; }
 
