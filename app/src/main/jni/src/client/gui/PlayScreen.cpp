@@ -26,9 +26,9 @@ void PlayScreen::init()
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 		if (!buttons[0]->ninePatch) {
 			buttons[0]->setNinePatch(factory.createSymmetrical(
-				IntRectangle(34, 43, 14, 14), 3, 3, 200.0f, 40.0f));
+				IntRectangle(8, 32, 8, 8), 2, 2, 200.0f, 40.0f));
 			buttons[0]->setPressedNinePatch(factory.createSymmetrical(
-				IntRectangle(49, 43, 14, 14), 3, 3, 200.0f, 40.0f));
+				IntRectangle(0, 32, 8, 8), 2, 2, 200.0f, 40.0f));
 		}
 		if (!buttons[1]->ninePatch) {
 			buttons[1]->setNinePatch(factory.createSymmetrical(
