@@ -63,7 +63,10 @@
 | 重力方块 | `src/world/level/tile/{HeavyTile,SandTile,GravelTile}.{h,cpp}` | HeavyTile 用 `TileTickingQueue` 调度、`_startFalling` 生成 FallingTile、`isHeavy@100`；Sand 双贴图、Gravel 燧石掉落 |
 | 关卡核心 | `src/world/level/Level.{h,cpp}` | 拥有 ChunkSource/TileSource/TileTickingQueue；实体注册表、tick、时间/天气、天空亮度、出生点、声音/破坏效果入口 |
 | 实体基类 | `src/world/entity/Entity.{h,cpp}` | 0.11.1 布局（SynchedEntityData@8、pos@24、region@48、bb@140、bbWidth@172/bbHeight@176、air@220、riders@236、uniqueID@280、isInWater@304、airCapacity@308、尾部标志@320..323；sizeof=328）；核心 setPos/setSize/getCenter/距离/朝向/NBT，物理/AI/网络方法暂为 TODO |
-| 生物基类 | `src/world/entity/Mob.{h,cpp}` | 复用 Entity 尾部 padding，`field_144@324`、attackAnim@356、health@364 等；health/heal/isAlive/animateHurt/getAttackAnim/setSpeed 已实现，AI/效果/Goal 留在 tail 数组 |
+| 生物基类 | `src/world/entity/Mob.{h,cpp}` | 复用 Entity 尾部 padding，`field_144@324`、attackAnim@356、health@364 等；`tail` 到 0xC6C（对齐后 sizeof=0xC70），health/heal/isAlive/animateHurt/getAttackAnim/setSpeed 已实现，AI/效果/Goal 留在 tail 数组 |
+| 玩家核心 | `src/world/entity/player/Player.{h,cpp}` | 继承 Mob；score/name/abilities/foodData/containerMenu/guid/rideID/床/teleport/skin/itemInUse/armor[4]/spawn/睡眠状态；构造/受伤/死亡/重生、物品栏与护甲、吃东西、使用物品、攻击/交互、床与睡眠、NBT、基础 tick；GUI/网络方法为 TODO |
+| 玩家属性/食物/皮肤 | `src/world/entity/player/{Abilities,SimpleFoodData,SkinInfo}.{h,cpp}` | invulnerable/flying/mayfly/instabuild、食物等级与进食、皮肤数据包装 |
+| 容器/物品栏 | `src/world/{Container,FillingContainer}.{h,cpp}` + `src/world/entity/player/Inventory.{h,cpp}` | 容器接口、FillingContainer 的堆叠/合并/移除/清空、Inventory 的选中槽/攻击力/破坏速度/拾取 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
 | 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |
 | 盔甲/打火石/钟表/指南针 | `src/world/item/{ArmorItem,FlintAndSteelItem,ClockItem,CompassItem}.{h,cpp}` | 盔甲五档材质与槽位耐久/防御、打火石 64 耐久、时钟 64 帧 8x8 贴图、指南针占位 |
@@ -166,8 +169,9 @@
   vptr=4 布局为准。
 - 0.11.1 `Tile` 的完整 vtable 顺序无法从截断的 DATA 中全部恢复；当前按
   功能可读顺序声明虚函数，子类重建时应改用命名调用而非裸 vtable 偏移。
-- `Player` 目前只有 `Tile::getDestroyProgress` 所需的两个虚函数声明与
-  `entityId` 字段，随 Entity/Mob 重建补齐。
+- `Player` 的核心已重建（继承 Mob、物品栏、护甲、食物、受伤/死亡/重生、
+  使用物品、床/睡眠、NBT、基础 tick）。仍缺 GUI/容器子类、网络包、
+  `LocalPlayer`/`ServerPlayer`/`RemotePlayer` 与渲染层。
 - 方块子类尚未全部重建。`ThinFenceTile` 依赖邻居连接逻辑；草方块/
   菌丝/灰化土等依赖 `Level`/tick；下半砖/楼梯/门等依赖各自的附加状态。
 - `TileTickingQueue::load` 尚未解析 NBT tickList；`HeavyTile::animateTick`
@@ -225,8 +229,9 @@
   基础实体表和 tick。仍缺随机地形生成器、区块存档/网络同步、光照传播
   （LightUpdate）、`TileEntity` 实现与渲染监听器。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
-  对齐，对象大小为 328；`Mob` 的第一个字段复用 Entity 的 4 字节尾部
-  padding（+324），`sizeof(Mob)=0x1C70`（结构转储的 0x1C6C 未含末尾对齐）。
+  对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
+  `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位
+  已修正。
 
 
 ## 下一步（按依赖顺序）
@@ -242,7 +247,8 @@
 5. ~~`world/item/Item` 基类、`ItemInstance`~~：已完成（`initItems()` 与
    `initCreativeItems()` 已回填）。
 6. ~~`world/entity/Entity`、`Mob` 基础层~~：已完成布局与核心方法；
-   物理/AI/效果/网络留待后续。
+   物理/AI/效果/网络留待后续。`Player` 核心（物品栏/护甲/食物/伤害/
+   重生/睡眠/NBT）已完成；GUI/网络与三个 Player 子类待补。
 7. ~~`TileTickingQueue`、`Tick`、`FallingTile`、`HeavyTile`/`SandTile`/
    `GravelTile`~~：已完成（调度/下落链路打通）。
    方块子类与 `Tile::initTiles()` 已完成；`Item::initItems()` /

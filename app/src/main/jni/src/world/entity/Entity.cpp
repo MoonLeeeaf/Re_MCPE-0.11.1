@@ -3,6 +3,7 @@
 #include "EntityDamageSource.h"
 #include "EntityPos.h"
 #include "../level/TileSource.h"
+#include "../level/Level.h"
 #include "../phys/Vec2.h"
 #include "../../nbt/CompoundTag.h"
 
@@ -140,11 +141,8 @@ Entity::Entity(TileSource* region_, bool isClientSide)
 
 // _ZN6EntityC2ER5Levelb @ 0x2be2a8
 Entity::Entity(Level* level, bool isClientSide)
-	: Entity((TileSource*)0, isClientSide)
+	: Entity(level ? level->getLevelSource() : (TileSource*)0, isClientSide)
 {
-	// 0.11.1 Level derives from TileSource; the Level class is reconstructed
-	// separately. When it exists this cast becomes static_cast.
-	(void)level;
 }
 
 Entity::~Entity()

@@ -1,0 +1,698 @@
+#include "Player.h"
+
+#include "Inventory.h"
+#include "../Mob.h"
+#include "../../level/Level.h"
+#include "../../level/TileSource.h"
+#include "../../level/tile/Tile.h"
+#include "../../level/material/Material.h"
+#include "../../item/Item.h"
+#include "../../item/ArmorItem.h"
+#include "../../item/FoodItem.h"
+#include "../../item/ItemInstance.h"
+#include "../../entity/item/ItemEntity.h"
+#include "../../phys/Vec3.h"
+#include "../../level/Tick.h"
+#include "../../../nbt/CompoundTag.h"
+#include "../../../util/Mth.h"
+
+#include <cstring>
+#include <memory>
+
+// _ZN6PlayerC1ER5LevelR12PacketSenderbRKN6RakNet10RakNetGUIDE @ 0x30c0bc (core subset)
+Player::Player(Level& level, bool isClientSide)
+	: Mob(&level),
+	  score(0),
+	  fieldC74(false),
+	  name("Player"),
+	  abilities(),
+	  foodData(),
+	  containerMenu(0),
+	  rideID(-1),
+	  bedPosX(0), bedPosY(-1), bedPosZ(0),
+	  bedOffsetX(0.0f), bedOffsetZ(0.0f),
+	  teleportX(0.0f), teleportY(0.0f), teleportZ(0.0f),
+	  fieldCF0(false), fieldCF1(false),
+	  skin(new SkinInfo(false)),
+	  fieldCF8(false), teleportPending(false), fieldCFA(false), isDead(false),
+	  itemInUse(),
+	  useDuration(0),
+	  sleepTimer(0),
+	  fieldD54(0), fieldD58(0),
+	  sender(0),
+	  batchPacket(0),
+	  spawnPos(level.getSharedSpawnPos()),
+	  sleeping(false), sleepTimerValid(false), destroying(false),
+	  inventory(new Inventory(this, false))
+{
+	std::memset(guid, 0, sizeof(guid));
+	spawnX = spawnPos.x;
+	spawnY = spawnPos.y;
+	spawnZ = spawnPos.z;
+
+	setSize(0.6f, 1.8f);
+	setPos((float)spawnPos.x + 0.5f, (float)(spawnPos.y + 1), (float)spawnPos.z + 0.5f);
+	setDefaultHeadHeight();
+	_init();
+	foodData.foodLevel = 20;
+	fieldC74 = false;
+}
+
+Player::~Player()
+{
+	delete inventory;
+	delete skin;
+	// TODO: Packet has no reconstructed destructor yet.
+	batchPacket = 0;
+}
+
+Level* Player::getLevel() const
+{
+	return region ? region->getLevel() : 0;
+}
+
+// _ZN6Player5_initEv @ 0x2ee05c
+void Player::_init()
+{
+	Mob::_init();
+	health = getMaxHealth();
+	foodData.foodLevel = 20;
+	useDuration = 0;
+	sleepTimer = 0;
+	itemInUse.setNull();
+	for (int i = 0; i < 4; ++i) armor[i].setNull();
+}
+
+// _ZN6Player12getMaxHealthEv @ 0x2dc81c
+int Player::getMaxHealth()
+{
+	return 20;
+}
+
+// _ZN6Player6isHurtEv @ 0x2ef358
+bool Player::isHurt()
+{
+	return health < getMaxHealth();
+}
+
+void Player::setDefaultHeadHeight()
+{
+	yOffset = 1.62f;
+}
+
+// _ZN6Player8resetPosEb @ 0x2eeb28
+void Player::resetPos(bool clearMore)
+{
+	Entity::resetPos(clearMore);
+	if (health <= 0) {
+		health = getMaxHealth();
+		isDead = false;
+	}
+	setPos((float)spawnPos.x + 0.5f, (float)(spawnPos.y + 1), (float)spawnPos.z + 0.5f);
+	motionX = motionY = motionZ = 0.0f;
+}
+
+// _ZN6Player7respawnEv @ 0x2eebb8
+void Player::respawn()
+{
+	isDead = false;
+	health = getMaxHealth();
+	foodData.foodLevel = 20;
+	useDuration = 0;
+	sleepTimer = 0;
+	itemInUse.setNull();
+	sleeping = false;
+	teleportPending = false;
+	removeAllRiders();
+	resetPos(true);
+}
+
+void Player::animateRespawn()
+{
+	respawn();
+}
+
+void Player::recheckSpawnPosition()
+{
+	Level* level = getLevel();
+	if (!level) return;
+	TileSource& source = level->getTileSource();
+	TilePos pos = spawnPos;
+	int y = source.getHeightmap(pos.x, pos.z) + 1;
+	spawnPos = TilePos(pos.x, y > 0 ? y : 64, pos.z);
+}
+
+// _ZN6Player4hurtER18EntityDamageSourcei @ 0x2dfafc
+bool Player::hurt(EntityDamageSource& source, int damage)
+{
+	if (abilities.invulnerable || isDead || health <= 0) return false;
+	if (damage <= 0) return false;
+
+	int armorValue = getArmorValue();
+	if (armorValue > 0) {
+		damage = damage * (25 - armorValue) / 25;
+		if (damage <= 0) damage = 1;
+	}
+
+	if (sleeping) stopSleepInBed(true, true);
+
+	health -= damage;
+	hurtTime = 10;
+	animateHurt();
+	if (health <= 0) {
+		health = 0;
+		die(source);
+	}
+	return true;
+}
+
+// _ZN6Player3dieER18EntityDamageSource @ 0x30eabc
+void Player::die(EntityDamageSource&)
+{
+	if (isDead) return;
+	isDead = true;
+	sleeping = false;
+
+	removeAllRiders();
+	dropAllArmor();
+
+	if (inventory) {
+		for (size_t i = 0; i < inventory->items.size(); ++i) {
+			ItemInstance* item = inventory->items[i];
+			if (item && !item->isNull()) {
+				drop(item);
+				delete item;
+				inventory->items[i] = 0;
+			}
+		}
+	}
+	motionX = 0.0f;
+	motionY = 0.1f;
+	motionZ = 0.0f;
+}
+
+void Player::dropAllArmor()
+{
+	for (int i = 0; i < 4; ++i) {
+		if (!armor[i].isNull()) {
+			drop(&armor[i]);
+			armor[i].setNull();
+		}
+	}
+}
+
+void Player::awardKillScore(Entity*, int value)
+{
+	score += value;
+}
+
+// _ZN6Player13getArmorValueEv @ 0x2dc850
+int Player::getArmorValue() const
+{
+	int value = 0;
+	for (int i = 0; i < 4; ++i) {
+		if (armor[i].isNull() || !armor[i].item || !armor[i].item->isArmor()) continue;
+		value += static_cast<const ArmorItem*>(armor[i].item)->defense;
+	}
+	return value;
+}
+
+// _ZN6Player8getArmorEi @ 0x2ef75c
+ItemInstance* Player::getArmor(int slot)
+{
+	if (slot < 0 || slot > 3) return 0;
+	return armor[slot].isNull() ? 0 : &armor[slot];
+}
+
+// _ZN6Player8setArmorEiPK12ItemInstance @ 0x2ef77c
+void Player::setArmor(int slot, const ItemInstance* item)
+{
+	if (slot < 0 || slot > 3) return;
+	if (item) armor[slot] = *item;
+	else armor[slot].setNull();
+}
+
+// _ZN6Player9hurtArmorEi @ 0x2dc890
+void Player::hurtArmor(int damage)
+{
+	for (int i = 0; i < 4; ++i) {
+		if (!armor[i].isNull()) armor[i].hurtAndBreak(damage, this);
+	}
+}
+
+// _ZN6Player16getArmorTypeHashEv @ 0x2ef7ac
+int Player::getArmorTypeHash() const
+{
+	int hash = 0;
+	for (int i = 0; i < 4; ++i) {
+		if (!armor[i].isNull()) hash = hash * 31 + armor[i].getId();
+	}
+	return hash;
+}
+
+// _ZN6Player11hasResourceEi @ 0x2dc888
+bool Player::hasResource(int itemId)
+{
+	return inventory && inventory->hasResource(itemId);
+}
+
+// _ZN6Player14getCarriedItemEv @ 0x2ef6dc
+ItemInstance* Player::getCarriedItem()
+{
+	return inventory ? inventory->getSelectedItem() : 0;
+}
+
+// _ZN6Player4takeEP6Entityi @ 0x2ef2f0
+void Player::take(Entity* entity, int)
+{
+	if (!entity || !entity->isItemEntity()) return;
+	ItemEntity* itemEntity = static_cast<ItemEntity*>(entity);
+	if (itemEntity->item.isNull() || !inventory) return;
+	if (inventory->add(&itemEntity->item)) {
+		itemEntity->remove();
+	}
+}
+
+// _ZN6Player4dropEPK12ItemInstance @ 0x2daa80
+void Player::drop(const ItemInstance* item)
+{
+	drop(item, false);
+}
+
+// _ZN6Player4dropEPK12ItemInstanceb @ 0x2eee98
+void Player::drop(const ItemInstance* item, bool)
+{
+	if (!item || item->isNull()) return;
+	Level* level = getLevel();
+	if (!level) return;
+
+	ItemEntity* entity = new ItemEntity(region, posX, posY + 1.3f, posZ, *item);
+	entity->motionX = (Mth::random() - Mth::random()) * 0.3f;
+	entity->motionY = 0.2f;
+	entity->motionZ = (Mth::random() - Mth::random()) * 0.3f;
+	entity->pickupDelay = 40;
+	level->addEntity(entity);
+}
+
+void Player::reallyDrop(ItemEntity* entity)
+{
+	Level* level = getLevel();
+	if (level && entity) level->addEntity(entity);
+}
+
+// _ZN6Player14startUsingItemE12ItemInstancei @ 0x2ee818
+void Player::startUsingItem(const ItemInstance& item, int duration)
+{
+	itemInUse = item;
+	useDuration = duration;
+}
+
+// _ZN6Player13stopUsingItemEv @ 0x2ee860
+void Player::stopUsingItem()
+{
+	itemInUse.setNull();
+	useDuration = 0;
+}
+
+// _ZN6Player16releaseUsingItemEv @ 0x2ee8cc
+void Player::releaseUsingItem()
+{
+	if (!itemInUse.isNull() && itemInUse.item) {
+		itemInUse.item->releaseUsing(&itemInUse, this, useDuration);
+	}
+	stopUsingItem();
+}
+
+// _ZN6Player17completeUsingItemEv @ 0x2ef6e0
+void Player::completeUsingItem()
+{
+	if (!itemInUse.isNull() && itemInUse.item) {
+		itemInUse.item->useTimeDepleted(&itemInUse,
+		                                region ? region->getLevel() : 0, this);
+	}
+	stopUsingItem();
+}
+
+// _ZN6Player12getItemInUseEv @ 0x2ee394
+ItemInstance* Player::getItemInUse()
+{
+	return itemInUse.isNull() ? 0 : &itemInUse;
+}
+
+// _ZN6Player11isUsingItemEv @ 0x2ee380
+bool Player::isUsingItem() const
+{
+	return !itemInUse.isNull();
+}
+
+// _ZN6Player17getTicksUsingItemEv @ 0x2eeb0c
+int Player::getTicksUsingItem()
+{
+	return useDuration;
+}
+
+// _ZN6Player17spawnEatParticlesEPK12ItemInstancei @ 0x2ee3a0
+void Player::spawnEatParticles(const ItemInstance*, int)
+{
+	// TODO(reconstruction): particle layer.
+}
+
+// _ZN6Player10canDestroyEP4Tile @ 0x2ef2e8
+bool Player::canDestroy(const Tile* tile) const
+{
+	return inventory && inventory->canDestroy(const_cast<Tile*>(tile));
+}
+
+// _ZN6Player15getDestroySpeedEP4Tile @ 0x2ef2e0
+float Player::getDestroySpeed(const Tile* tile) const
+{
+	return inventory ? inventory->getDestroySpeed(const_cast<Tile*>(tile)) : 1.0f;
+}
+
+// _ZN6Player6attackEP6Entity @ 0x2ef578
+void Player::attack(Entity* entity)
+{
+	if (!entity) return;
+	int damage = inventory ? inventory->getAttackDamage(entity) : 1;
+	EntityDamageSource source(this);
+	entity->hurt(source, damage);
+	if (inventory) {
+		ItemInstance* item = inventory->getSelectedItem();
+		if (item) item->hurtEnemy((Mob*)entity, this);
+	}
+}
+
+// _ZN6Player8interactEP6Entity @ 0x2ef52c
+void Player::interact(Entity* entity)
+{
+	if (!entity) return;
+	entity->interactPreventDefault();
+}
+
+void Player::startDestroying()
+{
+	destroying = true;
+}
+
+// _ZN6Player14stopDestroyingEv @ 0x1c1424
+void Player::stopDestroying()
+{
+	destroying = false;
+}
+
+void Player::moveView()
+{
+}
+
+// _ZN6Player15startSleepInBedEiii @ 0x2fcb7c
+bool Player::startSleepInBed(int x, int y, int z)
+{
+	if (sleeping || isDead) return false;
+	bedPosX = x;
+	bedPosY = y;
+	bedPosZ = z;
+	sleeping = true;
+	sleepTimer = 0;
+	sleepTimerValid = true;
+	motionX = motionY = motionZ = 0.0f;
+	return true;
+}
+
+// _ZN6Player14stopSleepInBedEbb @ 0x2fc670
+void Player::stopSleepInBed(bool wakeUp, bool)
+{
+	sleeping = false;
+	sleepTimer = 0;
+	sleepTimerValid = false;
+	if (wakeUp) {
+		bedPosY = -1;
+	}
+}
+
+// _ZN6Player20isSleepingLongEnoughEv @ 0x2ee2f4
+bool Player::isSleepingLongEnough() const
+{
+	return sleeping && sleepTimer >= 100;
+}
+
+// _ZN6Player16getSleepRotationEv @ 0x2ee310
+float Player::getSleepRotation() const
+{
+	return yaw;
+}
+
+// _ZN6Player12setBedOffsetEi @ 0x2ee298
+void Player::setBedOffset(int direction)
+{
+	switch (direction & 3) {
+	case 0: bedOffsetX = 0.0f; bedOffsetZ = 0.3f; break;
+	case 1: bedOffsetX = -0.3f; bedOffsetZ = 0.0f; break;
+	case 2: bedOffsetX = 0.0f; bedOffsetZ = -0.3f; break;
+	default: bedOffsetX = 0.3f; bedOffsetZ = 0.0f; break;
+	}
+}
+
+// _ZN6Player8checkBedEv @ 0x31a45c
+bool Player::checkBed()
+{
+	Level* level = getLevel();
+	if (!level || !Tile::bed) return false;
+	return level->getTileSource().getTile(bedPosX, bedPosY, bedPosZ) == Tile::bed->id;
+}
+
+void Player::setAllPlayersSleeping()
+{
+}
+
+void Player::prepareRegion(ChunkSource&)
+{
+}
+
+// _ZN6Player13destroyRegionEv @ 0x2ee148
+void Player::destroyRegion()
+{
+}
+
+void Player::stopLoading()
+{
+}
+
+void Player::sendInventory()
+{
+	// TODO(reconstruction): ContainerSetContentPacket.
+}
+
+void Player::addBatchPacket(Packet* packet)
+{
+	if (!packet) return;
+	// TODO(reconstruction): append to batchPacket.
+}
+
+void Player::tickWorld(const Tick&)
+{
+}
+
+void Player::startCrafting(int containerId)
+{
+	containerMenu = containerId;
+}
+
+void Player::startStonecutting(int, int, int)
+{
+}
+
+void Player::openFurnace(FurnaceTileEntity*)
+{
+}
+
+void Player::openContainer(ChestTileEntity*)
+{
+}
+
+void Player::openTextEdit(TileEntity*)
+{
+}
+
+void Player::tileEntityDestroyed(int)
+{
+}
+
+void Player::displayChatMessage(const std::string&, const std::string&)
+{
+}
+
+// _ZN6Player20displayClientMessageERKSs @ 0x1c1430
+void Player::displayClientMessage(const std::string&)
+{
+}
+
+void Player::displayLocalizableMessage(const std::string&,
+                                       const std::vector<std::string>&)
+{
+}
+
+// _ZN6Player7setSkinEbRKSs @ 0x2ef928
+void Player::setSkin(bool slim, const std::string& skinName)
+{
+	if (!skin) skin = new SkinInfo(slim);
+	skin->updateSkin(slim, skinName);
+}
+
+// _ZN6Player7setNameERKSs @ 0x2fbb00
+void Player::setName(const std::string& value)
+{
+	name = value;
+}
+
+// _ZN6Player18setRespawnPositionERK7TilePos @ 0x2ef484
+void Player::setRespawnPosition(const TilePos& pos)
+{
+	spawnPos = pos;
+}
+
+// _ZN6Player26getStandingPositionOnBlockERK7TilePos @ 0x2ef864
+TilePos Player::getStandingPositionOnBlock(const TilePos& pos)
+{
+	Level* level = getLevel();
+	if (!level) return pos;
+	TileSource& source = level->getTileSource();
+	int y = source.getHeightmap(pos.x, pos.z);
+	return TilePos(pos.x, y + 1, pos.z);
+}
+
+// _ZN6Player21updateTeleportDestPosEv @ 0x2ef8d0
+void Player::updateTeleportDestPos()
+{
+	teleportX = (float)spawnPos.x + 0.5f;
+	teleportY = (float)(spawnPos.y + 1);
+	teleportZ = (float)spawnPos.z + 0.5f;
+}
+
+// _ZN6Player22setTeleportDestinationERK4Vec3 @ 0x2ef910
+void Player::setTeleportDestination(const Vec3& pos)
+{
+	teleportX = pos.x;
+	teleportY = pos.y;
+	teleportZ = pos.z;
+	teleportPending = true;
+}
+
+// _ZN6Player10normalTickEv @ 0x31a4a4
+void Player::normalTick()
+{
+	Entity::normalTick();
+
+	if (useDuration > 0) ++useDuration;
+
+	if (sleeping) {
+		if (sleepTimer < 100) ++sleepTimer;
+		if (!checkBed()) stopSleepInBed(true, true);
+	}
+
+	foodData.tick(this);
+}
+
+// _ZN6Player6aiStepEv @ 0x2eecc4
+void Player::aiStep()
+{
+	baseTick();
+	if (sleeping) return;
+
+	// The full AI/movement input layer is still missing; apply simple gravity.
+	motionY -= 0.08f;
+	move(motionX, motionY, motionZ);
+	motionX *= 0.91f;
+	motionY *= 0.98f;
+	motionZ *= 0.91f;
+	if (onGround) motionY = 0.0f;
+
+	Level* level = getLevel();
+	if (level) {
+		double radius = bbWidth / 2.0f + 0.5f;
+		AABB area = bb.grow(radius, 0.5f, radius);
+		const std::vector<Entity*>& list = level->getEntities();
+		for (size_t i = 0; i < list.size(); ++i) {
+			Entity* other = list[i];
+			if (!other || other == this || other->isRemoved) continue;
+			if (other->bb.intersects(area)) {
+				if (other->isItemEntity()) take(other, 1);
+				else touch(other);
+			}
+		}
+	}
+}
+
+// _ZN6Player8rideTickEv @ 0x2dc8cc
+void Player::rideTick()
+{
+	Entity::rideTick();
+}
+
+// _ZN6Player6travelEff @ 0x2de560
+void Player::travel(float, float)
+{
+}
+
+void Player::touch(Entity*)
+{
+}
+
+// _ZN6Player21addAdditionalSaveDataEP11CompoundTag @ 0x2ea544
+void Player::addAdditionalSaveData(CompoundTag& tag) const
+{
+	Entity::addAdditionalSaveData(tag);
+	tag.putInt("Score", score);
+	tag.putShort("Health", (short)health);
+	tag.putInt("foodLevel", foodData.foodLevel);
+	tag.putString("Name", name);
+	tag.putInt("SpawnX", spawnPos.x);
+	tag.putInt("SpawnY", spawnPos.y);
+	tag.putInt("SpawnZ", spawnPos.z);
+	tag.putBoolean("Sleeping", sleeping);
+	tag.putShort("SleepTimer", sleepTimer);
+
+	CompoundTag* abilitiesTag = new CompoundTag("abilities");
+	abilitiesTag->putBoolean("invulnerable", abilities.invulnerable);
+	abilitiesTag->putBoolean("flying", abilities.flying);
+	abilitiesTag->putBoolean("mayfly", abilities.mayfly);
+	abilitiesTag->putBoolean("instabuild", abilities.instabuild);
+	tag.putCompound("abilities", abilitiesTag);
+
+	CompoundTag* inventoryTag = new CompoundTag("Inventory");
+	inventoryTag->putInt("SelectedSlot", inventory ? inventory->selectedSlot : 0);
+	tag.putCompound("Inventory", inventoryTag);
+
+	for (int i = 0; i < 4; ++i) {
+		if (!armor[i].isNull()) {
+			std::string name = "Armor" + std::to_string(i);
+			tag.putCompound(name, new CompoundTag(armor[i].save()));
+		}
+	}
+}
+
+// _ZN6Player22readAdditionalSaveDataEPK11CompoundTag @ 0x2fbbb4
+void Player::readAdditionalSaveData(const CompoundTag& tag)
+{
+	Entity::readAdditionalSaveData(tag);
+	score = tag.getInt("Score");
+	health = tag.getShort("Health");
+	foodData.foodLevel = tag.getInt("foodLevel");
+	name = tag.getString("Name");
+	spawnPos = TilePos(tag.getInt("SpawnX"), tag.getInt("SpawnY"), tag.getInt("SpawnZ"));
+	sleeping = tag.getBoolean("Sleeping");
+	sleepTimer = tag.getShort("SleepTimer");
+	abilities.loadSaveData(tag);
+
+	CompoundTag* inventoryTag = tag.getCompound("Inventory");
+	if (inventory && inventoryTag) {
+		inventory->selectSlot(inventoryTag->getInt("SelectedSlot"));
+	}
+
+	for (int i = 0; i < 4; ++i) {
+		std::string name = "Armor" + std::to_string(i);
+		CompoundTag* armorTag = tag.getCompound(name);
+		if (armorTag) armor[i].load(*armorTag);
+		else armor[i].setNull();
+	}
+	if (health <= 0) health = getMaxHealth();
+}

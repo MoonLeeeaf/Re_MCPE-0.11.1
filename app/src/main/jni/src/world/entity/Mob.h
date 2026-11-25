@@ -49,7 +49,7 @@ public:
 	void _ctor();
 	void _init();
 
-	int getMaxHealth();
+	virtual int getMaxHealth();
 	void heal(int amount);
 	bool isAlive() override;
 	bool isPickable() override;
@@ -106,7 +106,7 @@ public:
 
 	// Deferred remainder: random state, movement interpolator, controls,
 	// goal selectors, effects, navigation, sensing, ...
-	uint8_t tail[0x1C6C - 448];
+	uint8_t tail[0xC6C - 448];
 };
 
 #endif /*NET_MINECRAFT_WORLD_ENTITY__MOB_H__*/

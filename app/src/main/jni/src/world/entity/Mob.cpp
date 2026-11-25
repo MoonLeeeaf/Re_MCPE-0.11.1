@@ -13,9 +13,9 @@ static_assert(offsetof(Mob, attackAnim) == 356, "Mob::attackAnim");
 static_assert(offsetof(Mob, health) == 364, "Mob::health");
 static_assert(offsetof(Mob, field_174) == 372, "Mob::field_174");
 static_assert(offsetof(Mob, constructorTime) == 440, "Mob::constructorTime");
-// Entity has 8-byte alignment, so Mob's size rounds up to 0x1C70 (the struct
-// dump's 0x1C6C excludes the final alignment padding).
-static_assert(sizeof(Mob) == 0x1C70, "Mob size");
+// Entity has 8-byte alignment, so Mob's size rounds up to 0xC70 (the struct
+// dump's 0xC6C excludes the final alignment padding).
+static_assert(sizeof(Mob) == 0xC70, "Mob size");
 #endif
 
 static float* mobTailFloat(Mob* mob, int offset)
