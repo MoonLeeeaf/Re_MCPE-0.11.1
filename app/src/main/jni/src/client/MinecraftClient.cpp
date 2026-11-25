@@ -1,6 +1,9 @@
 #include "MinecraftClient.h"
 
 #include "gui/Screen.h"
+#include "gui/StartMenuScreen.h"
+#include "gui/GuiRenderContext.h"
+#include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
 #include "../world/level/material/Material.h"
 #include "../world/level/tile/Tile.h"
@@ -13,13 +16,15 @@ bool g_worldRegistriesInitialized = false;
 }
 
 MinecraftClient::MinecraftClient()
-	: width(854),
+	: Minecraft(0),
+	  width(854),
 	  height(480),
 	  suspended(false),
 	  running(false),
 	  initialized(false),
 	  tickCounter(0),
 	  screen(0),
+	  renderer(0),
 	  level(),
 	  player(0),
 	  shouldRun(false)
@@ -47,6 +52,8 @@ void MinecraftClient::init()
 
 	level.reset(new Level(false));
 	level->initializeSources();
+
+	if (!screen) setScreen(new StartMenuScreen());
 }
 
 void MinecraftClient::start()
@@ -70,7 +77,37 @@ void MinecraftClient::tick(int, int)
 void MinecraftClient::update()
 {
 	if (suspended) return;
+	if (platform) {
+		int w = platform->getScreenWidth();
+		int h = platform->getScreenHeight();
+		if (w > 0) width = w;
+		if (h > 0) height = h;
+		if (screen) screen->setSize(width, height);
+	}
 	tick(0, 0);
+}
+
+void MinecraftClient::setRenderer(GuiRenderContext* renderer_)
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	renderer = renderer_;
+}
+
+void MinecraftClient::renderFrame()
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (!platform || !renderer) return;
+	if (!platform->hasSurface()) return;
+	if (!platform->makeCurrent()) return;
+
+	renderer->beginFrame(width, height);
+	renderer->clear(0xFF87CEEBu);
+	if (screen) {
+		screen->setRenderContext(renderer);
+		screen->render(*renderer, 0, 0, 0.0f);
+	}
+	renderer->endFrame();
+	platform->swapBuffers();
 }
 
 void MinecraftClient::run()
@@ -78,6 +115,7 @@ void MinecraftClient::run()
 	init();
 	while (shouldRun) {
 		update();
+		if (!suspended) renderFrame();
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}
 	running = false;
@@ -100,7 +138,10 @@ void MinecraftClient::setScreen(Screen* screen_)
 		old->removed();
 		delete old;
 	}
-	if (screen) screen->setSize(width, height);
+	if (screen) {
+		screen->setRenderContext(renderer);
+		screen->init(*this, width, height);
+	}
 }
 
 // _ZN15MinecraftClient10handleBackEb @ 0x1eeae0

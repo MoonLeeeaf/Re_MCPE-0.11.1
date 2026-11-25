@@ -7,17 +7,24 @@
 
 ## 当前运行状态（重要）
 
-**目前还不能进入主菜单。** 当前原生库已经可以被 `MainActivity` 加载，
-`nativeRegisterThis`/`nativeStopThis` 等 JNI 符号已存在，且会启动/停止一个
-后台 tick 循环；但工程里仍然缺少：
+**目前还不能进入完整游戏，但已具备原生启动与主菜单骨架。** 工程现在有：
 
-- `Minecraft` / `AppPlatform` 客户端主循环与 Android 平台事件桥接；
-- OpenGL 渲染器、纹理/字体/资源加载、`Tessellator`、`Textures`；
-- `StartMenuScreen` 等主菜单屏幕与屏幕栈；
-- 音频、输入法、Surface/EGL 生命周期。
+- `ANativeActivity_onCreate` 原生入口；
+- `AppPlatform_android` + EGL/GLES2 Surface 创建与交换；
+- `MinecraftClient` 后台 tick 渲染循环；
+- `GLGuiRenderContext`（内置 5×7 字模，绘制矩形/文本）；
+- `StartMenuScreen`（标题 + Play/Options/Quit）；
+- `JNI_OnLoad` 与 MainActivity 的全部 native 符号。
 
-因此现在即使启动 App，也只能到达“原生循环已运行、但没有画面”的状态，
-还不能进入主菜单。
+仍缺少/未验证：
+
+- 真实设备上的 EGL 初始化与横竖屏/生命周期细节；
+- 资源/字体 PNG 解码（当前文本使用内置 5×7 字模）；
+- 点击 Play 后创建 LocalPlayer/世界（当前仍是 TODO）；
+- 音频、输入法、完整 Android 平台事件桥接；
+- OpenGL 世界渲染、实体/方块 Tessellator。
+
+因此理论上设备启动后应能看到一个可绘制的主菜单界面，但还不能进入实际游戏。
 
 ## 目录约定
 
@@ -88,7 +95,11 @@
 | 容器菜单 | `src/world/inventory/{BaseContainerMenu,ContainerMenu,InventoryMenu}.{h,cpp}` | 菜单窗口 ID/监听器/槽同步、箱子菜单、物品栏菜单（9..36 槽） |
 | GUI 框架 | `src/client/gui/{GuiComponent,GuiElement,Button,Screen}.{h,cpp}` + `GuiRenderContext.h` | 控件基类/坐标/点击、按钮、屏幕尺寸/初始化/事件/背景，渲染通过 `GuiRenderContext` 抽象发出 draw 命令 |
 | 容器 GUI | `src/client/gui/{BaseContainerScreen,ChestScreen,FurnaceScreen,SurvivalInventoryScreen}.{h,cpp}` | 箱子 27 槽布局、熔炉 3 槽+燃烧/熔炼进度、生存物品栏 3x9+热键栏+护甲+2x2 合成台；已能用记录型 RenderContext 验证绘制命令 |
-| 客户端骨架 | `src/client/MinecraftClient.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick 循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子；渲染仍 TODO |
+| 客户端骨架 | `src/client/{Minecraft,MinecraftClient}.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick/渲染循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子 |
+| Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
+| GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色着色器、像素正交投影、矩形/文本/物品占位绘制、内置 5×7 字模 |
+| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` | 背景条带、标题、Play/Options/Quit 按钮、按钮事件记录 |
+| Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法 |
 | JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
 | 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |
@@ -257,9 +268,9 @@
 - 容器/菜单逻辑已实现：`Container`、`FillingContainer`、`Inventory`、
   `BaseContainerMenu`/`ContainerMenu`/`InventoryMenu`、`TileEntity` 基类、
   `ChestTileEntity`（27 格/配对/NBT）与 `FurnaceTileEntity`（燃料/熔炼）。
-- 按当前范围，以下部分明确保留为 TODO：真正的 OpenGL/MinecraftClient
-  渲染后端（当前 GUI 只向 `GuiRenderContext` 发绘制命令）、主菜单/屏幕栈、
-  `LocalPlayer`、完整 Mob AI / MobEffect、网络包与
+- 按当前范围，以下部分明确保留为 TODO：世界/实体 OpenGL 渲染、
+  资源 PNG/字体解码（主菜单已用内置 5×7 字模）、`LocalPlayer` 与点击 Play
+  后的世界创建、完整 Mob AI / MobEffect、网络包与
   `ServerPlayer`/`RemotePlayer`、SignTileEntity/
   NetherReactorTileEntity/MobSpawnerTileEntity。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
@@ -287,7 +298,9 @@
    `GravelTile`~~：已完成（调度/下落链路打通）。
    方块子类与 `Tile::initTiles()` 已完成；`Item::initItems()` /
    `initCreativeItems()` 也已完成。
-7. 渲染/GUI/网络层（`Packet`、`RakNet::BitStream`、`Tessellator`...）。
+7. 渲染/GUI/网络层：GUI 框架、容器屏幕、GLES2 GUI 渲染、主菜单与
+   Android/EGL 入口已完成骨架；世界/实体 Tessellator、PNG/字体解码、
+   音频与网络仍待补。
 8. 世界模拟（`Level`、`ChunkSource`、`TileSource`）核心已完成；
    `FlatLevelSource` 与 `LightUpdate` 可用，随机地形待补。
 

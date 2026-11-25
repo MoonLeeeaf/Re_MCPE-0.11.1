@@ -1,0 +1,50 @@
+#ifndef NET_MINECRAFT_PLATFORM__APPPLATFORM_ANDROID_H__
+#define NET_MINECRAFT_PLATFORM__APPPLATFORM_ANDROID_H__
+
+#include "AppPlatform.h"
+
+#if defined(__ANDROID__)
+
+#include <EGL/egl.h>
+#include <android/native_activity.h>
+#include <android/native_window.h>
+#include <mutex>
+
+class AppPlatform_android : public AppPlatform
+{
+public:
+	AppPlatform_android();
+	virtual ~AppPlatform_android();
+
+	void initWithActivity(ANativeActivity* activity);
+	void setNativeWindow(ANativeWindow* window);
+	void destroyNativeWindow();
+
+	int getScreenWidth() const override;
+	int getScreenHeight() const override;
+	bool hasSurface() const override;
+	bool makeCurrent() override;
+	void swapBuffers() override;
+	void tick() override;
+	std::string readAssetFile(const std::string& name) override;
+
+	static AppPlatform_android* instance;
+
+private:
+	bool createContext();
+	void destroyContext();
+
+	ANativeActivity* activity;
+	ANativeWindow* window;
+	EGLDisplay display;
+	EGLSurface surface;
+	EGLContext context;
+	EGLConfig config;
+	mutable std::mutex mutex;
+	int width;
+	int height;
+};
+
+#endif /*__ANDROID__*/
+
+#endif /*NET_MINECRAFT_PLATFORM__APPPLATFORM_ANDROID_H__*/

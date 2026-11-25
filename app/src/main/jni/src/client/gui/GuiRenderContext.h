@@ -15,12 +15,21 @@ class GuiRenderContext
 public:
 	virtual ~GuiRenderContext() {}
 
+	virtual void beginFrame(int width, int height) { (void)width; (void)height; }
+	virtual void endFrame() {}
+	virtual void clear(unsigned color) { (void)color; }
+
 	virtual void fill(int x, int y, int width, int height, unsigned color) = 0;
 	virtual void drawText(const std::string& text, int x, int y, unsigned color,
 	                      bool shadow = true) = 0;
 	virtual void drawTexture(const std::string& texture, int x, int y,
 	                         int width, int height, int u, int v) = 0;
 	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
+	virtual void drawTextScaled(const std::string& text, int x, int y,
+	                            unsigned color, int scale, bool shadow = true) {
+		(void)scale;
+		drawText(text, x, y, color, shadow);
+	}
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__GUIRENDERCONTEXT_H__*/

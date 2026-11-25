@@ -12,10 +12,11 @@
 #include <string>
 
 #include "../client/MinecraftClient.h"
+#include "../platform/AppPlatform_android.h"
+#include "AndroidRuntime.h"
 
 namespace {
 JavaVM* g_vm = 0;
-std::atomic<MinecraftClient*> g_client(0);
 std::mutex g_clientMutex;
 jobject g_activity = 0;
 
@@ -40,10 +41,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeRegisterThis(JNIEnv* env, jobject thiz)
 {
 	std::lock_guard<std::mutex> lock(g_clientMutex);
-	if (g_client.load()) return;
+	if (AndroidRuntime_getClient()) return;
 
 	MinecraftClient* client = new MinecraftClient();
-	g_client.store(client);
+	AndroidRuntime_setClient(client);
+	client->setPlatform(AndroidRuntime_getPlatform());
+	client->setRenderer(AndroidRuntime_getRenderer());
 	if (thiz) g_activity = env->NewGlobalRef(thiz);
 	client->init();
 	client->start();
@@ -53,7 +56,8 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeUnregisterThis(JNIEnv* env, jobject)
 {
 	std::lock_guard<std::mutex> lock(g_clientMutex);
-	MinecraftClient* client = g_client.exchange(0);
+	MinecraftClient* client = AndroidRuntime_getClient();
+	AndroidRuntime_setClient(0);
 	if (client) {
 		client->stop();
 		delete client;
@@ -67,35 +71,35 @@ Java_com_mojang_minecraftpe_MainActivity_nativeUnregisterThis(JNIEnv* env, jobje
 extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeStopThis(JNIEnv*, jobject)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->stop();
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeSuspend(JNIEnv*, jobject)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->onAppSuspended();
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeBackPressed(JNIEnv*, jobject)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->handleBack(true);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeBackSpacePressed(JNIEnv*, jobject)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->typeCharacter("\b");
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeReturnKeyPressed(JNIEnv*, jobject)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->typeCharacter("\n");
 }
 
@@ -103,7 +107,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeSetTextboxText(JNIEnv* env, jobject,
                                                               jstring text)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->setTextboxText(jstringToUtf8(env, text));
 }
 
@@ -111,7 +115,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeTypeCharacter(JNIEnv* env, jobject,
                                                              jstring text)
 {
-	MinecraftClient* client = g_client.load();
+	MinecraftClient* client = AndroidRuntime_getClient();
 	if (client) client->typeCharacter(jstringToUtf8(env, text));
 }
 

@@ -1,0 +1,276 @@
+#include "GLGuiRenderContext.h"
+
+#if defined(__ANDROID__)
+
+#include "../../world/item/ItemInstance.h"
+
+#include <cstring>
+
+namespace {
+
+const char* VERTEX_SHADER =
+	"attribute vec2 aPos;\n"
+	"attribute vec4 aColor;\n"
+	"uniform mat4 uProjection;\n"
+	"varying vec4 vColor;\n"
+	"void main() {\n"
+	"  gl_Position = uProjection * vec4(aPos, 0.0, 1.0);\n"
+	"  vColor = aColor;\n"
+	"}\n";
+
+const char* FRAGMENT_SHADER =
+	"precision mediump float;\n"
+	"varying vec4 vColor;\n"
+	"void main() { gl_FragColor = vColor; }\n";
+
+GLuint compile(unsigned type, const char* source)
+{
+	GLuint shader = glCreateShader(type);
+	glShaderSource(shader, 1, &source, 0);
+	glCompileShader(shader);
+	GLint ok = 0;
+	glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+	if (!ok) {
+		GLint length = 0;
+		glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
+		if (length > 1) {
+			char* log = new char[length];
+			glGetShaderInfoLog(shader, length, 0, log);
+			delete[] log;
+		}
+		glDeleteShader(shader);
+		return 0;
+	}
+	return shader;
+}
+
+// 5x7 bitmap glyphs for the characters used by the reconstructed screens.
+const unsigned char* glyphRows(char c)
+{
+	static const unsigned char A[7] = {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11};
+	static const unsigned char B[7] = {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E};
+	static const unsigned char C[7] = {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E};
+	static const unsigned char D[7] = {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E};
+	static const unsigned char E[7] = {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F};
+	static const unsigned char F[7] = {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10};
+	static const unsigned char G[7] = {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F};
+	static const unsigned char H[7] = {0x11,0x11,0x11,0x1F,0x11,0x11,0x11};
+	static const unsigned char I[7] = {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E};
+	static const unsigned char J[7] = {0x07,0x02,0x02,0x02,0x02,0x12,0x0C};
+	static const unsigned char K[7] = {0x11,0x12,0x14,0x18,0x14,0x12,0x11};
+	static const unsigned char L[7] = {0x10,0x10,0x10,0x10,0x10,0x10,0x1F};
+	static const unsigned char M[7] = {0x11,0x1B,0x15,0x15,0x11,0x11,0x11};
+	static const unsigned char N[7] = {0x11,0x19,0x15,0x13,0x11,0x11,0x11};
+	static const unsigned char O[7] = {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E};
+	static const unsigned char P[7] = {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10};
+	static const unsigned char Q[7] = {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D};
+	static const unsigned char R[7] = {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11};
+	static const unsigned char S[7] = {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E};
+	static const unsigned char T[7] = {0x1F,0x04,0x04,0x04,0x04,0x04,0x04};
+	static const unsigned char U[7] = {0x11,0x11,0x11,0x11,0x11,0x11,0x0E};
+	static const unsigned char V[7] = {0x11,0x11,0x11,0x11,0x11,0x0A,0x04};
+	static const unsigned char W[7] = {0x11,0x11,0x11,0x15,0x15,0x1B,0x11};
+	static const unsigned char X[7] = {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11};
+	static const unsigned char Y[7] = {0x11,0x11,0x0A,0x04,0x04,0x04,0x04};
+	static const unsigned char Z[7] = {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F};
+	static const unsigned char N0[7]= {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E};
+	static const unsigned char N1[7]= {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E};
+	static const unsigned char N2[7]= {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F};
+	static const unsigned char N3[7]= {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E};
+	static const unsigned char N4[7]= {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02};
+	static const unsigned char N5[7]= {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E};
+	static const unsigned char N6[7]= {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E};
+	static const unsigned char N7[7]= {0x1F,0x01,0x02,0x04,0x08,0x08,0x08};
+	static const unsigned char N8[7]= {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E};
+	static const unsigned char N9[7]= {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C};
+	static const unsigned char SP[7]= {0,0,0,0,0,0,0};
+	static const unsigned char DOT[7]={0,0,0,0,0,0x0C,0x0C};
+	static const unsigned char COL[7]={0,0x0C,0x0C,0,0x0C,0x0C,0};
+	static const unsigned char DASH[7]={0,0,0,0x1F,0,0,0};
+	static const unsigned char SLASH[7]={0x01,0x02,0x02,0x04,0x08,0x08,0x10};
+	static const unsigned char BANG[7]={0x04,0x04,0x04,0x04,0x04,0,0x04};
+
+	switch (c) {
+	case 'A': return A; case 'B': return B; case 'C': return C;
+	case 'D': return D; case 'E': return E; case 'F': return F;
+	case 'G': return G; case 'H': return H; case 'I': return I;
+	case 'J': return J; case 'K': return K; case 'L': return L;
+	case 'M': return M; case 'N': return N; case 'O': return O;
+	case 'P': return P; case 'Q': return Q; case 'R': return R;
+	case 'S': return S; case 'T': return T; case 'U': return U;
+	case 'V': return V; case 'W': return W; case 'X': return X;
+	case 'Y': return Y; case 'Z': return Z;
+	case '0': return N0; case '1': return N1; case '2': return N2;
+	case '3': return N3; case '4': return N4; case '5': return N5;
+	case '6': return N6; case '7': return N7; case '8': return N8;
+	case '9': return N9;
+	case '.': return DOT;
+	case ':': return COL;
+	case '-': return DASH;
+	case '/': return SLASH;
+	case '!': return BANG;
+	default: return SP;
+	}
+}
+
+}
+
+GLGuiRenderContext::GLGuiRenderContext()
+	: program(0), vbo(0), projection(-1), position(-1), colorAttr(-1),
+	  width(0), height(0), initialized(false)
+{
+}
+
+GLGuiRenderContext::~GLGuiRenderContext()
+{
+	if (initialized) {
+		if (vbo) glDeleteBuffers(1, &vbo);
+		if (program) glDeleteProgram(program);
+	}
+}
+
+void GLGuiRenderContext::initGL()
+{
+	if (initialized) return;
+	initialized = true;
+
+	GLuint vs = compile(GL_VERTEX_SHADER, VERTEX_SHADER);
+	GLuint fs = compile(GL_FRAGMENT_SHADER, FRAGMENT_SHADER);
+	program = glCreateProgram();
+	glAttachShader(program, vs);
+	glAttachShader(program, fs);
+	glLinkProgram(program);
+	glDeleteShader(vs);
+	glDeleteShader(fs);
+
+	projection = glGetUniformLocation(program, "uProjection");
+	position = glGetAttribLocation(program, "aPos");
+	colorAttr = glGetAttribLocation(program, "aColor");
+	glGenBuffers(1, &vbo);
+}
+
+void GLGuiRenderContext::beginFrame(int w, int h)
+{
+	initGL();
+	width = w > 0 ? w : 1;
+	height = h > 0 ? h : 1;
+	glViewport(0, 0, width, height);
+	glDisable(GL_DEPTH_TEST);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glUseProgram(program);
+
+	float matrix[16] = {
+		2.0f / width, 0, 0, 0,
+		0, -2.0f / height, 0, 0,
+		0, 0, -1, 0,
+		-1, 1, 0, 1
+	};
+	glUniformMatrix4fv(projection, 1, GL_FALSE, matrix);
+}
+
+void GLGuiRenderContext::endFrame()
+{
+	glDisableVertexAttribArray(position);
+	glDisableVertexAttribArray(colorAttr);
+}
+
+void GLGuiRenderContext::clear(unsigned color)
+{
+	float a = ((color >> 24) & 0xFF) / 255.0f;
+	float r = ((color >> 16) & 0xFF) / 255.0f;
+	float g = ((color >> 8) & 0xFF) / 255.0f;
+	float b = (color & 0xFF) / 255.0f;
+	glClearColor(r, g, b, a);
+	glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void GLGuiRenderContext::drawQuad(float x, float y, float w, float h,
+                                  unsigned color)
+{
+	float a = ((color >> 24) & 0xFF) / 255.0f;
+	float r = ((color >> 16) & 0xFF) / 255.0f;
+	float g = ((color >> 8) & 0xFF) / 255.0f;
+	float b = (color & 0xFF) / 255.0f;
+
+	float vertices[6 * 6] = {
+		x,     y,     r, g, b, a,
+		x + w, y,     r, g, b, a,
+		x,     y + h, r, g, b, a,
+		x + w, y,     r, g, b, a,
+		x + w, y + h, r, g, b, a,
+		x,     y + h, r, g, b, a
+	};
+
+	glBindBuffer(GL_ARRAY_BUFFER, vbo);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
+	glEnableVertexAttribArray(position);
+	glEnableVertexAttribArray(colorAttr);
+	glVertexAttribPointer(position, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+	glVertexAttribPointer(colorAttr, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+	                      (void*)(2 * sizeof(float)));
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+void GLGuiRenderContext::fill(int x, int y, int w, int h, unsigned color)
+{
+	drawQuad((float)x, (float)y, (float)w, (float)h, color);
+}
+
+void GLGuiRenderContext::drawGlyph(char c, float x, float y, int scale,
+                                   unsigned color)
+{
+	const unsigned char* rows = glyphRows(c);
+	for (int row = 0; row < 7; ++row) {
+		unsigned char bits = rows[row];
+		for (int col = 0; col < 5; ++col) {
+			if (bits & (1 << (4 - col))) {
+				drawQuad(x + col * scale, y + row * scale,
+				         (float)scale, (float)scale, color);
+			}
+		}
+	}
+}
+
+void GLGuiRenderContext::drawText(const std::string& text, int x, int y,
+                                  unsigned color, bool shadow)
+{
+	drawTextScaled(text, x, y, color, 2, shadow);
+}
+
+void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
+                                        unsigned color, int scale, bool shadow)
+{
+	if (scale <= 0) scale = 1;
+	float cursor = (float)x;
+	if (shadow) {
+		for (size_t i = 0; i < text.size(); ++i) {
+			drawGlyph(text[i], cursor + scale, (float)y + scale, scale,
+			          0x80000000u);
+			cursor += 6.0f * scale;
+		}
+		cursor = (float)x;
+	}
+	for (size_t i = 0; i < text.size(); ++i) {
+		drawGlyph(text[i], cursor, (float)y, scale, color);
+		cursor += 6.0f * scale;
+	}
+}
+
+void GLGuiRenderContext::drawTexture(const std::string&, int x, int y,
+                                     int w, int h, int, int)
+{
+	fill(x, y, w, h, 0xFFCCCCCCu);
+}
+
+void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)
+{
+	unsigned color = 0xFFB0B0B0u;
+	if (item && !item->isNull()) {
+		int id = item->getId();
+		color = 0xFF000000u | (unsigned)((id * 2654435761u) & 0x00FFFFFFu);
+	}
+	fill(x + 1, y + 1, 14, 14, color);
+}
+
+#endif /*__ANDROID__*/

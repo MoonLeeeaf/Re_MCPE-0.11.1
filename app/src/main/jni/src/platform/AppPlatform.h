@@ -1,0 +1,27 @@
+#ifndef NET_MINECRAFT_PLATFORM__APPPLATFORM_H__
+#define NET_MINECRAFT_PLATFORM__APPPLATFORM_H__
+
+// Minimal AppPlatform abstraction. The real 0.11.1 class owns audio, input,
+// storage, dialogs, networking and EGL; the reconstructed core exposes the
+// hooks needed by MinecraftClient and the screen renderer.
+
+#include <string>
+
+class AppPlatform
+{
+public:
+	virtual ~AppPlatform() {}
+
+	virtual int getScreenWidth() const { return 854; }
+	virtual int getScreenHeight() const { return 480; }
+	virtual bool hasSurface() const { return false; }
+	virtual bool makeCurrent() { return false; }
+	virtual void swapBuffers() {}
+	virtual void tick() {}
+	virtual std::string readAssetFile(const std::string& name) {
+		(void)name;
+		return std::string();
+	}
+};
+
+#endif /*NET_MINECRAFT_PLATFORM__APPPLATFORM_H__*/

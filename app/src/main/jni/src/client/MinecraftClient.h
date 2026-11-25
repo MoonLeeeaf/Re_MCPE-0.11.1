@@ -10,15 +10,18 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+
+#include "Minecraft.h"
 
 class Screen;
 class Level;
 class Player;
-class Timer;
+class GuiRenderContext;
 
-class MinecraftClient
+class MinecraftClient : public Minecraft
 {
 public:
 	MinecraftClient();
@@ -34,6 +37,10 @@ public:
 
 	void setScreen(Screen* screen);
 	Screen* getScreen() const { return screen; }
+
+	void setRenderer(GuiRenderContext* renderer_);
+	GuiRenderContext* getRenderer() const { return renderer; }
+	void renderFrame();
 
 	void handleBack(bool isDown);
 	void onAppSuspended();
@@ -56,12 +63,14 @@ public:
 	bool initialized;
 	int tickCounter;
 	Screen* screen;
+	GuiRenderContext* renderer;
 	std::unique_ptr<Level> level;
 	Player* player;
 
 private:
 	std::atomic<bool> shouldRun;
 	std::thread loopThread;
+	mutable std::mutex renderMutex;
 };
 
 #endif /*NET_MINECRAFT_CLIENT__MINECRAFTCLIENT_H__*/
