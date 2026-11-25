@@ -24,6 +24,16 @@ public:
 	                      bool shadow = true) = 0;
 	virtual void drawTexture(const std::string& texture, int x, int y,
 	                         int width, int height, int u, int v) = 0;
+	virtual void drawTexturePart(const std::string& texture, int x, int y,
+	                             int width, int height, float u0, float v0,
+	                             float u1, float v1) {
+		(void)u0; (void)v0; (void)u1; (void)v1;
+		drawTexture(texture, x, y, width, height, 0, 0);
+	}
+	virtual bool getImageSize(const std::string& texture, int& width, int& height) {
+		(void)texture; width = 1; height = 1;
+		return false;
+	}
 	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
 	virtual void drawSkybox(float yaw, float pitch) { (void)yaw; (void)pitch; }
 	virtual void drawTextScaled(const std::string& text, int x, int y,

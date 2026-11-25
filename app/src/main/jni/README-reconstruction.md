@@ -99,12 +99,13 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 | 箱子/熔炉 | `src/world/level/tile/entity/{ChestTileEntity,FurnaceTileEntity}.{h,cpp}` | 箱子 27 格 FillingContainer、开合计数/相邻大箱子配对、NBT；熔炉 3 格、燃料/熔炼进度、基础燃料与熔炼表 |
 | 容器菜单 | `src/world/inventory/{BaseContainerMenu,ContainerMenu,InventoryMenu}.{h,cpp}` | 菜单窗口 ID/监听器/槽同步、箱子菜单、物品栏菜单（9..36 槽） |
 | GUI 框架 | `src/client/gui/{GuiComponent,GuiElement,Button,Screen}.{h,cpp}` + `GuiRenderContext.h` | 控件基类/坐标/点击、按钮、屏幕尺寸/初始化/事件/背景，渲染通过 `GuiRenderContext` 抽象发出 draw 命令 |
+| 九宫格 | `src/client/gui/NinePatch.{h,cpp}` | `NinePatchDescription` 对称切分/UV 归一化、`NinePatchLayer` 9 格缓存与排除位、`NinePatchFactory` 按图片尺寸创建；`Button` 可挂九宫格背景，PlayScreen 使用 `spritesheet.png` |
 | 容器 GUI | `src/client/gui/{BaseContainerScreen,ChestScreen,FurnaceScreen,SurvivalInventoryScreen}.{h,cpp}` | 箱子 27 槽布局、熔炉 3 槽+燃烧/熔炼进度、生存物品栏 3x9+热键栏+护甲+2x2 合成台；已能用记录型 RenderContext 验证绘制命令 |
 | 客户端骨架 | `src/client/{Minecraft,MinecraftClient}.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick/渲染循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子 |
 | Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
 | GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色/纹理/天空盒三套着色器、像素正交投影、矩形/文本/物品绘制、PNG 纹理缓存、6 面 cubemap 全景与 `drawSkybox(yaw,pitch)`、内置 5×7 字模 |
 | PNG 解码 | `src/client/renderer/PNG.{h,cpp}` | zlib 解压 IDAT，支持 8-bit 非交错 RGBA/RGB/灰度/灰度+Alpha/调色板 PNG；输出 RGBA |
-| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` + `PlayScreen.{h,cpp}` | `PlayScreen` 作为实际主菜单：cubemap 全景 + `title.png` + 单个大 Play 按钮 + LANG/OPT 小按钮 + 版本/版权文字；StartMenuScreen 保留为三按钮备用布局 |
+| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` + `PlayScreen.{h,cpp}` | `PlayScreen` 作为实际主菜单：cubemap 全景 + `title.png` + 单个大 Play 按钮 + LANG/OPT 小按钮 + 版本/版权文字；按钮背景使用 `spritesheet.png` 九宫格；StartMenuScreen 保留为三按钮备用布局 |
 | Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法；独立输入线程消费 `AInputQueue`，触摸转发到 Screen、Back 转发到客户端 |
 | JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |

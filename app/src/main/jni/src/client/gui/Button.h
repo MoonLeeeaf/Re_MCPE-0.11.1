@@ -7,6 +7,8 @@
 
 #include "GuiElement.h"
 
+class NinePatchLayer;
+
 class Button : public GuiElement
 {
 public:
@@ -28,6 +30,9 @@ public:
 	int id;
 	bool selected;
 	bool currentlyDown;
+	NinePatchLayer* ninePatch;
+
+	void setNinePatch(NinePatchLayer* patch) { ninePatch = patch; }
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__BUTTON_H__*/

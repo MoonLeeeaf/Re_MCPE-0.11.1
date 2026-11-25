@@ -490,8 +490,9 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 	return texture;
 }
 
-void GLGuiRenderContext::drawTexture(const std::string& name, int x, int y,
-                                     int w, int h, int, int)
+void GLGuiRenderContext::drawTextureUV(const std::string& name, int x, int y,
+                                       int w, int h, float u0, float v0,
+                                       float u1, float v1)
 {
 	GLuint texture = loadTexture(name);
 	if (!texture || !texProgram) {
@@ -500,12 +501,12 @@ void GLGuiRenderContext::drawTexture(const std::string& name, int x, int y,
 	}
 
 	float vertices[6 * 4] = {
-		(float)x,     (float)y,     0.0f, 0.0f,
-		(float)(x+w), (float)y,     1.0f, 0.0f,
-		(float)x,     (float)(y+h), 0.0f, 1.0f,
-		(float)(x+w), (float)y,     1.0f, 0.0f,
-		(float)(x+w), (float)(y+h), 1.0f, 1.0f,
-		(float)x,     (float)(y+h), 0.0f, 1.0f
+		(float)x,     (float)y,     u0, v0,
+		(float)(x+w), (float)y,     u1, v0,
+		(float)x,     (float)(y+h), u0, v1,
+		(float)(x+w), (float)y,     u1, v0,
+		(float)(x+w), (float)(y+h), u1, v1,
+		(float)x,     (float)(y+h), u0, v1
 	};
 
 	glUseProgram(texProgram);
@@ -522,6 +523,41 @@ void GLGuiRenderContext::drawTexture(const std::string& name, int x, int y,
 	glUniform1i(texSampler, 0);
 	glDrawArrays(GL_TRIANGLES, 0, 6);
 	glUseProgram(program);
+}
+
+void GLGuiRenderContext::drawTexture(const std::string& name, int x, int y,
+                                     int w, int h, int, int)
+{
+	drawTextureUV(name, x, y, w, h, 0.0f, 0.0f, 1.0f, 1.0f);
+}
+
+void GLGuiRenderContext::drawTexturePart(const std::string& name, int x, int y,
+                                         int w, int h, float u0, float v0,
+                                         float u1, float v1)
+{
+	drawTextureUV(name, x, y, w, h, u0, v0, u1, v1);
+}
+
+bool GLGuiRenderContext::getImageSize(const std::string& name, int& outW,
+                                      int& outH)
+{
+	outW = 1;
+	outH = 1;
+	if (!platform) return false;
+
+	std::string path = name;
+	while (!path.empty() && path[0] == '/') path.erase(0, 1);
+	if (path.compare(0, 7, "images/") != 0) path = "images/" + path;
+
+	std::string bytes = platform->readAssetFile(path);
+	if (bytes.empty()) return false;
+	PNGImage image;
+	if (!decodePNG((const unsigned char*)bytes.data(), bytes.size(), image)) {
+		return false;
+	}
+	outW = image.width;
+	outH = image.height;
+	return true;
 }
 
 void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)

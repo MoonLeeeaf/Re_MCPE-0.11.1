@@ -1,6 +1,7 @@
 #include "Button.h"
 
 #include "GuiRenderContext.h"
+#include "NinePatch.h"
 
 // _ZN6ButtonC2EiRKSs @ 0x...
 Button::Button(int id_, const std::string& msg_)
@@ -8,7 +9,8 @@ Button::Button(int id_, const std::string& msg_)
 	  msg(msg_),
 	  id(id_),
 	  selected(false),
-	  currentlyDown(false)
+	  currentlyDown(false),
+	  ninePatch(0)
 {
 }
 
@@ -17,7 +19,8 @@ Button::Button(int id_, int x_, int y_, const std::string& msg_)
 	  msg(msg_),
 	  id(id_),
 	  selected(false),
-	  currentlyDown(false)
+	  currentlyDown(false),
+	  ninePatch(0)
 {
 }
 
@@ -27,19 +30,27 @@ Button::Button(int id_, int x_, int y_, int width_, int height_,
 	  msg(msg_),
 	  id(id_),
 	  selected(false),
-	  currentlyDown(false)
+	  currentlyDown(false),
+	  ninePatch(0)
 {
 }
 
 Button::~Button()
 {
+	delete ninePatch;
+	ninePatch = 0;
 }
 
 // _ZN6Button6renderER15MinecraftClientii
 void Button::render(GuiRenderContext& context, int mouseX, int mouseY)
 {
 	if (!visible) return;
-	renderBg(context, mouseX, mouseY);
+	if (ninePatch) {
+		ninePatch->setSize((float)width, (float)height);
+		ninePatch->draw(context, (float)x, (float)y);
+	} else {
+		renderBg(context, mouseX, mouseY);
+	}
 	renderFace(context, mouseX, mouseY);
 }
 

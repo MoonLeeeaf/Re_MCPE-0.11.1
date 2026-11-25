@@ -2,6 +2,7 @@
 
 #include "Button.h"
 #include "GuiRenderContext.h"
+#include "NinePatch.h"
 
 PlayScreen::PlayScreen()
 	: StartMenuScreen()
@@ -19,6 +20,22 @@ void PlayScreen::init()
 		buttons.push_back(new Button(0, "PLAY"));
 		buttons.push_back(new Button(1, "LANG"));
 		buttons.push_back(new Button(2, "OPT"));
+	}
+
+	if (renderContext) {
+		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+		if (!buttons[0]->ninePatch) {
+			buttons[0]->setNinePatch(factory.createSymmetrical(
+				IntRectangle(34, 43, 14, 14), 3, 3, 200.0f, 40.0f));
+		}
+		if (!buttons[1]->ninePatch) {
+			buttons[1]->setNinePatch(factory.createSymmetrical(
+				IntRectangle(8, 32, 8, 8), 2, 2, 44.0f, 44.0f));
+		}
+		if (!buttons[2]->ninePatch) {
+			buttons[2]->setNinePatch(factory.createSymmetrical(
+				IntRectangle(0, 32, 8, 8), 2, 2, 44.0f, 44.0f));
+		}
 	}
 }
 
