@@ -1,6 +1,7 @@
 #include "Level.h"
 
 #include "ChunkSource.h"
+#include "FlatLevelSource.h"
 #include "LevelChunk.h"
 #include "TileSource.h"
 #include "TileTickingQueue.h"
@@ -50,7 +51,7 @@ void Level::initializeSources()
 {
 	if (chunkSource || tileSource) return;
 
-	chunkSource = new MemoryChunkSource(this);
+	chunkSource = new FlatLevelSource(this);
 	tickingQueue = new TileTickingQueue();
 	tileSource = new TileSource(*this, *chunkSource, isClientSide, false);
 	tileSource->setTickingQueue(tickingQueue);

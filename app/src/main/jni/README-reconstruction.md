@@ -53,6 +53,7 @@
 | 方块源接口 | `src/world/level/TileSource.{h,cpp}` | 0.11.1 的 `LevelSource` 演进版；布局 vptr/threadId/flag8/flag9/Level*/ChunkSource*/listeners/cachedChunk/tickingQueue；实现 getTile/getData/getTileAndData/getMaterial/isSolid*/getBrightness/getRawBrightness/canSeeSky/heightmap/tileEvent/setTile/setTileAndData/removeTile/hasNeighborSignal |
 | 区块存储 | `src/world/level/LevelChunk.{h,cpp}` | 16x128x16 的 tile/data/sky/block 四数组、高度图与延迟重算、亮度 nibble、方块读写回调、TileEntity 映射、实体列表 |
 | 区块源 | `src/world/level/ChunkSource.{h,cpp}` | 抽象 ChunkSource（getExisting/requestChunk/getAvailable/getGenerated/getOrLoad/discard）与 `MemoryChunkSource` 堆内存实现 |
+| 平坦地形源 | `src/world/level/FlatLevelSource.{h,cpp}` | 标准平坦世界生成（基岩/泥土/草），层级数组、区块缓存、`loadChunk` 填充与高度图重算；`Level` 默认使用它 |
 | 方块 ID | `src/world/level/TileID.h` | 0.11.1 的 1 字节 `TileID`（已确认 `AIR=0`，其余 id 由字节转换） |
 | 方块 tick 队列 | `src/world/level/{Tick,TickNextTickData,TileTickingQueue}.{h,cpp}` | 0.11.1 新调度结构：`Tick` 8 字节、`TickNextTickData` 24 字节（pos/tileID/pad/tick）、`TileTickingQueue`（currentTick@0、vector@8、ticking@20，最小堆） |
 | 下落方块实体 | `src/world/entity/FallingTile.{h,cpp}` | 继承 Entity；`state@324`、`waitCounter@328`、`ticks@332`，重力/着地放置/AIR 清理/`Tile`+`Data`+`Time` NBT |
@@ -226,8 +227,12 @@
   Navigation/Sensing/MobEffect 都在 tail 中占位，待对应类重建。
 - `Level`/`TileSource`/`LevelChunk`/`ChunkSource` 的核心已实现：方块
   读写、数据 nibble、天空/方块光照 nibble、高度图、区块查找、六邻块通知、
-  基础实体表和 tick。仍缺随机地形生成器、区块存档/网络同步、光照传播
-  （LightUpdate）、`TileEntity` 实现与渲染监听器。
+  基础实体表和 tick。`FlatLevelSource` 已能生成可用的平坦世界。仍缺
+  随机地形生成器、区块存档/网络同步、光照传播（LightUpdate）、
+  `TileEntity` 实现与渲染监听器。
+- 按当前范围，以下部分明确保留为 TODO：容器/GUI（ContainerMenu、
+  InventoryMenu、Chest/Furnace TileEntity）、`LocalPlayer`、完整 Mob AI /
+  MobEffect、网络包与 `ServerPlayer`/`RemotePlayer`。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
   `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位
@@ -254,7 +259,8 @@
    方块子类与 `Tile::initTiles()` 已完成；`Item::initItems()` /
    `initCreativeItems()` 也已完成。
 7. 渲染/GUI/网络层（`Packet`、`RakNet::BitStream`、`Tessellator`...）。
-8. 服务端世界模拟（`Level`、`ChunkSource`、`TileSource`...）。
+8. 世界模拟（`Level`、`ChunkSource`、`TileSource`）核心已完成；
+   `FlatLevelSource` 可用，随机地形与 `LightUpdate` 待补。
 
 ## 检查方式
 

@@ -1,0 +1,37 @@
+#ifndef NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__
+#define NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__
+
+//package net.minecraft.world.level;
+//
+// Reconstructed from class_FlatLevelSource_part1.c (0.11.1). The original
+// parses the layer list from level storage/JSON; this reconstruction exposes
+// the same layer array and uses the standard flat-world defaults.
+
+#include <map>
+#include <string>
+
+#include "ChunkSource.h"
+
+class Level;
+class LevelChunk;
+
+class FlatLevelSource : public ChunkSource
+{
+public:
+	static const int LEVEL_HEIGHT = 128;
+
+	explicit FlatLevelSource(Level* level, const std::string& config = "");
+	virtual ~FlatLevelSource();
+
+	LevelChunk* getExistingChunk(const ChunkPos& pos) override;
+	LevelChunk* requestChunk(const ChunkPos& pos, LoadMode mode) override;
+	void loadChunk(LevelChunk* chunk) override;
+
+	void setLayers(const unsigned char* layers, int count);
+	const unsigned char* getLayers() const { return layers; }
+
+	std::map<ChunkPos, LevelChunk*> chunks;
+	unsigned char layers[LEVEL_HEIGHT];
+};
+
+#endif /*NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__*/
