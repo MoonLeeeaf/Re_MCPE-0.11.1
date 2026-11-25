@@ -98,7 +98,7 @@ void MinecraftClient::renderFrame()
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (!platform || !renderer) return;
 	if (!platform->hasSurface()) return;
-	if (!platform->makeCurrent()) return;
+	if (!platform->lockFrame()) return;
 
 	renderer->beginFrame(width, height);
 	renderer->clear(0xFF87CEEBu);
@@ -107,7 +107,7 @@ void MinecraftClient::renderFrame()
 		screen->render(*renderer, 0, 0, 0.0f);
 	}
 	renderer->endFrame();
-	platform->swapBuffers();
+	platform->unlockFrame();
 }
 
 void MinecraftClient::run()

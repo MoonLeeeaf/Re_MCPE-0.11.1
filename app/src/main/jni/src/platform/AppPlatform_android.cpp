@@ -20,6 +20,7 @@ AppPlatform_android::AppPlatform_android()
 	  surface(EGL_NO_SURFACE),
 	  context(EGL_NO_CONTEXT),
 	  config(0),
+	  swapIntervalSet(false),
 	  width(854),
 	  height(480)
 {
@@ -44,6 +45,7 @@ void AppPlatform_android::initWithActivity(ANativeActivity* value)
 
 void AppPlatform_android::setNativeWindow(ANativeWindow* value)
 {
+	std::lock_guard<std::mutex> frameLock(frameMutex);
 	std::lock_guard<std::mutex> lock(mutex);
 	if (window == value) {
 		if (window) {
@@ -68,6 +70,7 @@ void AppPlatform_android::setNativeWindow(ANativeWindow* value)
 
 void AppPlatform_android::destroyNativeWindow()
 {
+	std::lock_guard<std::mutex> frameLock(frameMutex);
 	std::lock_guard<std::mutex> lock(mutex);
 	destroyContext();
 	window = 0;
@@ -119,8 +122,6 @@ bool AppPlatform_android::createContext()
 			LOGI("eglCreateWindowSurface failed");
 			return false;
 		}
-		eglMakeCurrent(display, surface, surface, context);
-		eglSwapInterval(display, 1);
 	}
 
 	return true;
@@ -160,7 +161,30 @@ bool AppPlatform_android::makeCurrent()
 	std::lock_guard<std::mutex> lock(mutex);
 	if (!window) return false;
 	if (!createContext()) return false;
-	return eglMakeCurrent(display, surface, surface, context) == EGL_TRUE;
+	if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE) {
+		return false;
+	}
+	if (!swapIntervalSet) {
+		eglSwapInterval(display, 1);
+		swapIntervalSet = true;
+	}
+	return true;
+}
+
+bool AppPlatform_android::lockFrame()
+{
+	frameMutex.lock();
+	if (!makeCurrent()) {
+		frameMutex.unlock();
+		return false;
+	}
+	return true;
+}
+
+void AppPlatform_android::unlockFrame()
+{
+	swapBuffers();
+	frameMutex.unlock();
 }
 
 void AppPlatform_android::swapBuffers()

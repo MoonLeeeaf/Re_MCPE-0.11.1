@@ -16,6 +16,8 @@ public:
 	virtual int getScreenHeight() const { return 480; }
 	virtual bool hasSurface() const { return false; }
 	virtual bool makeCurrent() { return false; }
+	virtual bool lockFrame() { return true; }
+	virtual void unlockFrame() {}
 	virtual void swapBuffers() {}
 	virtual void tick() {}
 	virtual std::string readAssetFile(const std::string& name) {

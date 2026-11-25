@@ -24,6 +24,8 @@ public:
 	int getScreenHeight() const override;
 	bool hasSurface() const override;
 	bool makeCurrent() override;
+	bool lockFrame() override;
+	void unlockFrame() override;
 	void swapBuffers() override;
 	void tick() override;
 	std::string readAssetFile(const std::string& name) override;
@@ -41,6 +43,8 @@ private:
 	EGLContext context;
 	EGLConfig config;
 	mutable std::mutex mutex;
+	std::mutex frameMutex;
+	bool swapIntervalSet;
 	int width;
 	int height;
 };
