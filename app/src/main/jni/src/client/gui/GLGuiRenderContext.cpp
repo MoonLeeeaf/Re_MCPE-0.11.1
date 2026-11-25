@@ -64,7 +64,9 @@ const char* SKY_FRAGMENT_SHADER =
 	"  dir = vec3(dir.x, cp * dir.y - sp * dir.z, sp * dir.y + cp * dir.z);\n"
 	"  float cy = cos(uYaw), sy = sin(uYaw);\n"
 	"  dir = vec3(cy * dir.x - sy * dir.z, dir.y, sy * dir.x + cy * dir.z);\n"
-	"  gl_FragColor = textureCube(uSky, dir);\n"
+	"  vec3 color = textureCube(uSky, dir).rgb;\n"
+	"  color = mix(color, vec3(0.72, 0.80, 0.88), 0.10);\n"
+	"  gl_FragColor = vec4(color, 1.0);\n"
 	"}\n";
 
 GLuint compile(unsigned type, const char* source)
@@ -412,10 +414,11 @@ bool GLGuiRenderContext::initSkybox()
 		             GL_RGBA, GL_UNSIGNED_BYTE, &image.pixels[0]);
 	}
 
-	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
 
 	skyTexture = texture;
 	skyboxReady = true;
