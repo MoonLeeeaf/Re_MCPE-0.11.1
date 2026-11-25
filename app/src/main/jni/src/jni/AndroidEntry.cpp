@@ -5,9 +5,12 @@
 
 #include <android/native_activity.h>
 #include <android/input.h>
+#include <android/looper.h>
 #include <android/log.h>
 
+#include <atomic>
 #include <cstdlib>
+#include <thread>
 
 #include "AndroidRuntime.h"
 #include "../client/MinecraftClient.h"
@@ -24,7 +27,50 @@ GuiRenderContext* g_renderer = 0;
 struct NativeApp {
 	ANativeActivity* activity;
 	AInputQueue* inputQueue;
+	std::atomic<bool> inputRunning;
+	std::thread inputThread;
 };
+
+static int onInputEvent(int, int, void* data);
+
+static void inputLoop(NativeApp* app)
+{
+	ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
+	if (!looper || !app->inputQueue) return;
+
+	AInputQueue_attachLooper(app->inputQueue, looper, ALOOPER_POLL_CALLBACK,
+	                         onInputEvent, app);
+	while (app->inputRunning.load()) {
+		ALooper_pollAll(100, 0, 0, 0);
+	}
+	AInputQueue_detachLooper(app->inputQueue);
+}
+
+static int onInputEvent(int, int, void* data)
+{
+	NativeApp* app = (NativeApp*)data;
+	if (!app || !app->inputQueue) return 1;
+
+	AInputEvent* event = 0;
+	while (AInputQueue_getEvent(app->inputQueue, &event) >= 0) {
+		if (AInputQueue_preDispatchEvent(app->inputQueue, event)) {
+			continue;
+		}
+
+		int handled = 1;
+		if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_KEY) {
+			int code = AKeyEvent_getKeyCode(event);
+			int action = AKeyEvent_getAction(event);
+			if (code == AKEYCODE_BACK && action == AKEY_EVENT_ACTION_UP && g_client) {
+				g_client->handleBack(true);
+			}
+		}
+		// TODO: forward touch/key events to the active Screen/input handler.
+
+		AInputQueue_finishEvent(app->inputQueue, event, handled);
+	}
+	return 1;
+}
 }
 
 MinecraftClient* AndroidRuntime_getClient() { return g_client; }
@@ -87,18 +133,32 @@ static void onLowMemory(ANativeActivity*)
 static void onInputQueueCreated(ANativeActivity* activity, AInputQueue* queue)
 {
 	NativeApp* app = (NativeApp*)activity->instance;
-	if (app) app->inputQueue = queue;
+	if (!app) return;
+	if (app->inputThread.joinable()) {
+		app->inputRunning = false;
+		app->inputThread.join();
+	}
+	app->inputQueue = queue;
+	app->inputRunning = true;
+	app->inputThread = std::thread(inputLoop, app);
 }
 
 static void onInputQueueDestroyed(ANativeActivity* activity, AInputQueue*)
 {
 	NativeApp* app = (NativeApp*)activity->instance;
-	if (app) app->inputQueue = 0;
+	if (!app) return;
+	app->inputRunning = false;
+	if (app->inputThread.joinable()) app->inputThread.join();
+	app->inputQueue = 0;
 }
 
 static void onDestroy(ANativeActivity* activity)
 {
 	NativeApp* app = (NativeApp*)activity->instance;
+	if (app) {
+		app->inputRunning = false;
+		if (app->inputThread.joinable()) app->inputThread.join();
+	}
 	if (g_client) {
 		if (g_client == AndroidRuntime_getClient()) AndroidRuntime_setClient(0);
 		g_client->stop();
@@ -129,6 +189,7 @@ extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity,
 	NativeApp* app = new NativeApp();
 	app->activity = activity;
 	app->inputQueue = 0;
+	app->inputRunning = false;
 	activity->instance = app;
 
 	activity->callbacks->onNativeWindowCreated = onWindowCreated;
@@ -153,7 +214,6 @@ extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity,
 		AndroidRuntime_setClient(client);
 		g_client = client;
 		client->setPlatform(platform);
-		client->init();
 		client->start();
 	} else {
 		g_client = client;

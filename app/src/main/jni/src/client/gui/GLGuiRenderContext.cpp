@@ -185,15 +185,29 @@ void GLGuiRenderContext::clear(unsigned color)
 	glClear(GL_COLOR_BUFFER_BIT);
 }
 
-void GLGuiRenderContext::drawQuad(float x, float y, float w, float h,
-                                  unsigned color)
+void GLGuiRenderContext::drawVertices(const std::vector<float>& vertices)
+{
+	if (vertices.empty()) return;
+	glBindBuffer(GL_ARRAY_BUFFER, vbo);
+	glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
+	             &vertices[0], GL_DYNAMIC_DRAW);
+	glEnableVertexAttribArray(position);
+	glEnableVertexAttribArray(colorAttr);
+	glVertexAttribPointer(position, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+	glVertexAttribPointer(colorAttr, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+	                      (void*)(2 * sizeof(float)));
+	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(vertices.size() / 6));
+}
+
+void GLGuiRenderContext::appendQuad(std::vector<float>& vertices, float x, float y,
+                                    float w, float h, unsigned color)
 {
 	float a = ((color >> 24) & 0xFF) / 255.0f;
 	float r = ((color >> 16) & 0xFF) / 255.0f;
 	float g = ((color >> 8) & 0xFF) / 255.0f;
 	float b = (color & 0xFF) / 255.0f;
 
-	float vertices[6 * 6] = {
+	float quad[36] = {
 		x,     y,     r, g, b, a,
 		x + w, y,     r, g, b, a,
 		x,     y + h, r, g, b, a,
@@ -201,15 +215,16 @@ void GLGuiRenderContext::drawQuad(float x, float y, float w, float h,
 		x + w, y + h, r, g, b, a,
 		x,     y + h, r, g, b, a
 	};
+	vertices.insert(vertices.end(), quad, quad + 36);
+}
 
-	glBindBuffer(GL_ARRAY_BUFFER, vbo);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
-	glEnableVertexAttribArray(position);
-	glEnableVertexAttribArray(colorAttr);
-	glVertexAttribPointer(position, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-	glVertexAttribPointer(colorAttr, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
-	                      (void*)(2 * sizeof(float)));
-	glDrawArrays(GL_TRIANGLES, 0, 6);
+void GLGuiRenderContext::drawQuad(float x, float y, float w, float h,
+                                  unsigned color)
+{
+	std::vector<float> vertices;
+	vertices.reserve(36);
+	appendQuad(vertices, x, y, w, h, color);
+	drawVertices(vertices);
 }
 
 void GLGuiRenderContext::fill(int x, int y, int w, int h, unsigned color)
@@ -218,15 +233,15 @@ void GLGuiRenderContext::fill(int x, int y, int w, int h, unsigned color)
 }
 
 void GLGuiRenderContext::drawGlyph(char c, float x, float y, int scale,
-                                   unsigned color)
+                                   unsigned color, std::vector<float>* batch)
 {
 	const unsigned char* rows = glyphRows(c);
 	for (int row = 0; row < 7; ++row) {
 		unsigned char bits = rows[row];
 		for (int col = 0; col < 5; ++col) {
 			if (bits & (1 << (4 - col))) {
-				drawQuad(x + col * scale, y + row * scale,
-				         (float)scale, (float)scale, color);
+				appendQuad(*batch, x + col * scale, y + row * scale,
+				           (float)scale, (float)scale, color);
 			}
 		}
 	}
@@ -242,19 +257,23 @@ void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
                                         unsigned color, int scale, bool shadow)
 {
 	if (scale <= 0) scale = 1;
+	std::vector<float> batch;
+	batch.reserve(text.size() * 7 * 5 * 36 + 36);
+
 	float cursor = (float)x;
 	if (shadow) {
 		for (size_t i = 0; i < text.size(); ++i) {
 			drawGlyph(text[i], cursor + scale, (float)y + scale, scale,
-			          0x80000000u);
+			          0x80000000u, &batch);
 			cursor += 6.0f * scale;
 		}
 		cursor = (float)x;
 	}
 	for (size_t i = 0; i < text.size(); ++i) {
-		drawGlyph(text[i], cursor, (float)y, scale, color);
+		drawGlyph(text[i], cursor, (float)y, scale, color, &batch);
 		cursor += 6.0f * scale;
 	}
+	drawVertices(batch);
 }
 
 void GLGuiRenderContext::drawTexture(const std::string&, int x, int y,

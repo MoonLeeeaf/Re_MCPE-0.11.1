@@ -48,7 +48,6 @@ Java_com_mojang_minecraftpe_MainActivity_nativeRegisterThis(JNIEnv* env, jobject
 	client->setPlatform(AndroidRuntime_getPlatform());
 	client->setRenderer(AndroidRuntime_getRenderer());
 	if (thiz) g_activity = env->NewGlobalRef(thiz);
-	client->init();
 	client->start();
 }
 

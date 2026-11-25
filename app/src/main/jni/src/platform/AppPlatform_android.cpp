@@ -64,7 +64,6 @@ void AppPlatform_android::setNativeWindow(ANativeWindow* value)
 		height = ANativeWindow_getHeight(window);
 		if (width <= 0) width = 854;
 		if (height <= 0) height = 480;
-		createContext();
 	}
 }
 
@@ -153,7 +152,7 @@ int AppPlatform_android::getScreenHeight() const
 
 bool AppPlatform_android::hasSurface() const
 {
-	return window != 0 && surface != EGL_NO_SURFACE;
+	return window != 0;
 }
 
 bool AppPlatform_android::makeCurrent()

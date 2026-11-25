@@ -9,6 +9,8 @@
 
 #include <GLES2/gl2.h>
 
+#include <vector>
+
 class GLGuiRenderContext : public GuiRenderContext
 {
 public:
@@ -30,7 +32,11 @@ public:
 private:
 	void initGL();
 	void drawQuad(float x, float y, float width, float height, unsigned color);
-	void drawGlyph(char c, float x, float y, int scale, unsigned color);
+	void drawVertices(const std::vector<float>& vertices);
+	void appendQuad(std::vector<float>& vertices, float x, float y,
+	                float width, float height, unsigned color);
+	void drawGlyph(char c, float x, float y, int scale, unsigned color,
+	               std::vector<float>* batch);
 
 	GLuint program;
 	GLuint vbo;
