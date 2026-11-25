@@ -185,6 +185,8 @@ public:
 	static void addCreativeItem(short id, short aux);
 	static void addCreativeItem(Tile* tile);
 	static void addCreativeItem(Item* item);
+	static void addCreativeItem(Tile* tile, int auxValue);
+	static void addCreativeItem(Item* item, int auxValue);
 	static void initCreativeItems();
 
 	// ---- data --------------------------------------------------------------

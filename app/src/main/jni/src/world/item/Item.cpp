@@ -1,7 +1,37 @@
 #include "Item.h"
 
 #include "ItemInstance.h"
+#include "ArmorItem.h"
+#include "BedItem.h"
+#include "BoatItem.h"
+#include "BowItem.h"
+#include "BucketItem.h"
+#include "ClockItem.h"
+#include "CompassItem.h"
+#include "DoorItem.h"
+#include "DyePowderItem.h"
+#include "EggItem.h"
+#include "FishingRodItem.h"
+#include "FishItem.h"
+#include "FlintAndSteelItem.h"
+#include "FoodItem.h"
+#include "HangingEntityItem.h"
+#include "HatchetItem.h"
+#include "HoeItem.h"
+#include "MinecartItem.h"
+#include "MonsterPlacerItem.h"
+#include "PickaxeItem.h"
+#include "SaddleItem.h"
+#include "SeedFoodItem.h"
+#include "SeedItem.h"
+#include "ShearsItem.h"
+#include "ShovelItem.h"
+#include "SignItem.h"
+#include "SnowballItem.h"
+#include "TilePlanterItem.h"
+#include "WeaponItem.h"
 #include "../level/tile/Tile.h"
+#include "../level/material/Material.h"
 #include "../../client/renderer/TextureAtlas.h"
 #include "../../client/renderer/TextureAtlasTextureItem.h"
 
@@ -417,10 +447,202 @@ void Item::addCreativeItem(Item* item)
 	creativeList.push_back(new ItemInstance(item));
 }
 
+void Item::addCreativeItem(Tile* tile, int auxValue)
+{
+	creativeList.push_back(new ItemInstance(tile, 1, auxValue));
+}
+
+void Item::addCreativeItem(Item* item, int auxValue)
+{
+	creativeList.push_back(new ItemInstance(item, 1, auxValue));
+}
+
 // _ZN4Item17initCreativeItemsEv @ 0x2746dc
 void Item::initCreativeItems()
 {
-	// TODO(reconstruction): requires all Item subclasses.
+	creativeList.clear();
+
+	addCreativeItem(Tile::rail, 0);
+	addCreativeItem(Tile::goldenRail, 0);
+	addCreativeItem(Tile::stoneBrick, 0);
+	for (int i = 0; i < 4; ++i) addCreativeItem(Tile::stoneBrickSmooth, i);
+	addCreativeItem(Tile::mossStone, 0);
+	for (int i = 0; i < 6; ++i) addCreativeItem(Tile::wood, i);
+	addCreativeItem(Tile::redBrick, 0);
+	for (int i = 0; i < 7; ++i) addCreativeItem(Tile::rock, i);
+	addCreativeItem(Tile::dirt, 0);
+	addCreativeItem(Tile::podzol, 0);
+	addCreativeItem(Tile::grass, 0);
+	addCreativeItem(Tile::mycelium, 0);
+	addCreativeItem(Tile::clay, 0);
+	addCreativeItem(Tile::hardenedClay, 0);
+	for (int i = 0; i < 16; ++i) addCreativeItem(Tile::stainedClay, i);
+	addCreativeItem(Tile::sandStone, 0);
+	addCreativeItem(Tile::sandStone, 1);
+	addCreativeItem(Tile::sandStone, 2);
+	addCreativeItem(Tile::sand, 0);
+	addCreativeItem(Tile::sand, 1);
+	addCreativeItem(Tile::gravel, 0);
+	addCreativeItem(Tile::cobbleWall, 0);
+	addCreativeItem(Tile::cobbleWall, 1);
+	for (int i = 0; i < 4; ++i) addCreativeItem(Tile::log, i);
+	addCreativeItem(Tile::log2, 0);
+	addCreativeItem(Tile::log2, 1);
+	addCreativeItem(Tile::netherBrick, 0);
+	addCreativeItem(Tile::netherrack, 0);
+	addCreativeItem(Tile::unbreakable, 0);
+	addCreativeItem(Tile::stairs_stone, 0);
+	addCreativeItem(Tile::stairs_wood, 0);
+	addCreativeItem(Tile::woodStairsDark, 0);
+	addCreativeItem(Tile::woodStairsBirch, 0);
+	addCreativeItem(Tile::woodStairsJungle, 0);
+	addCreativeItem(Tile::woodStairsAcacia, 0);
+	addCreativeItem(Tile::woodStairsBigOak, 0);
+	addCreativeItem(Tile::stairs_brick, 0);
+	addCreativeItem(Tile::stairs_sandStone, 0);
+	addCreativeItem(Tile::stairs_stoneBrickSmooth, 0);
+	addCreativeItem(Tile::stairs_netherBricks, 0);
+	addCreativeItem(Tile::stairs_quartz, 0);
+	addCreativeItem(Tile::stoneSlabHalf, 0);
+	addCreativeItem(Tile::stoneSlabHalf, 1);
+	addCreativeItem(Tile::waterlily, 0);
+	for (int i = 0; i < 6; ++i) addCreativeItem(Tile::woodSlabHalf, i);
+	addCreativeItem(Tile::stoneSlabHalf, 3);
+	addCreativeItem(Tile::stoneSlabHalf, 4);
+	addCreativeItem(Tile::stoneSlabHalf, 5);
+	addCreativeItem(Tile::stoneSlabHalf, 6);
+	addCreativeItem(Tile::quartzBlock, 0);
+	addCreativeItem(Tile::quartzBlock, 2);
+	addCreativeItem(Tile::quartzBlock, 1);
+	addCreativeItem(Tile::coalOre, 0);
+	addCreativeItem(Tile::ironOre, 0);
+	addCreativeItem(Tile::goldOre, 0);
+	addCreativeItem(Tile::diamondOre, 0);
+	addCreativeItem(Tile::lapisOre, 0);
+	addCreativeItem(Tile::redStoneOre, 0);
+	addCreativeItem(Tile::emeraldOre, 0);
+	addCreativeItem(Tile::goldBlock, 0);
+	addCreativeItem(Tile::ironBlock, 0);
+	addCreativeItem(Tile::diamondBlock, 0);
+	addCreativeItem(Tile::lapisBlock, 0);
+	addCreativeItem(Tile::coalBlock, 0);
+	addCreativeItem(Tile::emeraldBlock, 0);
+	addCreativeItem(Tile::redstoneBlock, 0);
+	addCreativeItem(Tile::obsidian, 0);
+	addCreativeItem(Tile::ice, 0);
+	addCreativeItem(Tile::snow, 0);
+	addCreativeItem(Tile::topSnow, 0);
+	addCreativeItem(Tile::glass, 0);
+	addCreativeItem(Tile::lightGem, 0);
+	addCreativeItem(Tile::vine, 0);
+	addCreativeItem(Tile::netherReactor, 0);
+	addCreativeItem(Tile::ladder, 0);
+	addCreativeItem(Tile::sponge, 0);
+	addCreativeItem(Tile::torch, 0);
+	addCreativeItem(Tile::thinGlass, 0);
+	addCreativeItem(Item::bucket, 0);
+	addCreativeItem(Item::bucket, 1);
+	addCreativeItem(Item::bucket, Tile::water->id);
+	addCreativeItem(Item::bucket, Tile::lava->id);
+	addCreativeItem(Item::door_wood, 0);
+	addCreativeItem(Tile::trapdoor, 0);
+	for (int i = 0; i < 6; ++i) addCreativeItem(Tile::fence, i);
+	addCreativeItem(Tile::fenceGateOak, 0);
+	addCreativeItem(Tile::fenceGateSpruce, 0);
+	addCreativeItem(Tile::fenceGateBirch, 0);
+	addCreativeItem(Tile::fenceGateJungle, 0);
+	addCreativeItem(Tile::fenceGateAcacia, 0);
+	addCreativeItem(Tile::fenceGateBigOak, 0);
+	addCreativeItem(Tile::ironFence, 0);
+	addCreativeItem(Item::bed, 0);
+	addCreativeItem(Tile::bookshelf, 0);
+	addCreativeItem(Item::painting, 0);
+	addCreativeItem(Tile::workBench, 0);
+	addCreativeItem(Tile::stonecutterBench, 0);
+	addCreativeItem(Tile::chest, 0);
+	addCreativeItem(Tile::furnace, 0);
+	addCreativeItem(Tile::tnt, 0);
+	addCreativeItem(Tile::endStone, 0);
+	addCreativeItem(Tile::endPortalFrame, 0);
+	addCreativeItem(Tile::yellowFlower, 0);
+	for (int i = 0; i < 9; ++i) addCreativeItem(Tile::redFlower, i);
+	for (int i = 0; i < 6; ++i) addCreativeItem(Tile::doublePlant, i);
+	addCreativeItem(Tile::brownMushroom, 0);
+	addCreativeItem(Tile::redMushroom, 0);
+	addCreativeItem(Tile::brownMushroomBlock, 5);
+	addCreativeItem(Tile::redMushroomBlock, 5);
+	addCreativeItem(Tile::brownMushroomBlock, 0);
+	addCreativeItem(Tile::brownMushroomBlock, 6);
+	addCreativeItem(Tile::cactus, 0);
+	addCreativeItem(Tile::melon, 0);
+	addCreativeItem(Tile::pumpkin, 0);
+	addCreativeItem(Tile::litPumpkin, 0);
+	addCreativeItem(Tile::web, 0);
+	addCreativeItem(Tile::hayBlock, 0);
+	addCreativeItem(Item::reeds, 0);
+	addCreativeItem(Item::wheat, 0);
+	addCreativeItem(Tile::tallgrass, 1);
+	addCreativeItem(Tile::tallgrass, 2);
+	addCreativeItem(Tile::deadBush, 0);
+	for (int i = 0; i < 6; ++i) addCreativeItem(Tile::sapling, i);
+	for (int i = 0; i < 4; ++i) addCreativeItem(Tile::leaves, i);
+	addCreativeItem(Tile::leaves2, 0);
+	addCreativeItem(Tile::leaves2, 1);
+	addCreativeItem(Item::seeds_wheat, 0);
+	addCreativeItem(Item::seeds_pumpkin, 0);
+	addCreativeItem(Item::seeds_melon, 0);
+	addCreativeItem(Item::carrot, 0);
+	addCreativeItem(Item::potato, 0);
+	addCreativeItem(Item::seeds_beetroot, 0);
+	addCreativeItem(Item::cake, 0);
+	addCreativeItem(Item::egg, 0);
+	addCreativeItem(Item::bow, 0);
+	addCreativeItem(Item::fishingRod, 0);
+	addCreativeItem(Item::flintAndSteel, 0);
+	addCreativeItem(Item::shears, 0);
+	addCreativeItem(Item::sign, 0);
+	addCreativeItem(Item::clock, 0);
+	addCreativeItem(Item::compass, 0);
+	addCreativeItem(Item::minecart, 0);
+	addCreativeItem(Item::boat, 0);
+	addCreativeItem(Item::bone, 0);
+	addCreativeItem(Item::beef_raw, 0);
+	addCreativeItem(Item::bowl, 0);
+	for (int i = 0; i < 4; ++i) addCreativeItem(Item::fish_raw, i);
+	for (int i = 0; i < 2; ++i) addCreativeItem(Item::fish_cooked, i);
+	// TODO(reconstruction): the exact spawn-egg aux list comes from a table
+	// at 0x3EF91C; the first 16 entries are used here.
+	for (int i = 0; i < 16; ++i) addCreativeItem(Item::mobPlacer, i);
+	addCreativeItem(Item::sword_iron, 0);
+	addCreativeItem(Item::hoe_iron, 0);
+	addCreativeItem(Item::shovel_iron, 0);
+	addCreativeItem(Item::pickAxe_iron, 0);
+	addCreativeItem(Item::hatchet_iron, 0);
+	addCreativeItem(Item::sword_diamond, 0);
+	addCreativeItem(Item::hoe_diamond, 0);
+	addCreativeItem(Item::shovel_diamond, 0);
+	addCreativeItem(Item::pickAxe_diamond, 0);
+	addCreativeItem(Item::hatchet_diamond, 0);
+	addCreativeItem(Item::sword_gold, 0);
+	addCreativeItem(Item::hoe_gold, 0);
+	addCreativeItem(Item::shovel_gold, 0);
+	addCreativeItem(Item::pickAxe_gold, 0);
+	addCreativeItem(Item::hatchet_gold, 0);
+	addCreativeItem(Item::sword_stone, 0);
+	addCreativeItem(Item::shovel_stone, 0);
+	addCreativeItem(Item::hoe_stone, 0);
+	addCreativeItem(Item::pickAxe_stone, 0);
+	addCreativeItem(Item::hatchet_stone, 0);
+	addCreativeItem(Item::sword_wood, 0);
+	addCreativeItem(Item::hoe_wood, 0);
+	addCreativeItem(Item::shovel_wood, 0);
+	addCreativeItem(Item::pickAxe_wood, 0);
+	addCreativeItem(Item::hatchet_wood, 0);
+	addCreativeItem(Item::snowBall, 0);
+	addCreativeItem(Tile::mobSpawner, 0);
+	for (int i = 0; i < 16; ++i) addCreativeItem(Tile::cloth, i);
+	for (int i = 0; i < 16; ++i) addCreativeItem(Tile::woolCarpet, i);
+	for (int i = 0; i < 16; ++i) addCreativeItem(Item::dye_powder, i);
 }
 
 // ---------------------------------------------------------------------------
@@ -439,7 +661,246 @@ void Item::teardownItems()
 }
 
 // _ZN4Item9initItemsEv @ 0x275494
+//
+// Reconstructed in decompiled construction order. Each entry sets the icon
+// through Item::setIcon(name, frame), then category and description id.
 void Item::initItems()
 {
-	// TODO(reconstruction): requires all Item subclasses.
+	Item::shovel_iron = (new ShovelItem(0, Tier::IRON))
+		->setIcon("shovel", 2)->setCategory(3)->setDescriptionId("shovelIron");
+	Item::pickAxe_iron = (new PickaxeItem(1, Tier::IRON))
+		->setIcon("pickaxe", 2)->setCategory(3)->setDescriptionId("pickaxeIron");
+	Item::hatchet_iron = (new HatchetItem(2, Tier::IRON))
+		->setIcon("axe", 2)->setCategory(3)->setDescriptionId("hatchetIron");
+	Item::flintAndSteel = (new FlintAndSteelItem(3))
+		->setIcon("flint_and_steel", 0)->setCategory(3)->setDescriptionId("flintAndSteel");
+	Item::apple = (new FoodItem(4, 4, false, 0.6f))
+		->setIcon("apple", 0)->setCategory(4)->setDescriptionId("apple");
+	Item::bow = (new BowItem(5))
+		->setIcon("bow_standby", 0)->setCategory(3)->setDescriptionId("bow");
+	Item::arrow = (new Item(6))
+		->setIcon("arrow", 0)->setCategory(4)->setDescriptionId("arrow");
+	Item::coal = (new Item(7))
+		->setMaxDamage(0)->setStackedByData(true)
+		->setIcon("coal", 0)->setCategory(4)->setDescriptionId("coal");
+	Item::diamond = (new Item(8))
+		->setIcon("diamond", 0)->setCategory(4)->setDescriptionId("diamond");
+	Item::ironIngot = (new Item(9))
+		->setIcon("iron_ingot", 0)->setCategory(4)->setDescriptionId("ingotIron");
+	Item::goldIngot = (new Item(10))
+		->setIcon("gold_ingot", 0)->setCategory(4)->setDescriptionId("ingotGold");
+	Item::sword_iron = (new WeaponItem(11, Tier::IRON))
+		->setIcon("sword", 2)->setCategory(3)->setDescriptionId("swordIron");
+	Item::sword_wood = (new WeaponItem(12, Tier::WOOD))
+		->setIcon("sword", 0)->setCategory(3)->setDescriptionId("swordWood");
+	Item::shovel_wood = (new ShovelItem(13, Tier::WOOD))
+		->setIcon("shovel", 0)->setCategory(3)->setDescriptionId("shovelWood");
+	Item::pickAxe_wood = (new PickaxeItem(14, Tier::WOOD))
+		->setIcon("pickaxe", 0)->setCategory(3)->setDescriptionId("pickaxeWood");
+	Item::hatchet_wood = (new HatchetItem(15, Tier::WOOD))
+		->setIcon("axe", 0)->setCategory(3)->setDescriptionId("hatchetWood");
+	Item::sword_stone = (new WeaponItem(16, Tier::STONE))
+		->setIcon("sword", 1)->setCategory(3)->setDescriptionId("swordStone");
+	Item::shovel_stone = (new ShovelItem(17, Tier::STONE))
+		->setIcon("shovel", 1)->setCategory(3)->setDescriptionId("shovelStone");
+	Item::pickAxe_stone = (new PickaxeItem(18, Tier::STONE))
+		->setIcon("pickaxe", 1)->setCategory(3)->setDescriptionId("pickaxeStone");
+	Item::hatchet_stone = (new HatchetItem(19, Tier::STONE))
+		->setIcon("axe", 1)->setCategory(3)->setDescriptionId("hatchetStone");
+	Item::sword_diamond = (new WeaponItem(20, Tier::DIAMOND))
+		->setIcon("sword", 4)->setCategory(3)->setDescriptionId("swordDiamond");
+	Item::shovel_diamond = (new ShovelItem(21, Tier::DIAMOND))
+		->setIcon("shovel", 4)->setCategory(3)->setDescriptionId("shovelDiamond");
+	Item::pickAxe_diamond = (new PickaxeItem(22, Tier::DIAMOND))
+		->setIcon("pickaxe", 4)->setCategory(3)->setDescriptionId("pickaxeDiamond");
+	Item::hatchet_diamond = (new HatchetItem(23, Tier::DIAMOND))
+		->setIcon("axe", 4)->setCategory(3)->setDescriptionId("hatchetDiamond");
+	Item::stick = (new Item(24))
+		->setIcon("stick", 0)->setCategory(4)->setDescriptionId("stick");
+	Item::bowl = (new Item(25))
+		->setIcon("bowl", 0)->setCategory(4)->setDescriptionId("bowl");
+	Item::mushroomStew = (new FoodItem(26, 8, false, 0.6f))
+		->setMaxStackSize(1)
+		->setIcon("mushroom_stew", 0)->setCategory(4)->setDescriptionId("mushroomStew");
+	Item::sword_gold = (new WeaponItem(27, Tier::GOLD))
+		->setIcon("sword", 3)->setCategory(3)->setDescriptionId("swordGold");
+	Item::shovel_gold = (new ShovelItem(28, Tier::GOLD))
+		->setIcon("shovel", 3)->setCategory(3)->setDescriptionId("shovelGold");
+	Item::pickAxe_gold = (new PickaxeItem(29, Tier::GOLD))
+		->setIcon("pickaxe", 3)->setCategory(3)->setDescriptionId("pickaxeGold");
+	Item::hatchet_gold = (new HatchetItem(30, Tier::GOLD))
+		->setIcon("axe", 3)->setCategory(3)->setDescriptionId("hatchetGold");
+	Item::string = (new Item(31))
+		->setIcon("string", 0)->setCategory(4)->setDescriptionId("string");
+	Item::feather = (new Item(32))
+		->setIcon("feather", 0)->setCategory(4)->setDescriptionId("feather");
+	Item::sulphur = (new Item(33))
+		->setIcon("gunpowder", 0)->setCategory(4)->setDescriptionId("sulphur");
+	Item::hoe_wood = (new HoeItem(34, Tier::WOOD))
+		->setIcon("hoe", 0)->setCategory(3)->setDescriptionId("hoeWood");
+	Item::hoe_stone = (new HoeItem(35, Tier::STONE))
+		->setIcon("hoe", 1)->setCategory(3)->setDescriptionId("hoeStone");
+	Item::hoe_iron = (new HoeItem(36, Tier::IRON))
+		->setIcon("hoe", 2)->setCategory(3)->setDescriptionId("hoeIron");
+	Item::hoe_diamond = (new HoeItem(37, Tier::DIAMOND))
+		->setIcon("hoe", 4)->setCategory(3)->setDescriptionId("hoeDiamond");
+	Item::hoe_gold = (new HoeItem(38, Tier::GOLD))
+		->setIcon("hoe", 3)->setCategory(3)->setDescriptionId("hoeGold");
+	Item::seeds_wheat = (new SeedItem(39, Tile::crops->id, Tile::farmland->id))
+		->setIcon("seeds_wheat", 0)->setCategory(4)->setDescriptionId("seeds");
+	Item::wheat = (new Item(40))
+		->setIcon("wheat", 0)->setCategory(4)->setDescriptionId("wheat");
+	Item::bread = (new FoodItem(41, 5, false, 0.6f))
+		->setIcon("bread", 0)->setCategory(4)->setDescriptionId("bread");
+	Item::helmet_cloth = (new ArmorItem(42, ArmorItem::CLOTH, 0, 0))
+		->setIcon("helmet", 0)->setCategory(3)->setDescriptionId("helmetCloth");
+	Item::chestplate_cloth = (new ArmorItem(43, ArmorItem::CLOTH, 0, 1))
+		->setIcon("chestplate", 0)->setCategory(3)->setDescriptionId("chestplateCloth");
+	Item::leggings_cloth = (new ArmorItem(44, ArmorItem::CLOTH, 0, 2))
+		->setIcon("leggings", 0)->setCategory(3)->setDescriptionId("leggingsCloth");
+	Item::boots_cloth = (new ArmorItem(45, ArmorItem::CLOTH, 0, 3))
+		->setIcon("boots", 0)->setCategory(3)->setDescriptionId("bootsCloth");
+	Item::helmet_chain = (new ArmorItem(46, ArmorItem::CHAIN, 1, 0))
+		->setIcon("helmet", 1)->setCategory(3)->setDescriptionId("helmetChain");
+	Item::chestplate_chain = (new ArmorItem(47, ArmorItem::CHAIN, 1, 1))
+		->setIcon("chestplate", 1)->setCategory(3)->setDescriptionId("chestplateChain");
+	Item::leggings_chain = (new ArmorItem(48, ArmorItem::CHAIN, 1, 2))
+		->setIcon("leggings", 1)->setCategory(3)->setDescriptionId("leggingsChain");
+	Item::boots_chain = (new ArmorItem(49, ArmorItem::CHAIN, 1, 3))
+		->setIcon("boots", 1)->setCategory(3)->setDescriptionId("bootsChain");
+	Item::helmet_iron = (new ArmorItem(50, ArmorItem::IRON, 2, 0))
+		->setIcon("helmet", 2)->setCategory(3)->setDescriptionId("helmetIron");
+	Item::chestplate_iron = (new ArmorItem(51, ArmorItem::IRON, 2, 1))
+		->setIcon("chestplate", 2)->setCategory(3)->setDescriptionId("chestplateIron");
+	Item::leggings_iron = (new ArmorItem(52, ArmorItem::IRON, 2, 2))
+		->setIcon("leggings", 2)->setCategory(3)->setDescriptionId("leggingsIron");
+	Item::boots_iron = (new ArmorItem(53, ArmorItem::IRON, 2, 3))
+		->setIcon("boots", 2)->setCategory(3)->setDescriptionId("bootsIron");
+	Item::helmet_diamond = (new ArmorItem(54, ArmorItem::DIAMOND, 3, 0))
+		->setIcon("helmet", 4)->setCategory(3)->setDescriptionId("helmetDiamond");
+	Item::chestplate_diamond = (new ArmorItem(55, ArmorItem::DIAMOND, 3, 1))
+		->setIcon("chestplate", 4)->setCategory(3)->setDescriptionId("chestplateDiamond");
+	Item::leggings_diamond = (new ArmorItem(56, ArmorItem::DIAMOND, 3, 2))
+		->setIcon("leggings", 4)->setCategory(3)->setDescriptionId("leggingsDiamond");
+	Item::boots_diamond = (new ArmorItem(57, ArmorItem::DIAMOND, 3, 3))
+		->setIcon("boots", 4)->setCategory(3)->setDescriptionId("bootsDiamond");
+	Item::helmet_gold = (new ArmorItem(58, ArmorItem::GOLD, 4, 0))
+		->setIcon("helmet", 3)->setCategory(3)->setDescriptionId("helmetGold");
+	Item::chestplate_gold = (new ArmorItem(59, ArmorItem::GOLD, 4, 1))
+		->setIcon("chestplate", 3)->setCategory(3)->setDescriptionId("chestplateGold");
+	Item::leggings_gold = (new ArmorItem(60, ArmorItem::GOLD, 4, 2))
+		->setIcon("leggings", 3)->setCategory(3)->setDescriptionId("leggingsGold");
+	Item::boots_gold = (new ArmorItem(61, ArmorItem::GOLD, 4, 3))
+		->setIcon("boots", 3)->setCategory(3)->setDescriptionId("bootsGold");
+	Item::flint = (new Item(62))
+		->setIcon("flint", 0)->setCategory(3)->setDescriptionId("flint");
+	Item::porkChop_raw = (new FoodItem(63, 3, true, 0.6f))
+		->setIcon("porkchop_raw", 0)->setCategory(4)->setDescriptionId("porkchopRaw");
+	Item::porkChop_cooked = (new FoodItem(64, 8, true, 0.6f))
+		->setIcon("porkchop_cooked", 0)->setCategory(4)->setDescriptionId("porkchopCooked");
+	Item::painting = (new HangingEntityItem(65, 83))
+		->setIcon("painting", 0)->setCategory(2)->setDescriptionId("painting");
+	Item::sign = (new SignItem(67))
+		->setIcon("sign", 0)->setCategory(2)->setDescriptionId("sign");
+	Item::door_wood = (new DoorItem(68, Material::wood))
+		->setIcon("door_wood", 0)->setCategory(2)->setDescriptionId("doorOak");
+	Item::bucket = (new BucketItem(69))
+		->setIcon("bucket", 0)->setCategory(3)->setDescriptionId("bucket");
+	Item::minecart = (new MinecartItem(72, 0))
+		->setIcon("minecart_normal", 0)->setCategory(3)->setDescriptionId("minecart");
+	Item::saddle = (new SaddleItem(73))
+		->setIcon("saddle", 0)->setCategory(3)->setDescriptionId("saddle");
+	Item::door_iron = (new DoorItem(74, Material::metal))
+		->setIcon("door_iron", 0)->setCategory(2)->setDescriptionId("doorIron");
+	Item::redStone = (new Item(75))
+		->setIcon("redstone_dust", 0)->setCategory(3)->setDescriptionId("redstone");
+	Item::snowBall = (new SnowballItem(76))
+		->setIcon("snowball", 0)->setCategory(3)->setDescriptionId("snowball");
+	Item::boat = (new BoatItem(77))
+		->setIcon("boat", 0)->setCategory(3)->setDescriptionId("boat");
+	Item::leather = (new Item(78))
+		->setIcon("leather", 0)->setCategory(4)->setDescriptionId("leather");
+	Item::brick = (new Item(80))
+		->setIcon("brick", 0)->setCategory(4)->setDescriptionId("brick");
+	Item::clay = (new Item(81))
+		->setIcon("clay_ball", 0)->setCategory(4)->setDescriptionId("clay");
+	Item::reeds = (new TilePlanterItem(82, Tile::reeds))
+		->setIcon("reeds", 0)->setCategory(4)->setDescriptionId("reeds");
+	Item::paper = (new Item(83))
+		->setIcon("paper", 0)->setCategory(4)->setDescriptionId("paper");
+	Item::book = (new Item(84))
+		->setIcon("book_normal", 0)->setCategory(4)->setDescriptionId("book");
+	Item::slimeBall = (new Item(85))
+		->setIcon("slimeball", 0)->setCategory(4)->setDescriptionId("slimeball");
+	Item::egg = (new EggItem(88))
+		->setIcon("egg", 0)->setCategory(4)->setDescriptionId("egg");
+	Item::compass = (new CompassItem(89))
+		->setIcon("compass_item", 0)->setCategory(3)->setDescriptionId("compass");
+	Item::fishingRod = (new FishingRodItem(90))
+		->setIcon("fishing_rod", 0)->setCategory(3)->setDescriptionId("fishingRod");
+	Item::clock = (new ClockItem(91))
+		->setIcon("clock_item", 0)->setCategory(3)->setDescriptionId("clock");
+	Item::yellowDust = (new Item(92))
+		->setIcon("glowstone_dust", 0)->setCategory(4)->setDescriptionId("yellowDust");
+	Item::fish_raw = (new FishItem(93, 2, true, 0.6f))
+		->setIcon("fish_raw", 0)->setCategory(4)->setDescriptionId("fishRaw");
+	Item::fish_cooked = (new FishItem(94, 5, false, 0.6f))
+		->setIcon("fish_cooked", 0)->setCategory(4)->setDescriptionId("fishCooked");
+	Item::dye_powder = (new DyePowderItem(95))
+		->setIcon("dye_powder", 0)->setCategory(4)->setDescriptionId("dyePowder");
+	Item::bone = (new Item(96))
+		->setIcon("bone", 0)->setCategory(4)->setDescriptionId("bone");
+	Item::sugar = (new Item(97))
+		->setIcon("sugar", 0)->setCategory(4)->setDescriptionId("sugar");
+	Item::cake = (new TilePlanterItem(98, Tile::cake))
+		->setIcon("cake", 0)->setCategory(2)->setDescriptionId("cake");
+	Item::bed = (new BedItem(99))
+		->setMaxStackSize(1)->setIcon("bed", 0)->setCategory(2)->setDescriptionId("bed");
+	Item::cookie = (new FoodItem(101, 2, false, 0.6f))
+		->setIcon("cookie", 0)->setCategory(4)->setDescriptionId("cookie");
+	Item::shears = (new ShearsItem(103))
+		->setIcon("shears", 0)->setCategory(3)->setDescriptionId("shears");
+	Item::melon = (new FoodItem(104, 2, false, 0.6f))
+		->setIcon("melon", 0)->setCategory(2)->setDescriptionId("melon");
+	Item::seeds_pumpkin = (new SeedItem(105, Tile::pumpkinStem->id, Tile::farmland->id))
+		->setIcon("seeds_pumpkin", 0)->setCategory(4)->setDescriptionId("seeds_pumpkin");
+	Item::seeds_melon = (new SeedItem(106, Tile::melonStem->id, Tile::farmland->id))
+		->setIcon("seeds_melon", 0)->setCategory(4)->setDescriptionId("seeds_melon");
+	Item::beef_raw = (new FoodItem(107, 3, true, 0.6f))
+		->setIcon("beef_raw", 0)->setCategory(4)->setDescriptionId("beefRaw");
+	Item::beef_cooked = (new FoodItem(108, 8, true, 0.6f))
+		->setIcon("beef_cooked", 0)->setCategory(4)->setDescriptionId("beefCooked");
+	Item::chicken_raw = (new FoodItem(109, 2, true, 0.6f))
+		->setIcon("chicken_raw", 0)->setCategory(4)->setDescriptionId("chickenRaw");
+	Item::chicken_cooked = (new FoodItem(110, 6, true, 0.6f))
+		->setIcon("chicken_cooked", 0)->setCategory(4)->setDescriptionId("chickenCooked");
+	Item::rotten_flesh = (new FoodItem(111, 4, true, 0.6f))
+		->setIcon("rotten_flesh", 0)->setCategory(4)->setDescriptionId("rottenFlesh");
+	Item::mobPlacer = (new MonsterPlacerItem(127))
+		->setIcon("spawn_egg", 0)->setCategory(3)->setDescriptionId("monsterPlacer");
+	Item::magma_cream = (new Item(122))
+		->setIcon("magma_cream", 0)->setCategory(4)->setDescriptionId("magma_cream");
+	Item::emerald = (new Item(132))
+		->setIcon("emerald", 0)->setCategory(4)->setDescriptionId("emerald");
+	Item::carrot = (new SeedFoodItem(135, 4, false, 0.6f,
+	                                 Tile::carrots->id, Tile::farmland->id))
+		->setIcon("carrot", 0)->setCategory(4)->setDescriptionId("carrots");
+	Item::potato = (new SeedFoodItem(136, 1, false, 0.6f,
+	                                 Tile::potatoes->id, Tile::farmland->id))
+		->setIcon("potato", 0)->setCategory(4)->setDescriptionId("potato");
+	Item::potatoBaked = (new FoodItem(137, 6, false, 0.6f))
+		->setIcon("potato_baked", 0)->setCategory(4)->setDescriptionId("potatoBaked");
+	Item::pumpkinPie = (new FoodItem(144, 8, false, 0.6f))
+		->setIcon("pumpkin_pie", 0)->setCategory(4)->setDescriptionId("pumpkinPie");
+	Item::netherbrick = (new Item(149))
+		->setIcon("netherbrick", 0)->setCategory(4)->setDescriptionId("netherbrick");
+	Item::netherQuartz = (new Item(150))
+		->setIcon("quartz", 0)->setCategory(4)->setDescriptionId("netherquartz");
+	Item::beetroot = (new FoodItem(201, 1, false, 0.6f))
+		->setIcon("beetroot", 0)->setCategory(4)->setDescriptionId("beetroot");
+	Item::seeds_beetroot = (new SeedItem(202, Tile::beetroot->id, Tile::farmland->id))
+		->setIcon("seeds_beetroot", 0)->setCategory(4)->setDescriptionId("seeds_beetroot");
+	Item::beetrootSoup = (new FoodItem(203, 8, false, 0.6f))
+		->setMaxStackSize(1)
+		->setIcon("beetroot_soup", 0)->setCategory(4)->setDescriptionId("beetrootSoup");
 }

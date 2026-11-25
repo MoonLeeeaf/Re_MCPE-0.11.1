@@ -75,7 +75,7 @@
 | 食物基类 | `src/world/item/FoodItem.{h,cpp}` | 营养/饱和度/可食用/药水效果字段与接口 |
 | 方块物品 | `src/world/item/TileItem.{h,cpp}` | `tileId`、图标取自方块贴图；放置逻辑待 Player/TileSource |
 | 种子 | `src/world/item/SeedItem.{h,cpp}` | `resultId`/`targetLand` 字节字段；种地逻辑待 Player/TileSource |
-| 物品基类 | `src/world/item/Item.{h,cpp}` | 0.11.1 布局（maxStackSize@4、iconFile@8、iconFrame@12、id@18、maxDamage@20、icon@24、category@56、handEquipped@60、stackedByData@61、descriptionId@68）；`Tier` 静态常量、`items[512]`、`random`、`creativeList`、117 个物品静态指针与贴图/名称辅助函数 |
+| 物品基类 | `src/world/item/Item.{h,cpp}` | 0.11.1 布局（maxStackSize@4、iconFile@8、iconFrame@12、id@18、maxDamage@20、icon@24、category@56、handEquipped@60、stackedByData@61、descriptionId@68）；`Tier` 静态常量、`items[512]`、`random`、`creativeList`、117 个物品静态指针、`initItems()` 全量物品构造、`initCreativeItems()` 创造页、贴图/名称辅助函数 |
 | 物品实例 | `src/world/item/ItemInstance.{h,cpp}` | 16 字节布局（count/aux/item/tile/valid）；`_setItem` 的 tile/item 双表逻辑、堆叠/克隆/比较、`useOn` 等 Item 分派、`getMaxStackSize`、NBT `save/load/fromTag` |
 | 铁轨 | `src/world/level/tile/{BaseRailTile,RailTile}.{h,cpp}` | 0.11.1 基础层 + 内嵌 `Rail` 连接图：0..9 共 10 种轨道形状、连接坐标表、`hasConnection/connectsTo/canConnectTo/countPotentialConnections/hasNeighborRail/getRail/removeSoftConnections/place`；`onPlace/neighborChanged/updateDir` 已接入，普通铁轨 +144 `rail_normal_turned` 贴图 |
 | 红石矿 | `src/world/level/tile/RedStoneOreTile.{h,cpp}` | +140 `lit`、30 tick、红石掉落、点亮/熄灭切换 |
@@ -205,11 +205,15 @@
   的环境分支仍待 Level/Biome 完成后补齐。
 - `LogTile::onRemove` 的树叶衰减、`GrassPathTile::neighborChanged` 的
   支撑检查仍为 TODO。
-- `Item::initItems()` / `Item::initCreativeItems()` 目前为空（依赖全部
-  Item 子类，约 3000 行）；`ItemInstance::hurtAndBreak`、`IceTile::
-  playerDestroy`、`WebTile::entityInside` 仍需 Mob/Entity/Level 的字段与
-  虚函数，已标 TODO。方块物品已由 `Tile::initTiles()` 尾部创建，`Item` 的
-  注册表按完整物品 id（`items[256 + arg]`，方块物品为 `items[tileId]`）填充。
+- ~~`Item::initItems()` / `Item::initCreativeItems()` 目前为空~~：已按
+  0.11.1 反汇编顺序重建全部 116 个物品构造（工具/武器/盔甲/食物/种子/
+  桶/门/告示牌/矿车/船/钟表/指南针等），包含图标、堆叠、耐久、分类与
+  描述 ID；`initCreativeItems()` 也按原顺序填充创造模式物品页。刷怪蛋的
+  精确 aux 表（0x3EF91C）暂以 0..15 近似。`ItemInstance::hurtAndBreak`、
+  `IceTile::playerDestroy`、`WebTile::entityInside` 仍需 Mob/Entity/Level
+  的字段与虚函数，已标 TODO。方块物品已由 `Tile::initTiles()` 尾部创建，
+  `Item` 的注册表按完整物品 id（`items[256 + arg]`，方块物品为
+  `items[tileId]`）填充。
 - `Entity` 的物理（`move`）、tick、光照、骑乘、网络同步与 `SynchedEntityData`
   数据项仍是 TODO；`Mob` 只实现了基础 health 层，AI/GoalSelector/
   Navigation/Sensing/MobEffect 都在 tail 中占位，待对应类重建。
@@ -228,13 +232,14 @@
    `SoundType`、`TextureUVCoordinateSet`、`FullTile`、`TileSource` 接口）。
    接着重建 100+ 方块子类并补 `initTiles()`，依赖 `Material`（已就绪）。
    `initTiles()` 已回填，`Tile::tiles[]` 与方块物品在启动时可完整建立。
-5. ~~`world/item/Item` 基类、`ItemInstance`~~：已完成（子类与
-   `initItems()` 待补）。
+5. ~~`world/item/Item` 基类、`ItemInstance`~~：已完成（`initItems()` 与
+   `initCreativeItems()` 已回填）。
 6. ~~`world/entity/Entity`、`Mob` 基础层~~：已完成布局与核心方法；
    物理/AI/效果/网络留待后续。
 7. ~~`TileTickingQueue`、`Tick`、`FallingTile`、`HeavyTile`/`SandTile`/
    `GravelTile`~~：已完成（调度/下落链路打通）。
-   方块子类与 `Tile::initTiles()` 已完成；下一步补 `Item::initItems()`。
+   方块子类与 `Tile::initTiles()` 已完成；`Item::initItems()` /
+   `initCreativeItems()` 也已完成。
 7. 渲染/GUI/网络层（`Packet`、`RakNet::BitStream`、`Tessellator`...）。
 8. 服务端世界模拟（`Level`、`ChunkSource`、`TileSource`...）。
 
