@@ -178,12 +178,14 @@ void MinecraftClient::handleTouch(int action, float x, float y)
 	const int AMOTION_EVENT_ACTION_DOWN = 0;
 	const int AMOTION_EVENT_ACTION_UP = 1;
 	const int AMOTION_EVENT_ACTION_MOVE = 2;
+	int sx = guiScale > 0 ? (int)x / guiScale : (int)x;
+	int sy = guiScale > 0 ? (int)y / guiScale : (int)y;
 	if (action == AMOTION_EVENT_ACTION_DOWN) {
-		screen->onMouseDown((int)x, (int)y, 0);
+		screen->onMouseDown(sx, sy, 0);
 	} else if (action == AMOTION_EVENT_ACTION_UP) {
-		screen->onMouseUp((int)x, (int)y, 0);
+		screen->onMouseUp(sx, sy, 0);
 	} else if (action == AMOTION_EVENT_ACTION_MOVE) {
-		screen->onMouseMove((int)x, (int)y);
+		screen->onMouseMove(sx, sy);
 	}
 }
 

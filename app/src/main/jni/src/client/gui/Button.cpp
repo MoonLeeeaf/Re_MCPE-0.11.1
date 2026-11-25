@@ -11,7 +11,8 @@ Button::Button(int id_, const std::string& msg_)
 	  selected(false),
 	  currentlyDown(false),
 	  ninePatch(0),
-	  ninePatchPressed(0)
+	  ninePatchPressed(0),
+	  textScale(2)
 {
 }
 
@@ -22,7 +23,8 @@ Button::Button(int id_, int x_, int y_, const std::string& msg_)
 	  selected(false),
 	  currentlyDown(false),
 	  ninePatch(0),
-	  ninePatchPressed(0)
+	  ninePatchPressed(0),
+	  textScale(2)
 {
 }
 
@@ -34,7 +36,8 @@ Button::Button(int id_, int x_, int y_, int width_, int height_,
 	  selected(false),
 	  currentlyDown(false),
 	  ninePatch(0),
-	  ninePatchPressed(0)
+	  ninePatchPressed(0),
+	  textScale(2)
 {
 }
 
@@ -73,8 +76,12 @@ void Button::renderBg(GuiRenderContext& context, int mouseX, int mouseY)
 
 void Button::renderFace(GuiRenderContext& context, int, int)
 {
-	context.drawText(msg, x + (width - (int)msg.size() * 6) / 2, y + (height - 8) / 2,
-	                 active ? 0xFFFFFFFFu : 0xFFA0A0A0u, true);
+	int scale = textScale > 0 ? textScale : 1;
+	int textWidth = (int)msg.size() * 6 * scale;
+	int textHeight = 7 * scale;
+	context.drawTextScaled(msg, x + (width - textWidth) / 2,
+	                       y + (height - textHeight) / 2,
+	                       active ? 0xFFFFFFFFu : 0xFFA0A0A0u, scale, true);
 }
 
 // _ZN6Button7clickedER15MinecraftClientii

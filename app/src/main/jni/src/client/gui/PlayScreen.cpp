@@ -119,8 +119,8 @@ void PlayScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
 		context.drawTextScaled(status, 8, height - 34, 0xFFFFFF00u, 1, true);
 	}
 
-	context.drawTextScaled("v0.11.1 alpha", 8, height - 18, 0xFFE0E0E0u, 1,
+	context.drawTextScaled("V0.11.1 ALPHA", 8, height - 20, 0xFFE0E0E0u, 1,
 	                       true);
-	context.drawTextScaled("Copyright Mojang AB", 8, height - 8,
+	context.drawTextScaled("COPYRIGHT MOJANG AB", 8, height - 10,
 	                       0xFFA0A0A0u, 1, false);
 }

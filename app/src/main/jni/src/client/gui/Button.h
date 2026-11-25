@@ -32,9 +32,11 @@ public:
 	bool currentlyDown;
 	NinePatchLayer* ninePatch;
 	NinePatchLayer* ninePatchPressed;
+	int textScale;
 
 	void setNinePatch(NinePatchLayer* patch) { ninePatch = patch; }
 	void setPressedNinePatch(NinePatchLayer* patch) { ninePatchPressed = patch; }
+	void setTextScale(int scale) { textScale = scale; }
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__BUTTON_H__*/
