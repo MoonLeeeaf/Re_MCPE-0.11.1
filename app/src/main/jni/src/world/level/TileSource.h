@@ -99,6 +99,16 @@ public:
 	// _ZN10TileSource13getBrightnessERK10LightLayeriii
 	virtual Brightness getBrightness(const LightLayer& layer, int x, int y, int z) const;
 
+	// _ZN10TileSource13setBrightnessERK10LightLayerRK7TilePos10Brightness @ 0x1e913c
+	void setBrightness(const LightLayer& layer, const TilePos& pos, Brightness value);
+	void setBrightness(const LightLayer& layer, int x, int y, int z, Brightness value);
+	// _ZN10TileSource22updateLightIfOtherThanERK10LightLayerRK7TilePos10Brightness
+	void updateLightIfOtherThan(const LightLayer& layer, const TilePos& pos,
+	                            Brightness value);
+	// _ZN10TileSource15runLightUpdatesERK10LightLayerRK7TilePosS5_ @ 0x1e8b74
+	void runLightUpdates(const LightLayer& layer, const TilePos& min,
+	                     const TilePos& max);
+
 	virtual int getRawBrightness(const TilePos& pos, bool unknown) const;
 	virtual int getRawBrightness(int x, int y, int z, bool unknown) const;
 

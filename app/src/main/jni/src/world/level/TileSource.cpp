@@ -4,6 +4,7 @@
 #include "Level.h"
 #include "LevelChunk.h"
 #include "LightLayer.h"
+#include "LightUpdate.h"
 #include "TileTickingQueue.h"
 #include "TilePos.h"
 #include "material/Material.h"
@@ -206,6 +207,38 @@ Brightness TileSource::getBrightness(const LightLayer& layer, int x, int y, int 
 	return chunk->getBrightness(layer, x & 15, y, z & 15);
 }
 
+// _ZN10TileSource13setBrightnessERK10LightLayerRK7TilePos10Brightness @ 0x1e913c
+void TileSource::setBrightness(const LightLayer& layer, const TilePos& pos,
+                               Brightness value)
+{
+	setBrightness(layer, pos.x, pos.y, pos.z, value);
+}
+
+void TileSource::setBrightness(const LightLayer& layer, int x, int y, int z,
+                               Brightness value)
+{
+	if (y < 0 || y > 127) return;
+	LevelChunk* chunk = getChunkAt(TilePos(x, y, z));
+	if (chunk) chunk->setBrightness(layer, x & 15, y, z & 15, value);
+}
+
+// _ZN10TileSource22updateLightIfOtherThanERK10LightLayerRK7TilePos10Brightness @ 0x1e8b98
+void TileSource::updateLightIfOtherThan(const LightLayer& layer,
+                                        const TilePos& pos, Brightness value)
+{
+	if (getBrightness(layer, pos.x, pos.y, pos.z).value != value.value) {
+		setBrightness(layer, pos, value);
+	}
+}
+
+// _ZN10TileSource15runLightUpdatesERK10LightLayerRK7TilePosS5_ @ 0x1e8b74
+void TileSource::runLightUpdates(const LightLayer& layer, const TilePos& min,
+                                 const TilePos& max)
+{
+	LightUpdate update(*this, layer, min, max);
+	update.update();
+}
+
 // _ZN10TileSource16getRawBrightnessERK7TilePosb @ 0x1e8748
 int TileSource::getRawBrightness(const TilePos& pos, bool unknown) const
 {
@@ -380,6 +413,13 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 		if (tile && Tile::shouldTick[id] && tickingQueue) {
 			tickingQueue->add(*this, TilePos(x, y, z), id, tile->getTickDelay());
 		}
+
+		runLightUpdates(LightLayer::Sky,
+		                TilePos(x - 1, 0, z - 1),
+		                TilePos(x + 1, 127, z + 1));
+		runLightUpdates(LightLayer::Block,
+		                TilePos(x - 15, y - 15, z - 15),
+		                TilePos(x + 15, y + 15, z + 15));
 	}
 
 	return true;
