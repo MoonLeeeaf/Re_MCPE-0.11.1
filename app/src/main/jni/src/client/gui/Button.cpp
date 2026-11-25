@@ -1,0 +1,90 @@
+#include "Button.h"
+
+#include "GuiRenderContext.h"
+
+// _ZN6ButtonC2EiRKSs @ 0x...
+Button::Button(int id_, const std::string& msg_)
+	: GuiElement(true, true, 0, 0, 200, 20),
+	  msg(msg_),
+	  id(id_),
+	  selected(false),
+	  currentlyDown(false)
+{
+}
+
+Button::Button(int id_, int x_, int y_, const std::string& msg_)
+	: GuiElement(true, true, x_, y_, 200, 20),
+	  msg(msg_),
+	  id(id_),
+	  selected(false),
+	  currentlyDown(false)
+{
+}
+
+Button::Button(int id_, int x_, int y_, int width_, int height_,
+               const std::string& msg_)
+	: GuiElement(true, true, x_, y_, width_, height_),
+	  msg(msg_),
+	  id(id_),
+	  selected(false),
+	  currentlyDown(false)
+{
+}
+
+Button::~Button()
+{
+}
+
+// _ZN6Button6renderER15MinecraftClientii
+void Button::render(GuiRenderContext& context, int mouseX, int mouseY)
+{
+	if (!visible) return;
+	renderBg(context, mouseX, mouseY);
+	renderFace(context, mouseX, mouseY);
+}
+
+void Button::renderBg(GuiRenderContext& context, int mouseX, int mouseY)
+{
+	bool hover = hovered(mouseX, mouseY);
+	unsigned color = !active ? 0xFF303030u
+	               : (hover ? 0xFF808080u : 0xFF606060u);
+	context.fill(x, y, width, height, color);
+	context.fill(x + 1, y + 1, width - 2, 1, 0xFFA0A0A0u);
+	context.fill(x + 1, y + height - 2, width - 2, 1, 0xFF404040u);
+}
+
+void Button::renderFace(GuiRenderContext& context, int, int)
+{
+	context.drawText(msg, x + (width - (int)msg.size() * 6) / 2, y + (height - 8) / 2,
+	                 active ? 0xFFFFFFFFu : 0xFFA0A0A0u, true);
+}
+
+// _ZN6Button7clickedER15MinecraftClientii
+bool Button::clicked(MinecraftClient&, int mouseX, int mouseY)
+{
+	if (!active || !visible || !pointInside(mouseX, mouseY)) return false;
+	currentlyDown = true;
+	return true;
+}
+
+// _ZN6Button8releasedEii
+void Button::released(int, int)
+{
+	currentlyDown = false;
+}
+
+// _ZN6Button10setPressedEv
+void Button::setPressed()
+{
+	currentlyDown = true;
+}
+
+int Button::getYImage(bool hovered)
+{
+	return hovered ? 2 : 1;
+}
+
+bool Button::hovered(int mouseX, int mouseY)
+{
+	return active && visible && pointInside(mouseX, mouseY);
+}

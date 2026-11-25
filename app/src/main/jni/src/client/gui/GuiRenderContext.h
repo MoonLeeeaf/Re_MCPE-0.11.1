@@ -1,0 +1,26 @@
+#ifndef NET_MINECRAFT_CLIENT_GUI__GUIRENDERCONTEXT_H__
+#define NET_MINECRAFT_CLIENT_GUI__GUIRENDERCONTEXT_H__
+
+// Minimal rendering bridge used by the reconstructed GUI screens. The real
+// 0.11.1 client renders through Tessellator/Textures directly; those layers
+// are not reconstructed yet, so screens emit draw commands to this interface.
+// A real OpenGL/MinecraftClient implementation can be supplied later.
+
+#include <string>
+
+class ItemInstance;
+
+class GuiRenderContext
+{
+public:
+	virtual ~GuiRenderContext() {}
+
+	virtual void fill(int x, int y, int width, int height, unsigned color) = 0;
+	virtual void drawText(const std::string& text, int x, int y, unsigned color,
+	                      bool shadow = true) = 0;
+	virtual void drawTexture(const std::string& texture, int x, int y,
+	                         int width, int height, int u, int v) = 0;
+	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
+};
+
+#endif /*NET_MINECRAFT_CLIENT_GUI__GUIRENDERCONTEXT_H__*/

@@ -1,0 +1,83 @@
+#ifndef NET_MINECRAFT_CLIENT_GUI__SCREEN_H__
+#define NET_MINECRAFT_CLIENT_GUI__SCREEN_H__
+
+//package net.minecraft.client.gui;
+//
+// Reconstructed core of class_Screen_part1.c (0.11.1). The full screen stack
+// still needs MinecraftClient/Textures/Font; rendering is routed through
+// GuiRenderContext so the layout and draw commands can be tested on the host.
+
+#include <string>
+#include <vector>
+
+#include "GuiComponent.h"
+
+class MinecraftClient;
+class Button;
+class GuiElement;
+class TextBox;
+class Font;
+class GuiRenderContext;
+
+class Screen : public GuiComponent
+{
+public:
+	Screen();
+	virtual ~Screen();
+
+	virtual void render();
+	virtual void render(GuiRenderContext& context, int mouseX, int mouseY, float partialTick);
+
+	void init(MinecraftClient& minecraft, int width, int height);
+	virtual void init();
+	void setSize(int width, int height);
+
+	virtual void setupPositions();
+	virtual void updateEvents();
+	virtual void mouseEvent();
+	virtual void keyboardEvent();
+	virtual void keyboardTextEvent();
+	virtual bool handleBackEvent(bool isDown);
+	virtual void tick();
+	virtual void removed();
+
+	virtual void renderBackground(GuiRenderContext& context);
+	virtual void renderBackground(int vo);
+	virtual void renderDirtBackground(GuiRenderContext& context);
+	virtual void renderDirtBackground(int vo);
+	virtual bool renderGameBehind();
+	virtual bool hasClippingArea(int& x, int& y, int& width, int& height);
+	virtual bool isPauseScreen();
+	virtual bool isErrorScreen();
+	virtual bool isInGameScreen();
+	virtual bool closeOnPlayerHurt();
+	virtual void confirmResult(bool result, int id);
+	virtual void lostFocus();
+	virtual void toGUICoordinate(int& x, int& y);
+	virtual void setTextboxText(const std::string& text);
+
+	void setRenderContext(GuiRenderContext* context) { renderContext = context; }
+
+	int width;
+	int height;
+	bool passEvents;
+	MinecraftClient* minecraft;
+	GuiRenderContext* renderContext;
+	std::vector<Button*> buttons;
+	std::vector<TextBox*> textBoxes;
+	std::vector<Button*> tabButtons;
+	int tabButtonIndex;
+	Font* font;
+	Button* clickedButton;
+
+protected:
+	virtual void updateTabButtonSelection();
+	virtual void buttonClicked(Button* button);
+	virtual void guiElementClicked(GuiElement* element);
+	virtual void mouseClicked(int x, int y, int button);
+	virtual void mouseReleased(int x, int y, int button);
+	virtual void keyPressed(int eventKey);
+	virtual void keyboardNewChar(const std::string& input, bool unknown);
+};
+
+#endif /*NET_MINECRAFT_CLIENT_GUI__SCREEN_H__*/
