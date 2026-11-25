@@ -5,11 +5,16 @@
 #include "../MinecraftClient.h"
 #include "../../platform/AppPlatform.h"
 
+#include <cmath>
+
 StartMenuScreen::StartMenuScreen()
 	: Screen(),
 	  lastAction(-1),
 	  titleX(0),
-	  titleY(0)
+	  titleY(0),
+	  skyboxYaw(0.0f),
+	  skyboxPitch(0.0f),
+	  panoramaTimer(0.0f)
 {
 }
 
@@ -80,10 +85,19 @@ void StartMenuScreen::buttonClicked(Button* button)
 	}
 }
 
+void StartMenuScreen::tick()
+{
+	Screen::tick();
+	panoramaTimer += 1.0f;
+	const float DEG2RAD = 0.017453292519943295f;
+	skyboxYaw = -panoramaTimer * 0.1f * DEG2RAD;
+	skyboxPitch = (std::sin(panoramaTimer / 400.0f) * 25.0f + 20.0f) * DEG2RAD;
+}
+
 void StartMenuScreen::render(GuiRenderContext& context, int mouseX, int mouseY,
                              float)
 {
-	context.drawTexture("gui/background/panorama_0.png", 0, 0, width, height, 0, 0);
+	context.drawSkybox(skyboxYaw, skyboxPitch);
 	context.fill(0, 0, width, height, 0x33000000u);
 
 	int titleW = width / 2;

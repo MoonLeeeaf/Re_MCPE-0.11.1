@@ -6,6 +6,7 @@
 #include "../../platform/AppPlatform.h"
 #include "../renderer/PNG.h"
 
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -41,6 +42,30 @@ const char* TEX_FRAGMENT_SHADER =
 	"varying vec2 vTex;\n"
 	"uniform sampler2D uTex;\n"
 	"void main() { gl_FragColor = texture2D(uTex, vTex); }\n";
+
+const char* SKY_VERTEX_SHADER =
+	"attribute vec2 aPos;\n"
+	"varying vec2 vUV;\n"
+	"void main() {\n"
+	"  vUV = aPos * 0.5 + 0.5;\n"
+	"  gl_Position = vec4(aPos, 0.0, 1.0);\n"
+	"}\n";
+
+const char* SKY_FRAGMENT_SHADER =
+	"precision mediump float;\n"
+	"varying vec2 vUV;\n"
+	"uniform samplerCube uSky;\n"
+	"uniform float uYaw;\n"
+	"uniform float uPitch;\n"
+	"uniform float uAspect;\n"
+	"void main() {\n"
+	"  vec3 dir = vec3((vUV.x * 2.0 - 1.0) * uAspect, vUV.y * 2.0 - 1.0, 1.0);\n"
+	"  float cy = cos(uYaw), sy = sin(uYaw);\n"
+	"  dir = vec3(cy * dir.x - sy * dir.z, dir.y, sy * dir.x + cy * dir.z);\n"
+	"  float cp = cos(uPitch), sp = sin(uPitch);\n"
+	"  dir = vec3(dir.x, cp * dir.y - sp * dir.z, sp * dir.y + cp * dir.z);\n"
+	"  gl_FragColor = textureCube(uSky, dir);\n"
+	"}\n";
 
 GLuint compile(unsigned type, const char* source)
 {
@@ -138,6 +163,8 @@ GLGuiRenderContext::GLGuiRenderContext(AppPlatform* platform_)
 	: program(0), vbo(0), projection(-1), position(-1), colorAttr(-1),
 	  texProgram(0), texVbo(0), texProjection(-1), texPosition(-1),
 	  texCoord(-1), texSampler(-1),
+	  skyProgram(0), skyVbo(0), skyTexture(0), skyPosition(-1), skySampler(-1), skyYaw(-1),
+	  skyPitch(-1), skyAspect(-1), skyboxTried(false), skyboxReady(false),
 	  platform(platform_), textures(), width(0), height(0), initialized(false)
 {
 }
@@ -150,6 +177,9 @@ GLGuiRenderContext::~GLGuiRenderContext()
 			if (it->second) glDeleteTextures(1, &it->second);
 		}
 		textures.clear();
+		if (skyTexture) glDeleteTextures(1, &skyTexture);
+		if (skyVbo) glDeleteBuffers(1, &skyVbo);
+		if (skyProgram) glDeleteProgram(skyProgram);
 		if (texVbo) glDeleteBuffers(1, &texVbo);
 		if (texProgram) glDeleteProgram(texProgram);
 		if (vbo) glDeleteBuffers(1, &vbo);
@@ -190,6 +220,22 @@ void GLGuiRenderContext::initGL()
 	texCoord = glGetAttribLocation(texProgram, "aTex");
 	texSampler = glGetUniformLocation(texProgram, "uTex");
 	glGenBuffers(1, &texVbo);
+
+	GLuint svs = compile(GL_VERTEX_SHADER, SKY_VERTEX_SHADER);
+	GLuint sfs = compile(GL_FRAGMENT_SHADER, SKY_FRAGMENT_SHADER);
+	skyProgram = glCreateProgram();
+	glAttachShader(skyProgram, svs);
+	glAttachShader(skyProgram, sfs);
+	glLinkProgram(skyProgram);
+	glDeleteShader(svs);
+	glDeleteShader(sfs);
+
+	skySampler = glGetUniformLocation(skyProgram, "uSky");
+	skyPosition = glGetAttribLocation(skyProgram, "aPos");
+	skyYaw = glGetUniformLocation(skyProgram, "uYaw");
+	skyPitch = glGetUniformLocation(skyProgram, "uPitch");
+	skyAspect = glGetUniformLocation(skyProgram, "uAspect");
+	glGenBuffers(1, &skyVbo);
 }
 
 void GLGuiRenderContext::beginFrame(int w, int h)
@@ -324,6 +370,89 @@ void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
 		cursor += 6.0f * scale;
 	}
 	drawVertices(batch);
+}
+
+bool GLGuiRenderContext::initSkybox()
+{
+	if (skyboxTried) return skyboxReady;
+	skyboxTried = true;
+	if (!platform) return false;
+
+	static const char* names[6] = {
+		"gui/background/panorama_1.png", // +X
+		"gui/background/panorama_3.png", // -X
+		"gui/background/panorama_4.png", // +Y
+		"gui/background/panorama_5.png", // -Y
+		"gui/background/panorama_0.png", // +Z
+		"gui/background/panorama_2.png"  // -Z
+	};
+	static const GLenum faces[6] = {
+		GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+		GL_TEXTURE_CUBE_MAP_NEGATIVE_X,
+		GL_TEXTURE_CUBE_MAP_POSITIVE_Y,
+		GL_TEXTURE_CUBE_MAP_NEGATIVE_Y,
+		GL_TEXTURE_CUBE_MAP_POSITIVE_Z,
+		GL_TEXTURE_CUBE_MAP_NEGATIVE_Z
+	};
+
+	GLuint texture = 0;
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
+
+	for (int i = 0; i < 6; ++i) {
+		std::string path = std::string("images/") + names[i];
+		std::string bytes = platform->readAssetFile(path);
+		PNGImage image;
+		if (bytes.empty() || !decodePNG((const unsigned char*)bytes.data(),
+		                                bytes.size(), image)) {
+			glDeleteTextures(1, &texture);
+			return false;
+		}
+		glTexImage2D(faces[i], 0, GL_RGBA, image.width, image.height, 0,
+		             GL_RGBA, GL_UNSIGNED_BYTE, &image.pixels[0]);
+	}
+
+	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+	skyTexture = texture;
+	skyboxReady = true;
+	return true;
+}
+
+void GLGuiRenderContext::drawSkybox(float yaw, float pitch)
+{
+	if (!initSkybox() || !skyProgram) return;
+
+	float vertices[6 * 2] = {
+		-1.0f, -1.0f,
+		 1.0f, -1.0f,
+		-1.0f,  1.0f,
+		 1.0f, -1.0f,
+		 1.0f,  1.0f,
+		-1.0f,  1.0f
+	};
+
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_BLEND);
+	glUseProgram(skyProgram);
+	glBindBuffer(GL_ARRAY_BUFFER, skyVbo);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
+	glEnableVertexAttribArray(skyPosition);
+	glVertexAttribPointer(skyPosition, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float),
+	                      (void*)0);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_CUBE_MAP, skyTexture);
+	glUniform1i(skySampler, 0);
+	glUniform1f(skyYaw, yaw);
+	glUniform1f(skyPitch, pitch);
+	glUniform1f(skyAspect, height > 0 ? (float)width / (float)height : 1.0f);
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+
+	glEnable(GL_BLEND);
+	glUseProgram(program);
 }
 
 GLuint GLGuiRenderContext::loadTexture(const std::string& name)

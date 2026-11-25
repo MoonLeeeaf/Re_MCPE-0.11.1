@@ -25,6 +25,7 @@ public:
 	virtual void drawTexture(const std::string& texture, int x, int y,
 	                         int width, int height, int u, int v) = 0;
 	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
+	virtual void drawSkybox(float yaw, float pitch) { (void)yaw; (void)pitch; }
 	virtual void drawTextScaled(const std::string& text, int x, int y,
 	                            unsigned color, int scale, bool shadow = true) {
 		(void)scale;

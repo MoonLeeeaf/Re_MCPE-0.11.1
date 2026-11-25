@@ -102,9 +102,9 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 | 容器 GUI | `src/client/gui/{BaseContainerScreen,ChestScreen,FurnaceScreen,SurvivalInventoryScreen}.{h,cpp}` | 箱子 27 槽布局、熔炉 3 槽+燃烧/熔炼进度、生存物品栏 3x9+热键栏+护甲+2x2 合成台；已能用记录型 RenderContext 验证绘制命令 |
 | 客户端骨架 | `src/client/{Minecraft,MinecraftClient}.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick/渲染循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子 |
 | Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
-| GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色/纹理两套着色器、像素正交投影、矩形/文本/物品绘制、PNG 纹理缓存与 `drawTexture`、内置 5×7 字模 |
+| GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色/纹理/天空盒三套着色器、像素正交投影、矩形/文本/物品绘制、PNG 纹理缓存、6 面 cubemap 全景与 `drawSkybox(yaw,pitch)`、内置 5×7 字模 |
 | PNG 解码 | `src/client/renderer/PNG.{h,cpp}` | zlib 解压 IDAT，支持 8-bit 非交错 RGBA/RGB/灰度/灰度+Alpha/调色板 PNG；输出 RGBA |
-| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` | 使用 `gui/background/panorama_0.png` 背景与 `gui/title.png` 标题，Play/Options/Quit 按钮、点击状态提示 |
+| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` | `gui/background/panorama_0..5` cubemap 天空盒、`title.png` 标题、Play/Options/Quit 按钮、点击状态提示；旋转/俯仰参考 1.12.2 `GuiMainMenu.drawPanorama` |
 | Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法；独立输入线程消费 `AInputQueue`，触摸转发到 Screen、Back 转发到客户端 |
 | JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
@@ -279,8 +279,9 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
   后的世界创建、完整 Mob AI / MobEffect、网络包与
   `ServerPlayer`/`RemotePlayer`、SignTileEntity/
   NetherReactorTileEntity/MobSpawnerTileEntity。
-- 资源 PNG 解码与 GL 纹理绘制已接入：主菜单会加载 `panorama_0.png` 和
-  `title.png`。字体仍是内置 5×7 字模。
+- 资源 PNG 解码与 GL 纹理绘制已接入：主菜单使用 6 面 panorama cubemap
+  天空盒 + `title.png`。字体仍是内置 5×7 字模；原版 256×256 离屏渲染 +
+  多级模糊的 skybox blur 尚未实现，当前为单遍低分辨率近似。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
   `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位

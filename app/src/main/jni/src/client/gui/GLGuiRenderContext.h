@@ -32,9 +32,11 @@ public:
 	void drawTexture(const std::string& texture, int x, int y, int width,
 	                 int height, int u, int v) override;
 	void drawItem(const ItemInstance* item, int x, int y) override;
+	void drawSkybox(float yaw, float pitch) override;
 
 private:
 	void initGL();
+	bool initSkybox();
 	GLuint loadTexture(const std::string& name);
 	void drawQuad(float x, float y, float width, float height, unsigned color);
 	void drawVertices(const std::vector<float>& vertices);
@@ -55,6 +57,17 @@ private:
 	GLint texPosition;
 	GLint texCoord;
 	GLint texSampler;
+
+	GLuint skyProgram;
+	GLuint skyVbo;
+	GLuint skyTexture;
+	GLint skyPosition;
+	GLint skySampler;
+	GLint skyYaw;
+	GLint skyPitch;
+	GLint skyAspect;
+	bool skyboxTried;
+	bool skyboxReady;
 
 	AppPlatform* platform;
 	std::map<std::string, GLuint> textures;

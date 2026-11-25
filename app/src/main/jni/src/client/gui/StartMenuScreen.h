@@ -21,6 +21,7 @@ public:
 
 	void init() override;
 	void setupPositions() override;
+	void tick() override;
 	void render(GuiRenderContext& context, int mouseX, int mouseY, float partialTick) override;
 	bool isPauseScreen() override;
 	bool isInGameScreen() override;
@@ -32,6 +33,9 @@ public:
 	int titleX;
 	int titleY;
 	std::string status;
+	float skyboxYaw;
+	float skyboxPitch;
+	float panoramaTimer;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__STARTMENUSCREEN_H__*/
