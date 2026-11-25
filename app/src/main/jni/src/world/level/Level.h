@@ -1,27 +1,123 @@
 #ifndef NET_MINECRAFT_WORLD_LEVEL__LEVEL_H__
 #define NET_MINECRAFT_WORLD_LEVEL__LEVEL_H__
 
-// Partial Level declaration sufficient for the Entity/HeavyTile base layer.
-// The full Level (chunks, light, entities, tile ticks, networking) is
-// reconstructed separately. Only the members used by already-reconstructed
-// code are named here.
+//package net.minecraft.world.level;
+//
+// Reconstructed from class_Level_part1.c (0.11.1) as a functional core:
+// chunk ownership, entity registry, time/weather, spawning helpers and the
+// primary TileSource. Rendering, networking, storage and the full tile-tick
+// pipeline are kept as TODOs but have their entry points in place.
 
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "ChunkPos.h"
+#include "TilePos.h"
+#include "../entity/EntityUniqueID.h"
+#include "../../util/Random.h"
+
+class TileSource;
+class ChunkSource;
+class LevelChunk;
 class Entity;
 class Player;
+class Mob;
+class Vec3;
+class TileTickingQueue;
+class PacketSender;
+class LevelListener;
+class TileEntity;
 
 class Level
 {
 public:
-	Level();
+	explicit Level(bool isClientSide = false);
+	virtual ~Level();
 
-	// Level::isClient is at +12 in the 0.11.1 layout. Field is kept unnamed
-	// regarding offset here because no reconstructed code relies on its
-	// absolute position yet.
-	bool isClientSide;
+	// Creates the default in-memory ChunkSource and the primary TileSource.
+	void initializeSources();
 
+	TileSource& getTileSource() { return *tileSource; }
+	TileSource* getLevelSource() { return tileSource; }
+	ChunkSource* getChunkSource() { return chunkSource; }
+	LevelChunk* getChunkAt(int x, int z);
+	LevelChunk* getChunkAt(const TilePos& pos);
+
+	// ---- entities ---------------------------------------------------------
 	void addEntity(Entity* entity);
-	void destroyEffect(class TileSource* source, int x, int y, int z,
-	                   const class Vec3& pos);
+	void removeEntity(Entity* entity);
+	void forceRemoveEntity(Entity* entity);
+	Entity* getEntity(EntityUniqueID id, bool unknown);
+	Mob* getMob(EntityUniqueID id);
+	const std::vector<Entity*>& getEntities() const { return entities; }
+	std::vector<Entity*>& getEntities() { return entities; }
+	Player* getNearestPlayer(float x, float y, float z, float distance);
+	Player* getNearestPlayer(Entity* entity, float distance);
+	Player* getRandomPlayer();
+	Player* getLocalPlayer();
+	Player* getPlayer(const std::string& name);
+	EntityUniqueID getNewUniqueID() { return nextEntityID++; }
+
+	// ---- ticking ----------------------------------------------------------
+	void tick();
+	void tickEntities();
+	void tickTiles();
+	void animateTick(Entity* entity);
+
+	// ---- time / weather ---------------------------------------------------
+	int64_t getTime() const { return time; }
+	void setTime(int64_t value) { time = value; }
+	bool isDay() const;
+	float getTimeOfDay(float partialTick) const;
+	float getSkyDarken(float partialTick) const;
+	int getSkyDarken() const;
+	void setNightMode(bool value) { nightMode = value; }
+	bool isRaining() const { return raining; }
+	void setRaining(bool value) { raining = value; }
+	int getSeaLevel() const { return 64; }
+	float getThunderLevel(float partialTick) const;
+
+	// ---- world helpers ----------------------------------------------------
+	bool mayInteract(Player* player, int x, int y, int z);
+	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
+	void playSound(Entity* entity, const std::string& name, float volume, float pitch);
+	void playSound(float x, float y, float z, const std::string& name,
+	               float volume, float pitch);
+	void playSoundAt(const Vec3& pos, const std::string& name, float volume,
+	                 float pitch);
+	TilePos getSharedSpawnPos() const { return spawnPos; }
+	void setDefaultSpawn(const TilePos& pos) { spawnPos = pos; }
+	Random& getRandom() { return random; }
+	TileTickingQueue* getTickingQueue() { return tickingQueue; }
+
+	void addListener(LevelListener* listener) { (void)listener; }
+	void removeListener(LevelListener* listener) { (void)listener; }
+
+	// ---- data -------------------------------------------------------------
+	bool isClientSide;                 // 12 in 0.11.1
+	PacketSender* sender;
+	Random random;
+
+	ChunkSource* chunkSource;
+	TileSource* tileSource;
+	TileTickingQueue* tickingQueue;
+
+	std::vector<Entity*> entities;
+	std::map<EntityUniqueID, Entity*> entityMap;
+	std::vector<Player*> players;
+	std::vector<LevelListener*> listeners;
+
+	int64_t time;
+	int64_t nextEntityID;
+	int skyDarken;
+	bool raining;
+	bool thundering;
+	bool nightMode;
+	float rainLevel;
+	float thunderLevel;
+	TilePos spawnPos;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LEVEL_H__*/

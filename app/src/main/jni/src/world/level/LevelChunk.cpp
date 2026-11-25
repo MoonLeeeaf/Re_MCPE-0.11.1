@@ -1,0 +1,240 @@
+#include "LevelChunk.h"
+
+#include "Level.h"
+#include "LightLayer.h"
+#include "TileSource.h"
+#include "material/Material.h"
+#include "tile/Tile.h"
+
+#include <cstring>
+
+// _ZN10LevelChunkC1ER5LevelRK8ChunkPosb @ 0x1d4f88
+LevelChunk::LevelChunk(Level& level_, const ChunkPos& pos_, bool isClientSide_)
+	: level(&level_),
+	  pos(pos_.x << 4, 0, pos_.z << 4),
+	  maxPos((pos_.x << 4) + 15, 0, (pos_.z << 4) + 15),
+	  chunkX(pos_.x),
+	  chunkZ(pos_.z),
+	  isClientSide(isClientSide_),
+	  unsaved(false)
+{
+	std::memset(tileData, 0, sizeof(tileData));
+	std::memset(dataArray, 0, sizeof(dataArray));
+	std::memset(skyLight, 0, sizeof(skyLight));
+	std::memset(blockLight, 0, sizeof(blockLight));
+	for (int i = 0; i < WIDTH * DEPTH; ++i) heights[i] = -999;
+	heightsDirty = true;
+}
+
+LevelChunk::~LevelChunk()
+{
+	for (std::map<int, TileEntity*>::iterator it = tileEntities.begin();
+	     it != tileEntities.end(); ++it) {
+		// TileEntity destruction is reconstructed with the tile-entity layer.
+		(void)it->second;
+	}
+}
+
+// _ZN10LevelChunk4isAtEii @ 0x1d53a8
+bool LevelChunk::isAt(int x, int z) const
+{
+	return (x >> 4) == chunkX && (z >> 4) == chunkZ;
+}
+
+int LevelChunk::getTile(int x, int y, int z) const
+{
+	if (y < 0 || y >= HEIGHT) return 0;
+	return tileData[index(x, y, z)];
+}
+
+int LevelChunk::getData(int x, int y, int z) const
+{
+	if (y < 0 || y >= HEIGHT) return 0;
+	int idx = index(x, y, z);
+	int value = dataArray[idx >> 1];
+	return (idx & 1) ? (value >> 4) : (value & 15);
+}
+
+int LevelChunk::getTileAndData(int x, int y, int z, int& data) const
+{
+	if (y < 0 || y >= HEIGHT) {
+		data = 0;
+		return 0;
+	}
+	int idx = index(x, y, z);
+	int value = dataArray[idx >> 1];
+	data = (idx & 1) ? (value >> 4) : (value & 15);
+	return tileData[idx];
+}
+
+static void setNibble(uint8_t* array, int idx, int value)
+{
+	uint8_t& byte = array[idx >> 1];
+	if (idx & 1) {
+		byte = (uint8_t)((byte & 0x0F) | ((value & 0x0F) << 4));
+	} else {
+		byte = (uint8_t)((byte & 0xF0) | (value & 0x0F));
+	}
+}
+
+static int getNibble(const uint8_t* array, int idx)
+{
+	int value = array[idx >> 1];
+	return (idx & 1) ? (value >> 4) : (value & 0x0F);
+}
+
+// _ZN10LevelChunk14setTileAndDataERK12ChunkTilePos8FullTileP10TileSource @ 0x202fc8
+void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
+                                TileSource* fireSource, int& outTile, int& outData)
+{
+	if (y < 0 || y >= HEIGHT) {
+		outTile = 0;
+		outData = 0;
+		return;
+	}
+
+	int idx = index(x, y, z);
+	outTile = tileData[idx];
+	outData = getNibble(dataArray, idx);
+
+	if (outTile == tile && outData == data) return;
+
+	int column = (x & 15) | ((z & 15) << 4);
+	if (y >= heights[column] - 1) {
+		heights[column] = -999;
+		heightsDirty = true;
+	}
+
+	if (outTile != tile) {
+		tileData[idx] = (uint8_t)tile;
+
+		Tile* oldTile = (outTile > 0 && outTile < 256) ? Tile::tiles[outTile] : 0;
+		Tile* newTile = (tile > 0 && tile < 256) ? Tile::tiles[tile] : 0;
+		if (fireSource) {
+			if (oldTile) oldTile->onRemove(fireSource, x, y, z);
+			if (newTile) newTile->onPlace(fireSource, x, y, z);
+		}
+	}
+
+	if (outData != data) setNibble(dataArray, idx, data);
+
+	setUnsaved();
+}
+
+// _ZN10LevelChunk13getBrightnessERK10LightLayerRK12ChunkTilePos @ 0x1d5440
+Brightness LevelChunk::getBrightness(const LightLayer& layer, int x, int y, int z) const
+{
+	if (y < 0 || y >= HEIGHT) return Brightness(Brightness::MIN);
+	int idx = index(x, y, z);
+	if (&layer == &LightLayer::Sky) {
+		return Brightness(getNibble(skyLight, idx));
+	}
+	if (&layer == &LightLayer::Block) {
+		return Brightness(getNibble(blockLight, idx));
+	}
+	return Brightness(Brightness::MIN);
+}
+
+// _ZN10LevelChunk13setBrightnessERK10LightLayerRK12ChunkTilePos10Brightness @ 0x1d54c4
+void LevelChunk::setBrightness(const LightLayer& layer, int x, int y, int z,
+                               Brightness value)
+{
+	if (y < 0 || y >= HEIGHT) return;
+	int idx = index(x, y, z);
+	if (&layer == &LightLayer::Sky) {
+		setNibble(skyLight, idx, value.value);
+	} else if (&layer == &LightLayer::Block) {
+		setNibble(blockLight, idx, value.value);
+	}
+}
+
+// _ZN10LevelChunk16getRawBrightnessERK12ChunkTilePos10Brightness @ 0x1d5578
+int LevelChunk::getRawBrightness(int x, int y, int z, int skySubtract) const
+{
+	if (y < 0 || y >= HEIGHT) return 0;
+	int idx = index(x, y, z);
+	int sky = getNibble(skyLight, idx);
+	int skyValue = (sky >= skySubtract) ? Brightness::MIN : (sky - skySubtract);
+	int block = getNibble(blockLight, idx);
+	return block < skyValue ? skyValue : block;
+}
+
+// _ZN10LevelChunk8isSkyLitERK12ChunkTilePos @ 0x1d56b4
+bool LevelChunk::isSkyLit(int x, int y, int z) const
+{
+	return y >= getHeightmap(x, z);
+}
+
+// _ZN10LevelChunk15recalcHeightmapEv @ 0x1d5274
+void LevelChunk::recalcHeightmap()
+{
+	for (int z = 0; z < DEPTH; ++z) {
+		for (int x = 0; x < WIDTH; ++x) {
+			int height = HEIGHT - 1;
+			for (; height >= 0; --height) {
+				int tile = getTile(x, height, z);
+				if (tile > 0 && tile < 256 && Tile::lightBlock[tile] > 0) {
+					break;
+				}
+			}
+			heights[x + z * WIDTH] = (int16_t)height;
+		}
+	}
+
+	for (int z = 0; z < DEPTH; ++z) {
+		for (int x = 0; x < WIDTH; ++x) {
+			int height = heights[x + z * WIDTH];
+			for (int y = 0; y < HEIGHT; ++y) {
+				int idx = index(x, y, z);
+				setNibble(skyLight, idx, (y >= height) ? Brightness::MAX : Brightness::MIN);
+			}
+		}
+	}
+	heightsDirty = false;
+}
+
+int LevelChunk::getHeightmap(int x, int z) const
+{
+	if (heightsDirty) const_cast<LevelChunk*>(this)->recalcHeightmap();
+	int value = heights[(x & 15) + ((z & 15) * WIDTH)];
+	return value < 0 ? 0 : value;
+}
+
+// _ZN10LevelChunk16getTopSolidBlockERK12ChunkTilePosb @ 0x1d5aa8
+int LevelChunk::getTopSolidBlock(int x, int z, bool unknown)
+{
+	int y = HEIGHT - 1;
+	while (y > 0) {
+		int tileId = getTile(x, y, z);
+		const Material* material = (tileId > 0 && tileId < 256 && Tile::tiles[tileId])
+			? Tile::tiles[tileId]->material : Material::air;
+		if (material && material != Material::leaves) {
+			if (material->blocksMotion() || (unknown && material == Material::water)) {
+				break;
+			}
+		}
+		--y;
+	}
+	return y;
+}
+
+TileEntity* LevelChunk::getTileEntity(int x, int y, int z) const
+{
+	std::map<int, TileEntity*>::const_iterator it = tileEntities.find(index(x, y, z));
+	return it == tileEntities.end() ? 0 : it->second;
+}
+
+bool LevelChunk::hasTileEntity(int x, int y, int z) const
+{
+	return tileEntities.find(index(x, y, z)) != tileEntities.end();
+}
+
+void LevelChunk::setTileEntity(int x, int y, int z, TileEntity* entity)
+{
+	int idx = index(x, y, z);
+	if (entity) {
+		tileEntities[idx] = entity;
+	} else {
+		tileEntities.erase(idx);
+	}
+}

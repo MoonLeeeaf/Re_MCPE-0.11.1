@@ -28,10 +28,18 @@ public:
 	}
 
 	TextureUVCoordinateSet& operator[](int index) {
+		if (index < 0 || index >= (int)textures.size()) {
+			static TextureUVCoordinateSet fallback;
+			return fallback;
+		}
 		return textures[index];
 	}
 
 	const TextureUVCoordinateSet& operator[](int index) const {
+		if (index < 0 || index >= (int)textures.size()) {
+			static TextureUVCoordinateSet fallback;
+			return fallback;
+		}
 		return textures[index];
 	}
 

@@ -21,10 +21,13 @@
 #include <vector>
 
 #include "Brightness.h"
+#include "ChunkPos.h"
+#include "FullTile.h"
 #include "TileID.h"
 
 class Level;
 class ChunkSource;
+class LevelChunk;
 class Material;
 class Tile;
 class TileEntity;
@@ -49,6 +52,19 @@ public:
 	Level* getLevel() const { return level; }
 	const Level* getLevelConst() const { return level; }
 
+	// _ZN10TileSource8getChunkERK8ChunkPos @ 0x1e75e8
+	LevelChunk* getChunk(const ChunkPos& pos);
+	LevelChunk* getChunk(int x, int z) { return getChunk(ChunkPos(x, z)); }
+	// _ZN10TileSource16getWritableChunkERK8ChunkPos @ 0x1e7658
+	LevelChunk* getWritableChunk(const ChunkPos& pos);
+	// _ZN10TileSource10getChunkAtERK7TilePos @ 0x1e93f4
+	LevelChunk* getChunkAt(const TilePos& pos);
+	LevelChunk* getChunkAt(int x, int z) { return getChunk(ChunkPos(x >> 4, z >> 4)); }
+
+	void setTickingQueue(TileTickingQueue* queue) { tickingQueue = queue; }
+	void setCachedChunk(LevelChunk* chunk) { cachedChunk = chunk; }
+	LevelChunk* getCachedChunk() const { return cachedChunk; }
+
 	virtual int getTile(const TilePos& pos) const;
 	virtual int getTile(int x, int y, int z) const;
 
@@ -57,6 +73,10 @@ public:
 
 	virtual int getData(const TilePos& pos) const;
 	virtual int getData(int x, int y, int z) const;
+
+	// _ZN10TileSource14getTileAndDataERK7TilePos @ 0x1e7d0c
+	FullTile getTileAndData(const TilePos& pos) const;
+	FullTile getTileAndData(int x, int y, int z) const;
 
 	virtual const Material* getMaterial(const TilePos& pos) const;
 	virtual const Material* getMaterial(int x, int y, int z) const;
@@ -104,6 +124,12 @@ public:
 
 	// _ZN10TileSource14setTileAndDataEiii8FullTilei @ 0x2048dc
 	virtual bool setTileAndData(int x, int y, int z, TileID id, int data, int update);
+	// _ZN10TileSource15setTileNoUpdateEiii6TileID @ 0x20441c
+	virtual bool setTileNoUpdate(int x, int y, int z, TileID id);
+	// _ZN10TileSource22setTileAndDataNoUpdateEiii8FullTile @ 0x204444
+	virtual bool setTileAndDataNoUpdate(int x, int y, int z, TileID id, int data);
+	// _ZN10TileSource10removeTileEiii @ 0x204864
+	virtual bool removeTile(int x, int y, int z);
 
 	// _ZN10TileSource17hasNeighborSignalEiii @ 0x1e8ae0
 	virtual bool hasNeighborSignal(int x, int y, int z) const;
@@ -115,6 +141,10 @@ protected:
 	Level* level;                   // 12
 	ChunkSource* chunkSource;       // 16
 	std::vector<void*> listeners;   // 20
+	LevelChunk* cachedChunk;        // 32
+	TileTickingQueue* tickingQueue; // 36
+	std::vector<Entity*> entities;  // 40
+	std::vector<AABB*> cubes;       // 52
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILESOURCE_H__*/

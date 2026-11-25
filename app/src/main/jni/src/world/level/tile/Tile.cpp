@@ -789,7 +789,6 @@ TextureUVCoordinateSet Tile::getTextureUVCoordinateSet(const std::string& name, 
 	TextureAtlasTextureItem item = getTextureItem(name);
 	return item[index];
 }
-
 // _ZN4Tile14getTextureItemERKSs @ 0x1d4418
 TextureAtlasTextureItem Tile::getTextureItem(const std::string& name)
 {

@@ -1,0 +1,97 @@
+#ifndef NET_MINECRAFT_WORLD_LEVEL__LEVELCHUNK_H__
+#define NET_MINECRAFT_WORLD_LEVEL__LEVELCHUNK_H__
+
+//package net.minecraft.world.level;
+//
+// Reconstructed from class_LevelChunk_part1.c (0.11.1). The original stores
+// the 16x128x16 blocks in four parallel arrays; absolute offsets are:
+//   +0xA38  tileData[0x8000]
+//   +0x8A38 dataArray[0x4000]   (nibbles)
+//   +0xCA38 skyLight[0x4000]    (nibbles)
+//   +0x10A38 blockLight[0x4000] (nibbles)
+//   +0x14E38 heightmap[256]     (int16, -999 == recompute)
+// The C++ class keeps the same order; absolute offsets will differ on the
+// host only because of the Level/TilePos fields before the arrays.
+
+#include <cstdint>
+#include <map>
+#include <vector>
+
+#include "Brightness.h"
+#include "ChunkPos.h"
+#include "TilePos.h"
+
+class Level;
+class TileSource;
+class LightLayer;
+class TileEntity;
+class Entity;
+
+class LevelChunk
+{
+public:
+	static const int WIDTH = 16;
+	static const int DEPTH = 16;
+	static const int HEIGHT = 128;
+	static const int BLOCK_COUNT = WIDTH * DEPTH * HEIGHT;
+	static const int NIBBLE_COUNT = BLOCK_COUNT / 2;
+
+	static int index(int x, int y, int z) {
+		return ((x & 15) << 11) | ((z & 15) << 7) | (y & 127);
+	}
+
+	LevelChunk(Level& level, const ChunkPos& pos, bool isClientSide);
+	~LevelChunk();
+
+	bool isAt(int x, int z) const;
+	bool contains(int x, int y, int z) const {
+		return y >= 0 && y < HEIGHT &&
+		       (x >> 4) == chunkX && (z >> 4) == chunkZ;
+	}
+
+	int getTile(int x, int y, int z) const;
+	int getData(int x, int y, int z) const;
+	int getTileAndData(int x, int y, int z, int& data) const;
+
+	// _ZN10LevelChunk14setTileAndDataERK12ChunkTilePos8FullTileP10TileSource @ 0x202fc8
+	void setTileAndData(int x, int y, int z, int tile, int data,
+	                    TileSource* fireSource, int& outTile, int& outData);
+
+	Brightness getBrightness(const LightLayer& layer, int x, int y, int z) const;
+	void setBrightness(const LightLayer& layer, int x, int y, int z, Brightness value);
+	int getRawBrightness(int x, int y, int z, int skySubtract) const;
+	bool isSkyLit(int x, int y, int z) const;
+
+	void recalcHeightmap();
+	int getHeightmap(int x, int z) const;
+	int getTopSolidBlock(int x, int z, bool unknown);
+
+	TileEntity* getTileEntity(int x, int y, int z) const;
+	bool hasTileEntity(int x, int y, int z) const;
+	void setTileEntity(int x, int y, int z, TileEntity* entity);
+
+	void setUnsaved() { unsaved = true; }
+	void setSaved() { unsaved = false; }
+
+	Level* level;      // 0
+	TilePos pos;       // 4
+	TilePos maxPos;    // 16
+	int chunkX;        // 28
+	int chunkZ;        // 32
+	bool isClientSide; // 36
+	bool unsaved;
+
+	// Block storage.
+	uint8_t tileData[BLOCK_COUNT];
+	uint8_t dataArray[NIBBLE_COUNT];
+	uint8_t skyLight[NIBBLE_COUNT];
+	uint8_t blockLight[NIBBLE_COUNT];
+
+	mutable int16_t heights[WIDTH * DEPTH];
+	mutable bool heightsDirty;
+
+	std::map<int, TileEntity*> tileEntities;
+	std::vector<Entity*> entities;
+};
+
+#endif /*NET_MINECRAFT_WORLD_LEVEL__LEVELCHUNK_H__*/

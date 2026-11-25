@@ -50,7 +50,9 @@
 | 纹理坐标 | `src/client/renderer/TextureUVCoordinateSet.{h,cpp}` | 0.11.1 用 32 字节 UV 集合替代 0.6.1 的 `int tex`；含 `fix()` 与 `TextureFile` |
 | 纹理图集条目 | `src/client/renderer/TextureAtlasTextureItem.{h,cpp}`, `TextureAtlas.{h,cpp}` | 名称 + `vector<TextureUVCoordinateSet>`；`TextureAtlas` 暂为 Tile 所需的静态查询桩 |
 | 完整方块 | `src/world/level/FullTile.{h,cpp}` | 0.11.1 新增：打包 tile id/data 的两字节结构、`FullTile::AIR`、`TileType`（0/4/5/7/8 已确认） |
-| 方块源接口 | `src/world/level/TileSource.{h,cpp}` | 0.11.1 的 `LevelSource` 演进版；布局 vptr/threadId/flag8/flag9/Level*/ChunkSource*/listeners；目前只声明 Tile 用到的接口 |
+| 方块源接口 | `src/world/level/TileSource.{h,cpp}` | 0.11.1 的 `LevelSource` 演进版；布局 vptr/threadId/flag8/flag9/Level*/ChunkSource*/listeners/cachedChunk/tickingQueue；实现 getTile/getData/getTileAndData/getMaterial/isSolid*/getBrightness/getRawBrightness/canSeeSky/heightmap/tileEvent/setTile/setTileAndData/removeTile/hasNeighborSignal |
+| 区块存储 | `src/world/level/LevelChunk.{h,cpp}` | 16x128x16 的 tile/data/sky/block 四数组、高度图与延迟重算、亮度 nibble、方块读写回调、TileEntity 映射、实体列表 |
+| 区块源 | `src/world/level/ChunkSource.{h,cpp}` | 抽象 ChunkSource（getExisting/requestChunk/getAvailable/getGenerated/getOrLoad/discard）与 `MemoryChunkSource` 堆内存实现 |
 | 方块 ID | `src/world/level/TileID.h` | 0.11.1 的 1 字节 `TileID`（已确认 `AIR=0`，其余 id 由字节转换） |
 | 方块 tick 队列 | `src/world/level/{Tick,TickNextTickData,TileTickingQueue}.{h,cpp}` | 0.11.1 新调度结构：`Tick` 8 字节、`TickNextTickData` 24 字节（pos/tileID/pad/tick）、`TileTickingQueue`（currentTick@0、vector@8、ticking@20，最小堆） |
 | 下落方块实体 | `src/world/entity/FallingTile.{h,cpp}` | 继承 Entity；`state@324`、`waitCounter@328`、`ticks@332`，重力/着地放置/AIR 清理/`Tile`+`Data`+`Time` NBT |
@@ -59,7 +61,7 @@
 | 物品打包 | `src/world/item/ItemPack.{h,cpp}` | 配方用 `std::map<int,int>`，`(itemId << 9) + aux` 编码、any-aux 判定与 `getItemInstanceForId` 解码 |
 | 宝箱权重物品 | `src/world/item/WeighedTreasureItem.{h,cpp}` | weight/ItemInstance/min/max 布局，按权重抽取循环；FillingContainer 落袋待补 |
 | 重力方块 | `src/world/level/tile/{HeavyTile,SandTile,GravelTile}.{h,cpp}` | HeavyTile 用 `TileTickingQueue` 调度、`_startFalling` 生成 FallingTile、`isHeavy@100`；Sand 双贴图、Gravel 燧石掉落 |
-| 关卡占位 | `src/world/level/Level.{h,cpp}` | 仅含 `isClientSide`/`addEntity`/`destroyEffect` 的最小声明与桩，供 Entity/HeavyTile 使用 |
+| 关卡核心 | `src/world/level/Level.{h,cpp}` | 拥有 ChunkSource/TileSource/TileTickingQueue；实体注册表、tick、时间/天气、天空亮度、出生点、声音/破坏效果入口 |
 | 实体基类 | `src/world/entity/Entity.{h,cpp}` | 0.11.1 布局（SynchedEntityData@8、pos@24、region@48、bb@140、bbWidth@172/bbHeight@176、air@220、riders@236、uniqueID@280、isInWater@304、airCapacity@308、尾部标志@320..323；sizeof=328）；核心 setPos/setSize/getCenter/距离/朝向/NBT，物理/AI/网络方法暂为 TODO |
 | 生物基类 | `src/world/entity/Mob.{h,cpp}` | 复用 Entity 尾部 padding，`field_144@324`、attackAnim@356、health@364 等；health/heal/isAlive/animateHurt/getAttackAnim/setSpeed 已实现，AI/效果/Goal 留在 tail 数组 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
@@ -169,7 +171,7 @@
 - 方块子类尚未全部重建。`ThinFenceTile` 依赖邻居连接逻辑；草方块/
   菌丝/灰化土等依赖 `Level`/tick；下半砖/楼梯/门等依赖各自的附加状态。
 - `TileTickingQueue::load` 尚未解析 NBT tickList；`HeavyTile::animateTick`
-  粒子与 `Level::addEntity` 仍为最小占位；`Level` 目前只有 3 个成员/方法。
+  粒子与 `Level::addEntity` 已接入；`Level` 已具备区块源、实体表与基础 tick。
 - `FallingTile` 的放置路径使用 `TileSource::setTile` 简化，原版还调用
   `TileSource::mayPlace(FullTile,...)` 与 `ItemInstance` 掉落。
 - `WorkbenchTile`/`StonecutterTile` 的 `use()` 需要 Player 的 GUI 打开方法。
@@ -194,8 +196,9 @@
 - `Rail::connectTo` 已加入连接坐标，但尚未像原版一样立即重算并写回轨道 data；
   `place()` 的强力连接优先/弯道择优逻辑是标准 Minecraft 规则近似，后续可
   对照 0x2a7c34 的完整布尔组合微调。
-- `TileSource::setTile/setTileAndData/hasNeighborSignal` 目前只有声明，
-  Level/ChunkSource 实现后才能真正运行时生效。
+- `TileSource::setTile/setTileAndData/hasNeighborSignal` 已实现：写入
+  LevelChunk、通知六邻块、按 `shouldTick` 调度 tick；`Level` 的
+  `ChunkSource` 目前是内存实现，随机生成器/存档/区块 IO 仍待补。
 - 0.11.1 反汇编中未发现活塞类（`class_Piston*` 不存在），该分支可能属于后续版本。
 
 - `GrassTile` 的 `tick/onFertilized/_randomWalk` 尚未实现（64 个 float 的
@@ -217,6 +220,10 @@
 - `Entity` 的物理（`move`）、tick、光照、骑乘、网络同步与 `SynchedEntityData`
   数据项仍是 TODO；`Mob` 只实现了基础 health 层，AI/GoalSelector/
   Navigation/Sensing/MobEffect 都在 tail 中占位，待对应类重建。
+- `Level`/`TileSource`/`LevelChunk`/`ChunkSource` 的核心已实现：方块
+  读写、数据 nibble、天空/方块光照 nibble、高度图、区块查找、六邻块通知、
+  基础实体表和 tick。仍缺随机地形生成器、区块存档/网络同步、光照传播
+  （LightUpdate）、`TileEntity` 实现与渲染监听器。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的第一个字段复用 Entity 的 4 字节尾部
   padding（+324），`sizeof(Mob)=0x1C70`（结构转储的 0x1C6C 未含末尾对齐）。
