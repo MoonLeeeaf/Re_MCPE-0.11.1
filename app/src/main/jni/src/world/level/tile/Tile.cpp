@@ -1,9 +1,14 @@
 #include "Tile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../LevelSettings.h"
+#include "../storage/LevelData.h"
 #include "../material/Material.h"
 #include "../../Facing.h"
 #include "../../entity/player/Player.h"
+#include "../../entity/item/ItemEntity.h"
+#include "../../item/ItemInstance.h"
 #include "../../phys/Vec3.h"
 #include "../../phys/HitResult.h"
 #include "../../../util/Random.h"
@@ -564,12 +569,33 @@ float Tile::getDestroyProgress(Player* player)
 }
 
 // _ZN4Tile14spawnResourcesEP10TileSourceiiiif @ 0x1e7078
-void Tile::spawnResources(TileSource* level, int x, int y, int z, int data, float)
+void Tile::spawnResources(TileSource* level, int x, int y, int z, int data, float odds)
 {
-	// TODO(reconstruction): needs Level::random/addEntity, ItemEntity and
-	// ItemInstance. The control flow is recovered in class_Tile_part1.c
-	// (0x1e7078..0x1e7340) and will be filled in once those classes exist.
-	(void)level; (void)x; (void)y; (void)z; (void)data;
+	if (!level) return;
+	Level* gameLevel = level->getLevel();
+	if (!gameLevel || gameLevel->isClientSide) return;
+
+	Random& random = gameLevel->getRandom();
+	int count = getResourceCount(&random);
+	for (int i = 0; i < count; ++i) {
+		if (random.nextFloat() > odds) continue;
+		int type = getResource(data, &random);
+		if (type <= 0) continue;
+
+		const float s = 0.7f;
+		float xo = random.nextFloat() * s + (1.0f - s) * 0.5f;
+		float yo = random.nextFloat() * s + (1.0f - s) * 0.5f;
+		float zo = random.nextFloat() * s + (1.0f - s) * 0.5f;
+
+		ItemEntity* item = new ItemEntity(level,
+		                                  (float)x + xo,
+		                                  (float)y + yo,
+		                                  (float)z + zo,
+		                                  ItemInstance(type, 1, getSpawnResourcesAuxValue(data)));
+		// 0.11.1 writes 10 into ItemEntity+344 (pickupDelay).
+		item->pickupDelay = 10;
+		gameLevel->addEntity(item);
+	}
 }
 
 void Tile::spawnResources(TileSource* level, int x, int y, int z, int data)
@@ -583,9 +609,29 @@ bool Tile::spawnBurnResources(TileSource*, float, float, float)
 }
 
 // _ZN4Tile11popResourceEP10TileSourceiiiRK12ItemInstance @ 0x1e7340
-void Tile::popResource(TileSource*, int, int, int, const ItemInstance&)
+void Tile::popResource(TileSource* level, int x, int y, int z,
+                       const ItemInstance& itemInstance)
 {
-	// TODO(reconstruction): needs ItemEntity.
+	if (!level) return;
+	Level* gameLevel = level->getLevel();
+	if (!gameLevel || gameLevel->isClientSide) return;
+
+	const LevelData* levelData = gameLevel->getLevelData();
+	if (levelData && levelData->getGameType() == GameType::Creative) return;
+
+	Random& random = gameLevel->getRandom();
+	const float s = 0.7f;
+	float xo = random.nextFloat() * s + (1.0f - s) * 0.5f;
+	float yo = random.nextFloat() * s + (1.0f - s) * 0.5f;
+	float zo = random.nextFloat() * s + (1.0f - s) * 0.5f;
+
+	ItemEntity* item = new ItemEntity(level,
+	                                  (float)x + xo,
+	                                  (float)y + yo,
+	                                  (float)z + zo,
+	                                  itemInstance);
+	item->pickupDelay = 10;
+	gameLevel->addEntity(item);
 }
 
 // _ZN4Tile22getExplosionResistanceEP6Entity @ 0x1c1be4
@@ -685,9 +731,13 @@ void Tile::triggerEvent(TileSource*, int, int, int, int, int)
 {
 }
 
-void Tile::playerDestroy(Player*, int, int, int, int)
+// _ZN4Tile13playerDestroyEP6Playeriiii @ 0x1c1c18
+void Tile::playerDestroy(Player* player, int x, int y, int z, int data)
 {
-	// TODO(reconstruction): forwards to spawnResources(..., 1.0f).
+	// 0.11.1 passes Player+48 (Entity::region, a TileSource*) as the level
+	// argument and odds=1.0f.
+	if (!player) return;
+	spawnResources(player->region, x, y, z, data, 1.0f);
 }
 
 void Tile::playerWillDestroy(Player*, int, int, int, int)
@@ -859,10 +909,11 @@ TileID Tile::transformToValidBlockId(TileID blockId)
 }
 
 // _ZN4Tile13destroyEffectER10TileSourceRK7TilePosRK4Vec3 @ 0x1e7050
-void Tile::destroyEffect(TileSource& level, const TilePos& pos, const Vec3&)
+void Tile::destroyEffect(TileSource& level, const TilePos& pos, const Vec3& pos2)
 {
-	// TODO(reconstruction): Level::destroyEffect(level, this, pos, ...).
-	(void)level; (void)pos;
+	Level* gameLevel = level.getLevel();
+	if (!gameLevel) return;
+	gameLevel->destroyEffect(&level, pos.x, pos.y, pos.z, pos2);
 }
 
 // ---------------------------------------------------------------------------

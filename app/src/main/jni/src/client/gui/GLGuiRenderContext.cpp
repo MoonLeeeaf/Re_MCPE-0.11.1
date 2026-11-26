@@ -5,8 +5,10 @@
 #include "../../world/item/ItemInstance.h"
 #include "../../platform/AppPlatform.h"
 #include "../renderer/PNG.h"
+#include "../renderer/TGA.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -41,7 +43,8 @@ const char* TEX_FRAGMENT_SHADER =
 	"precision mediump float;\n"
 	"varying vec2 vTex;\n"
 	"uniform sampler2D uTex;\n"
-	"void main() { gl_FragColor = texture2D(uTex, vTex); }\n";
+	"uniform vec4 uColor;\n"
+	"void main() { gl_FragColor = texture2D(uTex, vTex) * uColor; }\n";
 
 const char* SKY_VERTEX_SHADER =
 	"attribute vec2 aPos;\n"
@@ -135,6 +138,10 @@ const unsigned char* glyphRows(char c)
 	static const unsigned char DASH[7]={0,0,0,0x1F,0,0,0};
 	static const unsigned char SLASH[7]={0x01,0x02,0x02,0x04,0x08,0x08,0x10};
 	static const unsigned char BANG[7]={0x04,0x04,0x04,0x04,0x04,0,0x04};
+	static const unsigned char PLUS[7]={0,0x04,0x04,0x1F,0x04,0x04,0};
+	static const unsigned char LT[7]={0x02,0x04,0x08,0x10,0x08,0x04,0x02};
+	static const unsigned char GT[7]={0x08,0x04,0x02,0x01,0x02,0x04,0x08};
+	static const unsigned char USC[7]={0,0,0,0,0,0,0x1F};
 
 	switch (c) {
 	case 'A': return A; case 'B': return B; case 'C': return C;
@@ -155,6 +162,10 @@ const unsigned char* glyphRows(char c)
 	case '-': return DASH;
 	case '/': return SLASH;
 	case '!': return BANG;
+	case '+': return PLUS;
+	case '<': return LT;
+	case '>': return GT;
+	case '_': return USC;
 	default: return SP;
 	}
 }
@@ -164,10 +175,11 @@ const unsigned char* glyphRows(char c)
 GLGuiRenderContext::GLGuiRenderContext(AppPlatform* platform_)
 	: program(0), vbo(0), projection(-1), position(-1), colorAttr(-1),
 	  texProgram(0), texVbo(0), texProjection(-1), texPosition(-1),
-	  texCoord(-1), texSampler(-1),
+	  texCoord(-1), texSampler(-1), texColor(-1),
 	  skyProgram(0), skyVbo(0), skyTexture(0), skyPosition(-1), skySampler(-1), skyYaw(-1),
 	  skyPitch(-1), skyAspect(-1), skyboxTried(false), skyboxReady(false),
-	  platform(platform_), textures(), width(0), height(0), initialized(false)
+	  platform(platform_), textures(), width(0), height(0), initialized(false),
+	  fontTried(false), fontReady(false), glyphSizes(), asciiWidths()
 {
 }
 
@@ -221,6 +233,7 @@ void GLGuiRenderContext::initGL()
 	texPosition = glGetAttribLocation(texProgram, "aPos");
 	texCoord = glGetAttribLocation(texProgram, "aTex");
 	texSampler = glGetUniformLocation(texProgram, "uTex");
+	texColor = glGetUniformLocation(texProgram, "uColor");
 	glGenBuffers(1, &texVbo);
 
 	GLuint svs = compile(GL_VERTEX_SHADER, SKY_VERTEX_SHADER);
@@ -238,6 +251,42 @@ void GLGuiRenderContext::initGL()
 	skyPitch = glGetUniformLocation(skyProgram, "uPitch");
 	skyAspect = glGetUniformLocation(skyProgram, "uAspect");
 	glGenBuffers(1, &skyVbo);
+}
+
+void GLGuiRenderContext::onContextReset()
+{
+	// Called after the render thread has created a fresh EGL context. All
+	// old GL names are invalid; do not delete them through the new context.
+	initialized = false;
+	textures.clear();
+
+	program = 0;
+	vbo = 0;
+	projection = -1;
+	position = -1;
+	colorAttr = -1;
+
+	texProgram = 0;
+	texVbo = 0;
+	texProjection = -1;
+	texPosition = -1;
+	texCoord = -1;
+	texSampler = -1;
+	texColor = -1;
+
+	skyProgram = 0;
+	skyVbo = 0;
+	skyTexture = 0;
+	skyPosition = -1;
+	skySampler = -1;
+	skyYaw = -1;
+	skyPitch = -1;
+	skyAspect = -1;
+	skyboxTried = false;
+	skyboxReady = false;
+
+	// Font metrics/glyph_sizes are CPU-side and stay valid; only the cached
+	// texture names were cleared above.
 }
 
 void GLGuiRenderContext::beginFrame(int w, int h)
@@ -341,6 +390,7 @@ void GLGuiRenderContext::fill(int x, int y, int w, int h, unsigned color)
 void GLGuiRenderContext::drawGlyph(char c, float x, float y, int scale,
                                    unsigned color, std::vector<float>* batch)
 {
+	if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
 	const unsigned char* rows = glyphRows(c);
 	for (int row = 0; row < 7; ++row) {
 		unsigned char bits = rows[row];
@@ -363,6 +413,28 @@ void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
                                         unsigned color, int scale, bool shadow)
 {
 	if (scale <= 0) scale = 1;
+	if (!ensureFont()) {
+		drawBitmapText(text, x, y, color, scale, shadow);
+		return;
+	}
+
+	// Some GLES drivers tint the CJK glyph-page shadow unexpectedly (red
+	// fringe). Latin/default8 shadows are fine, so only draw the drop shadow
+	// for pure-ASCII runs.
+	bool asciiOnly = true;
+	for (size_t i = 0; i < text.size(); ++i) {
+		if ((unsigned char)text[i] >= 0x80) { asciiOnly = false; break; }
+	}
+	if (shadow && asciiOnly) {
+		const unsigned shadowColor = 0x90000000u;
+		drawTextPass(text, x + scale, y + scale, shadowColor, scale);
+	}
+	drawTextPass(text, x, y, color, scale);
+}
+
+void GLGuiRenderContext::drawBitmapText(const std::string& text, int x, int y,
+                                        unsigned color, int scale, bool shadow)
+{
 	std::vector<float> batch;
 	batch.reserve(text.size() * 7 * 5 * 36 + 36);
 
@@ -380,6 +452,232 @@ void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
 		cursor += 6.0f * scale;
 	}
 	drawVertices(batch);
+}
+
+namespace {
+unsigned int decodeUtf8(const std::string& text, size_t& index)
+{
+	unsigned char c = (unsigned char)text[index++];
+	if (c < 0x80) return c;
+	if ((c & 0xE0) == 0xC0 && index < text.size()) {
+		unsigned int cp = (c & 0x1F) << 6;
+		cp |= (unsigned char)text[index++] & 0x3F;
+		return cp;
+	}
+	if ((c & 0xF0) == 0xE0 && index + 1 < text.size()) {
+		unsigned int cp = (c & 0x0F) << 12;
+		cp |= ((unsigned char)text[index++] & 0x3F) << 6;
+		cp |= (unsigned char)text[index++] & 0x3F;
+		return cp;
+	}
+	if ((c & 0xF8) == 0xF0 && index + 2 < text.size()) {
+		unsigned int cp = (c & 0x07) << 18;
+		cp |= ((unsigned char)text[index++] & 0x3F) << 12;
+		cp |= ((unsigned char)text[index++] & 0x3F) << 6;
+		cp |= (unsigned char)text[index++] & 0x3F;
+		return cp;
+	}
+	return c;
+}
+}
+
+bool GLGuiRenderContext::ensureFont()
+{
+	if (fontTried) return fontReady;
+	fontTried = true;
+	if (!platform) return false;
+
+	// glyph_sizes.bin: 64 KiB, one packed byte per UTF-16 code unit
+	// (high nibble = left, low nibble = right in the 16x16 glyph cell).
+	std::string sizes = platform->readAssetFile("images/font/glyph_sizes.bin");
+	if (sizes.size() >= 65536)
+		glyphSizes.assign(sizes.begin(), sizes.begin() + 65536);
+
+	// default8.png: CP437 8x8 cells. Widths are measured from alpha exactly
+	// like the 0.6.1 Font::init() did.
+	std::string bytes = platform->readAssetFile("images/font/default8.png");
+	if (!bytes.empty()) {
+		PNGImage image;
+		if (decodePNG((const unsigned char*)bytes.data(), bytes.size(), image) &&
+		    image.width >= 128 && image.height >= 128) {
+			for (int i = 0; i < 256; ++i) {
+				int cx = (i % 16) * 8;
+				int cy = (i / 16) * 8;
+				int maxX = -1;
+				for (int y = 0; y < 8; ++y) {
+					for (int x = 0; x < 8; ++x) {
+						int px = (cy + y) * image.width + cx + x;
+						if (image.pixels[(size_t)px * 4 + 3] > 0)
+							if (x > maxX) maxX = x;
+					}
+				}
+				int width = maxX < 0 ? (i == ' ' ? 4 : 0) : maxX + 2;
+				if (width > 8) width = 8;
+				asciiWidths[i] = (unsigned char)width;
+			}
+			fontReady = true;
+			return true;
+		}
+	}
+
+	// Even without glyph_sizes/default8, bitmap glyphs remain available.
+	return false;
+}
+
+int GLGuiRenderContext::getTextWidth(const std::string& text, int scale)
+{
+	if (scale <= 0) scale = 1;
+	if (!ensureFont()) return (int)text.size() * 6 * scale;
+
+	int maxWidth = 0;
+	int lineWidth = 0;
+	size_t i = 0;
+	while (i < text.size()) {
+		unsigned int cp = decodeUtf8(text, i);
+		if (cp == '\n') {
+			if (lineWidth > maxWidth) maxWidth = lineWidth;
+			lineWidth = 0;
+			continue;
+		}
+		if (cp < 0x100) {
+			lineWidth += asciiWidths[cp] * scale;
+		} else {
+			int packed = glyphSizes.empty() ? 0x0F
+			                                : glyphSizes[cp & 0xFFFF];
+			int left = packed >> 4;
+			int right = packed & 0x0F;
+			int glyphWidth = right - left + 1;
+			if (glyphWidth < 1) glyphWidth = 1;
+			if (glyphWidth > 16) glyphWidth = 16;
+			lineWidth += (glyphWidth * scale) / 2 + scale;
+		}
+	}
+	return lineWidth > maxWidth ? lineWidth : maxWidth;
+}
+
+int GLGuiRenderContext::getTextHeight(int scale)
+{
+	return 9 * (scale > 0 ? scale : 1);
+}
+
+void GLGuiRenderContext::drawTextPass(const std::string& text, int x, int y,
+                                      unsigned color, int scale)
+{
+	std::map<std::string, std::vector<float> > batches;
+	int startX = x;
+	int cursorX = x;
+	int cursorY = y;
+	size_t i = 0;
+
+	while (i < text.size()) {
+		unsigned int cp = decodeUtf8(text, i);
+		if (cp == '\n') {
+			cursorX = startX;
+			cursorY += 9 * scale;
+			continue;
+		}
+		if (cp == '\r' || cp == 0) continue;
+
+		std::string texture;
+		float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+		int drawWidth = 0;
+		int drawHeight = 8 * scale;
+		int advance = 0;
+
+		if (cp < 0x100) {
+			int width = asciiWidths[cp];
+			if (width == 0) {
+				if (cp == ' ') cursorX += 4 * scale;
+				continue;
+			}
+			texture = "font/default8.png";
+			int index = (int)cp;
+			int cx = (index % 16) * 8;
+			int cy = (index / 16) * 8;
+			u0 = cx / 128.0f;
+			v0 = cy / 128.0f;
+			u1 = (cx + 8) / 128.0f;
+			v1 = (cy + 8) / 128.0f;
+			drawWidth = 8 * scale;
+			drawHeight = 8 * scale;
+			advance = width * scale;
+		} else {
+			unsigned int page = cp >> 8;
+			int index = (int)(cp & 0xFF);
+			char name[32];
+			std::snprintf(name, sizeof(name), "font/glyph_%02X.png", page);
+			texture = name;
+			int packed = glyphSizes.empty() ? 0x0F
+			                                : glyphSizes[cp & 0xFFFF];
+			int left = packed >> 4;
+			int right = packed & 0x0F;
+			int glyphWidth = right - left + 1;
+			if (glyphWidth < 1) glyphWidth = 1;
+			if (glyphWidth > 16) glyphWidth = 16;
+			int cx = (index % 16) * 16;
+			int cy = (index / 16) * 16;
+			u0 = (cx + left) / 256.0f;
+			v0 = cy / 256.0f;
+			u1 = (cx + right + 1) / 256.0f;
+			v1 = (cy + 16) / 256.0f;
+			drawWidth = (glyphWidth * scale) / 2;
+			if (drawWidth < scale) drawWidth = scale;
+			drawHeight = 8 * scale;
+			advance = drawWidth + scale;
+		}
+
+		float px = (float)cursorX;
+		float py = (float)cursorY;
+		float pw = (float)drawWidth;
+		float ph = (float)drawHeight;
+		float quad[24] = {
+			px,     py,     u0, v0,
+			px + pw, py,    u1, v0,
+			px,     py + ph, u0, v1,
+			px + pw, py,    u1, v0,
+			px + pw, py + ph, u1, v1,
+			px,     py + ph, u0, v1
+		};
+		std::vector<float>& batch = batches[texture];
+		batch.insert(batch.end(), quad, quad + 24);
+
+		cursorX += advance;
+	}
+
+	for (std::map<std::string, std::vector<float> >::iterator it = batches.begin();
+	     it != batches.end(); ++it) {
+		GLuint texture = loadTexture(it->first);
+		if (texture) drawTexturedQuads(it->second, texture, color);
+	}
+}
+
+void GLGuiRenderContext::drawTexturedQuads(
+	const std::vector<float>& vertices, GLuint texture, unsigned color)
+{
+	if (vertices.empty() || !texProgram) return;
+
+	float a = ((color >> 24) & 0xFF) / 255.0f;
+	float r = ((color >> 16) & 0xFF) / 255.0f;
+	float g = ((color >> 8) & 0xFF) / 255.0f;
+	float b = (color & 0xFF) / 255.0f;
+	if (a == 0.0f) a = 1.0f;
+
+	glUseProgram(texProgram);
+	glBindBuffer(GL_ARRAY_BUFFER, texVbo);
+	glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
+	             &vertices[0], GL_DYNAMIC_DRAW);
+	glEnableVertexAttribArray(texPosition);
+	glEnableVertexAttribArray(texCoord);
+	glVertexAttribPointer(texPosition, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+	                      (void*)0);
+	glVertexAttribPointer(texCoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+	                      (void*)(2 * sizeof(float)));
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glUniform1i(texSampler, 0);
+	if (texColor >= 0) glUniform4f(texColor, r, g, b, a);
+	glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(vertices.size() / 4));
+	glUseProgram(program);
 }
 
 bool GLGuiRenderContext::initSkybox()
@@ -480,9 +778,17 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 	if (bytes.empty()) return 0;
 
 	PNGImage image;
-	if (!decodePNG((const unsigned char*)bytes.data(), bytes.size(), image)) {
-		return 0;
+	bool decoded;
+	if (path.size() >= 4 &&
+	    (path.compare(path.size() - 4, 4, ".tga") == 0 ||
+	     path.compare(path.size() - 4, 4, ".TGA") == 0)) {
+		decoded = decodeTGA((const unsigned char*)bytes.data(), bytes.size(),
+		                    image);
+	} else {
+		decoded = decodePNG((const unsigned char*)bytes.data(), bytes.size(),
+		                    image);
 	}
+	if (!decoded) return 0;
 
 	GLuint texture = 0;
 	glGenTextures(1, &texture);
@@ -500,7 +806,7 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 
 void GLGuiRenderContext::drawTextureUV(const std::string& name, int x, int y,
                                        int w, int h, float u0, float v0,
-                                       float u1, float v1)
+                                       float u1, float v1, unsigned color)
 {
 	GLuint texture = loadTexture(name);
 	if (!texture || !texProgram) {
@@ -529,8 +835,23 @@ void GLGuiRenderContext::drawTextureUV(const std::string& name, int x, int y,
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, texture);
 	glUniform1i(texSampler, 0);
+	if (texColor >= 0) {
+		float a = ((color >> 24) & 0xFF) / 255.0f;
+		float r = ((color >> 16) & 0xFF) / 255.0f;
+		float g = ((color >> 8) & 0xFF) / 255.0f;
+		float b = (color & 0xFF) / 255.0f;
+		if (a == 0.0f) a = 1.0f;
+		glUniform4f(texColor, r, g, b, a);
+	}
 	glDrawArrays(GL_TRIANGLES, 0, 6);
 	glUseProgram(program);
+}
+
+void GLGuiRenderContext::drawTexturePartTinted(
+	const std::string& name, int x, int y, int w, int h, float u0, float v0,
+	float u1, float v1, unsigned color)
+{
+	drawTextureUV(name, x, y, w, h, u0, v0, u1, v1, color);
 }
 
 void GLGuiRenderContext::drawTexture(const std::string& name, int x, int y,
@@ -544,6 +865,47 @@ void GLGuiRenderContext::drawTexturePart(const std::string& name, int x, int y,
                                          float u1, float v1)
 {
 	drawTextureUV(name, x, y, w, h, u0, v0, u1, v1);
+}
+
+void GLGuiRenderContext::drawTexturedQuad(const std::string& name,
+                                          const float xs[4], const float ys[4],
+                                          const float us[4], const float vs[4],
+                                          unsigned color)
+{
+	GLuint texture = loadTexture(name);
+	if (!texture || !texProgram) return;
+
+	float vertices[6 * 4] = {
+		xs[0], ys[0], us[0], vs[0],
+		xs[1], ys[1], us[1], vs[1],
+		xs[2], ys[2], us[2], vs[2],
+		xs[0], ys[0], us[0], vs[0],
+		xs[2], ys[2], us[2], vs[2],
+		xs[3], ys[3], us[3], vs[3]
+	};
+
+	glUseProgram(texProgram);
+	glBindBuffer(GL_ARRAY_BUFFER, texVbo);
+	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
+	glEnableVertexAttribArray(texPosition);
+	glEnableVertexAttribArray(texCoord);
+	glVertexAttribPointer(texPosition, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+	                      (void*)0);
+	glVertexAttribPointer(texCoord, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+	                      (void*)(2 * sizeof(float)));
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glUniform1i(texSampler, 0);
+	if (texColor >= 0) {
+		float a = ((color >> 24) & 0xFF) / 255.0f;
+		float r = ((color >> 16) & 0xFF) / 255.0f;
+		float g = ((color >> 8) & 0xFF) / 255.0f;
+		float b = (color & 0xFF) / 255.0f;
+		if (a == 0.0f) a = 1.0f;
+		glUniform4f(texColor, r, g, b, a);
+	}
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+	glUseProgram(program);
 }
 
 bool GLGuiRenderContext::getImageSize(const std::string& name, int& outW,

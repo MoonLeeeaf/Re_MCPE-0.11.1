@@ -15,6 +15,7 @@
 
 #include "ChunkPos.h"
 #include "TilePos.h"
+#include "storage/LevelData.h"
 #include "../entity/EntityUniqueID.h"
 #include "../../util/Random.h"
 
@@ -31,8 +32,7 @@ class LevelListener;
 class TileEntity;
 
 class Level
-{
-public:
+{public:
 	explicit Level(bool isClientSide = false);
 	virtual ~Level();
 
@@ -92,6 +92,13 @@ public:
 	Random& getRandom() { return random; }
 	TileTickingQueue* getTickingQueue() { return tickingQueue; }
 
+	// _ZN5Level12getLevelDataEv @ 0x2682fc
+	// 0.11.1 embeds LevelData at Level+2760; this functional core keeps it as
+	// a member. The absolute offset differs because the surrounding
+	// containers are reconstructed with host standard-library types.
+	LevelData* getLevelData() { return &levelData; }
+	const LevelData* getLevelData() const { return &levelData; }
+
 	void addListener(LevelListener* listener) { (void)listener; }
 	void removeListener(LevelListener* listener) { (void)listener; }
 
@@ -118,6 +125,9 @@ public:
 	float rainLevel;
 	float thunderLevel;
 	TilePos spawnPos;
+
+	// Replaces the 0.11.1 inline LevelData at Level+2760.
+	LevelData levelData;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LEVEL_H__*/

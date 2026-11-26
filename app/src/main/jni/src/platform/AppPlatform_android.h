@@ -8,6 +8,7 @@
 #include <EGL/egl.h>
 #include <android/native_activity.h>
 #include <android/native_window.h>
+#include <atomic>
 #include <mutex>
 
 class AppPlatform_android : public AppPlatform
@@ -19,6 +20,8 @@ public:
 	void initWithActivity(ANativeActivity* activity);
 	void setNativeWindow(ANativeWindow* window);
 	void destroyNativeWindow();
+	void requestContextReset();
+	bool consumeContextReset();
 
 	int getScreenWidth() const override;
 	int getScreenHeight() const override;
@@ -29,6 +32,9 @@ public:
 	void swapBuffers() override;
 	void tick() override;
 	void finish() override;
+	std::string getDataPath() const override;
+	void showKeyboard(const std::string& text, int maxLength) override;
+	void hideKeyboard() override;
 	std::string readAssetFile(const std::string& name) override;
 
 	static AppPlatform_android* instance;
@@ -46,6 +52,8 @@ private:
 	mutable std::mutex mutex;
 	std::mutex frameMutex;
 	bool swapIntervalSet;
+	std::atomic<bool> contextResetRequested;
+	std::atomic<bool> contextResetDone;
 	int width;
 	int height;
 };

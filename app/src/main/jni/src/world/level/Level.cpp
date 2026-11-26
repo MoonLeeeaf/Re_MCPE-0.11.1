@@ -35,8 +35,16 @@ Level::Level(bool isClientSide_)
 	  nightMode(false),
 	  rainLevel(0.0f),
 	  thunderLevel(0.0f),
-	  spawnPos(0, 64, 0)
+	  spawnPos(0, 64, 0),
+	  levelData()
 {
+	// The real 0.11.1 Level constructor receives a LevelData built from
+	// LevelSettings/storage. This simplified overload has no settings, so use
+	// Survival + mob spawning as the functional default for a fresh world.
+	levelData.setGameType(GameType::Survival);
+	levelData.setSpawnMobs(true);
+	levelData.setSpawn(TilePos(128, 64, 128));
+
 	initializeSources();
 }
 

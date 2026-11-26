@@ -12,7 +12,8 @@ Button::Button(int id_, const std::string& msg_)
 	  currentlyDown(false),
 	  ninePatch(0),
 	  ninePatchPressed(0),
-	  textScale(2)
+	  textScale(2),
+	  backgroundColor(0)
 {
 }
 
@@ -24,7 +25,8 @@ Button::Button(int id_, int x_, int y_, const std::string& msg_)
 	  currentlyDown(false),
 	  ninePatch(0),
 	  ninePatchPressed(0),
-	  textScale(2)
+	  textScale(2),
+	  backgroundColor(0)
 {
 }
 
@@ -37,7 +39,8 @@ Button::Button(int id_, int x_, int y_, int width_, int height_,
 	  currentlyDown(false),
 	  ninePatch(0),
 	  ninePatchPressed(0),
-	  textScale(2)
+	  textScale(2),
+	  backgroundColor(0)
 {
 }
 
@@ -53,9 +56,12 @@ Button::~Button()
 void Button::render(GuiRenderContext& context, int mouseX, int mouseY)
 {
 	if (!visible) return;
-	NinePatchLayer* background = (currentlyDown && ninePatchPressed)
+	bool pressed = currentlyDown || selected;
+	NinePatchLayer* background = (pressed && ninePatchPressed)
 		? ninePatchPressed : ninePatch;
-	if (background) {
+	if (backgroundColor) {
+		renderBg(context, mouseX, mouseY);
+	} else if (background) {
 		background->setSize((float)width, (float)height);
 		background->draw(context, (float)x, (float)y);
 	} else {
@@ -67,18 +73,29 @@ void Button::render(GuiRenderContext& context, int mouseX, int mouseY)
 void Button::renderBg(GuiRenderContext& context, int mouseX, int mouseY)
 {
 	bool hover = hovered(mouseX, mouseY);
-	unsigned color = !active ? 0xFF303030u
-	               : (hover ? 0xFF808080u : 0xFF606060u);
+	unsigned color = backgroundColor;
+	if (!color) color = 0xFF606060u;
+
 	context.fill(x, y, width, height, color);
-	context.fill(x + 1, y + 1, width - 2, 1, 0xFFA0A0A0u);
-	context.fill(x + 1, y + height - 2, width - 2, 1, 0xFF404040u);
+	if (currentlyDown || selected) {
+		context.fill(x + 1, y + 1, width - 2, height - 2, 0x30000000u);
+	} else if (hover && active) {
+		context.fill(x + 1, y + 1, width - 2, height - 2, 0x20FFFFFFu);
+	}
+	if (!active)
+		context.fill(x + 1, y + 1, width - 2, height - 2, 0x50000000u);
+
+	context.fill(x, y, width, 1, 0x60FFFFFFu);
+	context.fill(x, y, 1, height, 0x30FFFFFFu);
+	context.fill(x + 1, y + height - 2, width - 1, 1, 0x50000000u);
+	context.fill(x + width - 1, y + 1, 1, height - 1, 0x50000000u);
 }
 
 void Button::renderFace(GuiRenderContext& context, int, int)
 {
 	int scale = textScale > 0 ? textScale : 1;
-	int textWidth = (int)msg.size() * 6 * scale;
-	int textHeight = 7 * scale;
+	int textWidth = context.getTextWidth(msg, scale);
+	int textHeight = context.getTextHeight(scale);
 	context.drawTextScaled(msg, x + (width - textWidth) / 2,
 	                       y + (height - textHeight) / 2,
 	                       active ? 0xFFFFFFFFu : 0xFFA0A0A0u, scale, true);
@@ -112,4 +129,18 @@ int Button::getYImage(bool hovered)
 bool Button::hovered(int mouseX, int mouseY)
 {
 	return active && visible && pointInside(mouseX, mouseY);
+}
+
+void Button::setNinePatch(NinePatchLayer* patch)
+{
+	if (ninePatch == patch) return;
+	delete ninePatch;
+	ninePatch = patch;
+}
+
+void Button::setPressedNinePatch(NinePatchLayer* patch)
+{
+	if (ninePatchPressed == patch) return;
+	delete ninePatchPressed;
+	ninePatchPressed = patch;
 }

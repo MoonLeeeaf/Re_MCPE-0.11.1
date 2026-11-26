@@ -3,6 +3,9 @@
 #include "Button.h"
 #include "GuiElement.h"
 #include "GuiRenderContext.h"
+#include "TextBox.h"
+#include "../MinecraftClient.h"
+#include "../../platform/AppPlatform.h"
 
 // _ZN6ScreenC2Ev @ 0x2fae38
 Screen::Screen()
@@ -24,6 +27,8 @@ Screen::~Screen()
 {
 	for (size_t i = 0; i < buttons.size(); ++i) delete buttons[i];
 	buttons.clear();
+	for (size_t i = 0; i < textBoxes.size(); ++i) delete textBoxes[i];
+	textBoxes.clear();
 }
 
 // _ZN6Screen5_initER15MinecraftClientii @ 0x2faf48
@@ -178,11 +183,6 @@ void Screen::toGUICoordinate(int& x, int& y)
 	(void)x; (void)y;
 }
 
-// _ZN6Screen14setTextboxTextERKSs @ 0x2dba14
-void Screen::setTextboxText(const std::string&)
-{
-}
-
 // _ZN6Screen24updateTabButtonSelectionEv @ 0x2e0138
 void Screen::updateTabButtonSelection()
 {
@@ -214,6 +214,23 @@ void Screen::mouseClicked(int x, int y, int button)
 			return;
 		}
 	}
+
+	bool hadFocus = false;
+	for (size_t i = 0; i < textBoxes.size(); ++i) {
+		TextBox* box = textBoxes[i];
+		if (!box) continue;
+		bool inside = box->active && box->visible &&
+		              box->pointInside(x, y);
+		if (inside) {
+			if (minecraft) box->mouseClicked(*minecraft, x, y, button);
+			else box->setFocus(true);
+		} else {
+			if (box->isFocused()) hadFocus = true;
+			box->setFocus(false);
+		}
+	}
+	if (hadFocus && minecraft && minecraft->getPlatform())
+		minecraft->getPlatform()->hideKeyboard();
 }
 
 // _ZN6Screen13mouseReleasedEiii @ 0x2e991c
@@ -229,10 +246,42 @@ void Screen::mouseReleased(int x, int y, int)
 	}
 }
 
+void Screen::setTextboxText(const std::string& text)
+{
+	for (size_t i = 0; i < textBoxes.size(); ++i) {
+		if (textBoxes[i] && textBoxes[i]->isFocused()) {
+			textBoxes[i]->setText(text);
+			return;
+		}
+	}
+}
+
+void Screen::mouseMoved(int, int)
+{
+}
+
+void Screen::mouseDragged(int, int)
+{
+}
+
 void Screen::keyPressed(int)
 {
 }
 
-void Screen::keyboardNewChar(const std::string&, bool)
+void Screen::keyboardNewChar(const std::string& input, bool)
 {
+	for (size_t i = 0; i < textBoxes.size(); ++i) {
+		TextBox* box = textBoxes[i];
+		if (!box || !box->isFocused()) continue;
+		if (input == "\b" || input == "\x7f") {
+			box->backspace();
+		} else if (input == "\n" || input == "\r") {
+			box->setFocus(false);
+			if (minecraft && minecraft->getPlatform())
+				minecraft->getPlatform()->hideKeyboard();
+		} else {
+			box->addText(input);
+		}
+		return;
+	}
 }

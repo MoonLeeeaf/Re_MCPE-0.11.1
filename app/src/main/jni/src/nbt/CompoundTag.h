@@ -271,6 +271,15 @@ public:
 		tags.clear();
 	}
 
+	// Reconstruction helper: deep-copy another compound's children into this
+	// one. std::map<std::string, std::unique_ptr<Tag> > is not copyable, so
+	// callers that need value semantics (e.g. LevelData::operator=) use this.
+	void copyFrom(const CompoundTag& other) {
+		tags.clear();
+		for (TagMap::const_iterator it = other.tags.begin(); it != other.tags.end(); ++it)
+			put(it->first, it->second->copy());
+	}
+
 private:
 	TagMap tags;
 };

@@ -86,23 +86,26 @@ void AndroidRuntime_setPlatform(AppPlatform_android* platform) { g_platform = pl
 GuiRenderContext* AndroidRuntime_getRenderer() { return g_renderer; }
 void AndroidRuntime_setRenderer(GuiRenderContext* renderer) { g_renderer = renderer; }
 
+static void ensureRenderer()
+{
+	if (g_renderer || !g_platform) return;
+	g_renderer = new GLGuiRenderContext(g_platform);
+	AndroidRuntime_setRenderer(g_renderer);
+	if (g_client) g_client->setRenderer(g_renderer);
+}
+
 static void onWindowCreated(ANativeActivity*, ANativeWindow* window)
 {
 	if (!g_platform) return;
 	g_platform->setNativeWindow(window);
-	if (!g_renderer) {
-		g_renderer = new GLGuiRenderContext(g_platform);
-		AndroidRuntime_setRenderer(g_renderer);
-		if (g_client) g_client->setRenderer(g_renderer);
-	}
+	ensureRenderer();
+	if (g_renderer && g_client) g_client->setRenderer(g_renderer);
 }
 
 static void onWindowDestroyed(ANativeActivity*, ANativeWindow*)
 {
-	if (g_client) g_client->setRenderer(0);
-	delete g_renderer;
-	g_renderer = 0;
-	AndroidRuntime_setRenderer(0);
+	// Do not delete GL objects here: EGL teardown happens on the render
+	// thread. Only drop the window and request a context rebuild.
 	if (g_platform) g_platform->destroyNativeWindow();
 }
 
@@ -119,6 +122,10 @@ static void onPause(ANativeActivity*)
 static void onResume(ANativeActivity*)
 {
 	if (g_client) g_client->onAppResumed();
+	// Screen off/on can destroy the EGL surface without a new
+	// onNativeWindowCreated callback. The render thread will tear down and
+	// rebuild the context on its next makeCurrent().
+	if (g_platform) g_platform->requestContextReset();
 }
 
 static void onFocusLost(ANativeActivity*)

@@ -55,13 +55,15 @@ public:
 	virtual void lostFocus();
 	virtual void toGUICoordinate(int& x, int& y);
 	virtual void setTextboxText(const std::string& text);
+	virtual void mouseMoved(int x, int y);
+	virtual void mouseDragged(int x, int y);
 	void typeText(const std::string& text) { keyboardNewChar(text, false); }
 
 	void setRenderContext(GuiRenderContext* context) { renderContext = context; }
 
 	void onMouseDown(int x, int y, int button) { mouseClicked(x, y, button); }
 	void onMouseUp(int x, int y, int button) { mouseReleased(x, y, button); }
-	void onMouseMove(int x, int y) { (void)x; (void)y; }
+	virtual void onMouseMove(int x, int y) { mouseMoved(x, y); }
 
 	int width;
 	int height;

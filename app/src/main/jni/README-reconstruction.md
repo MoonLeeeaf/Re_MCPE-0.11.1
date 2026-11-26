@@ -20,7 +20,7 @@
 
 - 真实设备上的 EGL 初始化与横竖屏/生命周期细节；
 - 资源/字体 PNG 解码（当前文本使用内置 5×7 字模）；
-- 点击 Play 后创建 LocalPlayer/世界（当前仍是 TODO）；
+- 点击 Play 后可加载世界并进入 `InGameScreen`（方块存储/随机地形仍待补）；
 - 音频、输入法、完整 Android 平台事件桥接；
 - OpenGL 世界渲染、实体/方块 Tessellator。
 
@@ -89,7 +89,9 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 | 物品打包 | `src/world/item/ItemPack.{h,cpp}` | 配方用 `std::map<int,int>`，`(itemId << 9) + aux` 编码、any-aux 判定与 `getItemInstanceForId` 解码 |
 | 宝箱权重物品 | `src/world/item/WeighedTreasureItem.{h,cpp}` | weight/ItemInstance/min/max 布局，按权重抽取循环；FillingContainer 落袋待补 |
 | 重力方块 | `src/world/level/tile/{HeavyTile,SandTile,GravelTile}.{h,cpp}` | HeavyTile 用 `TileTickingQueue` 调度、`_startFalling` 生成 FallingTile、`isHeavy@100`；Sand 双贴图、Gravel 燧石掉落 |
-| 关卡核心 | `src/world/level/Level.{h,cpp}` | 拥有 ChunkSource/TileSource/TileTickingQueue；实体注册表、tick、时间/天气、天空亮度、出生点、声音/破坏效果入口 |
+| 关卡核心 | `src/world/level/Level.{h,cpp}` | 拥有 ChunkSource/TileSource/TileTickingQueue；实体注册表、tick、时间/天气、天空亮度、出生点、声音/破坏效果入口；内嵌 `LevelData` 并提供 `getLevelData()` |
+| 关卡设置 | `src/world/level/LevelSettings.h` | `GameType`（Undefined=-1/Survival=0/Creative=1）、`GeneratorType`（OLD=0/NORMAL=1/FLAT=2）、`LevelSettings(seed, gameType)` |
+| 关卡数据 | `src/world/level/storage/LevelData.{h,cpp}` | 默认/设置/CompoundTag 构造、拷贝与赋值；`getTagData` 全部 NBT 键（RandomSeed/GameType/Spawn*/Time/LastPlayed/LevelName/StorageVersion/Dimension/Generator/currentTick/DayCycleStopTime/LimitedWorldOrigin*/spawnMobs/Player/worldStartCount）；全部 getter/setter、`setSpawn`、`recordStartUp`、`clearLoadedPlayerTag` |
 | 实体基类 | `src/world/entity/Entity.{h,cpp}` | 0.11.1 布局（SynchedEntityData@8、pos@24、region@48、bb@140、bbWidth@172/bbHeight@176、air@220、riders@236、uniqueID@280、isInWater@304、airCapacity@308、尾部标志@320..323；sizeof=328）；核心 setPos/setSize/getCenter/距离/朝向/NBT，物理/AI/网络方法暂为 TODO |
 | 生物基类 | `src/world/entity/Mob.{h,cpp}` | 复用 Entity 尾部 padding，`field_144@324`、attackAnim@356、health@364 等；`tail` 到 0xC6C（对齐后 sizeof=0xC70），health/heal/isAlive/animateHurt/getAttackAnim/setSpeed 已实现，AI/效果/Goal 留在 tail 数组 |
 | 玩家核心 | `src/world/entity/player/Player.{h,cpp}` | 继承 Mob；score/name/abilities/foodData/containerMenu/guid/rideID/床/teleport/skin/itemInUse/armor[4]/spawn/睡眠状态；构造/受伤/死亡/重生、物品栏与护甲、吃东西、使用物品、攻击/交互、床与睡眠、NBT、基础 tick；GUI/网络方法为 TODO |
@@ -202,8 +204,22 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
   分类/描述 ID；函数尾部同时创建带 aux 变体的专用方块物品，并为剩余方块
   生成 `TileItem`。未出现的 id（如 23/25/28/29/...）在 0.11.1 中本就没有
   构造语句。
-- `Tile::spawnResources/popResource/playerDestroy/destroyEffect` 仍为 TODO：
-  需要 `Level`、`Random`、`ItemEntity`、`ItemInstance`。控制流位置已在注释中标出。
+- ~~`Tile::spawnResources/popResource/playerDestroy/destroyEffect` 仍为 TODO~~：
+  已按 0.11.1 回填。`spawnResources` 在非客户端用 `Level::random` 依次
+  `getResourceCount`/`getResource`，按 `0.7f` 公式生成 `ItemEntity` 并写入
+  `pickupDelay=10`（ItemEntity+344），再 `Level::addEntity`；`popResource`
+  额外先检查 `LevelData::getGameType() == GameType::Creative` 直接返回；
+  `playerDestroy` 以 `Player+48`（`Entity::region`）与 odds=1.0f 转调；
+  `destroyEffect` 转调 `Level::destroyEffect(getLevel(), &source, pos, vec)`。
+- `LevelData` 的 0.11.1 字段顺序已保留（levelName@0、storageVersion@4、
+  currentTick@8、seed@16、spawn@20..28、limitedOrigin@32..40、time@44、
+  lastPlayed@48、playerTag@52、dimension@84、gameType@88、spawnMobs@92、
+  stopTime@96、generator@100、worldStartCount@104）；但 libc++ 的
+  `std::string`/`CompoundTag` 比 0.11.1 的 4 字节 COW 串与 32 字节
+  CompoundTag 大，后续绝对偏移会漂移，访问一律用命名成员。
+  `v1_read(RakNet::BitStream&, StorageVersion)` 因项目无 RakNet 暂未实现。
+- `Level` 嵌入 `LevelData` 并暴露 `getLevelData()`（0.11.1 为 Level+2760）；
+  简化构造无 LevelSettings，默认使用 Survival + spawnMobs + spawn(128,64,128)。
 - `Tile` 的 `std::string descriptionId`（+136）在 0.11.1 中是旧的 4 字节
   COW 字符串，宿主/NDK 的 libc++ 字符串更大，因此子类在 `descriptionId`
   之后的绝对偏移会变化；字段顺序已保留，比较时以 32 位 ARM 目标的
@@ -275,21 +291,54 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 - 容器/菜单逻辑已实现：`Container`、`FillingContainer`、`Inventory`、
   `BaseContainerMenu`/`ContainerMenu`/`InventoryMenu`、`TileEntity` 基类、
   `ChestTileEntity`（27 格/配对/NBT）与 `FurnaceTileEntity`（燃料/熔炼）。
+- 字体已接入资源图集：`font/default8.png`（ASCII/CP437）、
+  `font/glyph_XX.png`（Unicode 16×16 页）与 `font/glyph_sizes.bin`；
+  `Language` 读取 `lang/zh_CN-pocket.lang` + `lang/pc-base/zh_CN.lang`
+  + 英文回退，中文界面文本已可用。
+- 屏幕已补齐：`StartMenuScreen`（标题/Play/选项图标）、
+  `PlayScreen`（13 状态机、本地世界列表、新建/编辑/删除、返回/新建按钮）、
+  `CreateWorldScreen`（名称/种子/世界类型/游戏模式/高级切换、编辑模式删除）。
+  世界数据通过 `LevelStorageSource` 写入
+  `games/com.mojang/minecraftWorlds`。
 - 按当前范围，以下部分明确保留为 TODO：世界/实体 OpenGL 渲染、
-  原版字体图集 `default8.png` 与九宫格/中文文本、`LocalPlayer` 与点击 Play
-  后的世界创建、完整 Mob AI / MobEffect、网络包与
+  `LocalPlayer` 与点击世界后的实际进入、完整 Mob AI / MobEffect、网络包与
   `ServerPlayer`/`RemotePlayer`、SignTileEntity/
   NetherReactorTileEntity/MobSpawnerTileEntity。
 - GUI 已加入自动缩放：按显示尺寸计算 `guiScale`，屏幕坐标按逻辑尺寸布局，
   GL 视口仍使用物理像素；按钮普通/按下使用 `spritesheet.png` 的两组九宫格。
-- 主菜单使用 6 面 panorama cubemap 天空盒 + `title.png`。字体仍是内置
-  5×7 字模；原版 256×256 离屏渲染 + 多级模糊的 skybox blur 尚未实现，
-  当前为单遍低分辨率近似。
+- 主菜单/世界列表/创建世界使用 6 面 panorama cubemap 天空盒；
+  标题栏使用 `touchgui.png` 的 `(150,27,14,28)` 九宫格。原版 256×256
+  离屏渲染 + 多级模糊的 skybox blur 尚未实现，当前为单遍低分辨率近似。
+- EGL 断点恢复：`onResume`/窗口重建只设置 `contextResetRequested`，
+  真正的 EGLSurface/EGLContext 销毁与重建放在渲染线程下一次
+  `makeCurrent()` 内完成；随后 `renderer->onContextReset()` 丢弃旧 GL
+  program/texture 名称并重新 `initGL()`，修复熄屏再亮屏后的
+  `EGL_BAD_ACCESS 3002` 黑屏。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
   `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位
   已修正。
 
+
+## 游戏内 UI TODO（对照 0.11.1）
+
+- [ ] `PauseScreen`：返回键应打开暂停菜单，而不是直接退回世界列表
+- [ ] `ChatScreen`、聊天消息、toast/提示消息
+- [ ] 物品栏、创造模式物品栏、箱子/熔炉/工作台等容器界面
+- [ ] 快捷栏触摸选中、滑动选格、物品数量/耐久/物品名
+- [ ] 物品与方块图标（快捷栏、手持、掉落物仍为占位块）
+- [ ] 血量以外的 HUD：护甲、氧气泡、饥饿/食物、经验条
+- [ ] 伤害闪烁、水下/岩浆覆盖、暗角、睡眠动画
+- [ ] 方块破坏进度裂纹、选中方块高亮
+- [ ] 多指触控（当前只能单指，移动和转视角不能同时进行）
+- [ ] 左手模式、分离控制、按钮大小/透明度设置
+- [ ] 飞行时上下方向键的飞行变体图标（目前只替换了中间跳跃图标）
+- [ ] 潜行按钮（0.11.1 有；0.6.1 中为禁用状态）
+- [ ] 控制器按钮提示
+- [ ] 调试信息 / FPS / 版本号 HUD
+- [ ] 隐藏 GUI（hideGui）
+- [ ] 中文 HUD 文本本地化（部分文字仍为英文或硬编码）
+- [ ] CJK 文本阴影（当前为避免红色阴影直接不绘制中文阴影）
 
 ## 下一步（按依赖顺序）
 

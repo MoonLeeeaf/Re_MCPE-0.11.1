@@ -22,6 +22,7 @@ public:
 		(void)physicalWidth; (void)physicalHeight;
 	}
 	virtual void endFrame() {}
+	virtual void onContextReset() {}
 	virtual void clear(unsigned color) { (void)color; }
 
 	virtual void fill(int x, int y, int width, int height, unsigned color) = 0;
@@ -35,9 +36,48 @@ public:
 		(void)u0; (void)v0; (void)u1; (void)v1;
 		drawTexture(texture, x, y, width, height, 0, 0);
 	}
+	virtual void drawTexturePartTinted(const std::string& texture, int x,
+	                                   int y, int width, int height,
+	                                   float u0, float v0, float u1,
+	                                   float v1, unsigned color) {
+		(void)color;
+		drawTexturePart(texture, x, y, width, height, u0, v0, u1, v1);
+	}
 	virtual bool getImageSize(const std::string& texture, int& width, int& height) {
 		(void)texture; width = 1; height = 1;
 		return false;
+	}
+	virtual void drawTextureTiled(const std::string& texture, int x, int y,
+	                              int width, int height, int tileWidth,
+	                              int tileHeight) {
+		if (tileWidth <= 0 || tileHeight <= 0) return;
+		for (int ty = 0; ty < height; ty += tileHeight) {
+			for (int tx = 0; tx < width; tx += tileWidth) {
+				int w = tileWidth;
+				int h = tileHeight;
+				if (tx + w > width) w = width - tx;
+				if (ty + h > height) h = height - ty;
+				if (w <= 0 || h <= 0) continue;
+				drawTexturePart(texture, x + tx, y + ty, w, h, 0.0f, 0.0f,
+				                (float)w / (float)tileWidth,
+				                (float)h / (float)tileHeight);
+			}
+		}
+	}
+	virtual void drawTexturedQuad(const std::string& texture,
+	                              const float xs[4], const float ys[4],
+	                              const float us[4], const float vs[4],
+	                              unsigned color) {
+		(void)texture; (void)us; (void)vs; (void)color;
+		float minX = xs[0], maxX = xs[0], minY = ys[0], maxY = ys[0];
+		for (int i = 1; i < 4; ++i) {
+			if (xs[i] < minX) minX = xs[i];
+			if (xs[i] > maxX) maxX = xs[i];
+			if (ys[i] < minY) minY = ys[i];
+			if (ys[i] > maxY) maxY = ys[i];
+		}
+		fill((int)minX, (int)minY, (int)(maxX - minX), (int)(maxY - minY),
+		     0xFF808080u);
 	}
 	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
 	virtual void drawSkybox(float yaw, float pitch) { (void)yaw; (void)pitch; }
@@ -46,6 +86,10 @@ public:
 		(void)scale;
 		drawText(text, x, y, color, shadow);
 	}
+	virtual int getTextWidth(const std::string& text, int scale) {
+		return (int)text.size() * 6 * (scale > 0 ? scale : 1);
+	}
+	virtual int getTextHeight(int scale) { return 8 * (scale > 0 ? scale : 1); }
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__GUIRENDERCONTEXT_H__*/

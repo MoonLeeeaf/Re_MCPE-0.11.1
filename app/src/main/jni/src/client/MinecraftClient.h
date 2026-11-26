@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "Minecraft.h"
 
@@ -54,8 +55,13 @@ public:
 	void setTextboxText(const std::string& text);
 	void typeCharacter(const std::string& text);
 
+	// Starts a local single-player session: creates/loads the level data for
+	// the given world id and switches to InGameScreen.
+	bool startLocalGame(const std::string& levelId);
+	void stopLocalGame();
+
 	Player* getPlayer() const { return player; }
-	Level* getLevel() const { return level.get(); }
+	Level* getLevel();
 
 	int width;
 	int height;
@@ -70,8 +76,12 @@ public:
 	GuiRenderContext* renderer;
 	std::unique_ptr<Level> level;
 	Player* player;
+	bool playerOwned;
+	std::vector<Screen*> screenTrash;
 
 private:
+	void updateLocalPlayer();
+
 	std::atomic<bool> shouldRun;
 	std::thread loopThread;
 	mutable std::mutex renderMutex;

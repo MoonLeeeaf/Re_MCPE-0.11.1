@@ -4,6 +4,7 @@
 
 #include <android/asset_manager.h>
 #include <android/log.h>
+#include <jni.h>
 
 #include <sys/types.h>
 #include <cstring>
@@ -21,6 +22,8 @@ AppPlatform_android::AppPlatform_android()
 	  context(EGL_NO_CONTEXT),
 	  config(0),
 	  swapIntervalSet(false),
+	  contextResetRequested(false),
+	  contextResetDone(false),
 	  width(854),
 	  height(480)
 {
@@ -54,11 +57,13 @@ void AppPlatform_android::setNativeWindow(ANativeWindow* value)
 			if (width <= 0) width = 854;
 			if (height <= 0) height = 480;
 		}
+		// The context may still belong to an old, released surface.
+		contextResetRequested = true;
 		return;
 	}
 
-	destroyContext();
 	window = value;
+	contextResetRequested = true;
 	if (window) {
 		width = ANativeWindow_getWidth(window);
 		height = ANativeWindow_getHeight(window);
@@ -71,8 +76,20 @@ void AppPlatform_android::destroyNativeWindow()
 {
 	std::lock_guard<std::mutex> frameLock(frameMutex);
 	std::lock_guard<std::mutex> lock(mutex);
-	destroyContext();
+	// EGL teardown must happen on the render thread, which owns the current
+	// context. Just drop the window and mark the context for recreation.
 	window = 0;
+	contextResetRequested = true;
+}
+
+void AppPlatform_android::requestContextReset()
+{
+	contextResetRequested = true;
+}
+
+bool AppPlatform_android::consumeContextReset()
+{
+	return contextResetDone.exchange(false);
 }
 
 bool AppPlatform_android::createContext()
@@ -159,9 +176,24 @@ bool AppPlatform_android::makeCurrent()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	if (!window) return false;
+
+	if (contextResetRequested.exchange(false)) {
+		// Safe here: makeCurrent() is only called from the render thread.
+		destroyContext();
+		swapIntervalSet = false;
+		contextResetDone = true;
+	}
+
 	if (!createContext()) return false;
 	if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE) {
-		return false;
+		// One retry with a brand new context/surface.
+		destroyContext();
+		if (!createContext()) return false;
+		if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE) {
+			contextResetRequested = true;
+			return false;
+		}
+		contextResetDone = true;
 	}
 	if (!swapIntervalSet) {
 		eglSwapInterval(display, 1);
@@ -203,6 +235,63 @@ void AppPlatform_android::finish()
 	if (activity) {
 		ANativeActivity_finish(activity);
 	}
+}
+
+std::string AppPlatform_android::getDataPath() const
+{
+	if (activity && activity->internalDataPath)
+		return std::string(activity->internalDataPath);
+	return std::string();
+}
+
+void AppPlatform_android::showKeyboard(const std::string& text, int maxLength)
+{
+	if (!activity || !activity->clazz || !activity->vm) return;
+
+	JNIEnv* env = 0;
+	bool attached = false;
+	if (activity->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) {
+		if (activity->vm->AttachCurrentThread(&env, 0) != JNI_OK)
+			return;
+		attached = true;
+	}
+
+	jclass cls = env->GetObjectClass(activity->clazz);
+	if (cls) {
+		jmethodID method = env->GetMethodID(cls, "showKeyboard",
+		                                    "(Ljava/lang/String;IZ)V");
+		if (method) {
+			jstring value = env->NewStringUTF(text.c_str());
+			env->CallVoidMethod(activity->clazz, method, value, maxLength,
+			                    JNI_FALSE);
+			if (value) env->DeleteLocalRef(value);
+		}
+		env->DeleteLocalRef(cls);
+	}
+
+	if (attached) activity->vm->DetachCurrentThread();
+}
+
+void AppPlatform_android::hideKeyboard()
+{
+	if (!activity || !activity->clazz || !activity->vm) return;
+
+	JNIEnv* env = 0;
+	bool attached = false;
+	if (activity->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK) {
+		if (activity->vm->AttachCurrentThread(&env, 0) != JNI_OK)
+			return;
+		attached = true;
+	}
+
+	jclass cls = env->GetObjectClass(activity->clazz);
+	if (cls) {
+		jmethodID method = env->GetMethodID(cls, "hideKeyboard", "()V");
+		if (method) env->CallVoidMethod(activity->clazz, method);
+		env->DeleteLocalRef(cls);
+	}
+
+	if (attached) activity->vm->DetachCurrentThread();
 }
 
 std::string AppPlatform_android::readAssetFile(const std::string& name)

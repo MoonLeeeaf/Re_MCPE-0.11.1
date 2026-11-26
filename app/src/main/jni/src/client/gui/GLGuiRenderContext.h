@@ -25,18 +25,27 @@ public:
 	void beginFrame(int physicalWidth, int physicalHeight, int logicalWidth,
 	                int logicalHeight) override;
 	void endFrame() override;
+	void onContextReset() override;
 	void clear(unsigned color) override;
 	void fill(int x, int y, int width, int height, unsigned color) override;
 	void drawText(const std::string& text, int x, int y, unsigned color,
 	              bool shadow) override;
 	void drawTextScaled(const std::string& text, int x, int y, unsigned color,
 	                    int scale, bool shadow) override;
+	int getTextWidth(const std::string& text, int scale) override;
+	int getTextHeight(int scale) override;
 	void drawTexture(const std::string& texture, int x, int y, int width,
 	                 int height, int u, int v) override;
 	void drawTexturePart(const std::string& texture, int x, int y, int width,
 	                     int height, float u0, float v0, float u1,
 	                     float v1) override;
+	void drawTexturePartTinted(const std::string& texture, int x, int y,
+	                           int width, int height, float u0, float v0,
+	                           float u1, float v1, unsigned color) override;
 	bool getImageSize(const std::string& texture, int& width, int& height) override;
+	void drawTexturedQuad(const std::string& texture, const float xs[4],
+	                      const float ys[4], const float us[4],
+	                      const float vs[4], unsigned color) override;
 	void drawItem(const ItemInstance* item, int x, int y) override;
 	void drawSkybox(float yaw, float pitch) override;
 
@@ -45,13 +54,21 @@ private:
 	bool initSkybox();
 	GLuint loadTexture(const std::string& name);
 	void drawTextureUV(const std::string& name, int x, int y, int w, int h,
-	                   float u0, float v0, float u1, float v1);
+	                   float u0, float v0, float u1, float v1,
+	                   unsigned color = 0xFFFFFFFFu);
 	void drawQuad(float x, float y, float width, float height, unsigned color);
 	void drawVertices(const std::vector<float>& vertices);
 	void appendQuad(std::vector<float>& vertices, float x, float y,
 	                float width, float height, unsigned color);
 	void drawGlyph(char c, float x, float y, int scale, unsigned color,
 	               std::vector<float>* batch);
+	void drawBitmapText(const std::string& text, int x, int y, unsigned color,
+	                    int scale, bool shadow);
+	bool ensureFont();
+	void drawTextPass(const std::string& text, int x, int y, unsigned color,
+	                  int scale);
+	void drawTexturedQuads(const std::vector<float>& vertices, GLuint texture,
+	                       unsigned color);
 
 	GLuint program;
 	GLuint vbo;
@@ -65,6 +82,7 @@ private:
 	GLint texPosition;
 	GLint texCoord;
 	GLint texSampler;
+	GLint texColor;
 
 	GLuint skyProgram;
 	GLuint skyVbo;
@@ -82,6 +100,10 @@ private:
 	int width;
 	int height;
 	bool initialized;
+	bool fontTried;
+	bool fontReady;
+	std::vector<unsigned char> glyphSizes;
+	unsigned char asciiWidths[256];
 };
 
 #endif /*__ANDROID__*/

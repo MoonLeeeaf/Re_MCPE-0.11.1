@@ -33,10 +33,12 @@ public:
 	NinePatchLayer* ninePatch;
 	NinePatchLayer* ninePatchPressed;
 	int textScale;
+	unsigned backgroundColor;
 
-	void setNinePatch(NinePatchLayer* patch) { ninePatch = patch; }
-	void setPressedNinePatch(NinePatchLayer* patch) { ninePatchPressed = patch; }
+	void setNinePatch(NinePatchLayer* patch);
+	void setPressedNinePatch(NinePatchLayer* patch);
 	void setTextScale(int scale) { textScale = scale; }
+	void setBackgroundColor(unsigned color) { backgroundColor = color; }
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__BUTTON_H__*/
