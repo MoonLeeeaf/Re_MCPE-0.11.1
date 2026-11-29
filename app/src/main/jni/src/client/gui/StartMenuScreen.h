@@ -26,16 +26,13 @@ public:
 	bool isPauseScreen() override;
 	bool isInGameScreen() override;
 	bool renderGameBehind() override;
+	bool handleBackEvent(bool isDown) override;
 
 	void buttonClicked(Button* button) override;
 
-	int lastAction;
-	int titleX;
-	int titleY;
-	std::string status;
-	float skyboxYaw;
-	float skyboxPitch;
-	float panoramaTimer;
+private:
+	int titleWidth = 512;
+	int titleHeight = 64;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__STARTMENUSCREEN_H__*/
