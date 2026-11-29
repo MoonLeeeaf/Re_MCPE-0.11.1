@@ -443,10 +443,11 @@ void MinecraftClient::setSensitivity(float value)
 
 float MinecraftClient::getLookGain() const
 {
-	// Options::updateGameSensitivity @ 0x29eee0; normalize to the current
-	// touch gain at the original default slider position of 0.5.
-	const auto curve = [](float value) { return std::pow(value * 1.1f, 1.3f) * 0.42f + 0.3f; };
-	return 0.25f * curve(sensitivity) / curve(0.5f);
+	// Options::updateGameSensitivity -> GameRenderer::render -> Entity::turn.
+	// UnifiedTurnBuild emits half the physical-pixel delta at unity touch gain.
+	const float gameSensitivity = std::pow(sensitivity * 1.1f, 1.3f) * 0.42f + 0.3f;
+	const float factor = gameSensitivity * 0.6f + 0.2f;
+	return 0.5f * 4.f * (8.f * factor * factor * factor) * 0.15f;
 }
 
 void MinecraftClient::setHideGui(bool hide)

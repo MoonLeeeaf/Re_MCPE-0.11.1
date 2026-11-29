@@ -55,6 +55,8 @@ private:
 	bool jumpHeld;
 	bool centerHeld = false;
 	bool flightGesture = false;
+	bool forwardTap = false, sprintHeld = false;
+	std::chrono::steady_clock::time_point forwardDown{}, lastForwardTap{};
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__INGAMESCREEN_H__*/

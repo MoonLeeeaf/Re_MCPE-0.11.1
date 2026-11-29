@@ -294,7 +294,11 @@ void InGameScreen::updateMovement()
 	const float forward = (keyUp ? 1.0f : 0.0f) - (keyDown ? 1.0f : 0.0f);
 	float strafe = (keyRight ? 1.0f : 0.0f) - (keyLeft ? 1.0f : 0.0f);
 	const bool vertical = local->abilities.flying && flightGesture;
-	local->setInput(vertical ? 0.f : forward, strafe, jumpHeld, local->isSneaking(), vertical ? forward : 0.f);
+	if (local->abilities.flying) {
+		forwardTap = sprintHeld = false;
+		lastForwardTap = {};
+	} else if (!keyUp) sprintHeld = false;
+	local->setInput(vertical ? 0.f : forward, strafe, jumpHeld, local->isSneaking(), vertical ? forward : 0.f, sprintHeld);
 }
 
 void InGameScreen::cancelInput()
@@ -302,6 +306,8 @@ void InGameScreen::cancelInput()
 	movePointer = lookPointer = guiPointer = -1;
 	turned = mined = false;
 	centerHeld = flightGesture = false;
+	forwardTap = sprintHeld = false;
+	lastForwardTap = {};
 	keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;
 	if (auto* local = dynamic_cast<LocalPlayer*>(minecraft ? minecraft->getPlayer() : nullptr))
 		local->clearInput();
@@ -341,6 +347,11 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			if (guiPointer < 0) { guiPointer = pointer; guiAction = hit; }
 		} else if (movePointer < 0 && updateTouchButtons(sx, sy)) {
 			movePointer = pointer;
+			forwardTap = keyUp && !player->abilities.flying;
+			forwardDown = time;
+			sprintHeld = forwardTap && lastForwardTap != std::chrono::steady_clock::time_point{} &&
+			             time >= lastForwardTap && time - lastForwardTap <= std::chrono::milliseconds(250);
+			lastForwardTap = {};
 			updateMovement();
 		} else if (lookPointer < 0 && !layout().pad.contains(sx, sy)) {
 			lookPointer = pointer;
@@ -350,15 +361,21 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			turned = mined = false;
 		}
 	} else if (action == 2) {
-		if (pointer == movePointer) { updateTouchButtons(sx, sy); updateMovement(); }
+		if (pointer == movePointer) {
+			updateTouchButtons(sx, sy);
+			if (!keyUp) forwardTap = false;
+			updateMovement();
+		}
 		else if (pointer == lookPointer) {
 			if (turned || std::abs(x - lookStartX) + std::abs(y - lookStartY) >= 4) {
 				const float dx = x - (turned ? lookX : lookStartX);
 				const float dy = y - (turned ? lookY : lookStartY);
 				const float gain = minecraft->getLookGain();
 				turned = true;
-				player->setRot(player->yRot + dx * gain,
-				               std::clamp(player->xRot + dy * gain, -89.0f, 89.0f));
+				const float dxPixels = dx * minecraft->displayWidth / std::max(1, width);
+				const float dyPixels = dy * minecraft->displayHeight / std::max(1, height);
+				player->setRot(player->yRot + dxPixels * gain,
+				               std::clamp(player->xRot + dyPixels * gain, -90.0f, 90.0f));
 			}
 			lookX = x; lookY = y;
 		} else if (pointer == guiPointer && guiAction >= 0 && guiAction < usableSlots && guiAt() >= 0 && guiAt() < usableSlots && player->inventory) {
@@ -367,6 +384,9 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 		}
 	} else if (action == 1) {
 		if (pointer == movePointer) {
+			if (forwardTap && !sprintHeld && !player->abilities.flying &&
+			    time - forwardDown <= std::chrono::milliseconds(250)) lastForwardTap = time;
+			forwardTap = sprintHeld = false;
 			movePointer = -1;
 			centerHeld = flightGesture = false;
 			keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;

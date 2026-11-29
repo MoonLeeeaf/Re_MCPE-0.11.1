@@ -13,8 +13,11 @@
 namespace {
 const float DEG2RAD = 0.017453292519943295f;
 const float GRAVITY = 0.08f;
-const float WALK_SPEED = 0.13f;
-const float SNEAK_SPEED = 0.04f;
+constexpr float BASE_SPEED = 0.1f; // Player::getBaseSpeed @ 0x1c1440
+constexpr float AIR_ACCELERATION = 0.02f;
+constexpr float FLY_ACCELERATION = 0.05f;
+constexpr float AIR_FRICTION = 0.91f;
+constexpr float SPRINT_MULTIPLIER = 1.5f;
 const float JUMP_VELOCITY = 0.42f;
 const float TERMINAL_VELOCITY = -1.2f;
 constexpr float STEP_UP = 0.5f;
@@ -41,7 +44,7 @@ LocalPlayer::~LocalPlayer()
 {
 }
 
-void LocalPlayer::setInput(float forward, float strafe, bool jump, bool sneak, float vertical)
+void LocalPlayer::setInput(float forward, float strafe, bool jump, bool sneak, float vertical, bool sprint)
 {
 	inputForward = forward;
 	inputStrafe = strafe;
@@ -49,6 +52,7 @@ void LocalPlayer::setInput(float forward, float strafe, bool jump, bool sneak, f
 	if (jump && !inputJump) jumpQueued = true;
 	inputJump = jump;
 	inputSneak = sneak;
+	inputSprint = sprint;
 }
 
 void LocalPlayer::clearInput()
@@ -123,54 +127,69 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 
 void LocalPlayer::tick(TileSource& region)
 {
-	// Double-tap jump toggles flying (creative / mayfly), matching
-	// LocalPlayer::aiStep @ 0.6.1 (jumpTriggerTime window of 7 ticks).
+	// LocalPlayer::aiStep @ 0x20c3e4: seven-tick double jump window.
 	if (jumpTriggerTime > 0) --jumpTriggerTime;
 	const bool jumpPressed = jumpQueued;
 	jumpQueued = false;
 	if (jumpPressed && abilities.mayfly) {
 		if (jumpTriggerTime > 0) {
 			abilities.flying = !abilities.flying;
+			motionY = 0;
 			jumpTriggerTime = 0;
 		} else {
 			jumpTriggerTime = 7;
 		}
 	}
 
-	// Horizontal input is expressed relative to the current yaw.
+	// Entity::moveRelative normalizes diagonal input but preserves sub-unit
+	// input. Mob::aiStep damps it before applying the travel acceleration.
+	float inputScale = 0.98f * (inputSneak ? 0.3f : 1.f);
+	if (isUsingItem()) inputScale *= 0.35f;
+	const float forward = inputForward * inputScale, strafe = inputStrafe * inputScale;
+	const float length = std::sqrt(forward*forward + strafe*strafe);
+	const auto groundFriction = [&] {
+		const auto* block = region.getTilePtr(int(std::floor(posX)), int(std::floor(bb.y0 - 0.5f)),
+		                                     int(std::floor(posZ)));
+		return block ? AIR_FRICTION * block->friction : 0.546f;
+	};
+	const float friction = !abilities.flying && onGround ? groundFriction() : AIR_FRICTION;
+	const float acceleration = abilities.flying ? FLY_ACCELERATION : onGround ?
+		BASE_SPEED * 0.16277f / (friction*friction*friction) : AIR_ACCELERATION;
+	const float amount = length >= 0.01f ? acceleration / std::max(1.f, length) : 0.f;
 	float yawRad = yRot * DEG2RAD;
 	float fx = std::sin(yawRad);
 	float fz = std::cos(yawRad);
 	float rx = std::cos(yawRad);
 	float rz = -std::sin(yawRad);
 
-	float mx = fx * inputForward + rx * inputStrafe;
-	float mz = fz * inputForward + rz * inputStrafe;
-	float len = std::sqrt(mx * mx + mz * mz);
-	if (len > 0.0001f) {
-		mx /= len;
-		mz /= len;
-	}
-	float speed = inputSneak ? SNEAK_SPEED : WALK_SPEED;
+	motionX += (fx * forward + rx * strafe) * amount;
+	motionZ += (fz * forward + rz * strafe) * amount;
 
 	if (abilities.flying) {
-		motionX = mx * speed;
-		motionZ = mz * speed;
-		motionY = inputVertical * 0.15f;
+		// LocalPlayer::aiStep adds vertical input; Player::travel damps it.
+		motionY += inputVertical * 0.15f;
 		onGround = false;
 		moveWithCollision(region, motionX, motionY, motionZ);
+		motionY *= 0.6f;
+		const float drag = AIR_FRICTION * (length < 0.01f ? 0.75f : 1.f);
+		motionX *= drag;
+		motionZ *= drag;
 		return;
 	}
-
-	motionX = mx * speed;
-	motionZ = mz * speed;
 
 	if ((inputJump || jumpPressed) && onGround) {
 		motionY = JUMP_VELOCITY;
 		onGround = false;
 	}
 
-	moveWithCollision(region, motionX, motionY, motionZ);
+	const float sprint = inputSprint && inputForward > 0.f && !inputSneak && !isUsingItem() ? SPRINT_MULTIPLIER : 1.f;
+	moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
+	// Keep the original velocity accumulator so releasing sprint does not
+	// carry the boost into the next walk. Collision still clears blocked axes.
+	motionX *= friction;
+	motionZ *= friction;
+	if (std::abs(motionX) < 0.003f) motionX = 0.f;
+	if (std::abs(motionZ) < 0.003f) motionZ = 0.f;
 	// Mob::travel applies gravity and vertical drag after moving.
 	if (!onGround) motionY = std::max(TERMINAL_VELOCITY, (motionY - GRAVITY) * 0.98f);
 }

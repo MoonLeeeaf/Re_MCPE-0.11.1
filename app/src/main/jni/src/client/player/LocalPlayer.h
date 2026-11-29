@@ -19,7 +19,7 @@ public:
 	virtual ~LocalPlayer();
 
 	// forward: +1 = up, strafe: +1 = right, relative to yRot.
-	void setInput(float forward, float strafe, bool jump, bool sneak, float vertical = 0.f);
+	void setInput(float forward, float strafe, bool jump, bool sneak, float vertical = 0.f, bool sprint = false);
 	void clearInput();
 
 	void tick(TileSource& region) override;
@@ -32,6 +32,7 @@ private:
 	float inputVertical;
 	bool inputJump;
 	bool inputSneak;
+	bool inputSprint = false;
 	bool jumpQueued;
 	int jumpTriggerTime;
 };
