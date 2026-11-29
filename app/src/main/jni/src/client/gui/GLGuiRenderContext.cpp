@@ -447,15 +447,10 @@ void GLGuiRenderContext::drawTextScaled(const std::string& text, int x, int y,
 		return;
 	}
 
-	// Some GLES drivers tint the CJK glyph-page shadow unexpectedly (red
-	// fringe). Latin/default8 shadows are fine, so only draw the drop shadow
-	// for pure-ASCII runs.
-	bool asciiOnly = true;
-	for (size_t i = 0; i < text.size(); ++i) {
-		if ((unsigned char)text[i] >= 0x80) { asciiOnly = false; break; }
-	}
-	if (shadow && asciiOnly) {
-		const unsigned shadowColor = 0x90000000u;
+	// Font::drawShadow @ 0x27eb5c / Font::drawCached: offset one pixel,
+	// multiply RGB by 0.25 and preserve alpha for every glyph page.
+	if (shadow && (color >> 24)) {
+		const unsigned shadowColor = (color & 0xFF000000u) | ((color & 0x00FCFCFCu) >> 2);
 		drawTextPass(text, x + scale, y + scale, shadowColor, scale);
 	}
 	drawTextPass(text, x, y, color, scale);
@@ -819,6 +814,12 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 		                    image);
 	}
 	if (!decoded) return 0;
+	// Unicode pages are glyph coverage masks. Discard their source RGB so
+	// both text passes get their color from the font tint, not the atlas.
+	if (path.compare(0, 18, "images/font/glyph_") == 0) {
+		for (size_t i = 0; i + 3 < image.pixels.size(); i += 4)
+			image.pixels[i] = image.pixels[i + 1] = image.pixels[i + 2] = 255;
+	}
 
 	GLuint texture = 0;
 	glGenTextures(1, &texture);
