@@ -34,6 +34,7 @@ private:
 	bool inputJump;
 	bool inputSneak;
 	bool inputSprint = false;
+	bool finishJumpInFlight = false;
 	bool jumpQueued;
 	int jumpTriggerTime;
 };

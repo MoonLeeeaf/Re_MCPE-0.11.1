@@ -139,7 +139,7 @@ void LocalPlayer::tick(TileSource& region)
 	if (jumpPressed && abilities.mayfly) {
 		if (jumpTriggerTime > 0) {
 			abilities.flying = !abilities.flying;
-			motionY = 0;
+			finishJumpInFlight = abilities.flying && motionY > 0.f;
 			jumpTriggerTime = 0;
 		} else {
 			jumpTriggerTime = 7;
@@ -171,16 +171,24 @@ void LocalPlayer::tick(TileSource& region)
 	motionZ += (fz * forward + rz * strafe) * amount;
 
 	if (abilities.flying) {
-		// LocalPlayer::aiStep adds vertical input; Player::travel damps it.
+		// Keep the upward jump arc on entry, then hover at its apex. Explicit
+		// altitude input takes over immediately; falling uses normal flight drag.
+		if (inputVertical != 0.f) finishJumpInFlight = false;
 		motionY += inputVertical * 0.15f;
 		onGround = false;
 		moveWithCollision(region, motionX, motionY, motionZ);
-		motionY *= 0.6f;
+		if (finishJumpInFlight) {
+			motionY = std::max(0.f, (motionY - GRAVITY) * 0.98f);
+			finishJumpInFlight = motionY > 0.f;
+		} else {
+			motionY *= 0.6f;
+		}
 		const float drag = AIR_FRICTION * (length < 0.01f ? 0.75f : 1.f);
 		motionX *= drag;
 		motionZ *= drag;
 		return;
 	}
+	finishJumpInFlight = false;
 
 	if ((inputJump || jumpPressed) && onGround) {
 		motionY = JUMP_VELOCITY;
