@@ -293,7 +293,7 @@ void InGameScreen::updateMovement()
 	if (centerHeld && local->abilities.flying) flightGesture = true;
 	float strafe = (keyRight ? 1.0f : 0.0f) - (keyLeft ? 1.0f : 0.0f);
 	const bool vertical = local->abilities.flying && flightGesture;
-	if (local->abilities.flying) {
+	if (vertical) {
 		forwardTap = sprintHeld = false;
 		lastForwardTap = {};
 	} else if (!keyUp && !centerHeld) sprintHeld = false;
@@ -349,7 +349,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			if (guiPointer < 0) { guiPointer = pointer; guiAction = hit; }
 		} else if (movePointer < 0 && updateTouchButtons(sx, sy)) {
 			movePointer = pointer;
-			forwardTap = keyUp && !player->abilities.flying;
+			forwardTap = keyUp;
 			forwardDown = time;
 			sprintHeld = forwardTap && lastForwardTap != std::chrono::steady_clock::time_point{} &&
 			             time >= lastForwardTap && time - lastForwardTap <= std::chrono::milliseconds(250);
@@ -386,7 +386,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 		}
 	} else if (action == 1) {
 		if (pointer == movePointer) {
-			if (forwardTap && !sprintHeld && !player->abilities.flying &&
+			if (forwardTap && !sprintHeld &&
 			    time - forwardDown <= std::chrono::milliseconds(250)) lastForwardTap = time;
 			forwardTap = sprintHeld = false;
 			movePointer = -1;

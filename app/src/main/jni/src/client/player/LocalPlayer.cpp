@@ -63,7 +63,7 @@ void LocalPlayer::clearInput()
 
 bool LocalPlayer::isSprinting() const
 {
-	return !abilities.flying && inputSprint && inputForward > 0.f && !inputSneak && !isUsingItem();
+	return inputSprint && inputForward > 0.f && !inputSneak && !isUsingItem();
 }
 
 // Entity::move @ 0x2d03fc: clip Y, X, Z, then try a raised path if blocked.
@@ -169,6 +169,7 @@ void LocalPlayer::tick(TileSource& region)
 
 	motionX += (fx * forward + rx * strafe) * amount;
 	motionZ += (fz * forward + rz * strafe) * amount;
+	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
 
 	if (abilities.flying) {
 		// Keep the upward jump arc on entry, then hover at its apex. Explicit
@@ -176,7 +177,7 @@ void LocalPlayer::tick(TileSource& region)
 		if (inputVertical != 0.f) finishJumpInFlight = false;
 		motionY += inputVertical * 0.15f;
 		onGround = false;
-		moveWithCollision(region, motionX, motionY, motionZ);
+		moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
 		if (finishJumpInFlight) {
 			motionY = std::max(0.f, (motionY - GRAVITY) * 0.98f);
 			finishJumpInFlight = motionY > 0.f;
@@ -195,7 +196,6 @@ void LocalPlayer::tick(TileSource& region)
 		onGround = false;
 	}
 
-	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
 	moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
 	// Keep the original velocity accumulator so releasing sprint does not
 	// carry the boost into the next walk. Collision still clears blocked axes.
