@@ -11,6 +11,8 @@
 #include <string>
 
 #include "ChunkSource.h"
+#include "storage/LocalChunkStorage.h"
+#include "storage/OriginalChunkStorage.h"
 
 class Level;
 class LevelChunk;
@@ -20,19 +22,26 @@ class FlatLevelSource : public ChunkSource
 public:
 	static const int LEVEL_HEIGHT = 128;
 
-	explicit FlatLevelSource(Level* level, const std::string& config = "");
+	explicit FlatLevelSource(Level* level, const std::string& worldPath = "");
 	virtual ~FlatLevelSource();
 
 	LevelChunk* getExistingChunk(const ChunkPos& pos) override;
 	LevelChunk* requestChunk(const ChunkPos& pos, LoadMode mode) override;
 	void loadChunk(LevelChunk* chunk) override;
 	void tickChunks(TileSource& source) override;
+	bool saveDirtyChunks() override;
+	bool canOpenTerrain() const override { return original.usable(); }
+	bool hasOriginalTerrain() const override { return original.hasOriginalTerrain(); }
 
 	void setLayers(const unsigned char* layers, int count);
 	const unsigned char* getLayers() const { return layers; }
 
 	std::map<ChunkPos, LevelChunk*> chunks;
 	unsigned char layers[LEVEL_HEIGHT];
+
+private:
+	LocalChunkStorage storage;
+	OriginalChunkStorage original;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__*/

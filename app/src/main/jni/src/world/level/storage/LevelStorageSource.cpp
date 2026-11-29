@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -52,13 +53,13 @@ bool readWholeFile(const std::string& path, std::string& out)
 	if (!f) return false;
 	if (std::fseek(f, 0, SEEK_END) != 0) { std::fclose(f); return false; }
 	long size = std::ftell(f);
-	if (size < 0) { std::fclose(f); return false; }
+	if (size < 0 || size > 16 * 1024 * 1024) { std::fclose(f); return false; }
 	std::rewind(f);
 	out.resize((size_t)size);
 	size_t got = size > 0 ? std::fread(&out[0], 1, (size_t)size, f) : 0;
 	std::fclose(f);
 	out.resize(got);
-	return true;
+	return got == static_cast<size_t>(size);
 }
 
 bool writeWholeFile(const std::string& path, const std::string& bytes)
@@ -127,7 +128,7 @@ LevelStorageSource::LevelStorageSource(const std::string& dataPath)
 	: root()
 {
 	root = dataPath;
-	if (root.empty()) root = ".";
+	if (root.empty()) return;
 	while (root.size() > 1 && root[root.size() - 1] == '/')
 		root.erase(root.size() - 1);
 	root += "/games/com.mojang/minecraftWorlds";
@@ -163,6 +164,7 @@ std::string LevelStorageSource::sanitizeLevelId(const std::string& name)
 
 std::string LevelStorageSource::makeUniqueLevelId(const std::string& base) const
 {
+	if (root.empty()) return {};
 	std::string id = sanitizeLevelId(base);
 	if (isNewLevelIdAcceptable(id)) return id;
 	for (int i = 2; i < 10000; ++i) {
@@ -176,11 +178,70 @@ std::string LevelStorageSource::makeUniqueLevelId(const std::string& base) const
 
 bool LevelStorageSource::isNewLevelIdAcceptable(const std::string& id) const
 {
-	if (id.empty()) return false;
+	if (root.empty() || id.empty()) return false;
 	return !fileExists(getFullPath(id));
 }
 
 namespace {
+bool take(std::string_view& data, size_t size)
+{
+	if (size > data.size()) return false;
+	data.remove_prefix(size);
+	return true;
+}
+
+uint32_t readLE(const char* data, int count)
+{
+	uint32_t result = 0;
+	for (int i = 0; i < count; ++i) result |= uint32_t(uint8_t(data[i])) << (8 * i);
+	return result;
+}
+
+bool skipNbtString(std::string_view& data)
+{
+	if (data.size() < 2) return false;
+	const auto size = readLE(data.data(), 2);
+	return size <= 32767 && take(data, 2 + size);
+}
+
+// Validate sizes and nesting before handing external NBT to the reconstructed tag classes.
+bool validateNbt(std::string_view& data, uint8_t type, unsigned depth)
+{
+	if (depth > 64) return false;
+	switch (type) {
+	case 1: return take(data, 1);
+	case 2: return take(data, 2);
+	case 3: case 5: return take(data, 4);
+	case 4: case 6: return take(data, 8);
+	case 7: case 11: {
+		if (data.size() < 4) return false;
+		const auto count = readLE(data.data(), 4);
+		const size_t unit = type == 7 ? 1 : 4;
+		data.remove_prefix(4);
+		return count <= data.size() / unit && take(data, count * unit);
+	}
+	case 8: return skipNbtString(data);
+	case 9: {
+		if (data.size() < 5) return false;
+		const auto item = uint8_t(data.front());
+		const auto count = readLE(data.data()+1, 4);
+		data.remove_prefix(5);
+		if (item > 11 || (item == 0 && count) || count > data.size() || count > 1000000) return false;
+		for (uint32_t i = 0; i < count; ++i) if (!validateNbt(data, item, depth+1)) return false;
+		return true;
+	}
+	case 10:
+		while (!data.empty()) {
+			const auto child = uint8_t(data.front());
+			data.remove_prefix(1);
+			if (!child) return true;
+			if (!skipNbtString(data) || !validateNbt(data, child, depth+1)) return false;
+		}
+		return false;
+	default: return false;
+	}
+}
+
 std::unique_ptr<CompoundTag> readLevelTag(const std::string& path, unsigned int& version,
                                          long long* fileSize)
 {
@@ -188,11 +249,11 @@ std::unique_ptr<CompoundTag> readLevelTag(const std::string& path, unsigned int&
 	if (!readWholeFile(path, bytes) || bytes.size() < 8)
 		return nullptr;
 
-	unsigned int length = 0;
-	std::memcpy(&version, bytes.data(), 4);
-	std::memcpy(&length, bytes.data() + 4, 4);
-	if (length > bytes.size() - 8)
-		length = (unsigned int)(bytes.size() - 8);
+	version = readLE(bytes.data(), 4);
+	const auto length = readLE(bytes.data() + 4, 4);
+	if (version < 2 || version > 4 || !length || length > bytes.size()-8 || uint8_t(bytes[8]) != 10) return nullptr;
+	std::string_view payload(bytes.data()+9, length-1);
+	if (!skipNbtString(payload) || !validateNbt(payload, 10, 0) || !payload.empty()) return nullptr;
 
 	MemoryDataInput input(bytes.data() + 8, length);
 	if (fileSize) *fileSize = (long long)bytes.size();
@@ -215,9 +276,11 @@ bool LevelStorageSource::readLevelFile(const std::string& path, LevelData& out,
                                        long long* fileSize) const
 {
 	unsigned int version = 0;
-	const auto tag = readLevelTag(path, version, fileSize);
+	auto tag = readLevelTag(path, version, fileSize);
+	if (!tag) tag = readLevelTag(path + "_old", version, fileSize);
 	if (!tag) return false;
 	out = LevelData(*tag);
+	if (!tag->contains("StorageVersion", Tag::TAG_Int)) out.setStorageVersion(version);
 	return true;
 }
 
@@ -226,7 +289,6 @@ bool LevelStorageSource::addLevelSummaryIfExists(
 {
 	std::string dir = getFullPath(dirName);
 	std::string levelPath = dir + "/level.dat";
-	if (!fileExists(levelPath)) return false;
 
 	LevelData data;
 	long long size = 0;
@@ -255,6 +317,7 @@ bool LevelStorageSource::addLevelSummaryIfExists(
 bool LevelStorageSource::getLevelList(std::vector<LevelSummary>& out) const
 {
 	out.clear();
+	if (root.empty()) return false;
 	DIR* dir = ::opendir(root.c_str());
 	if (!dir) return false;
 
@@ -281,6 +344,7 @@ bool LevelStorageSource::getLevelList(std::vector<LevelSummary>& out) const
 // _ZN30ExternalFileLevelStorageSource12getLevelDataERKSs @ 0x2830e4
 bool LevelStorageSource::getLevelData(const std::string& id, LevelData& out) const
 {
+	if (root.empty() || id.empty()) return false;
 	return readLevelFile(getFullPath(id) + "/level.dat", out, 0);
 }
 
@@ -295,6 +359,7 @@ bool LevelStorageSource::writeLevelFile(const std::string& path,
 bool LevelStorageSource::createLevel(const std::string& id,
                                      const LevelData& data) const
 {
+	if (root.empty() || id.empty()) return false;
 	std::string dir = getFullPath(id);
 	if (!makeDirs(dir)) return false;
 	if (!writeLevelFile(dir + "/level.dat", data)) return false;
@@ -308,10 +373,12 @@ bool LevelStorageSource::createLevel(const std::string& id,
 bool LevelStorageSource::saveLevelData(const std::string& id,
                                        const LevelData& data) const
 {
+	if (root.empty() || id.empty()) return false;
 	const std::string dir = getFullPath(id);
 	const std::string path = dir + "/level.dat";
 	unsigned int version = 0;
 	auto tag = readLevelTag(path, version, nullptr);
+	if (!tag) tag = readLevelTag(path + "_old", version, nullptr);
 	if (!tag) return false;
 	// Preserve original metadata that is not modeled by reconstructed LevelData.
 	const LevelData before(*tag);
@@ -331,7 +398,7 @@ bool LevelStorageSource::saveLevelData(const std::string& id,
 // _ZN30ExternalFileLevelStorageSource11deleteLevelERKSs @ 0x260704
 bool LevelStorageSource::deleteLevel(const std::string& id) const
 {
-	if (id.empty() || id == "." || id == ".." || id.find('/') != std::string::npos)
+	if (root.empty() || id.empty() || id == "." || id == ".." || id.find('/') != std::string::npos)
 		return false;
 	return removeDirs(getFullPath(id));
 }

@@ -12,6 +12,8 @@
 #include "renderer/TextureAtlas.h"
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
+#include "../world/level/LevelChunk.h"
+#include "../world/level/ChunkSource.h"
 #include "../world/level/material/Material.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/item/Item.h"
@@ -106,6 +108,7 @@ void MinecraftClient::tick(int, int)
 		level->tick();
 		if (player) updateLocalPlayer();
 	}
+	if (player && level && tickCounter % 400 == 0) level->saveDirtyChunks();
 }
 
 // Logic half of the frame, serialized with Android input callbacks.
@@ -220,6 +223,8 @@ void MinecraftClient::stop()
 	shouldRun = false;
 	if (loopThread.joinable()) loopThread.join();
 	running = false;
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (level) level->saveDirtyChunks();
 }
 
 Level* MinecraftClient::getLevel()
@@ -230,32 +235,39 @@ Level* MinecraftClient::getLevel()
 // _ZN15MinecraftClient16startLocalServerERKSsRK13LevelSettings @ rebuilt shell
 bool MinecraftClient::startLocalGame(const std::string& levelId)
 {
+	if (levelId.empty() || levelId == "." || levelId == ".." || levelId.find('/') != std::string::npos) return false;
 	LevelData data;
-	{
-		std::string root;
-		if (platform) root = platform->getDataPath();
-		LevelStorageSource source(root);
-		if (!source.getLevelData(levelId, data)) return false;
-	}
+	LevelStorageSource source(platform ? platform->getDataPath() : std::string());
+	if (!source.getLevelData(levelId, data)) return false;
+	// Flush before probing: reopening the current world must not preload an
+	// older copy of the spawn chunk while the latest edits are still in memory.
+	if (level && !level->saveDirtyChunks()) return false;
+	auto next = std::make_unique<Level>(false, source.getFullPath(levelId));
+	if (!next->getChunkSource()->canOpenTerrain()) return false;
+	const TilePos savedSpawn = data.getSpawn();
+	if (savedSpawn.x < -30000000 || savedSpawn.x > 30000000 || savedSpawn.z < -30000000 || savedSpawn.z > 30000000) return false;
+	if (const auto* chunk = next->getChunkAt(savedSpawn); !chunk || chunk->terrainReadFailed) return false;
+	if (!stopLocalGame()) return false;
 
-	stopLocalGame();
-	level = std::make_unique<Level>(false);
+	level = std::move(next);
 	*level->getLevelData() = data;
 	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() : data.getTime());
-	level->initializeSources();
 
 	TilePos spawn = data.getSpawn();
 	// The stored spawn Y (often 64) may be far above the actual terrain; find
 	// the first air block above the generated column so the camera starts on
 	// the ground.
-	int surfaceY = 0;
-	for (int y = 127; y >= 0; --y) {
-		if (level->getTileSource().getTile(spawn.x, y, spawn.z) > 0) {
-			surfaceY = y + 1;
-			break;
+	int surfaceY = spawn.y;
+	auto& region = level->getTileSource();
+	if (!level->getChunkSource()->hasOriginalTerrain() || surfaceY < 1 || surfaceY >= 127 ||
+	    region.isSolidBlockingTile(spawn.x,surfaceY,spawn.z) ||
+	    region.isSolidBlockingTile(spawn.x,surfaceY+1,spawn.z) ||
+	    !region.isSolidBlockingTile(spawn.x,surfaceY-1,spawn.z)) {
+		surfaceY = 4;
+		for (int y = 127; y >= 0; --y) {
+			if (region.isSolidBlockingTile(spawn.x, y, spawn.z)) { surfaceY = y + 1; break; }
 		}
 	}
-	if (surfaceY <= 0) surfaceY = 4;
 	spawn.y = surfaceY;
 	level->setDefaultSpawn(spawn);
 	setMinecraftLevel(level.get());
@@ -277,8 +289,9 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	return true;
 }
 
-void MinecraftClient::stopLocalGame()
+bool MinecraftClient::stopLocalGame()
 {
+	if (level && !level->saveDirtyChunks()) return false;
 	inGame.reset();
 	worldRenderer.reset();
 	if (playerOwned && player) {
@@ -290,6 +303,15 @@ void MinecraftClient::stopLocalGame()
 	setMinecraftPlayer(0);
 	setMinecraftLevel(nullptr);
 	level.reset();
+	return true;
+}
+
+void MinecraftClient::captureCameraPosition()
+{
+	if (!player) return;
+	previousCameraX = player->posX;
+	previousCameraY = player->bb.y0 + 1.62f;
+	previousCameraZ = player->posZ;
 }
 
 void MinecraftClient::updateLocalPlayer()
@@ -459,6 +481,8 @@ void MinecraftClient::onAppSuspended()
 {
 	suspended = true;
 	onAppFocusLost();
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (level) level->saveDirtyChunks();
 }
 
 // _ZN15MinecraftClient12onAppResumedEv @ 0x1da200

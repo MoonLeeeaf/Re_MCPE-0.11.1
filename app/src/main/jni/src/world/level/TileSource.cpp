@@ -51,7 +51,7 @@ LevelChunk* TileSource::getChunk(const ChunkPos& pos)
 LevelChunk* TileSource::getWritableChunk(const ChunkPos& pos)
 {
 	LevelChunk* chunk = getChunk(pos);
-	if (!chunk || chunk->isClientSide) return 0;
+	if (!chunk || chunk->isClientSide || chunk->terrainReadFailed) return 0;
 	return chunk;
 }
 

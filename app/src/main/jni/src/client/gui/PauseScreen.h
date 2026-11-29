@@ -11,4 +11,6 @@ public:
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override;
 	bool handleBackEvent(bool isDown) override;
 	void buttonClicked(Button* button) override;
+private:
+	bool saveFailed = false;
 };

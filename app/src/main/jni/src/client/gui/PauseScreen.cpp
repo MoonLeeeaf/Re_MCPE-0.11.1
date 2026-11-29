@@ -58,6 +58,10 @@ void PauseScreen::render(GuiRenderContext& context, int x, int y, float)
 		}
 	}
 	for (Button* button : buttons) button->render(context, x, y);
+	if (saveFailed) {
+		const auto error = Language::instance().get("reconstruction.chunkSaveFailed");
+		context.drawTextScaled(error, 5, height - 12, 0xFFFFBBBBu, 1, true);
+	}
 }
 
 bool PauseScreen::handleBackEvent(bool isDown)
@@ -72,7 +76,7 @@ void PauseScreen::buttonClicked(Button* button)
 	if (button->id == 0) minecraft->setScreen(nullptr);
 	else if (button->id == 1) minecraft->setScreen(new MenuSettingsScreen(false, true));
 	else if (button->id == 2) {
-		minecraft->stopLocalGame();
-		minecraft->setScreen(new StartMenuScreen());
+		if (minecraft->stopLocalGame()) minecraft->setScreen(new StartMenuScreen());
+		else saveFailed = true;
 	}
 }

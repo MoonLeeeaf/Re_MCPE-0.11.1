@@ -74,6 +74,7 @@ public:
 	void setSaved() { unsaved = false; }
 
 	void tickTileEntities(TileSource& source);
+	void restoreTerrainTileEntities();
 
 	Level* level;      // 0
 	TilePos pos;       // 4
@@ -94,6 +95,7 @@ public:
 
 	std::map<int, TileEntity*> tileEntities;
 	std::vector<Entity*> entities;
+	bool terrainReadFailed = false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LEVELCHUNK_H__*/

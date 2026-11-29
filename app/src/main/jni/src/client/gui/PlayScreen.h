@@ -33,6 +33,7 @@ private:
 	void renderList(GuiRenderContext& context, int x, int y);
 	bool localPlay;
 	std::vector<LevelSummary> worlds;
+	bool openFailed = false;
 	std::unique_ptr<NinePatchLayer> backdrop, rowNormal, rowPressed, iconNormal, iconPressed;
 	int listY = 32;
 	int listWidth = 0;

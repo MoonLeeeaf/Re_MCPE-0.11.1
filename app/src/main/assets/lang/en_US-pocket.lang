@@ -87,6 +87,8 @@ chestScreen.header.player=Inventory
 
 pauseScreen.back=Back to game
 pauseScreen.quit=Quit to title
+reconstruction.chunkSaveFailed=Could not save terrain. Try again.
+reconstruction.worldOpenFailed=Could not read world terrain.
 pauseScreen.options=Options
 pauseScreen.header=Game Menu
 

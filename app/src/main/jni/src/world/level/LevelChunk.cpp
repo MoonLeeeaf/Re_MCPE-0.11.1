@@ -13,8 +13,8 @@
 // _ZN10LevelChunkC1ER5LevelRK8ChunkPosb @ 0x1d4f88
 LevelChunk::LevelChunk(Level& level_, const ChunkPos& pos_, bool isClientSide_)
 	: level(&level_),
-	  pos(pos_.x << 4, 0, pos_.z << 4),
-	  maxPos((pos_.x << 4) + 15, 0, (pos_.z << 4) + 15),
+	  pos(pos_.x * WIDTH, 0, pos_.z * DEPTH),
+	  maxPos(pos.x + WIDTH - 1, 0, pos.z + DEPTH - 1),
 	  chunkX(pos_.x),
 	  chunkZ(pos_.z),
 	  isClientSide(isClientSide_),
@@ -261,5 +261,15 @@ void LevelChunk::tickTileEntities(TileSource& source)
 	     it != tileEntities.end(); ++it) {
 		TileEntity* entity = it->second;
 		if (entity && !entity->removed) entity->tick(source);
+	}
+}
+
+void LevelChunk::restoreTerrainTileEntities()
+{
+	for (int x = 0; x < WIDTH; ++x) for (int z = 0; z < DEPTH; ++z) for (int y = 0; y < HEIGHT; ++y) {
+		const auto* tile = Tile::tiles[getTile(x, y, z)];
+		if (!tile || !tile->tileEntityType || hasTileEntity(x, y, z)) continue;
+		if (auto* entity = TileEntityFactory::createTileEntity(tile->tileEntityType, TilePos(pos.x+x, y, pos.z+z)))
+			setTileEntity(x, y, z, entity);
 	}
 }

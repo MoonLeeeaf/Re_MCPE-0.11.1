@@ -67,7 +67,7 @@ public:
 	// Starts a local single-player session: creates/loads the level data for
 	// the given world id and clears the active menu.
 	bool startLocalGame(const std::string& levelId);
-	void stopLocalGame();
+	bool stopLocalGame();
 	void openPauseMenu();
 	void setHideGui(bool hide) { hideGui = hide; }
 	bool getHideGui() const { return hideGui.load(); }

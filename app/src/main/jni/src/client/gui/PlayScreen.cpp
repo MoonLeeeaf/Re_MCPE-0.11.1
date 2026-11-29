@@ -115,6 +115,11 @@ void PlayScreen::render(GuiRenderContext& context, int x, int y, float partialTi
 	const auto title = Language::instance().get(localPlay ? "playscreen.header.local" : "playscreen.header.realms");
 	context.drawTextScaled(title, (width - context.getTextWidth(title, 1)) / 2, 9, 0xFFFFFFFFu, 1, true);
 	for (Button* button : buttons) button->render(context, x, y);
+	if (openFailed) {
+		const auto message = Language::instance().get("reconstruction.worldOpenFailed");
+		context.fill(4, height - 20, width - 8, 16, 0xD0202020u);
+		context.drawTextScaled(message, 8, height - 16, 0xFFFFBBBBu, 1, true);
+	}
 }
 
 void PlayScreen::renderList(GuiRenderContext& context, int x, int y)
@@ -190,6 +195,7 @@ void PlayScreen::mouseReleased(int x, int y, int button)
 	if (click && minecraft) {
 		if (pressedEdit) minecraft->setScreen(new CreateWorldScreen(worlds[row]));
 		else if (!minecraft->startLocalGame(worlds[row].id)) {
+			openFailed = true;
 			LevelStorageSource storage(minecraft->getPlatform()->getDataPath());
 			storage.getLevelList(worlds);
 			setupPositions();

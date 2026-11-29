@@ -34,6 +34,9 @@ public:
 	virtual void releaseChunk(LevelChunk* chunk) { (void)chunk; }
 	virtual void loadChunk(LevelChunk* chunk) { (void)chunk; }
 	virtual void saveLiveChunk(LevelChunk* chunk) { (void)chunk; }
+	virtual bool saveDirtyChunks() { return true; }
+	virtual bool canOpenTerrain() const { return true; }
+	virtual bool hasOriginalTerrain() const { return false; }
 	virtual void discard(LevelChunk* chunk);
 	virtual void compact() {}
 	virtual void postProcessMobsAt(class TileSource* source, int x, int z,

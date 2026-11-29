@@ -16,7 +16,7 @@
 #include <cmath>
 
 // _ZN5LevelC2ER11SoundPlayerSt10unique_ptrI12LevelStorage... @ 0x2848c0
-Level::Level(bool isClientSide_)
+Level::Level(bool isClientSide_, const std::string& worldPath)
 	: isClientSide(isClientSide_),
 	  sender(0),
 	  random(),
@@ -45,7 +45,7 @@ Level::Level(bool isClientSide_)
 	levelData.setSpawnMobs(true);
 	levelData.setSpawn(TilePos(128, 64, 128));
 
-	initializeSources();
+	initializeSources(worldPath);
 }
 
 Level::~Level()
@@ -55,14 +55,19 @@ Level::~Level()
 	delete chunkSource;
 }
 
-void Level::initializeSources()
+void Level::initializeSources(const std::string& worldPath)
 {
 	if (chunkSource || tileSource) return;
 
-	chunkSource = new FlatLevelSource(this);
+	chunkSource = new FlatLevelSource(this, isClientSide ? std::string() : worldPath);
 	tickingQueue = new TileTickingQueue();
 	tileSource = new TileSource(*this, *chunkSource, isClientSide, false);
 	tileSource->setTickingQueue(tickingQueue);
+}
+
+bool Level::saveDirtyChunks()
+{
+	return !chunkSource || chunkSource->saveDirtyChunks();
 }
 
 LevelChunk* Level::getChunkAt(int x, int z)
