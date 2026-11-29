@@ -319,6 +319,40 @@ int main()
 		for (int i = 0; i < 12; ++i) local.tick(region);
 		assert(local.posZ > pitZ + 1.f && local.bb.y0 >= 3.999f);
 		local.setInput(0, 0, false, false);
+		{
+			Level floorLevel(false);
+			auto& floorRegion = floorLevel.getTileSource();
+			LocalPlayer falling(floorLevel, true);
+			for (int blockY = 2; blockY >= 0; --blockY) {
+				assert(floorRegion.removeTile(0, blockY + 1, 0));
+				falling.setPos(0.5f, 4.f + falling.yOffset - falling.stepHeight, 0.5f);
+				for (int i = 0; i < 20; ++i) falling.tick(floorRegion);
+				assert(falling.onGround && falling.bb.y0 == float(blockY + 1));
+			}
+			assert(floorRegion.removeTile(0, 0, 0));
+			for (int i = 0; i < 60; ++i) falling.tick(floorRegion);
+			assert(falling.isAlive() && falling.onGround && falling.bb.y0 == -40.f);
+			LocalPlayer survival(floorLevel, false);
+			survival.setPos(0.5f, -2.f, 0.5f);
+			const int health = survival.health;
+			survival.tick(floorRegion);
+			assert(survival.health == health - 4);
+			for (int i = 0; i < 60; ++i) survival.tick(floorRegion);
+			assert(!survival.isAlive());
+		}
+		// Exercise the actual creative pick-and-break path with negative hardness.
+		const float oldX = player->posX, oldY = player->posY, oldZ = player->posZ;
+		const float oldYaw = player->yRot, oldPitch = player->xRot;
+		assert(region.setTileAndData(pitX, 4, pitZ, static_cast<TileID>(7), 0, 4));
+		player->setPos(pitX + 0.5f, 6.f + player->yOffset - player->stepHeight, pitZ + 0.5f);
+		player->setRot(0.f, 90.f);
+		auto* liveData = client.getLevel()->getLevelData();
+		liveData->setGameType(GameType::Creative);
+		client.buildAt(client.width / 2, client.height / 2, true);
+		assert(region.getTile(pitX, 4, pitZ) == 0);
+		liveData->setGameType(GameType::Survival);
+		player->setPos(oldX, oldY, oldZ);
+		player->setRot(oldYaw, oldPitch);
 		client.handleBack(true);
 		assert(!client.getScreen());
 		client.handleBack(false);

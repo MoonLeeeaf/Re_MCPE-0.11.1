@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <vector>
 
+#include "../../world/level/Level.h"
 #include "../../world/level/TileSource.h"
 #include "../../world/level/LevelConstants.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../world/level/material/Material.h"
 #include "../../world/phys/AABB.h"
+#include "../../world/entity/EntityDamageSource.h"
 
 namespace {
 const float DEG2RAD = 0.017453292519943295f;
@@ -21,6 +23,7 @@ constexpr float SPRINT_MULTIPLIER = 1.5f;
 const float JUMP_VELOCITY = 0.42f;
 const float TERMINAL_VELOCITY = -1.2f;
 constexpr float STEP_UP = 0.5f;
+constexpr float VOID_FLOOR = -40.f; // TileSource::getCubes @ 0x1f481c
 }
 
 LocalPlayer::LocalPlayer(Level& level, bool creative)
@@ -34,6 +37,7 @@ LocalPlayer::LocalPlayer(Level& level, bool creative)
 	  jumpTriggerTime(0)
 {
 	if (creative) {
+		abilities.invulnerable = true;
 		abilities.mayfly = true;
 		abilities.instabuild = true;
 	}
@@ -84,8 +88,25 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 			}
 
 	const auto vertical = [&](AABB& box, float amount) {
-		for (const auto& obstacle : obstacles) amount = obstacle.clipYCollide(box, amount);
+		float landingY = box.y0;
+		bool landed = amount < 0.f && box.y0 >= VOID_FLOOR && amount <= VOID_FLOOR - box.y0;
+		if (landed) {
+			landingY = VOID_FLOOR;
+			amount = landingY - box.y0;
+		}
+		for (const auto& obstacle : obstacles) {
+			const float clipped = obstacle.clipYCollide(box, amount);
+			if (amount < 0.f && clipped != amount) {
+				landed = true;
+				landingY = obstacle.y1;
+			}
+			amount = clipped;
+		}
 		box.move(0, amount, 0);
+		if (landed) {
+			box.y0 = landingY;
+			box.y1 = landingY + bbHeight;
+		}
 		return amount;
 	};
 	const auto horizontal = [&](AABB& box, float& x, float& z) {
@@ -117,10 +138,15 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 	// Recheck support at the resolved X/Z so walking off a ledge releases onGround.
 	AABB probe = box;
 	onGround = (stepped || dy <= 0) && vertical(probe, -0.001f) != -0.001f;
-	if (dy > 0 && moveY != dy) motionY = 0;
+	if (moveY != dy) motionY = 0;
 
-	setPos((box.x0 + box.x1) * 0.5f, box.y0 + yOffset - stepHeight,
-	       (box.z0 + box.z1) * 0.5f);
+	// Entity::move keeps the resolved box; round-tripping through setPos can
+	// move its bottom just inside a low block, defeating the next Y clip.
+	bb = box;
+	posX = (bb.x0 + bb.x1) * 0.5f;
+	posY = bb.y0 + yOffset - stepHeight;
+	posZ = (bb.z0 + bb.z1) * 0.5f;
+	if (addedToChunk) _updateOwnerChunk();
 
 	if (onGround) {
 		motionY = 0.0f;
@@ -132,6 +158,11 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 
 void LocalPlayer::tick(TileSource& region)
 {
+	if (!isAlive()) return;
+	// Entity::baseTick @ 0x2bf670 checks entity Y (not feet Y).
+	if (hurtTime > 0) --hurtTime;
+	if (posY < 0.f) outOfWorld();
+	if (!isAlive()) return;
 	// LocalPlayer::aiStep @ 0x20c3e4: seven-tick double jump window.
 	if (jumpTriggerTime > 0) --jumpTriggerTime;
 	const bool jumpPressed = jumpQueued;
@@ -205,4 +236,14 @@ void LocalPlayer::tick(TileSource& region)
 	if (std::abs(motionZ) < 0.003f) motionZ = 0.f;
 	// Mob::travel applies gravity and vertical drag after moving.
 	if (!onGround) motionY = std::max(TERMINAL_VELOCITY, (motionY - GRAVITY) * 0.98f);
+}
+
+void LocalPlayer::outOfWorld()
+{
+	// LocalPlayer::outOfWorld @ 0x1c7034 supplies cause 12 and four damage;
+	// the original Mob hurt resistance prevents the same hit every tick.
+	const auto* level = getLevel();
+	if (!level || level->isClientSide || hurtTime > 0) return;
+	auto source = EntityDamageSource::ofCause(12);
+	hurt(source, 4);
 }

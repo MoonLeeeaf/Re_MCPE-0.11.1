@@ -9,6 +9,8 @@
 #include "gui/ChestScreen.h"
 #include "gui/FurnaceScreen.h"
 #include "gui/GuiRenderContext.h"
+#include "gui/Button.h"
+#include "gui/NinePatch.h"
 #include "WorldRenderer.h"
 #include "renderer/TerrainAtlas.h"
 #include "renderer/TextureAtlas.h"
@@ -45,6 +47,75 @@
 
 namespace {
 bool g_worldRegistriesInitialized = false;
+
+// Local death/respawn flow used by LocalPlayer::normalTick in 0.11.1.
+class DeathScreen : public Screen {
+	bool saveFailed = false;
+	void init() override
+	{
+		const char* labels[] = {"deathScreen.respawn", "deathScreen.quit"};
+		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+		for (int i = 0; i < 2; ++i) {
+			auto* button = new Button(i, Language::instance().get(labels[i]));
+			button->setTextScale(1);
+			button->setNinePatch(factory.createSymmetrical({8, 32, 8, 8}, 2, 2));
+			button->setPressedNinePatch(factory.createSymmetrical({0, 32, 8, 8}, 2, 2));
+			buttons.push_back(button);
+		}
+	}
+	void setupPositions() override
+	{
+		if (buttons.size() != 2) return;
+		buttons[0]->x = width / 2 - width / 4 - 10;
+		buttons[1]->x = width / 2 + 10;
+		for (auto* button : buttons) {
+			button->y = height / 2;
+			button->width = width / 4;
+			button->height = 24;
+		}
+	}
+	void render(GuiRenderContext& context, int x, int y, float) override
+	{
+		context.fill(0, 0, width, height, 0x70600000u);
+		const auto title = Language::instance().get("deathScreen.message");
+		context.drawTextScaled(title, (width - context.getTextWidth(title, 2)) / 2, height / 4, 0xffffffffu, 2, true);
+		for (auto* button : buttons) button->render(context, x, y);
+		if (saveFailed) context.drawTextScaled(Language::instance().get("reconstruction.chunkSaveFailed"), 5, height - 12, 0xffffbbbbu, 1, true);
+	}
+	bool handleBackEvent(bool) override { return true; }
+	void buttonClicked(Button* button) override
+	{
+		if (button->id == 1) {
+			if (minecraft->stopLocalGame()) minecraft->setScreen(new StartMenuScreen());
+			else saveFailed = true;
+			return;
+		}
+		auto* player = minecraft->getPlayer();
+		auto& source = minecraft->getLevel()->getTileSource();
+		const auto spawn = player->getSpawnPosition();
+		TilePos safe = spawn;
+		for (int r = 0; r <= 4; ++r) {
+			bool found = false;
+			for (int x = -r; x <= r && !found; ++x) for (int z = -r; z <= r && !found; ++z) {
+				if (std::max(std::abs(x), std::abs(z)) != r) continue;
+				const int bx = spawn.x + x, bz = spawn.z + z;
+				const int y = source.getHeightmap(bx, bz) + 1;
+				if (y > 0 && y < 127 && source.isSolidBlockingTile(bx, y - 1, bz) &&
+				    !source.isSolidBlockingTile(bx, y, bz) && !source.isSolidBlockingTile(bx, y + 1, bz)) {
+					safe = TilePos(bx, y, bz);
+					found = true;
+				}
+			}
+			if (found) break;
+		}
+		player->respawn();
+		player->onGround = false;
+		player->fallDistance = 0;
+		player->hurtTime = 0;
+		player->setPos(safe.x + 0.5f, safe.y + player->yOffset - player->stepHeight + 0.02f, safe.z + 0.5f);
+		minecraft->setScreen(nullptr);
+	}
+};
 }
 
 MinecraftClient::MinecraftClient()
@@ -122,6 +193,7 @@ void MinecraftClient::tick(int, int)
 	if (level && (!screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
+		if (player && !player->isAlive() && (!screen || !screen->isPauseScreen())) setScreen(new DeathScreen());
 		if (player) updateLocalPlayer();
 	}
 	if (player && level && tickCounter % 400 == 0) saveLocalGame();
@@ -332,6 +404,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	setMinecraftLevel(level.get());
 
 	player = new LocalPlayer(*level, data.getGameType() == GameType::Creative);
+	player->setRespawnPosition(spawn);
 	localInventoryPath = inventoryPath;
 	savedInventory = std::move(inventoryBytes);
 	if (inventoryTag) {
@@ -572,7 +645,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	auto* item = player->inventory->getSelectedItem();
 	if (!block) return;
 	if (destroy) {
-		if ((item && item->item == Item::bow) || block->destroyTime < 0) return;
+		// CreativeMode::startDestroyBlock checks the held bow, not block hardness.
+		if (item && item->item == Item::bow) return;
 		const int data = source.getData(hit.x, hit.y, hit.z);
 		block->playerWillDestroy(player, hit.x, hit.y, hit.z, data);
 		if (source.removeTile(hit.x, hit.y, hit.z)) block->playerDestroy(player, hit.x, hit.y, hit.z, data);

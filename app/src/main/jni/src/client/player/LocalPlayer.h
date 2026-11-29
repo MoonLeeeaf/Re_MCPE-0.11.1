@@ -24,6 +24,7 @@ public:
 	bool isSprinting() const;
 
 	void tick(TileSource& region) override;
+	void outOfWorld() override;
 
 private:
 	void moveWithCollision(TileSource& region, float dx, float dy, float dz);
