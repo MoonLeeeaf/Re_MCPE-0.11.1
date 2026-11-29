@@ -96,6 +96,9 @@ public:
 	std::map<int, TileEntity*> tileEntities;
 	std::vector<Entity*> entities;
 	bool terrainReadFailed = false;
+	// One revision per source section and relative mesh destination. A
+	// neighbour only depends on the two blocks nearest their shared boundary.
+	uint64_t meshRevision[HEIGHT / 16][27]{};
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LEVELCHUNK_H__*/

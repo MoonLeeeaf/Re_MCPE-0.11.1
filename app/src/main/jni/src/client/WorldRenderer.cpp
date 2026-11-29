@@ -8,14 +8,24 @@
 #include "renderer/TerrainAtlas.h"
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
+#include "../world/level/tile/SlabTile.h"
 #include "../world/level/LevelConstants.h"
+#include "../world/level/LevelChunk.h"
+#include "../world/level/Level.h"
+#include "../world/level/ChunkSource.h"
 #include "../world/Facing.h"
+#include <atomic>
+#include <chrono>
 #include <limits>
 
 namespace {
 const float DEG2RAD = 0.017453292519943295f;
-const float NEAR_PLANE = 0.20f;
+const float NEAR_PLANE = 0.05f;
 const int VIEW_DISTANCE = 12;
+constexpr int SECTION_SIZE = 16;
+std::atomic<uint64_t> nextMesh{1};
+
+int sectionAt(float value) { return int(std::floor(value / SECTION_SIZE)); }
 
 enum FaceKind {
 	FACE_TOP = 0,
@@ -97,31 +107,11 @@ WorldRenderer::WorldRenderer()
 {
 }
 
-bool WorldRenderer::project(float x, float y, float z, int width, int height,
-                            float& sx, float& sy, float& depth) const
+void WorldRenderer::clearMeshes(GuiRenderContext& context)
 {
-	float dx = x - camX;
-	float dy = y - camY;
-	float dz = z - camZ;
-
-	float cy = std::cos(yaw * DEG2RAD);
-	float syv = std::sin(yaw * DEG2RAD);
-	float rx = dx * cy - dz * syv;
-	float rz = dx * syv + dz * cy;
-
-	// Positive pitch looks down: a point on the horizon moves up on screen.
-	float cp = std::cos(pitch * DEG2RAD);
-	float sp = std::sin(pitch * DEG2RAD);
-	float ry = dy * cp + rz * sp;
-	float rz2 = -dy * sp + rz * cp;
-
-	if (rz2 < NEAR_PLANE) return false;
-
-	float focal = (float)height * 0.5f / std::tan(fov * 0.5f * DEG2RAD);
-	sx = (float)width * 0.5f + (rx / rz2) * focal;
-	sy = (float)height * 0.5f - (ry / rz2) * focal;
-	depth = rz2;
-	return true;
+	for (const auto& entry : sections)
+		for (auto handle : entry.second.handles) if (handle) context.releaseWorldMesh(handle);
+	sections.clear();
 }
 
 // GameRenderer::pick @ 0x23ac28; traverse the touched ray in voxel order,
@@ -165,129 +155,260 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	return {};
 }
 
-void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
-                           int width, int height, const HitResult& selection)
+void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Section& section)
 {
-	float focal = (float)height * 0.5f /
-	              std::tan(fov * 0.5f * DEG2RAD);
-	int horizon = (int)((float)height * 0.5f -
-	                    std::tan(pitch * DEG2RAD) * focal);
-	if (horizon < 0) horizon = 0;
-	if (horizon > height) horizon = height;
-	context.fill(0, 0, width, horizon, 0xFF8FB8E8u);
-	context.fill(0, horizon, width, height - horizon, 0xFFB9C48Eu);
-
 	const TerrainAtlas& atlas = TerrainAtlas::instance();
-
-	struct Face {
-		float xs[6];
-		float ys[6];
-		float us[6];
-		float vs[6];
-		int count;
-		float depth;
-		unsigned color;
-		bool textured;
-		bool selected;
-	};
-	std::vector<Face> faces;
-
-	int cx = (int)std::floor(camX);
-	int cz = (int)std::floor(camZ);
-
+	std::vector<AABB> pieces;
+	const int x0 = sx * SECTION_SIZE, y0 = sy * SECTION_SIZE, z0 = sz * SECTION_SIZE;
 	constexpr int corners[6][4] = {{2,3,1,0},{4,5,7,6},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 	constexpr float shades[] = {0.50f,1.0f,0.58f,0.58f,0.74f,0.74f};
-	const float cy = std::cos(yaw * DEG2RAD), sy = std::sin(yaw * DEG2RAD);
-	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
-	const auto depthOf = [&](const Vec3& p) { return -(p.y-camY)*sp + ((p.x-camX)*sy+(p.z-camZ)*cy)*cp; };
+	constexpr int quad[] = {0,1,2,0,2,3};
+	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
+	                      bool hasTexture, bool blend, unsigned color, float shade) {
+		auto& vertices = section.layers[hasTexture ? (blend ? 2 : 1) : 0];
+		for (int i : quad) {
+			const auto& p = points[i];
+			vertices.push_back({p.x-x0,p.y-y0,p.z-z0,us[i],vs[i],
+				((color>>16)&255)*shade/255.f, ((color>>8)&255)*shade/255.f, (color&255)*shade/255.f});
+		}
+	};
 
-	for (int bx = cx - VIEW_DISTANCE; bx <= cx + VIEW_DISTANCE; ++bx) {
-		for (int bz = cz - VIEW_DISTANCE; bz <= cz + VIEW_DISTANCE; ++bz) {
-			for (int by = std::max(0, int(camY) - VIEW_DISTANCE - 1); by <= std::min(LEVEL_HEIGHT - 1, int(camY) + VIEW_DISTANCE); ++by) {
-				int tile = source.getTile(bx, by, bz);
-				if (tile <= 0) continue;
-
+	for (int bx = x0; bx < x0 + SECTION_SIZE; ++bx) {
+		for (int bz = z0; bz < z0 + SECTION_SIZE; ++bz) {
+			for (int by = y0; by < y0 + SECTION_SIZE; ++by) {
 				auto* block = source.getTilePtr(bx, by, bz);
 				if (!block) continue;
+				const int tile = block->id;
+				const int renderShape = block->getRenderShape();
+				if (renderShape == Tile::SHAPE_INVISIBLE) continue;
+				const bool blend = block->isLiquid || block == Tile::glass;
+				const auto texture = [&](int side) {
+					TexUV uv{};
+					const auto* actual = block->getTexture(&source, bx, by, bz, side);
+					if (actual && actual->u1 > actual->u0 && actual->v1 > actual->v0)
+						return TexUV{actual->u0, actual->v0, actual->u1, actual->v1, true};
+					tileUV(tile, side == Facing::UP ? FACE_TOP : FACE_POS_X, atlas, uv);
+					return uv;
+				};
 				AABB local;
 				const auto* shape = block->getShape(&source, bx, by, bz, local, false);
 				if (!shape || shape->isEmpty()) continue;
-				const float low[] = {bx+shape->x0, by+shape->y0, bz+shape->z0};
-				const float high[] = {bx+shape->x1, by+shape->y1, bz+shape->z1};
-				for (int side = 0; side < 6; ++side) {
-					const int dx = Facing::STEP_X[side], dy = Facing::STEP_Y[side], dz = Facing::STEP_Z[side];
-					const int axis = dx ? 0 : dy ? 1 : 2;
-					const bool positive = dx+dy+dz > 0;
-					const float camera[] = {camX,camY,camZ};
-					if (positive ? camera[axis] <= high[axis] : camera[axis] >= low[axis]) continue;
-					if (source.isSolidRenderTile(bx+dx, by+dy, bz+dz)) continue;
-					Face face{};
-					face.selected = selection.type == TILE && selection.x == bx && selection.y == by && selection.z == bz;
-					TexUV uv{};
-					const auto* actual = block->getTexture(&source, bx, by, bz, side);
-					if (actual && actual->u1 > actual->u0 && actual->v1 > actual->v0) {
-						uv = {actual->u0, actual->v0, actual->u1, actual->v1, true};
-						face.textured = true;
-					} else face.textured = tileUV(tile, side == Facing::UP ? FACE_TOP : (dx ? FACE_POS_X : FACE_POS_Z), atlas, uv);
-					struct Vertex { Vec3 p; float u, v; } vertices[4];
-					for (int i = 0; i < 4; ++i) {
-						const int c = corners[side][i];
-						vertices[i] = {Vec3(c&1 ? high[0] : low[0], c&4 ? high[1] : low[1], c&2 ? high[2] : low[2]),
-						               i == 1 || i == 2 ? uv.u1 : uv.u0, i >= 2 ? uv.v1 : uv.v0};
-					}
-					const auto emit = [&](const Vertex& v) {
-						const int j = face.count;
-						float depth;
-						if (!project(v.p.x,v.p.y,v.p.z,width,height,face.xs[j],face.ys[j],depth)) return;
-						face.us[j] = v.u; face.vs[j] = v.v; face.depth += depth; ++face.count;
-					};
-					for (int i = 0; i < 4; ++i) {
-						const auto& a = vertices[(i+3)%4]; const auto& b = vertices[i];
-						const float za = depthOf(a.p), zb = depthOf(b.p), near = NEAR_PLANE + 0.001f;
-						if ((za >= near) != (zb >= near)) {
-							const float t = (near-za)/(zb-za);
-							emit({a.p+(b.p-a.p)*t,a.u+(b.u-a.u)*t,a.v+(b.v-a.v)*t});
+				if (renderShape == Tile::SHAPE_TORCH) {
+					// TileTessellator::tessellateTorch / tessellateTorchInWorld.
+					const auto uv = texture(0);
+					const int data = source.getData(bx, by, bz) & 7;
+					const float dx = data == 1 ? -0.4f : data == 2 ? 0.4f : 0.f;
+					const float dz = data == 3 ? -0.4f : data == 4 ? 0.4f : 0.f;
+					const float x = bx + 0.5f + dx*0.25f, z = bz + 0.5f + dz*0.25f;
+					const float y = by + (dx != 0 || dz != 0 ? 0.2f : 0.f);
+					constexpr float h = 0.61875f, r = 0.0625f;
+					const float u0 = uv.u0 + (uv.u1-uv.u0)*0.4375f, u1 = uv.u0 + (uv.u1-uv.u0)*0.5625f;
+					const float v0 = uv.v0 + (uv.v1-uv.v0)*0.375f, v1 = uv.v0 + (uv.v1-uv.v0)*0.5f;
+					for (int side = 0; side < 6; ++side) {
+						Vec3 p[4];
+						float us[4], vs[4];
+						for (int i = 0; i < 4; ++i) {
+							const int c = corners[side][i];
+							const bool top = (c&4) != 0;
+							const float offset = top ? h*h : h*h+h;
+							p[i] = Vec3(x + dx*offset + (c&1 ? r : -r), y + (top ? h : 0), z + dz*offset + (c&2 ? r : -r));
+							us[i] = (c & (side >= Facing::WEST ? 2 : 1)) ? u1 : u0;
+							vs[i] = side <= Facing::UP ? (c&2 ? v1 : v0) : (top ? v0 : uv.v1);
 						}
-						if (zb >= near) emit(b);
+						emit(p, us, vs, uv.valid, false, uv.valid ? 0xFFFFFFu : 0xBA813Eu, 1.f);
 					}
-					if (face.count < 3) continue;
-					face.depth /= face.count;
-					const unsigned base = face.textured ? (tile == 2 && side == Facing::UP ? 0xFF80BC52u : 0xFFFFFFFFu) : colorForTile(tile);
-					face.color = 0xFF000000u | (unsigned(((base>>16)&255)*shades[side])<<16) |
-					             (unsigned(((base>>8)&255)*shades[side])<<8) | unsigned((base&255)*shades[side]);
-					faces.push_back(face);
+					continue;
+				}
+				pieces.clear();
+				if (renderShape == Tile::SHAPE_STAIRS) {
+					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
+					block->addAABBs(&source, bx, by, bz, &bounds, pieces);
+				} else pieces.push_back(shape->translated(bx, by, bz));
+				// The stair tessellator uses the same base/step/corner pieces as
+				// addAABBs. Subdivide on their half-block boundaries so a covered
+				// part of a face is omitted without dropping the exposed part.
+				const auto occupied = [&](float x, float y, float z) {
+					for (const auto& b : pieces)
+						if (x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && z > b.z0 && z < b.z1) return true;
+					return false;
+				};
+				const auto emitBox = [&](const AABB& box, bool stairCell) {
+					const float low[] = {box.x0,box.y0,box.z0}, high[] = {box.x1,box.y1,box.z1};
+					const float origin[] = {float(bx),float(by),float(bz)};
+					for (int side = 0; side < 6; ++side) {
+						const int dx = Facing::STEP_X[side], dy = Facing::STEP_Y[side], dz = Facing::STEP_Z[side];
+						const int axis = dx ? 0 : dy ? 1 : 2;
+						const bool positive = dx+dy+dz > 0;
+						const float plane = positive ? high[axis] : low[axis];
+						if (stairCell && occupied((low[0]+high[0])*0.5f + dx*0.375f,
+						                          (low[1]+high[1])*0.5f + dy*0.375f,
+						                          (low[2]+high[2])*0.5f + dz*0.375f)) continue;
+						if (plane == origin[axis] + (positive ? 1.f : 0.f)) {
+							auto* neighbor = source.getTilePtr(bx+dx, by+dy, bz+dz);
+							if (neighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
+							    (blend && neighbor == block))) continue;
+							if (neighbor && !blend) {
+								const int nx = bx+dx, ny = by+dy, nz = bz+dz;
+								const auto covers = [&](const AABB& other) {
+									const float lo[] = {other.x0, other.y0, other.z0};
+									const float hi[] = {other.x1, other.y1, other.z1};
+									if (positive ? lo[axis] != plane : hi[axis] != plane) return false;
+									for (int i = 0; i < 3; ++i)
+										if (i != axis && (lo[i] > low[i] || hi[i] < high[i])) return false;
+									return true;
+								};
+								if (neighbor->getRenderShape() == Tile::SHAPE_STAIRS) {
+									std::vector<AABB> neighborPieces;
+									const AABB bounds(nx-1.f, ny-1.f, nz-1.f, nx+2.f, ny+2.f, nz+2.f);
+									neighbor->addAABBs(&source, nx, ny, nz, &bounds, neighborPieces);
+									if (std::any_of(neighborPieces.begin(), neighborPieces.end(), covers)) continue;
+								} else if (neighbor->getRenderShape() == SlabTile::RENDER_SHAPE) {
+									AABB scratch;
+									const auto* slab = neighbor->getShape(&source, nx, ny, nz, scratch, false);
+									if (slab && covers(slab->translated(nx,ny,nz))) continue;
+								}
+							}
+						}
+						const auto uv = texture(side);
+						Vec3 p[4]; float us[4], vs[4];
+						for (int i = 0; i < 4; ++i) {
+							const int c = corners[side][i];
+							p[i] = Vec3(c&1 ? high[0] : low[0], c&4 ? high[1] : low[1], c&2 ? high[2] : low[2]);
+							const float u = dx ? p[i].z-bz : p[i].x-bx;
+							const float v = dy ? p[i].z-bz : 1.f-(p[i].y-by);
+							us[i] = uv.u0 + (uv.u1-uv.u0)*std::clamp(u,0.f,1.f);
+							vs[i] = uv.v0 + (uv.v1-uv.v0)*std::clamp(v,0.f,1.f);
+						}
+						emit(p, us, vs, uv.valid, blend, uv.valid ? (tile == 2 && dy > 0 ? 0x80BC52u : 0xFFFFFFu) : colorForTile(tile), shades[side]);
+					}
+				};
+				if (renderShape == Tile::SHAPE_STAIRS) {
+					for (int i = 0; i < 8; ++i) {
+						const float x = bx + ((i&1) ? 0.5f : 0.f);
+						const float y = by + ((i&4) ? 0.5f : 0.f);
+						const float z = bz + ((i&2) ? 0.5f : 0.f);
+						if (occupied(x+0.25f, y+0.25f, z+0.25f)) emitBox(AABB(x,y,z,x+0.5f,y+0.5f,z+0.5f), true);
+					}
+				} else {
+					for (const auto& box : pieces) emitBox(box, false);
 				}
 			}
 		}
 	}
 
-	std::sort(faces.begin(), faces.end(),
-	          [](const Face& a, const Face& b) { return a.depth > b.depth; });
+}
 
-	for (size_t i = 0; i < faces.size(); ++i) {
-		const Face& face = faces[i];
-		if (face.count == 4) {
-			if (face.textured) context.drawTexturedQuad("terrain-atlas.tga", face.xs, face.ys, face.us, face.vs, face.color);
-			else context.drawColorQuad(face.xs, face.ys, face.color);
-		} else for (int j = 1; j + 1 < face.count; ++j) {
-			const float xs[] = {face.xs[0], face.xs[j], face.xs[j+1], face.xs[j+1]};
-			const float ys[] = {face.ys[0], face.ys[j], face.ys[j+1], face.ys[j+1]};
-			const float us[] = {face.us[0], face.us[j], face.us[j+1], face.us[j+1]};
-			const float vs[] = {face.vs[0], face.vs[j], face.vs[j+1], face.vs[j+1]};
-			if (face.textured) context.drawTexturedQuad("terrain-atlas.tga", xs, ys, us, vs, face.color);
-			else context.drawColorQuad(xs, ys, face.color);
+void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
+                           int width, int height, const HitResult& selection)
+{
+	if (width <= 0 || height <= 0) return;
+	context.fill(0, 0, width, height, 0xFF8FB8E8u);
+	const float cy = std::cos(yaw * DEG2RAD), sy = std::sin(yaw * DEG2RAD);
+	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
+	const float ys = 1.f / std::tan(fov * 0.5f * DEG2RAD), xs = ys * height / width;
+	const auto viewAt = [&](float x, float y, float z) {
+		x -= camX; y -= camY; z -= camZ;
+		const float forward = x*sy + z*cy;
+		return std::array<float,12>{cy,0,-sy,x*cy-z*sy, sy*sp,cp,cy*sp,y*cp+forward*sp,
+		                            sy*cp,-sp,cy*cp,forward*cp-y*sp};
+	};
+	struct Visible { SectionPos pos; std::array<float,12> view; float distance, depth; };
+	std::vector<Visible> visible;
+	const int minX = sectionAt(camX - VIEW_DISTANCE), maxX = sectionAt(camX + VIEW_DISTANCE);
+	const int minZ = sectionAt(camZ - VIEW_DISTANCE), maxZ = sectionAt(camZ + VIEW_DISTANCE);
+	const int minY = std::max(0, sectionAt(camY - VIEW_DISTANCE - 1));
+	const int maxY = std::min(LEVEL_HEIGHT / SECTION_SIZE - 1, sectionAt(camY + VIEW_DISTANCE));
+	for (auto it = sections.begin(); it != sections.end();) {
+		const auto& p = it->first;
+		if (p[0] < minX-1 || p[0] > maxX+1 || p[1] < minY-1 || p[1] > maxY+1 || p[2] < minZ-1 || p[2] > maxZ+1) {
+			for (auto handle : it->second.handles) if (handle) context.releaseWorldMesh(handle);
+			it = sections.erase(it);
+		} else ++it;
+	}
+	for (int x = minX; x <= maxX; ++x) for (int y = minY; y <= maxY; ++y) for (int z = minZ; z <= maxZ; ++z) {
+		const auto view = viewAt(x*16.f,y*16.f,z*16.f);
+		// Reject only when all corners are outside the same plane. Torch and
+		// special geometry can extend slightly beyond the nominal section.
+		unsigned outside = 63;
+		for (int i = 0; i < 8; ++i) {
+			const float a = i&1 ? 17.f : -1.f, b = i&2 ? 17.f : -1.f, c = i&4 ? 17.f : -1.f;
+			const float px = (view[0]*a+view[1]*b+view[2]*c+view[3])*xs;
+			const float py = (view[4]*a+view[5]*b+view[6]*c+view[7])*ys;
+			const float pz = view[8]*a+view[9]*b+view[10]*c+view[11];
+			outside &= (px < -pz ? 1u : 0u) | (px > pz ? 2u : 0u) | (py < -pz ? 4u : 0u) |
+			           (py > pz ? 8u : 0u) | (pz < NEAR_PLANE ? 16u : 0u) | (pz > 64.f ? 32u : 0u);
 		}
-		// LevelRenderer::renderHitSelect @ 0x1b2fec: draw selected block edges.
-		if (face.selected) for (int j = 0; j < face.count; ++j) {
-			const int k = (j+1)%face.count;
-			const float dx = face.xs[k]-face.xs[j], dy = face.ys[k]-face.ys[j];
-			const float length = std::sqrt(dx*dx+dy*dy);
-			if (length < 0.1f) continue;
-			const float nx = -dy/length*0.65f, ny = dx/length*0.65f;
-			const float xs[] = {face.xs[j]+nx,face.xs[k]+nx,face.xs[k]-nx,face.xs[j]-nx};
-			const float ys[] = {face.ys[j]+ny,face.ys[k]+ny,face.ys[k]-ny,face.ys[j]-ny};
-			context.drawColorQuad(xs, ys, 0xB0000000u);
+		if (!outside) {
+			const float dx = x*16.f+8-camX, dy = y*16.f+8-camY, dz = z*16.f+8-camZ;
+			visible.push_back({{x,y,z},view,dx*dx+dy*dy+dz*dz,(dx*sy+dz*cy)*cp-dy*sp});
 		}
 	}
-
+	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.distance < b.distance; });
+	using Clock = std::chrono::steady_clock;
+	const auto deadline = Clock::now() + std::chrono::milliseconds(4);
+	int rebuilt = 0;
+	for (const auto& item : visible) {
+		if (rebuilt >= 2 || (rebuilt && Clock::now() >= deadline)) break;
+		const auto& p = item.pos;
+		const auto readRevisions = [&] {
+			std::array<uint64_t,27> revisions{};
+			// Poll the halo without generating terrain or reading a save. The
+			// tessellator itself loads the neighbours it actually needs.
+			auto* chunks = source.getLevel()->getChunkSource();
+			for (int dx=-1; dx<=1; ++dx) for (int dz=-1; dz<=1; ++dz) {
+				const auto* chunk = chunks->getExistingChunk(ChunkPos(p[0]+dx,p[2]+dz));
+				if (!chunk) continue;
+				for (int dy=-1; dy<=1; ++dy) if (p[1]+dy >= 0 && p[1]+dy < LEVEL_HEIGHT/16)
+				revisions[(dx+1)*9+(dz+1)*3+dy+1] = chunk->meshRevision[p[1]+dy][(1-dx)*9+(1-dz)*3+1-dy] + 1;
+			}
+			return revisions;
+		};
+		auto result = sections.try_emplace(p);
+		auto& section = result.first->second;
+		if (!result.second && section.revisions == readRevisions()) continue;
+		for (unsigned layer=0; layer<3; ++layer) {
+			if (section.handles[layer]) context.releaseWorldMesh(section.handles[layer]);
+			section.handles[layer] = nextMesh.fetch_add(1, std::memory_order_relaxed);
+			section.layers[layer].clear();
+		}
+		buildSection(source,p[0],p[1],p[2],section);
+		section.revisions = readRevisions();
+		++rebuilt;
+	}
+	context.beginWorld(xs,ys,NEAR_PLANE,64.f);
+	const auto draw = [&](const Visible& item, unsigned layer) {
+		const auto it = sections.find(item.pos);
+		if (it == sections.end() || it->second.layers[layer].empty()) return;
+		const auto& s = it->second;
+		context.drawWorldMesh(s.handles[layer],layer ? "terrain-atlas.tga" : "",s.layers[layer],item.view.data(),layer == 2);
+	};
+	for (const auto& item : visible) { draw(item,0); draw(item,1); }
+	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.depth > b.depth; });
+	for (const auto& item : visible) draw(item,2);
+	if (selection.type == TILE) {
+		const int x = selection.x, y = selection.y, z = selection.z;
+		if (auto* tile = source.getTilePtr(x,y,z)) {
+			std::vector<AABB> boxes;
+			AABB scratch;
+			if (tile->getRenderShape() == Tile::SHAPE_STAIRS) {
+				const AABB bounds(x-1.f,y-1.f,z-1.f,x+2.f,y+2.f,z+2.f);
+				tile->addAABBs(&source,x,y,z,&bounds,boxes);
+			} else if (const auto* shape = tile->getShape(&source,x,y,z,scratch,false); shape && !shape->isEmpty())
+				boxes.push_back(shape->translated(x,y,z));
+			const auto view = viewAt(x,y,z);
+			std::vector<WorldVertex> outline;
+			for (const auto& box : boxes) {
+				const auto b = box.grow(0.002f,0.002f,0.002f);
+				for (int i=0; i<8; ++i) for (int bit : {1,2,4}) if (!(i&bit)) {
+					for (int j : {i,i|bit}) {
+						const float a = (j&1 ? b.x1 : b.x0)-x, c = (j&4 ? b.y1 : b.y0)-y, d = (j&2 ? b.z1 : b.z0)-z;
+						outline.push_back({view[0]*a+view[1]*c+view[2]*d+view[3],view[4]*a+view[5]*c+view[6]*d+view[7],
+						                   view[8]*a+view[9]*c+view[10]*d+view[11],0,0,0.07f,0.07f,0.07f});
+					}
+				}
+			}
+			context.drawWorld({},outline,true);
+		}
+	}
+	context.endWorld();
 }

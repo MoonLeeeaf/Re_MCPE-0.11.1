@@ -101,6 +101,14 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 
 	if (outTile == tile && outData == data) return;
 	setNibble(dataArray, idx, data);
+	const int localX = x & 15, localY = y & 15, localZ = z & 15;
+	const auto reaches = [](int local, int offset) {
+		return offset == 0 || (offset < 0 ? local < 2 : local >= 14);
+	};
+	for (int dx = -1; dx <= 1; ++dx) if (reaches(localX, dx))
+		for (int dz = -1; dz <= 1; ++dz) if (reaches(localZ, dz))
+			for (int dy = -1; dy <= 1; ++dy) if (reaches(localY, dy))
+				++meshRevision[y / 16][(dx+1)*9+(dz+1)*3+dy+1];
 
 	int column = (x & 15) | ((z & 15) << 4);
 	if (y >= heights[column] - 1) {

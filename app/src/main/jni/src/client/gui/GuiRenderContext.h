@@ -7,8 +7,16 @@
 // A real OpenGL/MinecraftClient implementation can be supplied later.
 
 #include <string>
+#include <vector>
+#include <cstdint>
 
 class ItemInstance;
+
+struct WorldVertex {
+	float x, y, z; // camera space; positive Z is forward
+	float u, v;
+	float r, g, b;
+};
 
 class GuiRenderContext
 {
@@ -26,6 +34,22 @@ public:
 	virtual void clear(unsigned color) { (void)color; }
 	virtual void setClip(int, int, int, int) {}
 	virtual void clearClip() {}
+	virtual void beginWorld(float, float, float, float) {}
+	// Three row-major rotation rows, each with its camera-relative translation.
+	virtual void drawWorldMesh(uint64_t, const std::string& texture, const std::vector<WorldVertex>& vertices,
+	                           const float* view, bool translucent) {
+		auto transformed = vertices;
+		for (auto& p : transformed) {
+			const float x = p.x, y = p.y, z = p.z;
+			p.x = view[0]*x + view[1]*y + view[2]*z + view[3];
+			p.y = view[4]*x + view[5]*y + view[6]*z + view[7];
+			p.z = view[8]*x + view[9]*y + view[10]*z + view[11];
+		}
+		drawWorld(texture, transformed, false, translucent);
+	}
+	virtual void releaseWorldMesh(uint64_t) {}
+	virtual void drawWorld(const std::string&, const std::vector<WorldVertex>&, bool = false, bool = false) {}
+	virtual void endWorld() {}
 
 	virtual void fill(int x, int y, int width, int height, unsigned color) = 0;
 	virtual void fillGradient(int x, int y, int width, int height, unsigned top, unsigned) {

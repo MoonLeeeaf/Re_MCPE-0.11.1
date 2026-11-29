@@ -43,7 +43,7 @@ public:
 
 	void setRenderer(GuiRenderContext* renderer_);
 	GuiRenderContext* getRenderer() const { return renderer; }
-	void renderFrame();
+	void renderFrame(float partialTick = 1.f);
 
 	void handleBack(bool isDown);
 	void handleTouch(int action, float x, float y, int pointer = 0);
@@ -99,7 +99,9 @@ public:
 
 private:
 	void loadGameOptions();
-	void updateLocalPlayer();
+	void updateLocalPlayer(float partialTick = 1.f);
+	void captureCameraPosition();
+	float previousCameraX = 0.f, previousCameraY = 0.f, previousCameraZ = 0.f;
 	Screen* inputScreen() const;
 	std::unique_ptr<InGameScreen> inGame;
 	std::unique_ptr<WorldRenderer> worldRenderer;

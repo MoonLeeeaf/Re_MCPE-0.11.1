@@ -1,15 +1,12 @@
 #ifndef NET_MINECRAFT_CLIENT__WORLDRENDERER_H__
 #define NET_MINECRAFT_CLIENT__WORLDRENDERER_H__
 
-// Minimal 3D software-ish world renderer used by InGameScreen.
-//
-// A full 0.11.1 renderer needs ChunkMeshBuilder + Tessellator + terrain
-// atlases (*.tga) and cannot be driven through the 2D GuiRenderContext. This
-// version projects block faces into screen space with a plain yaw/pitch
-// camera and draws them as screen-space quads, which is enough to verify the
-// "enter world" pipeline end to end.
+// Cached local terrain mesh and camera-space picking.
 
 #include "../world/phys/HitResult.h"
+#include "gui/GuiRenderContext.h"
+#include <array>
+#include <map>
 
 class GuiRenderContext;
 class TileSource;
@@ -18,6 +15,7 @@ class WorldRenderer
 {
 public:
 	WorldRenderer();
+	void clearMeshes(GuiRenderContext& context);
 
 	// Camera position in block coordinates and view angles in degrees.
 	float camX;
@@ -32,8 +30,14 @@ public:
 	HitResult pick(TileSource& source, int width, int height, int x, int y, float range) const;
 
 private:
-	bool project(float x, float y, float z, int width, int height,
-	             float& sx, float& sy, float& depth) const;
+	using SectionPos = std::array<int, 3>;
+	struct Section {
+		std::array<uint64_t, 27> revisions{};
+		std::array<uint64_t, 3> handles{};
+		std::array<std::vector<WorldVertex>, 3> layers;
+	};
+	void buildSection(TileSource& source, int x, int y, int z, Section& section);
+	std::map<SectionPos, Section> sections;
 };
 
 #endif /*NET_MINECRAFT_CLIENT__WORLDRENDERER_H__*/

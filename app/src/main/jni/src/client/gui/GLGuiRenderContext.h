@@ -29,6 +29,13 @@ public:
 	void clear(unsigned color) override;
 	void setClip(int x, int y, int w, int h) override;
 	void clearClip() override;
+	void beginWorld(float xScale, float yScale, float nearPlane, float farPlane) override;
+	void drawWorldMesh(uint64_t id, const std::string& texture, const std::vector<WorldVertex>& vertices,
+	                   const float* view, bool translucent) override;
+	void releaseWorldMesh(uint64_t id) override;
+	void drawWorld(const std::string& texture, const std::vector<WorldVertex>& vertices,
+	               bool lines, bool translucent) override;
+	void endWorld() override;
 	void fill(int x, int y, int width, int height, unsigned color) override;
 	void fillGradient(int x, int y, int width, int height, unsigned top, unsigned bottom) override;
 	void drawText(const std::string& text, int x, int y, unsigned color,
@@ -55,6 +62,8 @@ public:
 	void drawSkybox(float yaw, float pitch) override;
 
 private:
+	void drawWorldBuffer(GLuint buffer, GLsizei count, const std::string& texture,
+	                     const float* view, bool lines, bool translucent);
 	void initGL();
 	bool initSkybox();
 	GLuint loadTexture(const std::string& name);
@@ -88,6 +97,12 @@ private:
 	GLint texCoord;
 	GLint texSampler;
 	GLint texColor;
+	GLuint worldProgram = 0, worldVbo = 0;
+	GLint worldPosition = -1, worldUV = -1, worldColor = -1;
+	GLint worldProjection = -1, worldSampler = -1, worldTextured = -1, worldTranslucent = -1;
+	GLint worldView = -1;
+	std::map<uint64_t, GLuint> worldMeshes;
+	std::vector<GLuint> retiredWorldMeshes;
 
 	GLuint skyProgram;
 	GLuint skyVbo;

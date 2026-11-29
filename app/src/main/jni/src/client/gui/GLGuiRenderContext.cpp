@@ -10,6 +10,7 @@
 #include "../renderer/TGA.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -47,6 +48,26 @@ const char* TEX_FRAGMENT_SHADER =
 	"uniform sampler2D uTex;\n"
 	"uniform vec4 uColor;\n"
 	"void main() { gl_FragColor = texture2D(uTex, vTex) * uColor; }\n";
+
+const char* WORLD_VERTEX_SHADER =
+	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor;\n"
+	"uniform vec4 uProjection; varying mediump vec2 vTex; varying mediump vec3 vColor;\n"
+	"uniform vec4 uView[3];\n"
+	"void main() {\n"
+	"  vec4 p = vec4(aPos, 1.0);\n"
+	"  vec3 v = vec3(dot(uView[0],p),dot(uView[1],p),dot(uView[2],p));\n"
+	"  gl_Position = vec4(v.xy * uProjection.xy, v.z * uProjection.z + uProjection.w, v.z);\n"
+	"  vTex = aTex; vColor = aColor;\n"
+	"}\n";
+
+const char* WORLD_FRAGMENT_SHADER =
+	"precision mediump float; varying vec2 vTex; varying vec3 vColor;\n"
+	"uniform sampler2D uTex; uniform bool uTextured; uniform bool uTranslucent;\n"
+	"void main() {\n"
+	"  vec4 c = uTextured ? texture2D(uTex, vTex) : vec4(1.0);\n"
+	"  if (c.a < (uTranslucent ? 0.01 : 0.5)) discard;\n"
+	"  gl_FragColor = vec4(c.rgb * vColor, c.a);\n"
+	"}\n";
 
 const char* SKY_VERTEX_SHADER =
 	"attribute vec2 aPos;\n"
@@ -197,6 +218,10 @@ GLGuiRenderContext::~GLGuiRenderContext()
 		if (skyProgram) glDeleteProgram(skyProgram);
 		if (texVbo) glDeleteBuffers(1, &texVbo);
 		if (texProgram) glDeleteProgram(texProgram);
+		if (worldProgram) glDeleteProgram(worldProgram);
+		if (worldVbo) glDeleteBuffers(1, &worldVbo);
+		for (const auto& mesh : worldMeshes) glDeleteBuffers(1, &mesh.second);
+		if (!retiredWorldMeshes.empty()) glDeleteBuffers(retiredWorldMeshes.size(), retiredWorldMeshes.data());
 		if (vbo) glDeleteBuffers(1, &vbo);
 		if (program) glDeleteProgram(program);
 	}
@@ -237,6 +262,31 @@ void GLGuiRenderContext::initGL()
 	texColor = glGetUniformLocation(texProgram, "uColor");
 	glGenBuffers(1, &texVbo);
 
+	const GLuint wvs = compile(GL_VERTEX_SHADER, WORLD_VERTEX_SHADER);
+	const GLuint wfs = compile(GL_FRAGMENT_SHADER, WORLD_FRAGMENT_SHADER);
+	if (wvs && wfs) {
+		worldProgram = glCreateProgram();
+		glAttachShader(worldProgram, wvs);
+		glAttachShader(worldProgram, wfs);
+		glLinkProgram(worldProgram);
+		GLint linked = GL_FALSE;
+		glGetProgramiv(worldProgram, GL_LINK_STATUS, &linked);
+		if (!linked) { glDeleteProgram(worldProgram); worldProgram = 0; }
+	}
+	if (wvs) glDeleteShader(wvs);
+	if (wfs) glDeleteShader(wfs);
+	if (worldProgram) {
+		worldPosition = glGetAttribLocation(worldProgram, "aPos");
+		worldUV = glGetAttribLocation(worldProgram, "aTex");
+		worldColor = glGetAttribLocation(worldProgram, "aColor");
+		worldProjection = glGetUniformLocation(worldProgram, "uProjection");
+		worldView = glGetUniformLocation(worldProgram, "uView[0]");
+		worldSampler = glGetUniformLocation(worldProgram, "uTex");
+		worldTextured = glGetUniformLocation(worldProgram, "uTextured");
+		worldTranslucent = glGetUniformLocation(worldProgram, "uTranslucent");
+		glGenBuffers(1, &worldVbo);
+	}
+
 	GLuint svs = compile(GL_VERTEX_SHADER, SKY_VERTEX_SHADER);
 	GLuint sfs = compile(GL_FRAGMENT_SHADER, SKY_FRAGMENT_SHADER);
 	skyProgram = glCreateProgram();
@@ -274,6 +324,12 @@ void GLGuiRenderContext::onContextReset()
 	texCoord = -1;
 	texSampler = -1;
 	texColor = -1;
+	worldProgram = worldVbo = 0;
+	worldPosition = worldUV = worldColor = -1;
+	worldView = -1;
+	worldMeshes.clear();
+	retiredWorldMeshes.clear();
+	worldProjection = worldSampler = worldTextured = worldTranslucent = -1;
 
 	skyProgram = 0;
 	skyVbo = 0;
@@ -299,6 +355,10 @@ void GLGuiRenderContext::beginFrame(int physicalWidth, int physicalHeight,
                                     int logicalWidth, int logicalHeight)
 {
 	initGL();
+	if (!retiredWorldMeshes.empty()) {
+		glDeleteBuffers(static_cast<GLsizei>(retiredWorldMeshes.size()), retiredWorldMeshes.data());
+		retiredWorldMeshes.clear();
+	}
 	width = logicalWidth > 0 ? logicalWidth : 1;
 	height = logicalHeight > 0 ? logicalHeight : 1;
 	viewportWidth = physicalWidth > 0 ? physicalWidth : width;
@@ -345,6 +405,88 @@ void GLGuiRenderContext::setClip(int x, int y, int w, int h)
 void GLGuiRenderContext::clearClip()
 {
 	glDisable(GL_SCISSOR_TEST);
+}
+
+void GLGuiRenderContext::beginWorld(float xScale, float yScale, float nearPlane, float farPlane)
+{
+	if (!worldProgram) return;
+	glUseProgram(worldProgram);
+	glUniform4f(worldProjection, xScale, yScale, (farPlane + nearPlane) / (farPlane - nearPlane),
+	            -2.f * nearPlane * farPlane / (farPlane - nearPlane));
+	glDepthMask(GL_TRUE);
+	glClear(GL_DEPTH_BUFFER_BIT);
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LEQUAL);
+}
+
+void GLGuiRenderContext::drawWorld(const std::string& name, const std::vector<WorldVertex>& vertices,
+                                    bool lines, bool translucent)
+{
+	if (!worldProgram || vertices.empty()) return;
+	glBindBuffer(GL_ARRAY_BUFFER, worldVbo);
+	glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(WorldVertex), vertices.data(), GL_STREAM_DRAW);
+	constexpr float identity[] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
+	drawWorldBuffer(worldVbo, static_cast<GLsizei>(vertices.size()), name, identity, lines, translucent);
+}
+
+void GLGuiRenderContext::drawWorldMesh(uint64_t id, const std::string& name,
+    const std::vector<WorldVertex>& vertices, const float* view, bool translucent)
+{
+	if (!worldProgram || vertices.empty()) return;
+	auto it = worldMeshes.find(id);
+	if (it == worldMeshes.end()) {
+		GLuint buffer = 0;
+		glGenBuffers(1, &buffer);
+		if (!buffer) return;
+		glBindBuffer(GL_ARRAY_BUFFER, buffer);
+		glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(WorldVertex), vertices.data(), GL_STATIC_DRAW);
+		it = worldMeshes.emplace(id, buffer).first;
+	}
+	drawWorldBuffer(it->second, static_cast<GLsizei>(vertices.size()), name, view, false, translucent);
+}
+
+void GLGuiRenderContext::releaseWorldMesh(uint64_t id)
+{
+	// Menus can close a world on the input thread. Actual deletion is done
+	// by beginFrame after the render thread has made its context current.
+	const auto it = worldMeshes.find(id);
+	if (it == worldMeshes.end()) return;
+	retiredWorldMeshes.push_back(it->second);
+	worldMeshes.erase(it);
+}
+
+void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std::string& name,
+                                       const float* view, bool lines, bool translucent)
+{
+	glUniform4fv(worldView, 3, view);
+	glActiveTexture(GL_TEXTURE0);
+	const GLuint texture = name.empty() ? 0 : loadTexture(name);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glUniform1i(worldSampler, 0);
+	glUniform1i(worldTextured, texture != 0);
+	glUniform1i(worldTranslucent, translucent);
+	glDepthMask(translucent || lines ? GL_FALSE : GL_TRUE);
+	if (translucent) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+	glBindBuffer(GL_ARRAY_BUFFER, buffer);
+	const auto attribute = [](GLint location, int count, std::size_t offset) {
+		glEnableVertexAttribArray(location);
+		glVertexAttribPointer(location, count, GL_FLOAT, GL_FALSE, sizeof(WorldVertex), reinterpret_cast<const void*>(offset));
+	};
+	attribute(worldPosition, 3, offsetof(WorldVertex, x));
+	attribute(worldUV, 2, offsetof(WorldVertex, u));
+	attribute(worldColor, 3, offsetof(WorldVertex, r));
+	glDrawArrays(lines ? GL_LINES : GL_TRIANGLES, 0, count);
+	glDisableVertexAttribArray(worldPosition);
+	glDisableVertexAttribArray(worldUV);
+	glDisableVertexAttribArray(worldColor);
+}
+
+void GLGuiRenderContext::endWorld()
+{
+	glDepthMask(GL_TRUE);
+	glDisable(GL_DEPTH_TEST);
+	glEnable(GL_BLEND);
+	glUseProgram(program);
 }
 
 void GLGuiRenderContext::clear(unsigned color)

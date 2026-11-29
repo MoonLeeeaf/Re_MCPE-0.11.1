@@ -110,6 +110,7 @@ void MinecraftClient::tick(int, int)
 {
 	++tickCounter;
 	if (screen) screen->tick();
+	captureCameraPosition();
 	if (level && (!screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
@@ -169,10 +170,11 @@ void MinecraftClient::update()
 void MinecraftClient::setRenderer(GuiRenderContext* renderer_)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
+	if (worldRenderer && renderer && renderer != renderer_) worldRenderer->clearMeshes(*renderer);
 	renderer = renderer_;
 }
 
-void MinecraftClient::renderFrame()
+void MinecraftClient::renderFrame(float partialTick)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended || !platform || !renderer) return;
@@ -185,6 +187,7 @@ void MinecraftClient::renderFrame()
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
 	if (player && level && worldRenderer && (!screen || screen->renderGameBehind())) {
+		updateLocalPlayer(partialTick);
 		int x, y, w, h;
 		const bool clipped = screen && screen->hasClippingArea(x, y, w, h);
 		if (clipped) renderer->setClip(x, y, w, h);
@@ -203,7 +206,7 @@ void MinecraftClient::renderFrame()
 	}
 	if (screen) {
 		screen->setRenderContext(renderer);
-		screen->render(*renderer, pointerX, pointerY, 0.0f);
+		screen->render(*renderer, pointerX, pointerY, partialTick);
 	}
 	renderer->endFrame();
 	platform->unlockFrame();
@@ -215,11 +218,30 @@ void MinecraftClient::run()
 		std::lock_guard<std::mutex> lock(renderMutex);
 		init();
 	}
+	using Clock = std::chrono::steady_clock;
+	constexpr auto step = std::chrono::milliseconds(50);
+	constexpr auto maxElapsed = step * 5;
+	auto previous = Clock::now();
+	auto budget = Clock::duration::zero();
 	while (shouldRun) {
+		const auto frameStart = Clock::now();
 		if (platform) platform->tick();
-		update();
-		if (!suspended) renderFrame();
-		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		if (suspended) {
+			budget = Clock::duration::zero();
+			previous = frameStart;
+			std::this_thread::sleep_for(step);
+			continue;
+		}
+		budget += std::min(frameStart - previous, std::chrono::duration_cast<Clock::duration>(maxElapsed));
+		previous = frameStart;
+		while (budget >= step) {
+			update();
+			budget -= step;
+		}
+		const float alpha = std::chrono::duration<float>(budget).count() / std::chrono::duration<float>(step).count();
+		renderFrame(alpha);
+		// EGL swap normally paces rendering; bound retries when there is no surface.
+		std::this_thread::sleep_until(frameStart + std::chrono::milliseconds(8));
 	}
 	if (platform) platform->releaseRenderThread();
 	running = false;
@@ -292,6 +314,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	worldRenderer = std::make_unique<WorldRenderer>();
 	inGame = std::make_unique<InGameScreen>();
 	inGame->init(*this, width, height);
+	captureCameraPosition();
 	updateLocalPlayer();
 	setScreen(nullptr);
 	return true;
@@ -301,6 +324,7 @@ bool MinecraftClient::stopLocalGame()
 {
 	if (level && !level->saveDirtyChunks()) return false;
 	inGame.reset();
+	if (worldRenderer && renderer) worldRenderer->clearMeshes(*renderer);
 	worldRenderer.reset();
 	if (playerOwned && player) {
 		if (level) level->removeEntity(player);
@@ -322,12 +346,12 @@ void MinecraftClient::captureCameraPosition()
 	previousCameraZ = player->posZ;
 }
 
-void MinecraftClient::updateLocalPlayer()
+void MinecraftClient::updateLocalPlayer(float partialTick)
 {
 	if (!worldRenderer || !player) return;
-	worldRenderer->camX = player->posX;
-	worldRenderer->camY = player->bb.y0 + 1.62f;
-	worldRenderer->camZ = player->posZ;
+	worldRenderer->camX = previousCameraX + (player->posX - previousCameraX) * partialTick;
+	worldRenderer->camY = previousCameraY + (player->bb.y0 + 1.62f - previousCameraY) * partialTick;
+	worldRenderer->camZ = previousCameraZ + (player->posZ - previousCameraZ) * partialTick;
 	worldRenderer->yaw = player->yRot;
 	worldRenderer->pitch = player->xRot;
 }
