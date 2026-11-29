@@ -3,15 +3,11 @@
 
 //package net.minecraft.client.gui.screens;
 //
-// Minimal in-game screen for the reconstructed client. The original
-// 0.11.1 client draws the world through GameRenderer and overlays the touch
-// GUI; here the world is drawn by WorldRenderer and the screen only owns the
-// HUD text plus the back-to-menu behaviour.
+// Gameplay input and HUD, corresponding to Gui and the touch input overlay.
+// This object is never the client's active menu Screen.
 
 #include "Screen.h"
-
-class WorldRenderer;
-class Player;
+#include <chrono>
 
 class InGameScreen : public Screen
 {
@@ -19,48 +15,45 @@ public:
 	InGameScreen();
 	virtual ~InGameScreen();
 
-	void init() override;
-	void setupPositions() override;
 	void tick() override;
-	void render(GuiRenderContext& context, int mouseX, int mouseY,
-	            float partialTick) override;
-	void renderBackground(GuiRenderContext& context) override;
-	bool handleBackEvent(bool isDown) override;
-	bool isPauseScreen() override { return false; }
-	bool isInGameScreen() override { return true; }
-	bool renderGameBehind() override { return false; }
+	void renderHud(GuiRenderContext& context, bool menuOpen);
+	void renderTouchControls(GuiRenderContext& context);
+	void cancelInput();
+	void lostFocus() override { cancelInput(); }
 
-	void mouseMoved(int x, int y) override;
-	void mouseClicked(int x, int y, int button) override;
-	void mouseReleased(int x, int y, int button) override;
-	void syncCamera(const Player& player);
+	void touch(int action, int pointer, int x, int y);
+	bool targetPoint(int& x, int& y) const;
+	int hotbarSlotAt(int x, int y) const;
+	int hotbarItemSlots() const;
+	void selectHotbarSlot(int slot);
+	void renderHotbar(GuiRenderContext& context, unsigned opacity);
 
 private:
-	void backToMenu();
-	void renderHud(GuiRenderContext& context);
-	void renderHotbar(GuiRenderContext& context);
+	struct Rect {
+		int x, y, w, h;
+		bool contains(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
+	};
+	struct Layout { Rect pad, pause; int cell, slots, barX, barY; };
+	Layout layout() const;
 	void renderHearts(GuiRenderContext& context);
-	void renderTouchControls(GuiRenderContext& context);
+	void renderVignette(GuiRenderContext& context, float darkness);
 	void updateMovement();
-	bool pointIn(int x, int y, int rx, int ry, int rw, int rh) const;
 	bool updateTouchButtons(int x, int y);
 
-	WorldRenderer* worldRenderer;
-	int mouseX;
-	int mouseY;
-	bool dragging;
-	float yaw;
-	float pitch;
-	bool cameraInitialized;
+	int movePointer = -1, lookPointer = -1, guiPointer = -1;
+	int guiAction = -1;
+	int lookX = 0, lookY = 0, lookStartX = 0, lookStartY = 0;
+	bool turned = false, mined = false;
+	std::chrono::steady_clock::time_point lookDown, lastMine;
+	std::chrono::steady_clock::time_point selectionTime;
+	int flashedSlot = -1;
+	int lastHealth = -1, previousHealth = 0, hurtFlash = 0;
 	bool keyUp;
 	bool keyDown;
 	bool keyLeft;
 	bool keyRight;
 	bool jumpHeld;
-	bool sneakHeld;
-	bool touchDown;
-	bool flightControl;
-	unsigned pauseTint;
+	bool centerHeld = false;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__INGAMESCREEN_H__*/

@@ -3,12 +3,21 @@
 #include "gui/Screen.h"
 #include "gui/StartMenuScreen.h"
 #include "gui/InGameScreen.h"
+#include "gui/PauseScreen.h"
+#include "gui/CreativeInventoryScreen.h"
+#include "gui/SurvivalInventoryScreen.h"
 #include "gui/GuiRenderContext.h"
+#include "WorldRenderer.h"
+#include "renderer/TerrainAtlas.h"
+#include "renderer/TextureAtlas.h"
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
 #include "../world/level/material/Material.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/item/Item.h"
+#include "../world/item/ItemInstance.h"
+#include "../world/entity/player/Inventory.h"
+#include "../world/Facing.h"
 #include "../util/Language.h"
 #include "../world/level/storage/LevelStorageSource.h"
 #include "../world/level/TileSource.h"
@@ -16,6 +25,7 @@
 #include "player/LocalPlayer.h"
 
 #include <chrono>
+#include <algorithm>
 
 namespace {
 bool g_worldRegistriesInitialized = false;
@@ -63,9 +73,12 @@ void MinecraftClient::init()
 	Language::instance().load(platform);
 
 	if (!g_worldRegistriesInitialized) {
+		Tile::setTextureAtlas(std::make_shared<TextureAtlas>(platform, TextureUVCoordinateSet::TERRAIN));
+		Item::setTextureAtlas(std::make_shared<TextureAtlas>(platform, TextureUVCoordinateSet::ITEM));
 		Material::initMaterials();
 		Tile::initTiles();
 		Item::initItems();
+		Item::initCreativeItems();
 		g_worldRegistriesInitialized = true;
 	}
 
@@ -88,14 +101,17 @@ void MinecraftClient::tick(int, int)
 {
 	++tickCounter;
 	if (screen) screen->tick();
-	if (level) level->tick();
-	if (player && level) updateLocalPlayer();
+	if (level && (!screen || !player || !screen->isPauseScreen())) {
+		if (inGame && !screen) inGame->tick();
+		level->tick();
+		if (player) updateLocalPlayer();
+	}
 }
 
-// Main update entry. Rendering is still handled by the missing
-// MinecraftClient renderer; this is the logic half of the frame.
+// Logic half of the frame, serialized with Android input callbacks.
 void MinecraftClient::update()
 {
+	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended) return;
 	if (platform) {
 		int w = platform->getScreenWidth();
@@ -116,7 +132,12 @@ void MinecraftClient::update()
 		height = displayHeight / guiScale;
 		if (width < 1) width = 1;
 		if (height < 1) height = 1;
-		if (screen) screen->setSize(width, height);
+		if (screen && (screen->width != width || screen->height != height)) screen->setSize(width, height);
+		if (inGame && (inGame->width != width || inGame->height != height)) {
+			inGame->setSize(width, height);
+			if (player && player->inventory && player->inventory->getSelectedSlot() >= hotbarItemSlots())
+				selectHotbarSlot(hotbarItemSlots() - 1);
+		}
 	}
 
 	if (renderer && screen && screen->renderContext != renderer) {
@@ -144,16 +165,35 @@ void MinecraftClient::setRenderer(GuiRenderContext* renderer_)
 void MinecraftClient::renderFrame()
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
-	if (!platform || !renderer) return;
+	if (suspended || !platform || !renderer) return;
 	if (!platform->hasSurface()) return;
 	if (!platform->lockFrame()) return;
 	if (platform->consumeContextReset()) renderer->onContextReset();
 
 	renderer->beginFrame(displayWidth, displayHeight, width, height);
 	renderer->clear(0xFF87CEEBu);
+	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
+	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
+	if (player && level && worldRenderer && (!screen || screen->renderGameBehind())) {
+		int x, y, w, h;
+		const bool clipped = screen && screen->hasClippingArea(x, y, w, h);
+		if (clipped) renderer->setClip(x, y, w, h);
+		HitResult selection;
+		if (!screen && !hideGui && inGame) {
+			int tx = width / 2, ty = height / 2;
+			inGame->targetPoint(tx, ty);
+			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f);
+		}
+		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection);
+		if (clipped) renderer->clearClip();
+		if (!hideGui && inGame) {
+			inGame->renderHud(*renderer, screen != nullptr);
+			if (!screen) inGame->renderTouchControls(*renderer);
+		}
+	}
 	if (screen) {
 		screen->setRenderContext(renderer);
-		screen->render(*renderer, 0, 0, 0.0f);
+		screen->render(*renderer, pointerX, pointerY, 0.0f);
 	}
 	renderer->endFrame();
 	platform->unlockFrame();
@@ -161,12 +201,17 @@ void MinecraftClient::renderFrame()
 
 void MinecraftClient::run()
 {
-	init();
+	{
+		std::lock_guard<std::mutex> lock(renderMutex);
+		init();
+	}
 	while (shouldRun) {
+		if (platform) platform->tick();
 		update();
 		if (!suspended) renderFrame();
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}
+	if (platform) platform->releaseRenderThread();
 	running = false;
 }
 
@@ -185,28 +230,19 @@ Level* MinecraftClient::getLevel()
 // _ZN15MinecraftClient16startLocalServerERKSsRK13LevelSettings @ rebuilt shell
 bool MinecraftClient::startLocalGame(const std::string& levelId)
 {
-	stopLocalGame();
-
 	LevelData data;
 	{
 		std::string root;
 		if (platform) root = platform->getDataPath();
 		LevelStorageSource source(root);
-		if (!source.getLevelData(levelId, data)) {
-			// Unknown/legacy world: fall back to defaults so entering still
-			// works while chunk storage is still a TODO.
-			data.setLevelName("My World");
-		}
+		if (!source.getLevelData(levelId, data)) return false;
 	}
 
-	if (!level) {
-		level.reset(new Level(false));
-	}
+	stopLocalGame();
+	level = std::make_unique<Level>(false);
+	*level->getLevelData() = data;
+	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() : data.getTime());
 	level->initializeSources();
-	level->getLevelData()->setLevelName(data.getLevelName());
-	level->getLevelData()->setGameType(data.getGameType());
-	level->getLevelData()->setGenerator(data.getGenerator());
-	level->getLevelData()->setSeed(data.getSeedValue());
 
 	TilePos spawn = data.getSpawn();
 	// The stored spawn Y (often 64) may be far above the actual terrain; find
@@ -232,12 +268,19 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	level->addEntity(player);
 	setMinecraftPlayer(player);
 
-	setScreen(new InGameScreen());
+	if (platform) TerrainAtlas::instance().load(platform);
+	worldRenderer = std::make_unique<WorldRenderer>();
+	inGame = std::make_unique<InGameScreen>();
+	inGame->init(*this, width, height);
+	updateLocalPlayer();
+	setScreen(nullptr);
 	return true;
 }
 
 void MinecraftClient::stopLocalGame()
 {
+	inGame.reset();
+	worldRenderer.reset();
 	if (playerOwned && player) {
 		if (level) level->removeEntity(player);
 		delete player;
@@ -245,21 +288,26 @@ void MinecraftClient::stopLocalGame()
 	player = 0;
 	playerOwned = false;
 	setMinecraftPlayer(0);
+	setMinecraftLevel(nullptr);
+	level.reset();
 }
 
 void MinecraftClient::updateLocalPlayer()
 {
-	// TODO: LocalPlayer input (touch dpad / look) will drive the player
-	// entity. For now only keep the render camera in sync with the player so
-	// the A-D pipeline can be validated.
-	InGameScreen* inGame = dynamic_cast<InGameScreen*>(screen);
-	if (inGame) inGame->syncCamera(*player);
+	if (!worldRenderer || !player) return;
+	worldRenderer->camX = player->posX;
+	worldRenderer->camY = player->posY + 1.62f;
+	worldRenderer->camZ = player->posZ;
+	worldRenderer->yaw = player->yRot;
+	worldRenderer->pitch = player->xRot;
 }
 
 // _ZN15MinecraftClient9setScreenEP6Screen @ 0x1ee568
 void MinecraftClient::setScreen(Screen* screen_)
 {
 	if (screen == screen_) return;
+	menuPointer = -1;
+	if (inGame && screen_) inGame->cancelInput();
 	Screen* old = screen;
 	screen = screen_;
 	if (old) {
@@ -275,24 +323,129 @@ void MinecraftClient::setScreen(Screen* screen_)
 // _ZN15MinecraftClient10handleBackEb @ 0x1eeae0
 void MinecraftClient::handleBack(bool isDown)
 {
-	if (screen && screen->handleBackEvent(isDown)) return;
-	// TODO: return to the previous screen once the screen stack exists.
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (player && isDown) return;
+	if (screen) {
+		if (!screen->handleBackEvent(isDown) && player) setScreen(nullptr);
+	} else if (!isDown) openPauseMenu();
 }
 
-void MinecraftClient::handleTouch(int action, float x, float y)
+void MinecraftClient::openPauseMenu()
 {
-	if (!screen) return;
+	if (player && !screen) setScreen(new PauseScreen());
+}
+
+bool MinecraftClient::isCreativeGame() const
+{
+	return player && level && level->getLevelData()->getGameType() == GameType::Creative;
+}
+
+void MinecraftClient::openInventory()
+{
+	if (screen || !player || !player->inventory) return;
+	if (isCreativeGame()) setScreen(new CreativeInventoryScreen());
+	else setScreen(new SurvivalInventoryScreen(player));
+}
+
+int MinecraftClient::hotbarItemSlots() const { return inGame ? inGame->hotbarItemSlots() : 0; }
+int MinecraftClient::hotbarSlotAt(int x, int y) const { return inGame ? inGame->hotbarSlotAt(x, y) : -1; }
+void MinecraftClient::selectHotbarSlot(int slot) { if (inGame) inGame->selectHotbarSlot(slot); }
+void MinecraftClient::renderInventoryHotbar(GuiRenderContext& context) { if (inGame) inGame->renderHotbar(context, 255); }
+
+void MinecraftClient::setDpadSize(float value)
+{
+	dpadSize = std::clamp(value, 0.f, 1.f);
+	if (inGame) inGame->cancelInput();
+}
+
+void MinecraftClient::setLeftHanded(bool value)
+{
+	leftHanded = value;
+	if (inGame) inGame->cancelInput();
+}
+
+// CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
+void MinecraftClient::buildAt(int x, int y, bool destroy)
+{
+	if (screen || !worldRenderer || !isCreativeGame() || !player->inventory ||
+	    x < 0 || y < 0 || x >= width || y >= height) return;
+	updateLocalPlayer();
+	auto& source = level->getTileSource();
+	const auto hit = worldRenderer->pick(source, width, height, x, y, 12.f);
+	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) return;
+	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
+	auto* item = player->inventory->getSelectedItem();
+	if (!block) return;
+	if (destroy) {
+		if ((item && item->item == Item::bow) || block->destroyTime < 0) return;
+		const int data = source.getData(hit.x, hit.y, hit.z);
+		block->playerWillDestroy(player, hit.x, hit.y, hit.z, data);
+		if (source.removeTile(hit.x, hit.y, hit.z)) block->playerDestroy(player, hit.x, hit.y, hit.z, data);
+		return;
+	}
+	const float fx = hit.pos.x - hit.x, fy = hit.pos.y - hit.y, fz = hit.pos.z - hit.z;
+	if (!item || item->isNull()) return;
+	if (block->use(player, hit.x, hit.y, hit.z)) return;
+	if (!item->tile) {
+		ItemInstance copy(*item);
+		copy.useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
+		return;
+	}
+	const bool replace = block->material->isReplaceable();
+	const int bx = hit.x + (replace ? 0 : Facing::STEP_X[hit.f]);
+	const int by = hit.y + (replace ? 0 : Facing::STEP_Y[hit.f]);
+	const int bz = hit.z + (replace ? 0 : Facing::STEP_Z[hit.f]);
+	auto* placed = item->tile;
+	if (by < 0 || by >= 128 || !placed->mayPlace(&source, bx, by, bz, hit.f)) return;
+	const int data = placed->getPlacementDataValue(player, bx, by, bz, hit.f, fx, fy, fz, item->getAuxValue());
+	if (placed->material->blocksMotion()) {
+		AABB scratch;
+		const auto* shape = placed->getShape(static_cast<uint8_t>(data), scratch, false);
+		if (shape && !shape->isEmpty()) {
+			AABB bounds(*shape);
+			bounds.move(bx, by, bz);
+			if (player->bb.intersects(bounds)) return;
+		}
+	}
+	source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3);
+}
+
+Screen* MinecraftClient::inputScreen() const
+{
+	return screen ? screen : inGame.get();
+}
+
+void MinecraftClient::handleTouch(int action, float x, float y, int pointer)
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (suspended) return;
+	Screen* target = inputScreen();
+	if (!target) return;
 	const int AMOTION_EVENT_ACTION_DOWN = 0;
 	const int AMOTION_EVENT_ACTION_UP = 1;
 	const int AMOTION_EVENT_ACTION_MOVE = 2;
 	int sx = guiScale > 0 ? (int)x / guiScale : (int)x;
 	int sy = guiScale > 0 ? (int)y / guiScale : (int)y;
+	if (!screen && inGame) {
+		inGame->touch(action, pointer, sx, sy);
+		return;
+	}
+	if (action == 0 && menuPointer == -1) menuPointer = pointer;
+	if (action != 3 && menuPointer != pointer) return;
+	pointerX = sx;
+	pointerY = sy;
 	if (action == AMOTION_EVENT_ACTION_DOWN) {
-		screen->onMouseDown(sx, sy, 0);
+		target->onMouseDown(sx, sy, 0);
 	} else if (action == AMOTION_EVENT_ACTION_UP) {
-		screen->onMouseUp(sx, sy, 0);
+		menuPointer = -1;
+		target->onMouseUp(sx, sy, 0);
+		pointerX = pointerY = -9999;
 	} else if (action == AMOTION_EVENT_ACTION_MOVE) {
-		screen->onMouseMove(sx, sy);
+		target->onMouseMove(sx, sy);
+	} else if (action == 3) { // AMOTION_EVENT_ACTION_CANCEL
+		menuPointer = -1;
+		target->lostFocus();
+		pointerX = pointerY = -9999;
 	}
 }
 
@@ -300,6 +453,7 @@ void MinecraftClient::handleTouch(int action, float x, float y)
 void MinecraftClient::onAppSuspended()
 {
 	suspended = true;
+	onAppFocusLost();
 }
 
 // _ZN15MinecraftClient12onAppResumedEv @ 0x1da200
@@ -311,7 +465,10 @@ void MinecraftClient::onAppResumed()
 // _ZN15MinecraftClient14onAppFocusLostEv @ 0x1c1e38
 void MinecraftClient::onAppFocusLost()
 {
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (inGame) inGame->cancelInput();
 	if (screen) screen->lostFocus();
+	menuPointer = -1;
 }
 
 // _ZN15MinecraftClient16onAppFocusGainedEv @ 0x1c1e7c
@@ -332,10 +489,12 @@ void MinecraftClient::onInternetUpdate()
 // _ZN15MinecraftClient14setTextboxTextERKSs @ 0x1c1e28
 void MinecraftClient::setTextboxText(const std::string& text)
 {
+	std::lock_guard<std::mutex> lock(renderMutex);
 	if (screen) screen->setTextboxText(text);
 }
 
 void MinecraftClient::typeCharacter(const std::string& text)
 {
+	std::lock_guard<std::mutex> lock(renderMutex);
 	if (screen) screen->typeText(text);
 }

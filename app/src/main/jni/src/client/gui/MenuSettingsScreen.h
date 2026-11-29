@@ -1,0 +1,24 @@
+#pragma once
+
+#include "Screen.h"
+
+// Local subset of class_LanguageScreen_part1.c / class_OptionsScreen_part1.c.
+class MenuSettingsScreen : public Screen
+{
+public:
+	MenuSettingsScreen(bool language, bool inGame = false) : language(language), inGame(inGame) {}
+	void init() override;
+	void setupPositions() override;
+	void render(GuiRenderContext& context, int x, int y, float partialTick) override;
+	bool renderGameBehind() override { return inGame; }
+	bool handleBackEvent(bool isDown) override;
+	void buttonClicked(Button* button) override;
+	void mouseMoved(int x, int y) override;
+	void mouseReleased(int x, int y, int button) override;
+
+private:
+	bool language;
+	bool inGame;
+	int category = 0;
+	void updateCategory();
+};

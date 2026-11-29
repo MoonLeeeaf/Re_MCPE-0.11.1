@@ -1,129 +1,164 @@
 #include "SurvivalInventoryScreen.h"
 
-#include "../../world/entity/player/Player.h"
-#include "../../world/entity/player/Inventory.h"
-#include "../../world/inventory/InventoryMenu.h"
-#include "../../world/item/ItemInstance.h"
+#include "Button.h"
 #include "GuiRenderContext.h"
+#include "NinePatch.h"
+#include "../MinecraftClient.h"
+#include "../../util/Language.h"
+#include "../../world/entity/player/Inventory.h"
+#include "../../world/entity/player/Player.h"
+#include "../../world/inventory/InventoryMenu.h"
+#include "../../world/item/Item.h"
+#include "../../world/item/ItemInstance.h"
+#include "../../world/level/tile/Tile.h"
+#include <algorithm>
+
+namespace {
+constexpr int cell = 26;
+constexpr int gridY = 10;
+}
 
 SurvivalInventoryScreen::SurvivalInventoryScreen(Player* player_)
-	: BaseContainerScreen(new InventoryMenu(player_ ? player_->inventory : 0)),
-	  player(player_),
-	  selectedTab(0),
-	  guiX(0),
-	  guiY(0)
+	: BaseContainerScreen(new InventoryMenu(player_ ? player_->inventory : nullptr)),
+	  player(player_), selectedTab(0), guiX(0), guiY(2)
 {
 }
 
-SurvivalInventoryScreen::~SurvivalInventoryScreen()
-{
-	delete menu;
-	menu = 0;
-}
+SurvivalInventoryScreen::~SurvivalInventoryScreen() { delete menu; }
 
 void SurvivalInventoryScreen::init()
 {
 	BaseContainerScreen::init();
-	setupPositions();
+	if (buttons.empty()) for (int i = 0; i < 4; ++i) buttons.push_back(new Button(i, ""));
+	if (!renderContext) return;
+	NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+	panel.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3));
+	for (Button* button : buttons) {
+		button->setNinePatch(factory.createSymmetrical(IntRectangle(49, 43, 14, 14), 3, 3));
+		button->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2));
+	}
 }
 
+// SurvivalInventoryScreen::setupPositions @ 0x250640, local touch layout.
 void SurvivalInventoryScreen::setupPositions()
 {
-	guiX = (width - 176) / 2;
-	guiY = (height - 166) / 2;
+	tabSize = std::clamp((height - 25) / 5 - 2, 12, 30);
+	guiX = tabSize + 2;
+	const int innerWidth = std::max(0, width - tabSize - 18);
+	columns = std::max(1, innerWidth / cell);
+	gridX = guiX + 7 + std::max(0, innerWidth - columns * cell) / 2;
+	gridHeight = std::max(0, height - 41);
+	for (Button* button : buttons) {
+		button->x = 5;
+		button->y = button->id == 3 ? 2 : height - 28 - tabSize - button->id * (tabSize + 2);
+		button->width = tabSize;
+		button->height = tabSize - (button->id == 3 ? 1 : 0);
+	}
 }
 
-void SurvivalInventoryScreen::tick()
+void SurvivalInventoryScreen::tick() { BaseContainerScreen::tick(); }
+bool SurvivalInventoryScreen::renderGameBehind() { return false; }
+
+void SurvivalInventoryScreen::drawSlotItemAt(GuiRenderContext& context, const ItemInstance* item, int x, int y)
 {
-	BaseContainerScreen::tick();
+	if (!item || item->isNull()) return;
+	context.drawItem(item, x, y);
+	if (item->count > 1) {
+		const auto count = std::to_string(item->count);
+		context.drawTextScaled(count, x + 16 - context.getTextWidth(count, 1), y + 9, 0xFFFFFFFFu, 1, true);
+	}
 }
 
-bool SurvivalInventoryScreen::renderGameBehind()
+void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
 {
-	return false;
-}
-
-void SurvivalInventoryScreen::drawSlotItemAt(GuiRenderContext& context,
-                                             const ItemInstance* item,
-                                             int x, int y)
-{
-	context.fill(x, y, 16, 16, 0xFF8B8B8Bu);
-	if (item && !item->isNull()) context.drawItem(item, x, y);
-}
-
-void SurvivalInventoryScreen::render(GuiRenderContext& context, int mouseX, int mouseY, float)
-{
-	renderBackground(context);
-
-	context.fill(guiX, guiY, 176, 166, 0xFFC6C6C6u);
-	context.fill(guiX + 1, guiY + 1, 174, 1, 0xFFF0F0F0u);
-	context.fill(guiX + 1, guiY + 164, 174, 1, 0xFF555555u);
-
-	context.drawText("Crafting", guiX + 8, guiY + 6, 0xFF404040u, false);
-	context.drawText("Inventory", guiX + 8, guiY + 72, 0xFF404040u, false);
-
-	// 2x2 crafting grid.
-	for (int row = 0; row < 2; ++row) {
-		for (int col = 0; col < 2; ++col) {
-			int x = guiX + 98 + col * 18;
-			int y = guiY + 18 + row * 18;
-			drawSlotItemAt(context, 0, x, y);
+	context.drawTextureTiled("gui/background.png", 0, 0, width, height, 32, 32);
+	context.fill(0, 0, width, height, 0x99000000u);
+	if (minecraft) minecraft->renderInventoryHotbar(context);
+	for (Button* button : buttons) {
+		button->selected = button->id == selectedTab;
+		button->render(context, x, y);
+		const int px = button->x + (tabSize - 16) / 2;
+		const int py = button->y + (tabSize - 16) / 2;
+		if (button->id == 3) {
+			constexpr float s = 1.f / 256;
+			context.drawTexturePart("gui/spritesheet.png", px, py, 16, 16, 60*s, 0, 78*s, 18*s);
+		} else {
+			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::chest) :
+				button->id == 1 ? ItemInstance(Tile::workBench) : ItemInstance(Item::chestplate_iron);
+			context.drawItem(&icon, px, py);
 		}
 	}
-	// Crafting result.
-	drawSlotItemAt(context, 0, guiX + 154, guiY + 28);
-
-	// Armor slots.
-	for (int i = 0; i < 4; ++i) {
-		int x = guiX + 8;
-		int y = guiY + 8 + i * 18;
-		drawSlotItemAt(context, player ? player->getArmor(i) : 0, x, y);
+	if (panel) {
+		panel->setSize(std::max(1, width - tabSize - 4), std::max(1, height - 25));
+		panel->draw(context, guiX, guiY);
 	}
-
-	std::vector<ItemInstance> items;
-	if (menu) items = menu->getItems();
-
-	// Main inventory 9x3 from InventoryMenu (slots 9..35).
-	for (int row = 0; row < 3; ++row) {
-		for (int col = 0; col < 9; ++col) {
-			int x = guiX + 8 + col * 18;
-			int y = guiY + 84 + row * 18;
-			drawSlotItemAt(context, 0, x, y);
-			int index = col + row * 9;
-			if (player && player->inventory) {
-				ItemInstance* item = player->inventory->getItem(9 + index);
-				if (item && !item->isNull()) context.drawItem(item, x, y);
-			} else if (index < (int)items.size() && !items[index].isNull()) {
-				context.drawItem(&items[index], x, y);
-			}
+	if (!player || !player->inventory || !gridHeight) return;
+	context.setClip(gridX, gridY, columns * cell, gridHeight);
+	if (selectedTab == 0) {
+		for (int i = scroll / cell * columns; i < player->inventory->getContainerSize() - 9; ++i) {
+			const int px = gridX + i % columns * cell;
+			const int py = gridY + i / columns * cell - scroll;
+			if (py >= gridY + gridHeight) break;
+			drawSlotItemAt(context, player->inventory->getItem(i + 9), px + 5, py + 5);
 		}
-	}
-
-	// Hotbar 9 slots (inventory 0..8).
-	for (int col = 0; col < 9; ++col) {
-		int x = guiX + 8 + col * 18;
-		int y = guiY + 142;
-		drawSlotItemAt(context, 0, x, y);
-		if (player && player->inventory) {
-			ItemInstance* item = player->inventory->getItem(col);
-			if (item && !item->isNull()) context.drawItem(item, x, y);
-			if (col == player->inventory->selectedSlot) {
-				context.fill(x - 1, y - 1, 18, 1, 0xFFFFFFFFu);
-				context.fill(x - 1, y + 16, 18, 1, 0xFFFFFFFFu);
-				context.fill(x - 1, y, 1, 16, 0xFFFFFFFFu);
-				context.fill(x + 16, y, 1, 16, 0xFFFFFFFFu);
-			}
+	} else if (selectedTab == 2) {
+		for (int i = 0; i < 4; ++i) {
+			const int px = gridX + i % columns * cell, py = gridY + i / columns * cell;
+			context.fill(px + 2, py + 2, cell - 4, cell - 4, 0x44000000u);
+			drawSlotItemAt(context, player->getArmor(i), px + 5, py + 5);
 		}
+	} else {
+		// The recipe list and crafting actions depend on the unreconstructed recipe UI.
+		context.drawTextScaled(Language::instance().get("container.crafting"), gridX + 4, gridY + 4, 0xFFFFFFFFu, 1, true);
 	}
+	context.clearClip();
+}
 
-	// Simple tab strip.
-	const char* tabs[3] = { "Craft", "Armor", "Items" };
-	for (int i = 0; i < 3; ++i) {
-		int x = guiX + 176 + i * 32;
-		int y = guiY + 6;
-		context.fill(x, y, 30, 20, selectedTab == i ? 0xFFD0D0D0u : 0xFF909090u);
-		context.drawText(tabs[i], x + 3, y + 6, 0xFF202020u, false);
+bool SurvivalInventoryScreen::handleBackEvent(bool down)
+{
+	if (!down && minecraft) minecraft->setScreen(nullptr);
+	return true;
+}
+
+void SurvivalInventoryScreen::lostFocus()
+{
+	Screen::lostFocus();
+	pressedHotbar = -1;
+	scrolling = false;
+}
+
+void SurvivalInventoryScreen::mouseClicked(int x, int y, int button)
+{
+	pressedHotbar = minecraft ? minecraft->hotbarSlotAt(x, y) : -1;
+	scrolling = selectedTab == 0 && x >= gridX && x < gridX + columns * cell && y >= gridY && y < gridY + gridHeight;
+	lastY = y;
+	Screen::mouseClicked(x, y, button);
+}
+
+void SurvivalInventoryScreen::mouseMoved(int, int y)
+{
+	if (!scrolling || !player || !player->inventory) return;
+	const int count = std::max(0, player->inventory->getContainerSize() - 9);
+	const int maxScroll = std::max(0, (count + columns - 1) / columns * cell - gridHeight);
+	scroll = std::clamp(scroll + lastY - y, 0, maxScroll);
+	lastY = y;
+}
+
+void SurvivalInventoryScreen::mouseReleased(int x, int y, int button)
+{
+	scrolling = false;
+	const int slot = pressedHotbar;
+	pressedHotbar = -1;
+	if (minecraft && slot >= 0 && slot == minecraft->hotbarSlotAt(x, y)) {
+		if (slot == minecraft->hotbarItemSlots()) handleBackEvent(false);
+		else minecraft->selectHotbarSlot(slot);
+		return;
 	}
+	Screen::mouseReleased(x, y, button);
+}
 
-	(void)mouseX; (void)mouseY; (void)items;
+void SurvivalInventoryScreen::buttonClicked(Button* button)
+{
+	if (button->id == 3) handleBackEvent(false);
+	else { selectedTab = button->id; scroll = 0; }
 }

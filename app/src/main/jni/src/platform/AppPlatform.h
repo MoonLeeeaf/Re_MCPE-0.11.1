@@ -21,6 +21,7 @@ public:
 	virtual void unlockFrame() {}
 	virtual void swapBuffers() {}
 	virtual void tick() {}
+	virtual void releaseRenderThread() {}
 	virtual void finish() {}
 	virtual std::string getDataPath() const { return std::string(); }
 	virtual void showKeyboard(const std::string& text, int maxLength) {

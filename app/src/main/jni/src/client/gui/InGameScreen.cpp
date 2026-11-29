@@ -1,102 +1,133 @@
 #include "InGameScreen.h"
 
 #include <cmath>
-#include <cstdio>
+#include <algorithm>
 
 #include "GuiRenderContext.h"
-#include "PlayScreen.h"
 #include "../MinecraftClient.h"
-#include "../WorldRenderer.h"
-#include "../renderer/TerrainAtlas.h"
-#include "../../util/Language.h"
 #include "../../world/level/Level.h"
 #include "../../world/level/TileSource.h"
+#include "../../world/level/material/Material.h"
 #include "../../world/entity/player/Player.h"
 #include "../player/LocalPlayer.h"
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/item/ItemInstance.h"
+#include "../../world/item/Item.h"
+#include "../../world/level/tile/Tile.h"
+#include "../../util/Language.h"
+#include <random>
+
+namespace {
+constexpr int pauseAction = 100;
+void sprite(GuiRenderContext& context, const char* texture, int x, int y, int w, int h,
+            int u, int v, int tw, int th, unsigned tint = 0xFFFFFFFFu)
+{
+	constexpr float s = 1.f / 256;
+	context.drawTexturePartTinted(texture, x, y, w, h, u*s, v*s, (u+tw)*s, (v+th)*s, tint);
+}
+}
 
 InGameScreen::InGameScreen()
 	: Screen(),
-	  worldRenderer(new WorldRenderer()),
-	  mouseX(0),
-	  mouseY(0),
-	  dragging(false),
-	  yaw(0.0f),
-	  pitch(0.0f),
-	  cameraInitialized(false),
 	  keyUp(false),
 	  keyDown(false),
 	  keyLeft(false),
 	  keyRight(false),
-	  jumpHeld(false),
-	  sneakHeld(false),
-	  pauseTint(0xB8FFFFFFu),
-	  touchDown(false),
-	  flightControl(false)
+	  jumpHeld(false)
 {
 }
 
-InGameScreen::~InGameScreen()
-{
-	delete worldRenderer;
-	worldRenderer = 0;
-}
-
-void InGameScreen::init()
-{
-	Screen::init();
-	if (minecraft && minecraft->getPlatform())
-		TerrainAtlas::instance().load(minecraft->getPlatform());
-}
-
-void InGameScreen::setupPositions()
-{
-}
+InGameScreen::~InGameScreen() = default;
 
 void InGameScreen::tick()
 {
+	if (const auto* player = minecraft->getPlayer()) {
+		if (hurtFlash > 0) --hurtFlash;
+		if (lastHealth >= 0 && player->health < lastHealth) {
+			previousHealth = lastHealth;
+			hurtFlash = 20;
+		}
+		lastHealth = player->health;
+	}
 	updateMovement();
+	const auto now = std::chrono::steady_clock::now();
+	if (lookPointer >= 0 && !turned && minecraft->isCreativeGame() &&
+	    now - lookDown >= std::chrono::milliseconds(250) &&
+	    (!mined || now - lastMine >= std::chrono::milliseconds(500))) {
+		minecraft->buildAt(lookX, lookY, true);
+		lastMine = now;
+		mined = true;
+	}
 	Screen::tick();
 }
 
-void InGameScreen::renderBackground(GuiRenderContext& context)
+// Gui::render @ 0x192178: survival indicators remain visible behind menus;
+// toolbar and touch actions are drawn only with no active screen.
+void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 {
-	context.fill(0, 0, width, height, 0xFF000000u);
-}
-
-void InGameScreen::render(GuiRenderContext& context, int mouseX_, int mouseY_,
-                          float partialTick)
-{
-	Level* level = minecraft ? minecraft->getLevel() : 0;
-	if (level && worldRenderer) {
-		worldRenderer->render(context, level->getTileSource(), width, height);
-	} else {
-		renderBackground(context);
+	const auto* player = minecraft ? minecraft->getPlayer() : nullptr;
+	auto* level = minecraft ? minecraft->getLevel() : nullptr;
+	if (player && level) {
+		const auto light = level->getTileSource().getBrightness(int(std::floor(player->posX)),
+			int(std::floor(player->posY + 1.62f)), int(std::floor(player->posZ)));
+		renderVignette(context, 1.f - light);
 	}
-
-	renderHud(context);
-
-	Screen::render(context, mouseX_, mouseY_, partialTick);
-}
-
-void InGameScreen::renderHud(GuiRenderContext& context)
-{
-	Level* level = minecraft ? minecraft->getLevel() : 0;
-	if (level) {
-		context.drawTextScaled(level->getLevelData()->getLevelName(), 3, 2,
-		                       0xD0FFFFFFu, 1, false);
-	}
-
 	renderHearts(context);
-	renderHotbar(context);
-	renderTouchControls(context);
+	if (player && level && level->getLevelData()->getGameType() == GameType::Survival &&
+	    level->getTileSource().getMaterial(int(std::floor(player->posX)),
+	        int(std::floor(player->posY + 1.62f)), int(std::floor(player->posZ))) == Material::water) {
+		// Gui::renderBubbles @ 0x17f404.
+		constexpr float s = 1.0f / 256.0f;
+		const int full = int(std::ceil((player->air - 2) / 30.0f));
+		const int total = int(std::ceil(player->air / 30.0f));
+		for (int i = 0; i < total; ++i) {
+			const int u = i < full ? 16 : 25;
+			context.drawTexturePart("gui/icons.png", 2 + i * 8, 12, 9, 9, u*s, 18*s, (u+9)*s, 27*s);
+		}
+	}
+	if (player && player->sleepTimer > 0) {
+		const float fade = player->sleepTimer <= 100 ? player->sleepTimer * 0.01f : 1 - (player->sleepTimer - 100) * 0.1f;
+		context.fill(0, 0, width, height, (unsigned(std::clamp(fade, 0.0f, 1.0f) * 220) << 24) | 0x101020u);
+	}
+	if (menuOpen) return;
+	renderHotbar(context, 166);
+	const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - selectionTime).count();
+	if (player && player->inventory && flashedSlot >= 0 && elapsed < 2.0f) {
+		const auto* item = player->inventory->getSelectedItem();
+		if (item && !item->isNull()) {
+			const std::string id = item->tile ? item->tile->getDescriptionId() :
+				(item->item ? item->item->getDescriptionId(item) : std::string());
+			if (id.empty()) return;
+			std::string name = Language::instance().get(id + ".name");
+			if (name == id + ".name") name = Language::instance().get(id);
+			const float t = std::clamp((2.f - elapsed) * 2.f, 0.f, 1.f);
+			const unsigned alpha = unsigned(255.f * t * t * (3.f - 2.f * t));
+			if (alpha) context.drawTextScaled(name, (width - context.getTextWidth(name, 1)) / 2, height - 41,
+			                                (alpha << 24) | 0xFFFFFFu, 1, true);
+		}
+	}
+}
 
-	// Pause icon from gui.png (200,64,18,18), same as 0.6.1's Apple layout.
-	context.drawTexturePartTinted("gui/gui.png", width - 22, 4, 18, 18,
-	                              200.0f / 256.0f, 64.0f / 256.0f,
-	                              218.0f / 256.0f, 82.0f / 256.0f,
-	                              pauseTint);
+// Gui::renderVignette @ 0x17e440, with TileSource brightness as the light source.
+void InGameScreen::renderVignette(GuiRenderContext& context, float darkness)
+{
+	const float opacity = std::clamp(darkness, 0.f, 1.f) * 0.6f;
+	if (opacity <= 0.02f) return;
+	constexpr float p[][2] = {{0,0},{0,1},{1,1},{1,0},{.2f,.2f},{.1f,.5f},
+		{.2f,.8f},{.5f,.9f},{.8f,.8f},{.9f,.5f},{.8f,.2f},{.5f,.1f}};
+	constexpr int triangles[][3] = {{0,5,4},{0,1,5},{5,1,6},{6,1,7},{7,1,2},{8,7,2},
+		{9,8,2},{3,9,2},{3,10,9},{3,11,10},{0,11,3},{0,4,11}};
+	for (const auto& triangle : triangles) {
+		float xs[3], ys[3];
+		unsigned colors[3];
+		for (int i = 0; i < 3; ++i) {
+			const int j = triangle[i];
+			xs[i] = p[j][0] * width;
+			ys[i] = p[j][1] * height;
+			colors[i] = j < 4 ? unsigned(opacity * 255) << 24 : 0u;
+		}
+		context.drawColorTriangle(xs, ys, colors);
+	}
 }
 
 // Gui::renderHearts @ 0x17f018: 10 hearts, half-heart precision.
@@ -111,89 +142,144 @@ void InGameScreen::renderHearts(GuiRenderContext& context)
 	if (hp < 0) hp = 0;
 	int maxHp = player->getMaxHealth();
 	if (maxHp <= 0) maxHp = 20;
-	int hearts = maxHp / 2;
-	if (hearts > 10) hearts = 10;
-
-	int hx = width / 2 - hearts * 9 / 2;
-	int hy = height - 40;
+	const bool blink = hurtFlash > 9 && (hurtFlash / 3 & 1);
+	const int hearts = (std::max(maxHp, hp) + 1) / 2;
+	const int armor = player->getArmorValue();
+	const auto icon = [&](int x, int y, int u, int v) {
+		constexpr float s = 1.0f / 256.0f;
+		context.drawTexturePart("gui/icons.png", x, y, 9, 9, u*s, v*s, (u+9)*s, (v+9)*s);
+	};
+	std::mt19937 jitter(unsigned(minecraft->tickCounter) * 312871u);
 	for (int i = 0; i < hearts; ++i) {
-		int value = hp - i * 2;
-		unsigned color = value >= 2 ? 0xFFE03030u
-		               : (value == 1 ? 0xFFE03030u : 0x50000000u);
-		int x = hx + i * 9;
-		context.fill(x + 1, hy, 3, 2, color);
-		context.fill(x + 5, hy, 3, 2, color);
-		context.fill(x, hy + 2, 9, 3, color);
-		context.fill(x + 2, hy + 5, 5, 2, color);
-		if (value == 1)
-			context.fill(x + 5, hy + 2, 4, 4, 0x50000000u);
+		const int x = 2 + 8 * (i % 10);
+		const int y = 2 + 9 * (i / 10) + (hp <= 4 ? int(jitter() & 1u) - 1 : 0);
+		const int value = hp - i * 2;
+		icon(x, y, blink ? 25 : 16, 0);
+		if (blink && previousHealth > i * 2) icon(x, y, previousHealth - i * 2 == 1 ? 79 : 70, 0);
+		if (value > 0) icon(x, y, value == 1 ? 61 : 52, 0);
+		if (armor > 0 && i < 10) {
+			const int shield = armor - i * 2;
+			icon(86 + i * 8, 2, shield > 1 ? 34 : (shield == 1 ? 25 : 16), 9);
+		}
 	}
 }
 
-// Gui::renderToolBar @ 0.6.1 Gui.cpp:709
-void InGameScreen::renderHotbar(GuiRenderContext& context)
+// Gui::onConfigChanged @ 0x17ead4; TouchInputMove::onConfigChanged @ 0x1a1164.
+InGameScreen::Layout InGameScreen::layout() const
+{
+	const int scale = minecraft ? std::max(1, minecraft->guiScale) : 1;
+	const int physicalHeight = minecraft ? minecraft->displayHeight : height;
+	const int physicalWidth = minecraft ? minecraft->displayWidth : width;
+	// MinecraftClient::setDpadScale @ 0x1eccf0.
+	const float progress = minecraft ? minecraft->getDpadSize() : 0.5f;
+	const float dpadScale = 3.f + (physicalHeight / 96.f - 3.f) * progress;
+	const int cell = std::max(1, std::min(int(dpadScale * 16 / scale + 0.5f), (std::min(width, height) - 8) / 3));
+	const int margin = std::max(1, 8 / scale);
+	const int size = std::clamp(int(dpadScale * 10 / scale), 1, 18);
+	const int inset = std::max(1, 4 / scale);
+	int slots = 6;
+	if (physicalWidth > 480) while (slots < 8 && width - 20 * slots >= 80) ++slots;
+	const int barX = width / 2 - 10 * slots;
+	const int bottom = margin + 3 * cell > barX ? std::max(margin, 22) : margin;
+	const int padX = minecraft && minecraft->getLeftHanded() ? width - margin - 3 * cell : margin;
+	return {{padX, std::max(0, height - bottom - 3 * cell), 3 * cell, 3 * cell},
+	        {width - inset - size, inset, size, size}, cell, slots, barX, height - 22};
+}
+
+// Gui::getSlotIdAt @ 0x17e01c has a 2 px inset and a 19 px hit region.
+int InGameScreen::hotbarSlotAt(int x, int y) const
+{
+	const auto l = layout();
+	const Rect hit{l.barX + 2, height - 19, 20 * l.slots, 19};
+	return hit.contains(x, y) ? (x - hit.x) / 20 : -1;
+}
+
+int InGameScreen::hotbarItemSlots() const { return layout().slots - 1; }
+
+void InGameScreen::selectHotbarSlot(int slot)
+{
+	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
+	if (!player || !player->inventory || slot < 0 || slot >= hotbarItemSlots()) return;
+	player->inventory->selectSlot(slot);
+	flashedSlot = slot;
+	selectionTime = std::chrono::steady_clock::now();
+}
+
+// Gui::renderToolBar @ 0x191ba8
+void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
 {
 	Player* player = minecraft ? minecraft->getPlayer() : 0;
 	if (!player || !player->inventory) return;
 
-	const float ts = 1.0f / 256.0f;
-	const int slots = 9;
-	const int barWidth = slots * 20;
-	int xBase = width / 2 - barWidth / 2;
-	int yBase = height - 22;
-
-	// 9 empty slots (gui.png 0,0 - 180,22) + two-pixel cap (180,0).
-	context.drawTexturePart("gui/gui.png", xBase, yBase, barWidth, 22,
-	                        0.0f, 0.0f, 180.0f * ts, 22.0f * ts);
-	context.drawTexturePart("gui/gui.png", xBase + barWidth, yBase, 2, 22,
-	                        180.0f * ts, 0.0f, 182.0f * ts, 22.0f * ts);
-
-	// Selected slot overlay (gui.png 0,22 - 24,44).
-	int selected = player->inventory->getSelectedSlot();
-	if (selected < 0) selected = 0;
-	if (selected > 8) selected = 8;
-	context.drawTexturePart("gui/gui.png", xBase - 1 + selected * 20,
-	                        yBase - 1, 24, 22, 0.0f, 22.0f * ts,
-	                        24.0f * ts, 44.0f * ts);
-
-	for (int i = 0; i < slots; ++i) {
-		ItemInstance* item = player->inventory->getItem(i);
-		if (!item || item->getId() < 0) continue;
-		context.drawItem(item, xBase + 3 + i * 20, yBase + 3);
+	const auto l = layout();
+	const int barWidth = l.slots * 20;
+	const unsigned tint = (opacity << 24) | 0xFFFFFFu;
+	sprite(context, "gui/gui.png", l.barX, l.barY, barWidth, 22, 0, 0, barWidth, 22, tint);
+	sprite(context, "gui/gui.png", l.barX + barWidth, l.barY, 2, 22, 180, 0, 2, 22, tint);
+	const int selected = std::clamp(player->inventory->getSelectedSlot(), 0, l.slots - 2);
+	sprite(context, "gui/gui.png", l.barX - 1 + selected * 20, l.barY - 1, 24, 22, 0, 22, 24, 22);
+	const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - selectionTime).count();
+	if (flashedSlot >= 0 && flashedSlot < l.slots - 1 && elapsed < 0.2f) {
+		const unsigned alpha = unsigned(81 - std::cos(elapsed * 62.8f) * 80);
+		context.fill(l.barX + flashedSlot * 20 + 2, height - 19, 16, 16, (alpha << 24) | 0xFFFFFFu);
 	}
+	for (int i = 0; i < l.slots - 1; ++i) {
+		ItemInstance* item = player->inventory->getItem(i);
+		if (!item || item->isNull()) continue;
+		const int x = l.barX + 4 + i * 20, y = height - 20;
+		context.drawItem(item, x, y);
+		if (item->isDamageableItem() && item->getAuxValue() > 0 && item->getMaxDamage() > 0) {
+			const float remaining = std::clamp(1.f - float(item->getAuxValue()) / item->getMaxDamage(), 0.f, 1.f);
+			context.fill(x + 1, y + 13, 13, 2, 0xFF000000u);
+			context.fill(x + 1, y + 13, int(13 * remaining + 0.5f), 1,
+			             0xFF000000u | (unsigned(255 * (1 - remaining)) << 16) | (unsigned(255 * remaining) << 8));
+		}
+		if (!minecraft->isCreativeGame() && item->count > 1) {
+			const std::string count = item->count > 99 ? "99+" : std::to_string(item->count);
+			context.drawTextScaled(count, x + 16 - context.getTextWidth(count, 1), y + 9, 0xFFCCCCCCu, 1, true);
+		}
+	}
+	sprite(context, "gui/gui.png", l.barX + barWidth - 16, height - 13, 14, 4, 228, 248, 28, 8);
 }
 
-// TouchscreenInput_TestFps::rebuild @ 0.6.1 TouchscreenInput.cpp:420
-// D-pad layout: [ ][UP][ ] / [LT][JUMP][RT] / [ ][DN][ ].
+// TouchInputMove::rebuild @ 0x1a176c: in flight the up/down and centre
+// sprites come from the second atlas row.
 void InGameScreen::renderTouchControls(GuiRenderContext& context)
 {
-	int s = (int)((float)width * 0.11f);
-	if (s > 44) s = 44;
-	if (s < 30) s = 30;
-	int baseX = 8;
-	int baseY = height - 8 - 3 * s;
-	float ts = 1.0f / 256.0f;
-
-	Player* player = minecraft ? minecraft->getPlayer() : 0;
-	bool flying = player && player->abilities.flying;
-	int jumpV = flying ? 133 : 107;
-
-	struct Btn { int x, y, u, v; bool down; };
-	Btn buttons[5] = {
-		{ baseX + s,     baseY,         0,  107, keyUp },
-		{ baseX,         baseY + s,    26,  107, keyLeft },
-		{ baseX + s,     baseY + s,   104, jumpV, jumpHeld },
-		{ baseX + 2 * s, baseY + s,    78,  107, keyRight },
-		{ baseX + s,     baseY + 2 * s, 52, 107, keyDown }
+	const auto l = layout();
+	const auto* player = minecraft ? minecraft->getPlayer() : nullptr;
+	const bool flying = player && player->abilities.flying;
+	const auto button = [&](int col, int row, int u, int v, bool down) {
+		sprite(context, "gui/gui.png", l.pad.x + col*l.cell, l.pad.y + row*l.cell,
+		       l.cell, l.cell, u, v, 26, 26, down ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 	};
+	button(1, 0, flying ? 52 : 0, flying ? 133 : 107, keyUp);
+	button(0, 1, 26, 107, keyLeft);
+	button(2, 1, 78, 107, keyRight);
+	button(1, 2, flying ? 78 : 52, flying ? 133 : 107, keyDown);
+	button(1, 1, 104, flying ? 133 : 107, centerHeld);
+	if (keyUp && !flying) {
+		button(0, 0, 0, 133, keyLeft);
+		button(2, 0, 26, 133, keyRight);
+	}
+	sprite(context, "gui/gui.png", l.pause.x, l.pause.y, l.pause.w, l.pause.h, 200, 82, 18, 18,
+	       guiPointer >= 0 && guiAction == pauseAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 
-	for (int i = 0; i < 5; ++i) {
-		const Btn& b = buttons[i];
-		unsigned tint = b.down ? 0xFFFFFFFFu : 0xB8FFFFFFu;
-		context.drawTexturePartTinted(
-			"gui/gui.png", b.x, b.y, s, s,
-			(float)b.u * ts, (float)b.v * ts,
-			(float)(b.u + 26) * ts, (float)(b.v + 26) * ts, tint);
+	// Gui::_buildFeedbackCircle @ 0x17ea64: 24 segments around the active
+	// touch. The radius is adapted to the local logical viewport.
+	if (lookPointer >= 0 && !turned && !mined && minecraft->isCreativeGame()) {
+		const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - lookDown).count();
+		const int segments = int(std::clamp(elapsed / 0.25f, 0.f, 1.f) * 24);
+		const float radius = std::clamp(l.cell * 0.55f, 8.f, 20.f);
+		for (int i = 0; i < segments; ++i) {
+			const float a = i * (6.2831853f / 24) - 1.5707963f;
+			const float b = a + 6.2831853f / 24;
+			const float cx = std::cos(a), cy = std::sin(a), dx = std::cos(b), dy = std::sin(b);
+			const float inner = radius * 0.9f;
+			const float xs[] = {lookX + cx*radius, lookX + dx*radius, lookX + dx*inner, lookX + cx*inner};
+			const float ys[] = {lookY + cy*radius, lookY + dy*radius, lookY + dy*inner, lookY + cy*inner};
+			context.drawColorQuad(xs, ys, 0x99FFFFFFu);
+		}
 	}
 }
 
@@ -205,137 +291,100 @@ void InGameScreen::updateMovement()
 
 	float forward = (keyUp ? 1.0f : 0.0f) - (keyDown ? 1.0f : 0.0f);
 	float strafe = (keyRight ? 1.0f : 0.0f) - (keyLeft ? 1.0f : 0.0f);
-	local->setInput(forward, strafe, jumpHeld, sneakHeld);
-	local->setRot(yaw, pitch);
+	local->setInput(forward, strafe, jumpHeld, local->isSneaking());
 }
 
-bool InGameScreen::handleBackEvent(bool isDown)
+void InGameScreen::cancelInput()
 {
-	if (!isDown) backToMenu();
-	return true;
-}
-
-void InGameScreen::backToMenu()
-{
-	if (!minecraft) return;
-	minecraft->stopLocalGame();
-	minecraft->setScreen(new PlayScreen(true));
-}
-
-void InGameScreen::mouseMoved(int x, int y)
-{
-	if (!touchDown) {
-		mouseX = x;
-		mouseY = y;
-		return;
-	}
-
-	int dx = x - mouseX;
-	int dy = y - mouseY;
-	mouseX = x;
-	mouseY = y;
-
-	// While the finger is down, sliding onto a D-pad button triggers it
-	// immediately (0.6.1 TouchAreaModel behaviour), without releasing.
-	if (updateTouchButtons(x, y)) return;
-
-	if (dragging && worldRenderer) {
-		yaw += (float)dx * 0.25f;
-		pitch += (float)dy * 0.25f;
-		if (pitch > 89.0f) pitch = 89.0f;
-		if (pitch < -89.0f) pitch = -89.0f;
-		worldRenderer->yaw = yaw;
-		worldRenderer->pitch = pitch;
-		if (minecraft && minecraft->getPlayer())
-			minecraft->getPlayer()->setRot(yaw, pitch);
-	}
-}
-
-void InGameScreen::syncCamera(const Player& player)
-{
-	if (!worldRenderer) return;
-	if (!cameraInitialized) {
-		yaw = player.yRot;
-		pitch = player.xRot;
-		cameraInitialized = true;
-	}
-	worldRenderer->camX = player.posX;
-	worldRenderer->camY = player.posY + 1.62f;
-	worldRenderer->camZ = player.posZ;
-	worldRenderer->yaw = yaw;
-	worldRenderer->pitch = pitch;
-	if (minecraft && minecraft->getPlayer())
-		minecraft->getPlayer()->setRot(yaw, pitch);
-}
-
-bool InGameScreen::pointIn(int x, int y, int rx, int ry, int rw, int rh) const
-{
-	return x >= rx && y >= ry && x < rx + rw && y < ry + rh;
+	movePointer = lookPointer = guiPointer = -1;
+	turned = mined = false;
+	centerHeld = false;
+	keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;
+	if (auto* local = dynamic_cast<LocalPlayer*>(minecraft ? minecraft->getPlayer() : nullptr))
+		local->setInput(0, 0, false, false);
 }
 
 bool InGameScreen::updateTouchButtons(int x, int y)
 {
-	int s = (int)((float)width * 0.11f);
-	if (s > 44) s = 44;
-	if (s < 30) s = 30;
-	int baseX = 8;
-	int baseY = height - 8 - 3 * s;
-
-	bool up = pointIn(x, y, baseX + s, baseY, s, s);
-	bool left = pointIn(x, y, baseX, baseY + s, s, s);
-	bool jump = pointIn(x, y, baseX + s, baseY + s, s, s);
-	bool right = pointIn(x, y, baseX + 2 * s, baseY + s, s, s);
-	bool down = pointIn(x, y, baseX + s, baseY + 2 * s, s, s);
-
-	Player* player = minecraft ? minecraft->getPlayer() : 0;
-	bool flying = player && player->abilities.flying;
-	if (jump && flying) flightControl = true;
-
-	if (up || left || jump || right || down) {
-		keyUp = up;
-		keyLeft = left;
-		keyRight = right;
-		keyDown = down;
-		// In flight mode the finger can leave the centre key while still
-		// holding the flight key and sliding up/down to change altitude.
-		jumpHeld = jump || (flying && flightControl && (up || down));
-		return true;
-	}
-	keyUp = keyDown = keyLeft = keyRight = false;
-	jumpHeld = false;
-	return false;
+	const auto l = layout();
+	const bool inside = l.pad.contains(x, y);
+	const int col = inside ? (x - l.pad.x) / l.cell : -1;
+	const int row = inside ? (y - l.pad.y) / l.cell : -1;
+	const auto* player = minecraft ? minecraft->getPlayer() : nullptr;
+	const bool flying = player && player->abilities.flying;
+	const bool diagonal = !flying && keyUp && row == 0 && col >= 0;
+	keyUp = row == 0 && (col == 1 || diagonal);
+	keyDown = row == 2 && col == 1;
+	keyLeft = (row == 1 || diagonal) && col == 0;
+	keyRight = (row == 1 || diagonal) && col == 2;
+	centerHeld = row == 1 && col == 1;
+	jumpHeld = centerHeld || (flying && (keyUp || keyDown));
+	return inside;
 }
 
-void InGameScreen::mouseClicked(int x, int y, int button)
+// Multitouch / UnifiedTurnBuild: a pointer keeps the role assigned on down.
+void InGameScreen::touch(int action, int pointer, int x, int y)
 {
-	touchDown = true;
-	mouseX = x;
-	mouseY = y;
-
-	if (pointIn(x, y, width - 22, 4, 18, 18)) {
-		Screen::mouseClicked(x, y, button);
-		return;
+	if (action == 3) { cancelInput(); return; }
+	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
+	if (!player) return;
+	const auto guiAt = [&] { return minecraft->getHideGui() ? -1 :
+		(layout().pause.contains(x, y) ? pauseAction : hotbarSlotAt(x, y)); };
+	const int usableSlots = hotbarItemSlots();
+	if (action == 0) {
+		const int hit = guiAt();
+		if (hit >= 0) {
+			if (guiPointer < 0) { guiPointer = pointer; guiAction = hit; }
+		} else if (movePointer < 0 && updateTouchButtons(x, y)) {
+			movePointer = pointer;
+			updateMovement();
+		} else if (lookPointer < 0 && !layout().pad.contains(x, y)) {
+			lookPointer = pointer;
+			lookStartX = lookX = x;
+			lookStartY = lookY = y;
+			lookDown = std::chrono::steady_clock::now();
+			turned = mined = false;
+		}
+	} else if (action == 2) {
+		if (pointer == movePointer) { updateTouchButtons(x, y); updateMovement(); }
+		else if (pointer == lookPointer) {
+			if (turned || std::abs(x - lookStartX) + std::abs(y - lookStartY) >= 4) {
+				const int dx = x - (turned ? lookX : lookStartX);
+				const int dy = y - (turned ? lookY : lookStartY);
+				turned = true;
+				player->setRot(player->yRot + dx * 0.25f,
+				               std::clamp(player->xRot + dy * 0.25f, -89.0f, 89.0f));
+			}
+			lookX = x; lookY = y;
+		} else if (pointer == guiPointer && guiAction >= 0 && guiAction < usableSlots && guiAt() >= 0 && guiAt() < usableSlots && player->inventory) {
+			guiAction = guiAt();
+			if (guiAction != player->inventory->getSelectedSlot()) selectHotbarSlot(guiAction);
+		}
+	} else if (action == 1) {
+		if (pointer == movePointer) {
+			movePointer = -1;
+			centerHeld = false;
+			keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;
+			updateMovement();
+		} else if (pointer == lookPointer) {
+			lookPointer = -1;
+			if (!turned && !mined && std::abs(x - lookStartX) + std::abs(y - lookStartY) < 4) {
+				const bool held = std::chrono::steady_clock::now() - lookDown >= std::chrono::milliseconds(250);
+				minecraft->buildAt(x, y, held);
+			}
+		} else if (pointer == guiPointer) {
+			guiPointer = -1;
+			if (guiAt() != guiAction) return;
+			if (guiAction == pauseAction) minecraft->openPauseMenu();
+			else if (guiAction == usableSlots) minecraft->openInventory();
+			else selectHotbarSlot(guiAction);
+		}
 	}
-
-	if (updateTouchButtons(x, y)) {
-		dragging = false;
-	} else {
-		dragging = true;
-	}
-	Screen::mouseClicked(x, y, button);
 }
 
-void InGameScreen::mouseReleased(int x, int y, int button)
+bool InGameScreen::targetPoint(int& x, int& y) const
 {
-	if (pointIn(x, y, width - 22, 4, 18, 18)) {
-		backToMenu();
-		return;
-	}
-	touchDown = false;
-	flightControl = false;
-	dragging = false;
-	keyUp = keyDown = keyLeft = keyRight = false;
-	jumpHeld = sneakHeld = false;
-	Screen::mouseReleased(x, y, button);
+	if (lookPointer < 0 || turned) return false;
+	x = lookX; y = lookY;
+	return true;
 }
-

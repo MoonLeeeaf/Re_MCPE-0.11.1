@@ -1,0 +1,178 @@
+#include "CreativeInventoryScreen.h"
+
+#include "Button.h"
+#include "GuiRenderContext.h"
+#include "NinePatch.h"
+#include "../MinecraftClient.h"
+#include "../../world/entity/player/Inventory.h"
+#include "../../world/entity/player/Player.h"
+#include "../../world/item/Item.h"
+#include "../../world/item/ItemInstance.h"
+#include "../../world/level/tile/Tile.h"
+#include <algorithm>
+#include <cstdlib>
+
+namespace { constexpr int cell = 26; }
+
+CreativeInventoryScreen::CreativeInventoryScreen() = default;
+CreativeInventoryScreen::~CreativeInventoryScreen() = default;
+
+void CreativeInventoryScreen::init()
+{
+	for (auto& group : items) group.clear();
+	for (auto* item : Item::creativeList) {
+		if (!item || item->isNull()) continue;
+		const int group = item->tile ? item->tile->category : (item->item ? item->item->category : 4);
+		items[std::clamp(group, 1, 4) - 1].push_back(item);
+	}
+	if (buttons.empty()) {
+		for (int i = 0; i < 5; ++i) buttons.push_back(new Button(i, ""));
+	}
+	if (renderContext) {
+		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+		panel.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3, 32, 32));
+		for (auto* button : buttons) {
+			button->setTextScale(1);
+			button->setNinePatch(factory.createSymmetrical(IntRectangle(49, 43, 14, 14), 3, 3, 24, 24));
+			button->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2, 48, 18));
+		}
+	}
+}
+
+void CreativeInventoryScreen::setupPositions()
+{
+	// CreativeInventoryScreen::setupPositions @ 0x219e90, right-handed path.
+	tabSize = std::clamp((height - 25) / 5 - 2, 12, 30);
+	const int panelX = tabSize + 2, panelWidth = std::max(1, width - tabSize - 4);
+	columns = std::max(1, (panelWidth - 14) / cell);
+	gridX = panelX + 7 + std::max(0, panelWidth - 14 - columns * cell) / 2;
+	gridHeight = std::max(0, height - 41);
+	scroll = std::clamp(scroll, 0, maxScroll());
+	for (auto* button : buttons) {
+		button->x = 5;
+		button->y = button->id == 4 ? 2 : height - 25 - tabSize - 3 - button->id * (tabSize + 2);
+		button->width = tabSize;
+		button->height = tabSize - (button->id == 4 ? 1 : 0);
+	}
+}
+
+int CreativeInventoryScreen::maxScroll() const
+{
+	return std::max(0, ((int(items[category].size()) + columns - 1) / columns) * cell - gridHeight);
+}
+
+int CreativeInventoryScreen::indexAt(int x, int y) const
+{
+	if (x < gridX || x >= gridX + columns * cell || y < gridY || y >= gridY + gridHeight) return -1;
+	const int i = ((y - gridY + scroll) / cell) * columns + (x - gridX) / cell;
+	return i < int(items[category].size()) ? i : -1;
+}
+
+void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
+{
+	context.drawTextureTiled("gui/background.png", 0, 0, width, height, 32, 32);
+	context.fill(0, 0, width, height, 0x99000000u);
+	if (minecraft) minecraft->renderInventoryHotbar(context);
+	for (auto* button : buttons) {
+		button->selected = button->id == category;
+		button->render(context, x, y);
+		const int px = button->x + (tabSize - 16) / 2, py = button->y + (tabSize - 16) / 2;
+		if (button->id == 4) {
+			constexpr float s = 1.f / 256;
+			context.drawTexturePart("gui/spritesheet.png", px, py, 16, 16, 60*s, 0, 78*s, 18*s);
+		} else {
+			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::redBrick) :
+				button->id == 1 ? ItemInstance(Tile::bookshelf) :
+				button->id == 2 ? ItemInstance(Item::sword_iron) : ItemInstance(Item::seeds_wheat);
+			context.drawItem(&icon, px, py);
+		}
+	}
+	if (panel) {
+		panel->setSize(std::max(1, width - tabSize - 4), std::max(1, height - 25));
+		panel->draw(context, tabSize + 2, 2);
+	}
+	if (!gridHeight) return;
+	context.setClip(gridX, gridY, columns * cell, gridHeight);
+	const auto& group = items[category];
+	for (int i = scroll / cell * columns; i < int(group.size()); ++i) {
+		const int px = gridX + (i % columns) * cell;
+		const int py = gridY + (i / columns) * cell - scroll;
+		if (py >= gridY + gridHeight) break;
+		if (i == pressed && !scrolling) context.fill(px + 1, py + 1, cell - 2, cell - 2, 0x40FFFFFFu);
+		context.drawItem(group[i], px + 5, py + 5);
+	}
+	context.clearClip();
+}
+
+bool CreativeInventoryScreen::handleBackEvent(bool down)
+{
+	if (!down && minecraft) minecraft->setScreen(nullptr);
+	return true;
+}
+
+void CreativeInventoryScreen::buttonClicked(Button* button)
+{
+	if (button->id == 4) handleBackEvent(false);
+	else { category = button->id; scroll = 0; }
+}
+
+void CreativeInventoryScreen::lostFocus()
+{
+	Screen::lostFocus();
+	pressed = -1;
+	pressedHotbar = -1;
+	scrolling = gridPointer = false;
+}
+
+void CreativeInventoryScreen::mouseClicked(int x, int y, int button)
+{
+	pressed = indexAt(x, y);
+	pressedHotbar = minecraft ? minecraft->hotbarSlotAt(x, y) : -1;
+	gridPointer = x >= gridX && x < gridX + columns * cell && y >= gridY && y < gridY + gridHeight;
+	startY = lastY = y;
+	scrolling = false;
+	Screen::mouseClicked(x, y, button);
+}
+
+void CreativeInventoryScreen::mouseMoved(int, int y)
+{
+	if (!gridPointer) return;
+	scrolling = scrolling || std::abs(y - startY) >= 4;
+	if (scrolling) scroll = std::clamp(scroll + lastY - y, 0, maxScroll());
+	lastY = y;
+}
+
+// CreativeInventoryScreen::addItem @ 0x2308f8, using reconstructed slots.
+void CreativeInventoryScreen::mouseReleased(int x, int y, int button)
+{
+	const int index = pressed;
+	pressed = -1;
+	gridPointer = false;
+	const int slotHit = pressedHotbar;
+	pressedHotbar = -1;
+	if (minecraft && slotHit >= 0 && slotHit == minecraft->hotbarSlotAt(x, y)) {
+		if (slotHit == minecraft->hotbarItemSlots()) handleBackEvent(false);
+		else minecraft->selectHotbarSlot(slotHit);
+		return;
+	}
+	if (scrolling || index < 0 || index != indexAt(x, y)) {
+		Screen::mouseReleased(x, y, button);
+		return;
+	}
+	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
+	if (!player || !player->inventory) return;
+	auto& inventory = *player->inventory;
+	const int slots = minecraft->hotbarItemSlots();
+	if (slots <= 0) return;
+	const int slot = std::clamp(inventory.getSelectedSlot(), 0, slots - 1);
+	auto* choice = items[category][index];
+	for (int i = 0; i < slots; ++i) {
+		const auto* existing = inventory.getItem(i);
+		if (i != slot && existing && existing->getId() == choice->getId() && existing->getAuxValue() == choice->getAuxValue()) {
+			inventory.setItem(i, inventory.getItem(slot));
+			break;
+		}
+	}
+	inventory.setItem(slot, choice);
+	minecraft->selectHotbarSlot(slot);
+}

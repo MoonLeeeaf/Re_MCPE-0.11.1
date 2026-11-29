@@ -4,9 +4,11 @@
 //package net.minecraft.client.gui.screens;
 
 #include "BaseContainerScreen.h"
+#include <memory>
 
 class Player;
 class ItemInstance;
+class NinePatchLayer;
 
 class SurvivalInventoryScreen : public BaseContainerScreen
 {
@@ -19,13 +21,24 @@ public:
 	void tick() override;
 	void render(GuiRenderContext& context, int mouseX, int mouseY, float partialTick) override;
 	bool renderGameBehind() override;
+	bool handleBackEvent(bool down) override;
+	void lostFocus() override;
+	void mouseClicked(int x, int y, int button) override;
+	void mouseMoved(int x, int y) override;
+	void mouseReleased(int x, int y, int button) override;
+	void buttonClicked(Button* button) override;
 
 	void drawSlotItemAt(GuiRenderContext& context, const ItemInstance* item, int x, int y);
 
 	Player* player;
 	int selectedTab;
-	int guiX;
-	int guiY;
+	int guiX, guiY;
+
+private:
+	std::unique_ptr<NinePatchLayer> panel;
+	int tabSize = 24, columns = 1, gridX = 0, gridHeight = 0;
+	int scroll = 0, lastY = 0, pressedHotbar = -1;
+	bool scrolling = false;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__SURVIVALINVENTORYSCREEN_H__*/

@@ -21,6 +21,8 @@ class Screen;
 class Level;
 class Player;
 class GuiRenderContext;
+class InGameScreen;
+class WorldRenderer;
 
 class MinecraftClient : public Minecraft
 {
@@ -44,7 +46,14 @@ public:
 	void renderFrame();
 
 	void handleBack(bool isDown);
-	void handleTouch(int action, float x, float y);
+	void handleTouch(int action, float x, float y, int pointer = 0);
+	void openInventory();
+	int hotbarItemSlots() const;
+	int hotbarSlotAt(int x, int y) const;
+	void selectHotbarSlot(int slot);
+	void renderInventoryHotbar(GuiRenderContext& context);
+	bool isCreativeGame() const;
+	void buildAt(int x, int y, bool destroy);
 	void onAppSuspended();
 	void onAppResumed();
 	void onAppFocusLost();
@@ -56,9 +65,16 @@ public:
 	void typeCharacter(const std::string& text);
 
 	// Starts a local single-player session: creates/loads the level data for
-	// the given world id and switches to InGameScreen.
+	// the given world id and clears the active menu.
 	bool startLocalGame(const std::string& levelId);
 	void stopLocalGame();
+	void openPauseMenu();
+	void setHideGui(bool hide) { hideGui = hide; }
+	bool getHideGui() const { return hideGui.load(); }
+	float getDpadSize() const { return dpadSize; }
+	void setDpadSize(float value);
+	bool getLeftHanded() const { return leftHanded; }
+	void setLeftHanded(bool value);
 
 	Player* getPlayer() const { return player; }
 	Level* getLevel();
@@ -68,8 +84,8 @@ public:
 	int displayWidth;
 	int displayHeight;
 	int guiScale;
-	bool suspended;
-	bool running;
+	std::atomic<bool> suspended;
+	std::atomic<bool> running;
 	bool initialized;
 	int tickCounter;
 	Screen* screen;
@@ -81,6 +97,15 @@ public:
 
 private:
 	void updateLocalPlayer();
+	Screen* inputScreen() const;
+	std::unique_ptr<InGameScreen> inGame;
+	std::unique_ptr<WorldRenderer> worldRenderer;
+	std::atomic<bool> hideGui{false};
+	float dpadSize = 0.5f;
+	bool leftHanded = false;
+	int pointerX = -9999;
+	int pointerY = -9999;
+	int menuPointer = -1;
 
 	std::atomic<bool> shouldRun;
 	std::thread loopThread;

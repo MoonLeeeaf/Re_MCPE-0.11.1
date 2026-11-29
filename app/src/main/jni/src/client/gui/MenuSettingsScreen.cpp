@@ -1,0 +1,153 @@
+#include "MenuSettingsScreen.h"
+
+#include "Button.h"
+#include "GuiRenderContext.h"
+#include "NinePatch.h"
+#include "OptionControls.h"
+#include "PauseScreen.h"
+#include "StartMenuScreen.h"
+#include "TitleBar.h"
+#include "../MinecraftClient.h"
+#include "../../util/Language.h"
+#include <algorithm>
+
+namespace {
+constexpr int Game = 10, Controls = 11, Graphics = 12, Audio = 13;
+constexpr int Dpad = 20, LeftHanded = 21;
+const char* categories[] = {"options.category.game", "options.category.input",
+                            "options.category.graphics", "options.category.audio"};
+}
+
+void MenuSettingsScreen::init()
+{
+	auto& strings = Language::instance();
+	if (buttons.empty()) {
+		buttons.push_back(new Button(0, strings.get("gui.back")));
+		if (language) {
+			buttons.push_back(new Button(1, "English (US)"));
+			buttons.push_back(new Button(2, "简体中文"));
+			buttons.push_back(new Button(3, "繁體中文"));
+		} else {
+			for (int id = Game; id <= Audio; ++id) buttons.push_back(new Button(id, ""));
+			// Game: TODO player name, LAN visibility, world-size limit.
+			buttons.push_back(new Button(4, strings.get("options.language")));
+			// Controls: TODO split controls, invert Y, vibration and controller options.
+			buttons.push_back(new OptionSlider(Dpad, strings.get("options.dpadscale"),
+				[this] { return minecraft->getDpadSize(); }, [this](float v) { minecraft->setDpadSize(v); }));
+			buttons.push_back(new OptionSwitch(LeftHanded, strings.get("options.lefthanded"),
+				[this] { return minecraft->getLeftHanded(); }, [this](bool v) { minecraft->setLeftHanded(v); }));
+			// Graphics: TODO fancy graphics, third person, clouds and animated water.
+			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
+				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
+			// Audio: TODO sound volume once the audio engine is connected.
+		}
+	}
+	updateCategory();
+	if (!renderContext) return;
+	NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+	for (Button* button : buttons) {
+		if (dynamic_cast<OptionSlider*>(button) || dynamic_cast<OptionSwitch*>(button)) continue;
+		button->setTextScale(1);
+		button->setNinePatch(factory.createSymmetrical(IntRectangle(8, 32, 8, 8), 2, 2, 100, 20));
+		button->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2, 100, 20));
+	}
+}
+
+void MenuSettingsScreen::updateCategory()
+{
+	if (language) return;
+	for (auto* button : buttons) {
+		const int id = button->id;
+		button->visible = button->active = id == 0 || (id >= Game && id <= Audio) ||
+			(category == 0 && id == 4) || (category == 1 && (id == Dpad || id == LeftHanded)) ||
+			(category == 2 && id == 5);
+		button->selected = id == Game + category;
+	}
+}
+
+void MenuSettingsScreen::setupPositions()
+{
+	int row = 0;
+	for (Button* button : buttons) {
+		if (!language && button->id != 0) {
+			const int id = button->id;
+			if (id >= Game && id <= Audio) {
+				const int size = std::clamp((height - 32) / 4 - 1, 14, 28);
+				button->x = 5;
+				button->y = std::max(29, (height + 29 - (4 * size + 3)) / 2) + (id - Game) * (size + 1);
+				button->width = button->height = size;
+			} else {
+				button->x = 56;
+				button->y = id == LeftHanded ? 91 : 54;
+				button->width = std::max(1, width - button->x - 15);
+				button->height = id == Dpad ? 31 : 22;
+			}
+			continue;
+		}
+		button->x = row == 0 ? 4 : width / 2 - 60;
+		button->y = row == 0 ? 4 : 12 + row * 24;
+		button->width = row == 0 ? 48 : 120;
+		button->height = row == 0 ? 18 : 20;
+		++row;
+	}
+}
+
+void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
+{
+	if (!inGame) renderMenuPanorama(context);
+	else renderBackground(context);
+	drawGuiTitleBar(context, width, 0);
+	const auto title = Language::instance().get(language ? "options.language" : "options.title");
+	context.drawTextScaled(title, (width - context.getTextWidth(title, 1)) / 2, 9, 0xFFFFFFFFu, 1, true);
+	if (!language) {
+		context.fill(45, 30, std::max(0, width - 50), std::max(0, height - 35), 0x88000000u);
+		context.drawTextScaled(Language::instance().get(categories[category]), 56, 38, 0xFFFFFFFFu, 1, true);
+	}
+	for (Button* button : buttons) {
+		button->render(context, x, y);
+		if (button->id >= Game && button->id <= Audio) {
+			constexpr int uv[][2] = {{134,0},{106,56},{106,0},{134,28}};
+			constexpr float s = 1.f / 256;
+			const auto& p = uv[button->id - Game];
+			context.drawTexturePart("gui/touchgui2.png", button->x, button->y, button->width, button->height,
+			                        p[0]*s, p[1]*s, (p[0]+28)*s, (p[1]+28)*s);
+		}
+	}
+}
+
+bool MenuSettingsScreen::handleBackEvent(bool isDown)
+{
+	if (!isDown && minecraft) {
+		if (inGame && language) minecraft->setScreen(new MenuSettingsScreen(false, true));
+		else if (inGame) minecraft->setScreen(new PauseScreen());
+		else minecraft->setScreen(new StartMenuScreen());
+	}
+	return true;
+}
+
+void MenuSettingsScreen::buttonClicked(Button* button)
+{
+	if (!button || !minecraft) return;
+	if (button->id >= 1 && button->id <= 3) {
+		const char* codes[] = {"en_US", "zh_CN", "zh_TW"};
+		Language::instance().setLanguage(codes[button->id - 1]);
+		Language::instance().load(minecraft->getPlatform());
+		handleBackEvent(false);
+	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
+	else if (auto* control = dynamic_cast<OptionSwitch*>(button)) control->toggle();
+	else if (button->id >= Game && button->id <= Audio) { category = button->id - Game; updateCategory(); }
+	else if (button->id == Dpad) return;
+	else handleBackEvent(false);
+}
+
+void MenuSettingsScreen::mouseMoved(int x, int y)
+{
+	if (auto* slider = dynamic_cast<OptionSlider*>(clickedButton)) slider->dragTo(x);
+	Screen::mouseMoved(x, y);
+}
+
+void MenuSettingsScreen::mouseReleased(int x, int y, int button)
+{
+	if (auto* slider = dynamic_cast<OptionSlider*>(clickedButton)) slider->dragTo(x);
+	Screen::mouseReleased(x, y, button);
+}
