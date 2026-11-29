@@ -7,29 +7,19 @@
 
 ## 当前运行状态（重要）
 
-**目前还不能进入完整游戏，但已具备原生启动与主菜单骨架。** 工程现在有：
+当前可从主菜单打开本地世界列表、新建或编辑世界，并经 `LocalPlayer`
+进入简化的平坦世界。Android 原生入口使用 EGL/GLES2，菜单和字体使用资源图集，
+5×7 字模只作为回退。区块存档、随机地形、原版世界/实体渲染和真机显示仍待验证或还原。
 
-- `ANativeActivity_onCreate` 原生入口；
-- `AppPlatform_android` + EGL/GLES2 Surface 创建与交换；
-- `MinecraftClient` 后台 tick 渲染循环；
-- `GLGuiRenderContext`（内置 5×7 字模，绘制矩形/文本）；
-- `StartMenuScreen`（标题 + Play/Options/Quit）；
-- `JNI_OnLoad` 与 MainActivity 的全部 native 符号。
+### 0.11.1 菜单与渲染对照
 
-仍缺少/未验证：
-
-- 真实设备上的 EGL 初始化与横竖屏/生命周期细节；
-- 资源/字体 PNG 解码（当前文本使用内置 5×7 字模）；
-- 点击 Play 后可加载世界并进入 `InGameScreen`（方块存储/随机地形仍待补）；
-- 音频、输入法、完整 Android 平台事件桥接；
-- OpenGL 世界渲染、实体/方块 Tessellator。
-
-因此理论上设备启动后应能看到一个可绘制的主菜单界面，但还不能进入实际游戏。
-
-注意：当前 `StartMenuScreen` 是重建占位版（色带背景 + 内置 5×7 字模），
-**不是**原版 `title.png`/`background.png` 菜单。如果设备上显示的是原版
-Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
-`com.mojang.minecraftpe` 再安装当前构建。
+| 原版伪代码 | 重建行为 |
+| --- | --- |
+| `GameRenderer::render @ 0x23ada8`、`Gui::render @ 0x192178` | 世界 → HUD → 无菜单时的触控层 → 当前菜单。`renderGameBehind()` 控制背景世界；`hideGui` 跳过 HUD/触控绘制。`InGameScreen` 仅供 HUD 和输入使用，游戏中没有打开菜单时客户端的 `screen` 为空。 |
+| `MinecraftClient::handleBack @ 0x1eeae0`、`PauseScreen::buttonClicked @ 0x28e230` | 松开返回键时打开/关闭暂停菜单；暂停保留世界、玩家和镜头，退出回标题。 |
+| `Touch::StartMenuScreen::render @ 0x21bed8`、`Screen::renderMenuBackground @ 0x2edc00` | 使用原版标题、100×30 Play 按钮、28×28 设置/语言图标、版本和版权文字；共享全景转动与明暗渐变。原版运行期 splash 表未从导出数据恢复，设置和语言为本地子集。 |
+| `PlayScreen::setupPositions @ 0x1983b8`、`LocalServerListItemElement::render @ 0x1f04fc` | 本地列表使用九宫格边框、卷动裁剪、原版编辑图标和存档文字布局；点正文进入世界，点编辑图标打开编辑页。局域网与 Realms 未接入。 |
+| `CreateWorldScreen::setupPositions @ 0x2833fc`、`generateLocalGame @ 0x283d34`、`buttonClicked @ 0x2851f4` | 新建支持基本/高级表单、文本或数字种子、世界类型和模式；高级平坦世界使用创造模式，创建后直接进入游戏。编辑改名在结束输入时写入，模式和永远白天即时写入；删除需确认。旧世界的“转为无限”显示为禁用，因为原版 `MakeInfiniteScreen` 依赖备份和区块迁移。世界类型记录到存档，实际地形目前统一使用重建的平坦生成器。 |
 
 ## 目录约定
 
@@ -107,7 +97,7 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 | Android 平台/EGL | `src/platform/{AppPlatform,AppPlatform_android}.{h,cpp}` | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
 | GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色/纹理/天空盒三套着色器、像素正交投影、矩形/文本/物品绘制、PNG 纹理缓存、6 面 cubemap 全景与 `drawSkybox(yaw,pitch)`、内置 5×7 字模 |
 | PNG 解码 | `src/client/renderer/PNG.{h,cpp}` | zlib 解压 IDAT，支持 8-bit 非交错 RGBA/RGB/灰度/灰度+Alpha/调色板 PNG；输出 RGBA |
-| 主菜单 | `src/client/gui/StartMenuScreen.{h,cpp}` + `PlayScreen.{h,cpp}` | `PlayScreen` 作为实际主菜单：cubemap 全景 + `title.png` + 单个大 Play 按钮 + LANG/OPT 小按钮 + 版本/版权文字；按钮背景使用 `spritesheet.png` 九宫格；StartMenuScreen 保留为三按钮备用布局 |
+| 主菜单和本地世界 | `src/client/gui/{StartMenuScreen,PlayScreen,CreateWorldScreen}.{h,cpp}` | 标题主菜单、本地存档列表、新建/编辑/删除，使用原版 GUI 图集 |
 | Android 入口 | `src/jni/{AndroidEntry,AndroidRuntime,JniEntry}.cpp` | `ANativeActivity_onCreate`、窗口/暂停/焦点/输入队列回调、EGL Surface 接线、JNI native 方法；独立输入线程消费 `AInputQueue`，触摸转发到 Screen、Back 转发到客户端 |
 | JNI 入口 | `src/jni/JniEntry.cpp` | `JNI_OnLoad`、`nativeRegisterThis`/`nativeStopThis`/`nativeSuspend`/按键/文本/登录/选图、JellyBean 输入设备与 Store 回调桩；Android 构建导出全部 MainActivity native 符号 |
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
@@ -295,25 +285,20 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
   `font/glyph_XX.png`（Unicode 16×16 页）与 `font/glyph_sizes.bin`；
   `Language` 读取 `lang/zh_CN-pocket.lang` + `lang/pc-base/zh_CN.lang`
   + 英文回退，中文界面文本已可用。
-- 屏幕已补齐：`StartMenuScreen`（标题/Play/选项图标）、
-  `PlayScreen`（13 状态机、本地世界列表、新建/编辑/删除、返回/新建按钮）、
-  `CreateWorldScreen`（名称/种子/世界类型/游戏模式/高级切换、编辑模式删除）。
-  世界数据通过 `LevelStorageSource` 写入
-  `games/com.mojang/minecraftWorlds`。
+- 本地菜单流程见上方对照表。世界元数据通过 `LevelStorageSource`
+  写入 `games/com.mojang/minecraftWorlds`。
 - 按当前范围，以下部分明确保留为 TODO：世界/实体 OpenGL 渲染、
-  `LocalPlayer` 与点击世界后的实际进入、完整 Mob AI / MobEffect、网络包与
+  原版 `LocalPlayer` 的完整行为、完整 Mob AI / MobEffect、网络包与
   `ServerPlayer`/`RemotePlayer`、SignTileEntity/
   NetherReactorTileEntity/MobSpawnerTileEntity。
 - GUI 已加入自动缩放：按显示尺寸计算 `guiScale`，屏幕坐标按逻辑尺寸布局，
   GL 视口仍使用物理像素；按钮普通/按下使用 `spritesheet.png` 的两组九宫格。
-- 主菜单/世界列表/创建世界使用 6 面 panorama cubemap 天空盒；
-  标题栏使用 `touchgui.png` 的 `(150,27,14,28)` 九宫格。原版 256×256
-  离屏渲染 + 多级模糊的 skybox blur 尚未实现，当前为单遍低分辨率近似。
-- EGL 断点恢复：`onResume`/窗口重建只设置 `contextResetRequested`，
-  真正的 EGLSurface/EGLContext 销毁与重建放在渲染线程下一次
-  `makeCurrent()` 内完成；随后 `renderer->onContextReset()` 丢弃旧 GL
-  program/texture 名称并重新 `initGL()`，修复熄屏再亮屏后的
-  `EGL_BAD_ACCESS 3002` 黑屏。
+- 主菜单/世界列表/创建世界使用 6 面 panorama cubemap 和渐变；
+  标题栏使用 `touchgui.png` 中 `Touch::THeader::renderBg` 的四块区域。
+- Android 渲染恢复：Java `onStop` 不再停止原生循环，生命周期由
+  `ANativeActivity` 管理。暂停时停止出帧并清除触控；EGL 的释放与重建在渲染线程执行。
+  恢复、窗口更换或 EGL 绑定/交换失败后，会在下一次可用帧重建 Surface/Context，
+  丢弃旧的 GL 句柄并重新上传资源。需要真机验证熄屏解锁和切后台两条路径。
 - `Entity` 的精确大小：最后写入字节为 +323，因 `EntityUniqueID` 8 字节
   对齐，对象大小为 328；`Mob` 的真实字段只到 +0xC69，对象大小对齐为
   `0xC70`（`Player` 的第一个字段 score 从该处开始）。旧的 0x1C70 占位
@@ -322,23 +307,45 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 
 ## 游戏内 UI TODO（对照 0.11.1）
 
-- [ ] `PauseScreen`：返回键应打开暂停菜单，而不是直接退回世界列表
+`InGameScreen` 对照 `Gui::onConfigChanged`（`0x17ead4`）、`Gui::renderToolBar`
+（`0x191ba8`）和 `TouchInputMove::onConfigChanged/rebuild`（`0x1a1164` / `0x1a176c`）：
+触屏快捷栏随可用宽度使用 6–8 格，最后一格是背包入口；方向键、暂停键的绘制和触摸共用布局。
+窄屏方向键与快捷栏相交时会上移。游戏内菜单继续使用独立的绘制层。
+创造和生存物品栏参照各自的 `setupPositions`，使用侧边图标、九宫格面板与底部快捷栏；
+创造选物会留在物品栏，可连续更换不同快捷槽。生存页当前只显示物品和护甲，合成与装备操作待补。
+
+- [x] `PauseScreen`：返回键打开暂停菜单，继续时保留游戏会话
 - [ ] `ChatScreen`、聊天消息、toast/提示消息
-- [ ] 物品栏、创造模式物品栏、箱子/熔炉/工作台等容器界面
-- [ ] 快捷栏触摸选中、滑动选格、物品数量/耐久/物品名
-- [ ] 物品与方块图标（快捷栏、手持、掉落物仍为占位块）
-- [ ] 血量以外的 HUD：护甲、氧气泡、饥饿/食物、经验条
-- [ ] 伤害闪烁、水下/岩浆覆盖、暗角、睡眠动画
-- [ ] 方块破坏进度裂纹、选中方块高亮
-- [ ] 多指触控（当前只能单指，移动和转视角不能同时进行）
+- [x] 创造物品栏：点击快捷栏 `…` 打开，分类滑动列表，点击物品写入当前快捷槽
+- [x] 生存物品栏入口与物品/护甲显示
+- [ ] 生存物品转移、装备、配方及箱子/熔炉/工作台等容器入口
+- [x] 快捷栏触摸选中、滑动选格；物品栏与快捷栏使用 `terrain.meta` / `items.meta` 图标
+- [x] 快捷栏数量、耐久、选中名称淡出及槽位闪光
+- [ ] 手持与掉落物渲染、精确的特殊方块图标
+- [x] 参照 `Gui::renderHearts/renderBubbles` 绘制护甲和氧气泡
+- [x] 血量闪烁、低血量抖动、基于亮度的暗角和创造长按反馈环
+- [ ] 核对并补齐其他 HUD、全屏受伤与水下/岩浆覆盖
+- [x] 创造模式的选中描边、触点射线命中、短点放置和长按破坏；普通方块不消耗堆叠
+- [ ] 生存破坏进度裂纹、完整特殊方块放置规则、区块存档
+- [x] 多指触控：按 Android pointer ID 分配移动、视角或 GUI，分别松开和取消
 - [ ] 左手模式、分离控制、按钮大小/透明度设置
-- [ ] 飞行时上下方向键的飞行变体图标（目前只替换了中间跳跃图标）
+- [x] 飞行时上下方向键和中央按钮的飞行变体图标
 - [ ] 潜行按钮（0.11.1 有；0.6.1 中为禁用状态）
 - [ ] 控制器按钮提示
 - [ ] 调试信息 / FPS / 版本号 HUD
-- [ ] 隐藏 GUI（hideGui）
+- [x] 隐藏 GUI（hideGui）
 - [ ] 中文 HUD 文本本地化（部分文字仍为英文或硬编码）
 - [ ] CJK 文本阴影（当前为避免红色阴影直接不绘制中文阴影）
+
+**真机验收**：在创造世界点 `…`，从左侧切换分类，在底部选槽并连续更换两样物品；
+再次点 `…` 返回，试短点放置和长按破坏。双击中央键切换飞行后，检查上下键图标与升降；
+在生存世界验证血量、背包切换，以及暂停后返回同一世界。
+
+- 设置参照 `OptionsScreen::setupPositions` / `createCategoryButtons` 与 `Slider::render`：
+  游戏、控制、图像、音频四个分页；控制页可拖动方向键大小并切换左手模式，图像页可隐藏 GUI。
+  未接入的设置记录在 `MenuSettingsScreen.cpp` 对应分类的注释里。当前设置随客户端会话保留。
+- 本地玩家碰撞按「静止方块裁剪移动玩家」处理。出生点与移动后的位置统一从碰撞盒底部换算，
+  镜头、射线和水下 HUD 使用距盒底 1.62 格的眼部高度。地形图集加载失败时，方块面仍以纯色绘制。
 
 ## 下一步（按依赖顺序）
 
@@ -370,4 +377,12 @@ Minecraft 菜单，说明运行的是旧安装/旧 APK，需要先卸载
 ```bash
 cd app/src/main/jni
 tools/check_reconstruction.sh
+```
+
+从仓库根目录运行宿主机 GUI 流程测试（使用临时世界和记录型渲染器）：
+
+```bash
+git ls-files -z --cached --others --exclude-standard 'app/src/main/jni/src/*.cpp' |
+  xargs -0 sh -c 'g++ -std=c++17 -Iapp/src/main/jni/src app/src/main/jni/tools/test_gui_flow.cpp "$@" -pthread -lz -o /tmp/mcpe-test-gui' sh
+/tmp/mcpe-test-gui
 ```
