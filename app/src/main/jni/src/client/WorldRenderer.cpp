@@ -114,6 +114,19 @@ void WorldRenderer::clearMeshes(GuiRenderContext& context)
 	sections.clear();
 }
 
+void WorldRenderer::updateSprintFov(bool sprinting)
+{
+	using Clock = std::chrono::steady_clock;
+	const auto now = Clock::now();
+	const float elapsed = lastFovUpdate == Clock::time_point{} ? 1.f / 60.f :
+		std::clamp(std::chrono::duration<float>(now - lastFovUpdate).count(), 0.f, 0.05f);
+	lastFovUpdate = now;
+	const float target = sprinting ? 85.f : 70.f;
+	// Webcraft Player::render blends by 0.15 per frame; match that at 60 Hz.
+	fov += (target - fov) * (1.f - std::pow(0.85f, elapsed * 60.f));
+	if (std::abs(target - fov) < 0.01f) fov = target;
+}
+
 // GameRenderer::pick @ 0x23ac28; traverse the touched ray in voxel order,
 // then use each block's own clip shape rather than its entire voxel.
 HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range) const

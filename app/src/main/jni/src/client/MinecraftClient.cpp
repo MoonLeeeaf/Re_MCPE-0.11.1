@@ -197,6 +197,9 @@ void MinecraftClient::renderFrame(float partialTick)
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
 	if (player && level && worldRenderer && (!screen || screen->renderGameBehind())) {
 		updateLocalPlayer(partialTick);
+		const auto* local = dynamic_cast<const LocalPlayer*>(player);
+		const bool moving = std::abs(player->motionX) > 0.02f || std::abs(player->motionZ) > 0.02f;
+		worldRenderer->updateSprintFov(!screen && local && local->isSprinting() && moving);
 		int x, y, w, h;
 		const bool clipped = screen && screen->hasClippingArea(x, y, w, h);
 		if (clipped) renderer->setClip(x, y, w, h);

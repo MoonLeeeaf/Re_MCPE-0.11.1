@@ -6,6 +6,7 @@
 #include "../world/phys/HitResult.h"
 #include "gui/GuiRenderContext.h"
 #include <array>
+#include <chrono>
 #include <map>
 
 class GuiRenderContext;
@@ -24,12 +25,14 @@ public:
 	float yaw;
 	float pitch;
 	float fov;
+	void updateSprintFov(bool sprinting);
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
 	            int height, const HitResult& selection = HitResult());
 	HitResult pick(TileSource& source, int width, int height, int x, int y, float range) const;
 
 private:
+	std::chrono::steady_clock::time_point lastFovUpdate{};
 	using SectionPos = std::array<int, 3>;
 	struct Section {
 		std::array<uint64_t, 27> revisions{};

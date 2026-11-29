@@ -21,6 +21,7 @@ public:
 	// forward: +1 = up, strafe: +1 = right, relative to yRot.
 	void setInput(float forward, float strafe, bool jump, bool sneak, float vertical = 0.f, bool sprint = false);
 	void clearInput();
+	bool isSprinting() const;
 
 	void tick(TileSource& region) override;
 

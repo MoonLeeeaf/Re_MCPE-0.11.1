@@ -61,6 +61,11 @@ void LocalPlayer::clearInput()
 	jumpQueued = false;
 }
 
+bool LocalPlayer::isSprinting() const
+{
+	return !abilities.flying && inputSprint && inputForward > 0.f && !inputSneak && !isUsingItem();
+}
+
 // Entity::move @ 0x2d03fc: clip Y, X, Z, then try a raised path if blocked.
 void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
                                      float dz)
@@ -182,7 +187,7 @@ void LocalPlayer::tick(TileSource& region)
 		onGround = false;
 	}
 
-	const float sprint = inputSprint && inputForward > 0.f && !inputSneak && !isUsingItem() ? SPRINT_MULTIPLIER : 1.f;
+	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
 	moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
 	// Keep the original velocity accumulator so releasing sprint does not
 	// carry the boost into the next walk. Collision still clears blocked axes.
