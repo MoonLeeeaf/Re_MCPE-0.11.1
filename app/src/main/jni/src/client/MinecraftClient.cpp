@@ -119,11 +119,10 @@ void MinecraftClient::tick(int, int)
 	if (player && level && tickCounter % 400 == 0) level->saveDirtyChunks();
 }
 
-// Logic half of the frame, serialized with Android input callbacks.
-void MinecraftClient::update()
+// Renderer attachment and surface dimensions can change between logic ticks.
+// Call under renderMutex, before dispatching input or painting the screen.
+void MinecraftClient::syncScreenLayout()
 {
-	std::lock_guard<std::mutex> lock(renderMutex);
-	if (suspended) return;
 	if (platform) {
 		int w = platform->getScreenWidth();
 		int h = platform->getScreenHeight();
@@ -151,11 +150,18 @@ void MinecraftClient::update()
 		}
 	}
 
-	if (renderer && screen && screen->renderContext != renderer) {
+	if (screen && screen->renderContext != renderer) {
 		screen->setRenderContext(renderer);
-		screen->init(*this, width, height);
+		if (renderer) screen->init(*this, width, height);
 	}
+}
 
+// Logic half of the frame, serialized with Android input callbacks.
+void MinecraftClient::update()
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (suspended) return;
+	syncScreenLayout();
 	tick(0, 0);
 
 	// Screens may change the active screen from inside tick/render callbacks
@@ -178,6 +184,7 @@ void MinecraftClient::renderFrame(float partialTick)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended || !platform || !renderer) return;
+	syncScreenLayout();
 	if (!platform->hasSurface()) return;
 	if (!platform->lockFrame()) return;
 	if (platform->consumeContextReset()) renderer->onContextReset();
@@ -205,7 +212,6 @@ void MinecraftClient::renderFrame(float partialTick)
 		}
 	}
 	if (screen) {
-		screen->setRenderContext(renderer);
 		screen->render(*renderer, pointerX, pointerY, partialTick);
 	}
 	renderer->endFrame();

@@ -98,6 +98,7 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	void syncScreenLayout();
 	void loadGameOptions();
 	void updateLocalPlayer(float partialTick = 1.f);
 	void captureCameraPosition();
