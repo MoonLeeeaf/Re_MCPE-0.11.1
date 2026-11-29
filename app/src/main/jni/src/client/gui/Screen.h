@@ -22,6 +22,7 @@ class GuiRenderContext;
 class Screen : public GuiComponent
 {
 public:
+	void renderMenuPanorama(GuiRenderContext& context, float partialTick = 0.0f);
 	Screen();
 	virtual ~Screen();
 

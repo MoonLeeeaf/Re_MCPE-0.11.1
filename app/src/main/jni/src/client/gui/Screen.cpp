@@ -7,6 +7,17 @@
 #include "../MinecraftClient.h"
 #include "../../platform/AppPlatform.h"
 
+#include <cmath>
+
+// Screen::renderMenuBackground @ 0x2edc00: shared animation across screens.
+void Screen::renderMenuPanorama(GuiRenderContext& context, float partialTick)
+{
+	constexpr float radians = 0.01745329252f;
+	const float t = (minecraft ? minecraft->tickCounter * 1.5f : 0.0f) + partialTick;
+	context.drawSkybox(-t * 0.1f * radians, (std::sin(t * 0.0025f) * 25 + 20) * radians);
+	context.fillGradient(0, 0, width, height, 0x66FFFFFFu, 0x66000000u);
+}
+
 // _ZN6ScreenC2Ev @ 0x2fae38
 Screen::Screen()
 	: width(0),
@@ -175,6 +186,8 @@ void Screen::confirmResult(bool, int)
 // _ZN6Screen9lostFocusEv @ 0x2db8f8
 void Screen::lostFocus()
 {
+	clickedButton = nullptr;
+	for (Button* button : buttons) if (button) button->released(0, 0);
 }
 
 // _ZN6Screen15toGUICoordinateERiS0_ @ 0x2db918

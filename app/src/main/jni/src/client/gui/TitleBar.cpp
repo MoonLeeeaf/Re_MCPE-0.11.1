@@ -2,10 +2,7 @@
 
 #include "GuiRenderContext.h"
 
-// The atlas piece contains 1px transparent separator columns (x=152, 161)
-// and a 1px transparent row (y=51) between the bar and its bottom strip.
-// They are skipped here, otherwise the assembled title bar shows white
-// seams between the left/middle/right slices and a gap above the bottom.
+// Touch::THeader::renderBg @ 0x1914e4 (class_Touch_part1.c).
 
 namespace {
 const float TEX_SIZE = 256.0f;
@@ -21,29 +18,13 @@ void drawGuiTitleBar(GuiRenderContext& context, int width, int y)
 
 	const std::string tex = "gui/touchgui.png";
 
-	// Opaque spans in the atlas:
-	//   left   : 149..151  (3 px, includes the dark border column 149)
-	//   middle : 153..160  (8 px)
-	//   right  : 162..163  (2 px)
-	//   bottom : 153..160, 52..54 (8 x 3)
-	const int leftWidth = 3;
-	const int rightWidth = 2;
-	int middleWidth = width - leftWidth - rightWidth;
-	if (middleWidth < 0) middleWidth = 0;
-
-	context.drawTexturePart(tex, 0, y, leftWidth, BAR_HEIGHT,
-	                        u(149), v(26), u(152), v(51));
-	if (middleWidth > 0) {
-		context.drawTexturePart(tex, leftWidth, y, middleWidth, BAR_HEIGHT,
-		                        u(153), v(26), u(161), v(51));
-	}
-	context.drawTexturePart(tex, width - rightWidth, y, rightWidth, BAR_HEIGHT,
+	if (width < 4) return;
+	context.drawTexturePart(tex, 0, y, 2, BAR_HEIGHT - 1,
+	                        u(150), v(26), u(152), v(51));
+	context.drawTexturePart(tex, 2, y, width - 3, BAR_HEIGHT - 1,
+	                        u(153), v(26), u(161), v(51));
+	context.drawTexturePart(tex, width - 2, y, 2, BAR_HEIGHT - 1,
 	                        u(162), v(26), u(164), v(51));
-
-	// Bottom strip, attached directly under the bar and aligned with the
-	// stretched middle part.
-	if (middleWidth > 0) {
-		context.drawTexturePart(tex, leftWidth, y + BAR_HEIGHT, middleWidth, 4,
-		                        u(153), v(52), u(161), v(55));
-	}
+	context.drawTexturePart(tex, 0, y + BAR_HEIGHT - 1, width, 3,
+	                        u(153), v(52), u(161), v(55));
 }

@@ -67,8 +67,7 @@ bool writeWholeFile(const std::string& path, const std::string& bytes)
 	if (!f) return false;
 	bool ok = bytes.empty() ||
 	          std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
-	std::fclose(f);
-	return ok;
+	return std::fclose(f) == 0 && ok;
 }
 
 bool fileExists(const std::string& path)
@@ -181,26 +180,44 @@ bool LevelStorageSource::isNewLevelIdAcceptable(const std::string& id) const
 	return !fileExists(getFullPath(id));
 }
 
-bool LevelStorageSource::readLevelFile(const std::string& path, LevelData& out,
-                                       long long* fileSize) const
+namespace {
+std::unique_ptr<CompoundTag> readLevelTag(const std::string& path, unsigned int& version,
+                                         long long* fileSize)
 {
 	std::string bytes;
 	if (!readWholeFile(path, bytes) || bytes.size() < 8)
-		return false;
+		return nullptr;
 
-	unsigned int version = 0;
 	unsigned int length = 0;
 	std::memcpy(&version, bytes.data(), 4);
 	std::memcpy(&length, bytes.data() + 4, 4);
 	if (length > bytes.size() - 8)
 		length = (unsigned int)(bytes.size() - 8);
-	(void)version;
 
 	MemoryDataInput input(bytes.data() + 8, length);
-	std::unique_ptr<CompoundTag> tag = NbtIo::read(input);
+	if (fileSize) *fileSize = (long long)bytes.size();
+	return NbtIo::read(input);
+}
+
+bool writeLevelTag(const std::string& path, const CompoundTag& tag, unsigned int version)
+{
+	MemoryDataOutput output;
+	if (!NbtIo::write(tag, output)) return false;
+	const auto length = static_cast<unsigned int>(output.data.size());
+	std::string file(reinterpret_cast<const char*>(&version), 4);
+	file.append(reinterpret_cast<const char*>(&length), 4);
+	file += output.data;
+	return writeWholeFile(path, file);
+}
+}
+
+bool LevelStorageSource::readLevelFile(const std::string& path, LevelData& out,
+                                       long long* fileSize) const
+{
+	unsigned int version = 0;
+	const auto tag = readLevelTag(path, version, fileSize);
 	if (!tag) return false;
 	out = LevelData(*tag);
-	if (fileSize) *fileSize = (long long)bytes.size();
 	return true;
 }
 
@@ -271,18 +288,7 @@ bool LevelStorageSource::writeLevelFile(const std::string& path,
                                         const LevelData& data) const
 {
 	std::unique_ptr<CompoundTag> tag = data.createTag();
-	if (!tag) return false;
-
-	MemoryDataOutput output;
-	if (!NbtIo::write(tag.get(), output)) return false;
-
-	std::string file;
-	int version = data.getStorageVersion();
-	unsigned int length = (unsigned int)output.data.size();
-	file.append((const char*)&version, 4);
-	file.append((const char*)&length, 4);
-	file += output.data;
-	return writeWholeFile(path, file);
+	return tag && writeLevelTag(path, *tag, data.getStorageVersion());
 }
 
 // _ZN30ExternalFileLevelStorageSource18createLevelStorageERKSs @ 0x2607c0
@@ -302,11 +308,24 @@ bool LevelStorageSource::createLevel(const std::string& id,
 bool LevelStorageSource::saveLevelData(const std::string& id,
                                        const LevelData& data) const
 {
-	std::string dir = getFullPath(id);
-	makeDirs(dir);
-	bool ok = writeLevelFile(dir + "/level.dat", data);
-	writeWholeFile(dir + "/levelname.txt", data.getLevelName() + "\n");
-	return ok;
+	const std::string dir = getFullPath(id);
+	const std::string path = dir + "/level.dat";
+	unsigned int version = 0;
+	auto tag = readLevelTag(path, version, nullptr);
+	if (!tag) return false;
+	// Preserve original metadata that is not modeled by reconstructed LevelData.
+	const LevelData before(*tag);
+	if (data.getLevelName() != before.getLevelName()) tag->putString("LevelName", data.getLevelName());
+	if (data.getGameType() != before.getGameType()) tag->putInt("GameType", data.getGameType());
+	if (data.getSpawnMobs() != before.getSpawnMobs()) tag->putBoolean("spawnMobs", data.getSpawnMobs());
+	if (data.getStopTime() != before.getStopTime()) tag->putInt("DayCycleStopTime", data.getStopTime());
+	const std::string staging = path + ".reconstruction.tmp";
+	if (!writeLevelTag(staging, *tag, version) || std::rename(staging.c_str(), path.c_str()) != 0) {
+		std::remove(staging.c_str());
+		return false;
+	}
+	if (data.getLevelName() != before.getLevelName()) writeWholeFile(dir + "/levelname.txt", data.getLevelName() + "\n");
+	return true;
 }
 
 // _ZN30ExternalFileLevelStorageSource11deleteLevelERKSs @ 0x260704

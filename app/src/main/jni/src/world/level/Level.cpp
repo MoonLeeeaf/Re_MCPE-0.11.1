@@ -165,7 +165,7 @@ Player* Level::getPlayer(const std::string&)
 
 void Level::tick()
 {
-	++time;
+	if (levelData.getStopTime() < 0) ++time;
 	tickTiles();
 	tickEntities();
 
