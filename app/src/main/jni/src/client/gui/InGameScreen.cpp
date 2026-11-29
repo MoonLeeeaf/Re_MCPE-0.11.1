@@ -326,37 +326,39 @@ bool InGameScreen::updateTouchButtons(int x, int y)
 }
 
 // Multitouch / UnifiedTurnBuild: a pointer keeps the role assigned on down.
-void InGameScreen::touch(int action, int pointer, int x, int y)
+void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono::steady_clock::time_point time)
 {
 	if (action == 3) { cancelInput(); return; }
 	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
 	if (!player) return;
+	const int sx = int(std::floor(x)), sy = int(std::floor(y));
 	const auto guiAt = [&] { return minecraft->getHideGui() ? -1 :
-		(layout().pause.contains(x, y) ? pauseAction : hotbarSlotAt(x, y)); };
+		(layout().pause.contains(sx, sy) ? pauseAction : hotbarSlotAt(sx, sy)); };
 	const int usableSlots = hotbarItemSlots();
 	if (action == 0) {
 		const int hit = guiAt();
 		if (hit >= 0) {
 			if (guiPointer < 0) { guiPointer = pointer; guiAction = hit; }
-		} else if (movePointer < 0 && updateTouchButtons(x, y)) {
+		} else if (movePointer < 0 && updateTouchButtons(sx, sy)) {
 			movePointer = pointer;
 			updateMovement();
-		} else if (lookPointer < 0 && !layout().pad.contains(x, y)) {
+		} else if (lookPointer < 0 && !layout().pad.contains(sx, sy)) {
 			lookPointer = pointer;
 			lookStartX = lookX = x;
 			lookStartY = lookY = y;
-			lookDown = std::chrono::steady_clock::now();
+			lookDown = time;
 			turned = mined = false;
 		}
 	} else if (action == 2) {
-		if (pointer == movePointer) { updateTouchButtons(x, y); updateMovement(); }
+		if (pointer == movePointer) { updateTouchButtons(sx, sy); updateMovement(); }
 		else if (pointer == lookPointer) {
 			if (turned || std::abs(x - lookStartX) + std::abs(y - lookStartY) >= 4) {
-				const int dx = x - (turned ? lookX : lookStartX);
-				const int dy = y - (turned ? lookY : lookStartY);
+				const float dx = x - (turned ? lookX : lookStartX);
+				const float dy = y - (turned ? lookY : lookStartY);
+				const float gain = minecraft->getLookGain();
 				turned = true;
-				player->setRot(player->yRot + dx * 0.25f,
-				               std::clamp(player->xRot + dy * 0.25f, -89.0f, 89.0f));
+				player->setRot(player->yRot + dx * gain,
+				               std::clamp(player->xRot + dy * gain, -89.0f, 89.0f));
 			}
 			lookX = x; lookY = y;
 		} else if (pointer == guiPointer && guiAction >= 0 && guiAction < usableSlots && guiAt() >= 0 && guiAt() < usableSlots && player->inventory) {
@@ -372,8 +374,8 @@ void InGameScreen::touch(int action, int pointer, int x, int y)
 		} else if (pointer == lookPointer) {
 			lookPointer = -1;
 			if (!turned && !mined && std::abs(x - lookStartX) + std::abs(y - lookStartY) < 4) {
-				const bool held = std::chrono::steady_clock::now() - lookDown >= std::chrono::milliseconds(250);
-				minecraft->buildAt(x, y, held);
+				const bool held = time - lookDown >= std::chrono::milliseconds(250);
+				minecraft->buildAt(sx, sy, held);
 			}
 		} else if (pointer == guiPointer) {
 			guiPointer = -1;
@@ -388,6 +390,6 @@ void InGameScreen::touch(int action, int pointer, int x, int y)
 bool InGameScreen::targetPoint(int& x, int& y) const
 {
 	if (lookPointer < 0 || turned) return false;
-	x = lookX; y = lookY;
+	x = int(std::floor(lookX)); y = int(std::floor(lookY));
 	return true;
 }

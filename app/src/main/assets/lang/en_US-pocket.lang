@@ -103,6 +103,7 @@ deathScreen.quit=Main menu
 deathScreen.message=You died!
 
 options.category.game=Game
+options.category.skins=Skins
 options.category.input=Controls
 options.category.graphics=Graphics
 options.category.audio=Sound

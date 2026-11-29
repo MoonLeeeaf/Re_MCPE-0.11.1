@@ -68,17 +68,23 @@ static int onInputEvent(int, int, void* data)
 		} else if (type == AINPUT_EVENT_TYPE_MOTION && g_client) {
 			const int raw = AMotionEvent_getAction(event);
 			const int action = raw & AMOTION_EVENT_ACTION_MASK;
-			const auto send = [&](int kind, size_t i) {
-				g_client->handleTouch(kind, AMotionEvent_getX(event, i), AMotionEvent_getY(event, i),
-				                      AMotionEvent_getPointerId(event, i));
+			const auto point = [&](size_t i) {
+				return MinecraftClient::TouchPoint{AMotionEvent_getPointerId(event, i),
+				                                  AMotionEvent_getX(event, i), AMotionEvent_getY(event, i)};
 			};
-			if (action == AMOTION_EVENT_ACTION_CANCEL) g_client->handleTouch(3, 0, 0);
+			if (action == AMOTION_EVENT_ACTION_CANCEL) g_client->enqueueTouch(3, nullptr, 0);
 			else if (action == AMOTION_EVENT_ACTION_MOVE) {
-				for (size_t i = 0; i < AMotionEvent_getPointerCount(event); ++i) send(2, i);
+				MinecraftClient::TouchPoint points[32];
+				const auto count = AMotionEvent_getPointerCount(event);
+				if (count <= 32) {
+					for (size_t i = 0; i < count; ++i) points[i] = point(i);
+					g_client->enqueueTouch(2, points, count);
+				} else g_client->enqueueTouch(3, nullptr, 0);
 			} else if (action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN ||
 			           action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_POINTER_UP) {
 				const size_t i = (raw & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-				send(action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN ? 0 : 1, i);
+				const auto sample = point(i);
+				g_client->enqueueTouch(action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN ? 0 : 1, &sample, 1);
 			}
 		}
 		// TODO: forward remaining key/touch details to the active Screen.

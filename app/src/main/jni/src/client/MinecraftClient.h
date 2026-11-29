@@ -9,6 +9,8 @@
 // so the JNI entry point can start/stop a native tick loop.
 
 #include <atomic>
+#include <chrono>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -47,6 +49,8 @@ public:
 
 	void handleBack(bool isDown);
 	void handleTouch(int action, float x, float y, int pointer = 0);
+	struct TouchPoint { int id; float x, y; };
+	void enqueueTouch(int action, const TouchPoint* points, std::size_t count);
 	void openInventory();
 	int hotbarItemSlots() const;
 	int hotbarSlotAt(int x, int y) const;
@@ -73,6 +77,9 @@ public:
 	bool getHideGui() const { return hideGui.load(); }
 	float getDpadSize() const { return dpadSize; }
 	void setDpadSize(float value);
+	float getSensitivity() const { return sensitivity; }
+	void setSensitivity(float value);
+	float getLookGain() const;
 	bool getLeftHanded() const { return leftHanded; }
 	void setLeftHanded(bool value);
 	void setGameLanguage(const std::string& code);
@@ -99,6 +106,12 @@ public:
 
 private:
 	void syncScreenLayout();
+	using TouchTime = std::chrono::steady_clock::time_point;
+	struct TouchEvent { int action; TouchPoint point; TouchTime time; };
+	void dispatchTouch(const TouchEvent& event);
+	void drainTouchEvents();
+	std::mutex touchMutex;
+	std::vector<TouchEvent> pendingTouches, frameTouches;
 	void loadGameOptions();
 	void updateLocalPlayer(float partialTick = 1.f);
 	void captureCameraPosition();
@@ -108,6 +121,7 @@ private:
 	std::unique_ptr<WorldRenderer> worldRenderer;
 	std::atomic<bool> hideGui{false};
 	float dpadSize = 0.5f;
+	float sensitivity = 0.5f;
 	bool leftHanded = false;
 	bool gameOptionsDirty = false;
 	int pointerX = -9999;

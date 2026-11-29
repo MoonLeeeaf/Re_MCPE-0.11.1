@@ -21,7 +21,7 @@ public:
 	void cancelInput();
 	void lostFocus() override { cancelInput(); }
 
-	void touch(int action, int pointer, int x, int y);
+	void touch(int action, int pointer, float x, float y, std::chrono::steady_clock::time_point time);
 	bool targetPoint(int& x, int& y) const;
 	int hotbarSlotAt(int x, int y) const;
 	int hotbarItemSlots() const;
@@ -42,7 +42,7 @@ private:
 
 	int movePointer = -1, lookPointer = -1, guiPointer = -1;
 	int guiAction = -1;
-	int lookX = 0, lookY = 0, lookStartX = 0, lookStartY = 0;
+	float lookX = 0, lookY = 0, lookStartX = 0, lookStartY = 0;
 	bool turned = false, mined = false;
 	std::chrono::steady_clock::time_point lookDown, lastMine;
 	std::chrono::steady_clock::time_point selectionTime;

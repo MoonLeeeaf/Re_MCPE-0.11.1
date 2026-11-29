@@ -162,6 +162,7 @@ void MinecraftClient::update()
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended) return;
 	syncScreenLayout();
+	drainTouchEvents();
 	tick(0, 0);
 
 	// Screens may change the active screen from inside tick/render callbacks
@@ -185,6 +186,7 @@ void MinecraftClient::renderFrame(float partialTick)
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended || !platform || !renderer) return;
 	syncScreenLayout();
+	drainTouchEvents();
 	if (!platform->hasSurface()) return;
 	if (!platform->lockFrame()) return;
 	if (platform->consumeContextReset()) renderer->onContextReset();
@@ -384,6 +386,8 @@ void MinecraftClient::setScreen(Screen* screen_)
 void MinecraftClient::handleBack(bool isDown)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
+	if (suspended) return;
+	drainTouchEvents();
 	if (player && isDown) return;
 	if (screen) {
 		if (!screen->handleBackEvent(isDown) && player) setScreen(nullptr);
@@ -430,6 +434,21 @@ void MinecraftClient::setLeftHanded(bool value)
 	if (inGame) inGame->cancelInput();
 }
 
+void MinecraftClient::setSensitivity(float value)
+{
+	if (!std::isfinite(value)) return;
+	value = std::clamp(value, 0.f, 1.f);
+	if (sensitivity != value) { sensitivity = value; gameOptionsDirty = true; }
+}
+
+float MinecraftClient::getLookGain() const
+{
+	// Options::updateGameSensitivity @ 0x29eee0; normalize to the current
+	// touch gain at the original default slider position of 0.5.
+	const auto curve = [](float value) { return std::pow(value * 1.1f, 1.3f) * 0.42f + 0.3f; };
+	return 0.25f * curve(sensitivity) / curve(0.5f);
+}
+
 void MinecraftClient::setHideGui(bool hide)
 {
 	if (hideGui.exchange(hide) != hide) gameOptionsDirty = true;
@@ -455,12 +474,12 @@ void MinecraftClient::loadGameOptions()
 		const auto split = line.find(':');
 		if (split == std::string::npos) continue;
 		const auto key = line.substr(0, split), value = line.substr(split + 1);
-		if (key == "dpad_size") {
+		if (key == "dpad_size" || key == "sensitivity") {
 			std::istringstream input(value);
 			input.imbue(std::locale::classic());
 			float size;
 			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
-				dpadSize = std::clamp(size, 0.f, 1.f);
+				(key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
 		} else if (key == "left_handed" && (value == "0" || value == "1")) {
 			leftHanded = value == "1";
 		} else if (key == "hide_gui" && (value == "0" || value == "1")) {
@@ -483,6 +502,7 @@ void MinecraftClient::saveGameOptions()
 	file.imbue(std::locale::classic());
 	file.precision(std::numeric_limits<float>::max_digits10);
 	file << "dpad_size:" << dpadSize << '\n'
+	     << "sensitivity:" << sensitivity << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
@@ -551,15 +571,45 @@ void MinecraftClient::handleTouch(int action, float x, float y, int pointer)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended) return;
+	dispatchTouch({action, {pointer, x, y}, std::chrono::steady_clock::now()});
+}
+
+void MinecraftClient::enqueueTouch(int action, const TouchPoint* points, std::size_t count)
+{
+	const auto now = std::chrono::steady_clock::now();
+	std::lock_guard<std::mutex> lock(touchMutex);
+	if (suspended) return;
+	if (action == 3 || pendingTouches.size() + count > 512) {
+		pendingTouches.clear();
+		pendingTouches.push_back({3, {-1, 0, 0}, now});
+		return;
+	}
+	for (std::size_t i = 0; i < count; ++i) pendingTouches.push_back({action, points[i], now});
+}
+
+void MinecraftClient::drainTouchEvents()
+{
+	{
+		std::lock_guard<std::mutex> lock(touchMutex);
+		frameTouches.swap(pendingTouches);
+	}
+	for (const auto& event : frameTouches) dispatchTouch(event);
+	frameTouches.clear();
+}
+
+void MinecraftClient::dispatchTouch(const TouchEvent& event)
+{
+	const int action = event.action, pointer = event.point.id;
 	Screen* target = inputScreen();
 	if (!target) return;
 	const int AMOTION_EVENT_ACTION_DOWN = 0;
 	const int AMOTION_EVENT_ACTION_UP = 1;
 	const int AMOTION_EVENT_ACTION_MOVE = 2;
-	int sx = guiScale > 0 ? (int)x / guiScale : (int)x;
-	int sy = guiScale > 0 ? (int)y / guiScale : (int)y;
+	const float x = event.point.x * width / std::max(1, displayWidth);
+	const float y = event.point.y * height / std::max(1, displayHeight);
+	const int sx = int(std::floor(x)), sy = int(std::floor(y));
 	if (!screen && inGame) {
-		inGame->touch(action, pointer, sx, sy);
+		inGame->touch(action, pointer, x, y, event.time);
 		return;
 	}
 	if (action == 0 && menuPointer == -1) menuPointer = pointer;
@@ -601,6 +651,10 @@ void MinecraftClient::onAppResumed()
 void MinecraftClient::onAppFocusLost()
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
+	{
+		std::lock_guard<std::mutex> inputLock(touchMutex);
+		pendingTouches.clear();
+	}
 	if (inGame) inGame->cancelInput();
 	if (screen) screen->lostFocus();
 	menuPointer = -1;

@@ -82,6 +82,7 @@ crafting.noRecipesStonecutter=你需要製造用的石材！
 deathScreen.quit=主選單
 deathScreen.message=你死了！
 options.category.game=遊戲
+options.category.skins=造型
 options.category.input=控制
 options.category.graphics=圖形
 options.category.audio=聲音

@@ -12,10 +12,10 @@
 #include <algorithm>
 
 namespace {
-constexpr int Game = 10, Controls = 11, Graphics = 12, Audio = 13;
-constexpr int Dpad = 20, LeftHanded = 21;
-const char* categories[] = {"options.category.game", "options.category.input",
-                            "options.category.graphics", "options.category.audio"};
+constexpr int Game = 10, Skins = 11, Controls = 12, Graphics = 13;
+constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22;
+const char* categories[] = {"options.category.game", "options.category.skins",
+                            "options.category.input", "options.category.graphics"};
 }
 
 void MenuSettingsScreen::init()
@@ -28,10 +28,13 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new Button(2, "简体中文"));
 			buttons.push_back(new Button(3, "繁體中文"));
 		} else {
-			for (int id = Game; id <= Audio; ++id) buttons.push_back(new Button(id, ""));
+			for (int id = Game; id <= Graphics; ++id) buttons.push_back(new Button(id, ""));
 			// Game: TODO player name, LAN visibility, world-size limit.
 			buttons.push_back(new Button(4, strings.get("options.language")));
+			// Skins: TODO connect SkinsPaneStandard and SkinRepository.
 			// Controls: TODO split controls, invert Y, vibration and controller options.
+			buttons.push_back(new OptionSlider(Sensitivity, strings.get("options.sensitivity"),
+				[this] { return minecraft->getSensitivity(); }, [this](float v) { minecraft->setSensitivity(v); }));
 			buttons.push_back(new OptionSlider(Dpad, strings.get("options.dpadscale"),
 				[this] { return minecraft->getDpadSize(); }, [this](float v) { minecraft->setDpadSize(v); }));
 			buttons.push_back(new OptionSwitch(LeftHanded, strings.get("options.lefthanded"),
@@ -39,7 +42,7 @@ void MenuSettingsScreen::init()
 			// Graphics: TODO fancy graphics, third person, clouds and animated water.
 			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
 				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
-			// Audio: TODO sound volume once the audio engine is connected.
+			// TODO sound volume once the audio engine is connected.
 		}
 	}
 	updateCategory();
@@ -56,12 +59,14 @@ void MenuSettingsScreen::init()
 void MenuSettingsScreen::updateCategory()
 {
 	if (language) return;
+	const int pane = Game + category;
 	for (auto* button : buttons) {
 		const int id = button->id;
-		button->visible = button->active = id == 0 || (id >= Game && id <= Audio) ||
-			(category == 0 && id == 4) || (category == 1 && (id == Dpad || id == LeftHanded)) ||
-			(category == 2 && id == 5);
-		button->selected = id == Game + category;
+		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
+			(pane == Game && id == 4) ||
+			(pane == Controls && (id == Sensitivity || id == Dpad || id == LeftHanded)) ||
+			(pane == Graphics && id == 5);
+		button->selected = id == pane;
 	}
 }
 
@@ -71,16 +76,18 @@ void MenuSettingsScreen::setupPositions()
 	for (Button* button : buttons) {
 		if (!language && button->id != 0) {
 			const int id = button->id;
-			if (id >= Game && id <= Audio) {
+			if (id >= Game && id <= Graphics) {
 				const int size = std::clamp((height - 32) / 4 - 1, 14, 28);
 				button->x = 5;
 				button->y = std::max(29, (height + 29 - (4 * size + 3)) / 2) + (id - Game) * (size + 1);
 				button->width = button->height = size;
 			} else {
 				button->x = 56;
-				button->y = id == LeftHanded ? 91 : 54;
+				const int controlsTop = std::clamp(height - 84, 45, 54);
+				button->y = id == LeftHanded ? controlsTop + 62 : id == Dpad ? controlsTop + 31 :
+				            id == Sensitivity ? controlsTop : 54;
 				button->width = std::max(1, width - button->x - 15);
-				button->height = id == Dpad ? 31 : 22;
+				button->height = id == Dpad || id == Sensitivity ? 30 : 22;
 			}
 			continue;
 		}
@@ -105,7 +112,7 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 	}
 	for (Button* button : buttons) {
 		button->render(context, x, y);
-		if (button->id >= Game && button->id <= Audio) {
+		if (button->id >= Game && button->id <= Graphics) {
 			constexpr int uv[][2] = {{134,0},{106,56},{106,0},{134,28}};
 			constexpr float s = 1.f / 256;
 			const auto& p = uv[button->id - Game];
@@ -138,8 +145,8 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		control->toggle();
 		minecraft->saveGameOptions();
 	}
-	else if (button->id >= Game && button->id <= Audio) { category = button->id - Game; updateCategory(); }
-	else if (button->id == Dpad) return;
+	else if (button->id >= Game && button->id <= Graphics) { category = button->id - Game; updateCategory(); }
+	else if (dynamic_cast<OptionSlider*>(button)) return;
 	else handleBackEvent(false);
 }
 
