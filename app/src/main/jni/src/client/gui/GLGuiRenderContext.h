@@ -27,7 +27,10 @@ public:
 	void endFrame() override;
 	void onContextReset() override;
 	void clear(unsigned color) override;
+	void setClip(int x, int y, int w, int h) override;
+	void clearClip() override;
 	void fill(int x, int y, int width, int height, unsigned color) override;
+	void fillGradient(int x, int y, int width, int height, unsigned top, unsigned bottom) override;
 	void drawText(const std::string& text, int x, int y, unsigned color,
 	              bool shadow) override;
 	void drawTextScaled(const std::string& text, int x, int y, unsigned color,
@@ -47,6 +50,8 @@ public:
 	                      const float ys[4], const float us[4],
 	                      const float vs[4], unsigned color) override;
 	void drawItem(const ItemInstance* item, int x, int y) override;
+	void drawColorQuad(const float* xs, const float* ys, unsigned color) override;
+	void drawColorTriangle(const float* xs, const float* ys, const unsigned* colors) override;
 	void drawSkybox(float yaw, float pitch) override;
 
 private:
@@ -99,6 +104,8 @@ private:
 	std::map<std::string, GLuint> textures;
 	int width;
 	int height;
+	int viewportWidth = 1;
+	int viewportHeight = 1;
 	bool initialized;
 	bool fontTried;
 	bool fontReady;

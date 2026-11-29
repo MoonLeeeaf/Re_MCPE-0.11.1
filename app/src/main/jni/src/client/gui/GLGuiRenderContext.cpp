@@ -3,6 +3,8 @@
 #if defined(__ANDROID__)
 
 #include "../../world/item/ItemInstance.h"
+#include "../../world/item/Item.h"
+#include "../../world/level/tile/Tile.h"
 #include "../../platform/AppPlatform.h"
 #include "../renderer/PNG.h"
 #include "../renderer/TGA.h"
@@ -62,13 +64,12 @@ const char* SKY_FRAGMENT_SHADER =
 	"uniform float uPitch;\n"
 	"uniform float uAspect;\n"
 	"void main() {\n"
-	"  vec3 dir = vec3((vUV.x * 2.0 - 1.0) * uAspect, vUV.y * 2.0 - 1.0, 1.0);\n"
+	"  vec3 dir = vec3((vUV.x * 2.0 - 1.0) * uAspect, (vUV.y * 2.0 - 1.0) * 1.73205, 1.0);\n"
 	"  float cp = cos(uPitch), sp = sin(uPitch);\n"
 	"  dir = vec3(dir.x, cp * dir.y - sp * dir.z, sp * dir.y + cp * dir.z);\n"
 	"  float cy = cos(uYaw), sy = sin(uYaw);\n"
 	"  dir = vec3(cy * dir.x - sy * dir.z, dir.y, sy * dir.x + cy * dir.z);\n"
 	"  vec3 color = textureCube(uSky, dir).rgb;\n"
-	"  color = mix(color, vec3(0.72, 0.80, 0.88), 0.10);\n"
 	"  gl_FragColor = vec4(color, 1.0);\n"
 	"}\n";
 
@@ -300,9 +301,10 @@ void GLGuiRenderContext::beginFrame(int physicalWidth, int physicalHeight,
 	initGL();
 	width = logicalWidth > 0 ? logicalWidth : 1;
 	height = logicalHeight > 0 ? logicalHeight : 1;
-	int viewportWidth = physicalWidth > 0 ? physicalWidth : width;
-	int viewportHeight = physicalHeight > 0 ? physicalHeight : height;
+	viewportWidth = physicalWidth > 0 ? physicalWidth : width;
+	viewportHeight = physicalHeight > 0 ? physicalHeight : height;
 	glViewport(0, 0, viewportWidth, viewportHeight);
+	clearClip();
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -328,6 +330,21 @@ void GLGuiRenderContext::endFrame()
 	glDisableVertexAttribArray(colorAttr);
 	glDisableVertexAttribArray(texPosition);
 	glDisableVertexAttribArray(texCoord);
+}
+
+void GLGuiRenderContext::setClip(int x, int y, int w, int h)
+{
+	const int left = x * viewportWidth / width;
+	const int right = (x + w) * viewportWidth / width;
+	const int bottom = viewportHeight - (y + h) * viewportHeight / height;
+	const int top = viewportHeight - y * viewportHeight / height;
+	glScissor(left, bottom, right - left, top - bottom);
+	glEnable(GL_SCISSOR_TEST);
+}
+
+void GLGuiRenderContext::clearClip()
+{
+	glDisable(GL_SCISSOR_TEST);
 }
 
 void GLGuiRenderContext::clear(unsigned color)
@@ -385,6 +402,18 @@ void GLGuiRenderContext::drawQuad(float x, float y, float w, float h,
 void GLGuiRenderContext::fill(int x, int y, int w, int h, unsigned color)
 {
 	drawQuad((float)x, (float)y, (float)w, (float)h, color);
+}
+
+void GLGuiRenderContext::fillGradient(int x, int y, int w, int h, unsigned top, unsigned bottom)
+{
+	if (w <= 0 || h <= 0) return;
+	std::vector<float> vertices;
+	vertices.reserve(36);
+	appendQuad(vertices, x, y, w, h, top);
+	for (int vertex : {2, 4, 5})
+		for (int channel = 0; channel < 4; ++channel)
+			vertices[vertex * 6 + channel + 2] = ((bottom >> (channel == 3 ? 24 : (2 - channel) * 8)) & 255) / 255.0f;
+	drawVertices(vertices);
 }
 
 void GLGuiRenderContext::drawGlyph(char c, float x, float y, int scale,
@@ -757,7 +786,8 @@ void GLGuiRenderContext::drawSkybox(float yaw, float pitch)
 	glUniform1i(skySampler, 0);
 	glUniform1f(skyYaw, yaw);
 	glUniform1f(skyPitch, pitch);
-	glUniform1f(skyAspect, height > 0 ? (float)width / (float)height : 1.0f);
+	// Screen::renderMenuBackground uses a square 120-degree projection.
+	glUniform1f(skyAspect, 1.73205f);
 	glDrawArrays(GL_TRIANGLES, 0, 6);
 
 	glEnable(GL_BLEND);
@@ -873,7 +903,10 @@ void GLGuiRenderContext::drawTexturedQuad(const std::string& name,
                                           unsigned color)
 {
 	GLuint texture = loadTexture(name);
-	if (!texture || !texProgram) return;
+	if (!texture || !texProgram) {
+		if (name == "terrain-atlas.tga") drawColorQuad(xs, ys, color);
+		return;
+	}
 
 	float vertices[6 * 4] = {
 		xs[0], ys[0], us[0], vs[0],
@@ -932,12 +965,54 @@ bool GLGuiRenderContext::getImageSize(const std::string& name, int& outW,
 
 void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)
 {
-	unsigned color = 0xFFB0B0B0u;
-	if (item && !item->isNull()) {
-		int id = item->getId();
-		color = 0xFF000000u | (unsigned)((id * 2654435761u) & 0x00FFFFFFu);
+	if (!item || item->isNull()) return;
+	const auto draw = [&](const TextureUVCoordinateSet& uv, const float* xs, const float* ys, unsigned tint) {
+		if (uv.u1 <= uv.u0 || uv.v1 <= uv.v0) return;
+		const float us[] = {uv.u0, uv.u1, uv.u1, uv.u0};
+		const float vs[] = {uv.v0, uv.v0, uv.v1, uv.v1};
+		drawTexturedQuad(uv.file == TextureUVCoordinateSet::ITEM ? "items-opaque.png" : "terrain-atlas.tga", xs, ys, us, vs, tint);
+	};
+	if (item->tile) {
+		const auto tex = [&](int face) { return item->tile->getCarriedTexture(face, item->getAuxValue()); };
+		const float left[] = {float(x), x+8.f, x+8.f, float(x)};
+		const float right[] = {x+8.f, x+16.f, x+16.f, x+8.f};
+		const float ly[] = {y+4.f, y+8.f, y+16.f, y+12.f};
+		const float ry[] = {y+8.f, y+4.f, y+12.f, y+16.f};
+		const float top[] = {float(x), x+8.f, x+16.f, x+8.f};
+		const float ty[] = {y+4.f, float(y), y+4.f, y+8.f};
+		if (const auto* uv = tex(3)) draw(*uv, left, ly, 0xFFCCCCCCu);
+		if (const auto* uv = tex(5)) draw(*uv, right, ry, 0xFF999999u);
+		if (const auto* uv = tex(1)) draw(*uv, top, ty, item->getId() == 2 ? 0xFF80BC52u : 0xFFFFFFFFu);
+	} else if (item->item) {
+		const float xs[] = {float(x), x+16.f, x+16.f, float(x)};
+		const float ys[] = {float(y), float(y), y+16.f, y+16.f};
+		draw(item->item->icon, xs, ys, 0xFFFFFFFFu);
 	}
-	fill(x + 1, y + 1, 14, 14, color);
+}
+
+void GLGuiRenderContext::drawColorQuad(const float* xs, const float* ys, unsigned color)
+{
+	std::vector<float> vertices;
+	vertices.reserve(36);
+	constexpr int indices[] = {0, 1, 2, 0, 2, 3};
+	for (int i : indices) vertices.insert(vertices.end(), {xs[i], ys[i],
+		((color >> 16) & 255) / 255.f, ((color >> 8) & 255) / 255.f,
+		(color & 255) / 255.f, ((color >> 24) & 255) / 255.f});
+	glUseProgram(program);
+	drawVertices(vertices);
+}
+
+void GLGuiRenderContext::drawColorTriangle(const float* xs, const float* ys, const unsigned* colors)
+{
+	std::vector<float> vertices;
+	vertices.reserve(18);
+	for (int i = 0; i < 3; ++i) {
+		const unsigned c = colors[i];
+		vertices.insert(vertices.end(), {xs[i], ys[i], ((c >> 16) & 255) / 255.f,
+			((c >> 8) & 255) / 255.f, (c & 255) / 255.f, (c >> 24) / 255.f});
+	}
+	glUseProgram(program);
+	drawVertices(vertices);
 }
 
 #endif /*__ANDROID__*/

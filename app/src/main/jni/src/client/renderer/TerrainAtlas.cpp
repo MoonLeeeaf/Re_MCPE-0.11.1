@@ -17,16 +17,22 @@ TerrainAtlas& TerrainAtlas::instance()
 	return atlas;
 }
 
-bool TerrainAtlas::load(AppPlatform* platform)
+bool TerrainAtlas::load(AppPlatform* platform, const char* path)
 {
 	if (loaded) return true;
-	loaded = true;
 	if (!platform) return false;
 
-	std::string json = platform->readAssetFile("images/terrain.meta");
+	std::string json = platform->readAssetFile(path);
 	if (json.empty()) return false;
 	parse(json);
-	return !entries.empty();
+	loaded = !entries.empty();
+	return loaded;
+}
+
+const std::vector<TerrainUV>* TerrainAtlas::find(const std::string& name) const
+{
+	const auto it = entries.find(name);
+	return it == entries.end() ? nullptr : &it->second;
 }
 
 bool TerrainAtlas::has(const std::string& name) const
@@ -97,6 +103,8 @@ void TerrainAtlas::parse(const std::string& json)
 			uv.v0 = values[1];
 			uv.u1 = values[2];
 			uv.v1 = values[3];
+			uv.width = values[4];
+			uv.height = values[5];
 			list.push_back(uv);
 			p = groupEnd + 1;
 		}

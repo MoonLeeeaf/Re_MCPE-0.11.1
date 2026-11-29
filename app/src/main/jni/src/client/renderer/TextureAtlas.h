@@ -1,9 +1,8 @@
 #ifndef NET_MINECRAFT_CLIENT_RENDERER__TEXTUREATLAS_H__
 #define NET_MINECRAFT_CLIENT_RENDERER__TEXTUREATLAS_H__
 
-// Stub declaration for the part of TextureAtlas (0.11.1) that Tile depends on.
-// The full class (JSON parsing, image upload, MipMap handling) is reconstructed
-// separately. Tile only needs the static lookup used by
+// CPU-side atlas metadata for Tile and Item. The renderer owns GL textures.
+// Tile uses the static lookup from
 // Tile::getTextureUVCoordinateSet / Tile::getTextureItem:
 //
 //     _ZN4Tile25getTextureUVCoordinateSetERKSsi @ 0x1d3e34
@@ -16,12 +15,17 @@
 #include <string>
 
 #include "TextureAtlasTextureItem.h"
+#include "TerrainAtlas.h"
 
 class TextureAtlas
 {
 public:
+	TextureAtlas(AppPlatform* platform, TextureUVCoordinateSet::TextureFile file);
 	static TextureAtlasTextureItem getTextureItem(std::shared_ptr<TextureAtlas> atlas,
 	                                              const std::string& name);
+private:
+	TerrainAtlas metadata;
+	TextureUVCoordinateSet::TextureFile file;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_RENDERER__TEXTUREATLAS_H__*/

@@ -24,8 +24,13 @@ public:
 	virtual void endFrame() {}
 	virtual void onContextReset() {}
 	virtual void clear(unsigned color) { (void)color; }
+	virtual void setClip(int, int, int, int) {}
+	virtual void clearClip() {}
 
 	virtual void fill(int x, int y, int width, int height, unsigned color) = 0;
+	virtual void fillGradient(int x, int y, int width, int height, unsigned top, unsigned) {
+		fill(x, y, width, height, top);
+	}
 	virtual void drawText(const std::string& text, int x, int y, unsigned color,
 	                      bool shadow = true) = 0;
 	virtual void drawTexture(const std::string& texture, int x, int y,
@@ -80,6 +85,8 @@ public:
 		     0xFF808080u);
 	}
 	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
+	virtual void drawColorQuad(const float*, const float*, unsigned) {}
+	virtual void drawColorTriangle(const float*, const float*, const unsigned*) {}
 	virtual void drawSkybox(float yaw, float pitch) { (void)yaw; (void)pitch; }
 	virtual void drawTextScaled(const std::string& text, int x, int y,
 	                            unsigned color, int scale, bool shadow = true) {
