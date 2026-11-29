@@ -63,13 +63,23 @@ static int onInputEvent(int, int, void* data)
 			int code = AKeyEvent_getKeyCode(event);
 			int action = AKeyEvent_getAction(event);
 			if (code == AKEYCODE_BACK && action == AKEY_EVENT_ACTION_UP && g_client) {
-				g_client->handleBack(true);
+				g_client->handleBack(false);
 			}
 		} else if (type == AINPUT_EVENT_TYPE_MOTION && g_client) {
-			int action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
-			float x = AMotionEvent_getX(event, 0);
-			float y = AMotionEvent_getY(event, 0);
-			g_client->handleTouch(action, x, y);
+			const int raw = AMotionEvent_getAction(event);
+			const int action = raw & AMOTION_EVENT_ACTION_MASK;
+			const auto send = [&](int kind, size_t i) {
+				g_client->handleTouch(kind, AMotionEvent_getX(event, i), AMotionEvent_getY(event, i),
+				                      AMotionEvent_getPointerId(event, i));
+			};
+			if (action == AMOTION_EVENT_ACTION_CANCEL) g_client->handleTouch(3, 0, 0);
+			else if (action == AMOTION_EVENT_ACTION_MOVE) {
+				for (size_t i = 0; i < AMotionEvent_getPointerCount(event); ++i) send(2, i);
+			} else if (action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN ||
+			           action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_POINTER_UP) {
+				const size_t i = (raw & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+				send(action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN ? 0 : 1, i);
+			}
 		}
 		// TODO: forward remaining key/touch details to the active Screen.
 
@@ -102,11 +112,11 @@ static void onWindowCreated(ANativeActivity*, ANativeWindow* window)
 	if (g_renderer && g_client) g_client->setRenderer(g_renderer);
 }
 
-static void onWindowDestroyed(ANativeActivity*, ANativeWindow*)
+static void onWindowDestroyed(ANativeActivity*, ANativeWindow* window)
 {
 	// Do not delete GL objects here: EGL teardown happens on the render
 	// thread. Only drop the window and request a context rebuild.
-	if (g_platform) g_platform->destroyNativeWindow();
+	if (g_platform) g_platform->destroyNativeWindow(window);
 }
 
 static void onWindowResized(ANativeActivity*, ANativeWindow* window)
@@ -116,26 +126,24 @@ static void onWindowResized(ANativeActivity*, ANativeWindow* window)
 
 static void onPause(ANativeActivity*)
 {
+	if (g_platform) g_platform->setRenderActive(false);
 	if (g_client) g_client->onAppSuspended();
 }
 
 static void onResume(ANativeActivity*)
 {
-	if (g_client) g_client->onAppResumed();
-	// Screen off/on can destroy the EGL surface without a new
-	// onNativeWindowCreated callback. The render thread will tear down and
-	// rebuild the context on its next makeCurrent().
-	if (g_platform) g_platform->requestContextReset();
+	if (g_platform) g_platform->setRenderActive(true);
+	if (g_client) {
+		g_client->onAppResumed();
+		g_client->start();
+	}
 }
 
-static void onFocusLost(ANativeActivity*)
+static void onFocusChanged(ANativeActivity*, int focused)
 {
-	if (g_client) g_client->onAppFocusLost();
-}
-
-static void onFocusGained(ANativeActivity*)
-{
-	if (g_client) g_client->onAppFocusGained();
+	if (!g_client) return;
+	if (focused) g_client->onAppFocusGained();
+	else g_client->onAppFocusLost();
 }
 
 static void onLowMemory(ANativeActivity*)
@@ -172,13 +180,13 @@ static void onDestroy(ANativeActivity* activity)
 		app->inputRunning = false;
 		if (app->inputThread.joinable()) app->inputThread.join();
 	}
-	if (g_client) {
-		if (g_client == AndroidRuntime_getClient()) AndroidRuntime_setClient(0);
-		g_client->stop();
-		delete g_client;
-		g_client = 0;
+	if (auto* client = g_client) {
+		AndroidRuntime_setClient(nullptr);
+		client->stop();
+		delete client;
 	}
 	if (g_renderer) {
+		static_cast<GLGuiRenderContext*>(g_renderer)->onContextReset();
 		delete g_renderer;
 		g_renderer = 0;
 		AndroidRuntime_setRenderer(0);
@@ -210,7 +218,7 @@ extern "C" JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* activity,
 	activity->callbacks->onNativeWindowResized = onWindowResized;
 	activity->callbacks->onPause = onPause;
 	activity->callbacks->onResume = onResume;
-	activity->callbacks->onWindowFocusChanged = 0;
+	activity->callbacks->onWindowFocusChanged = onFocusChanged;
 	activity->callbacks->onInputQueueCreated = onInputQueueCreated;
 	activity->callbacks->onInputQueueDestroyed = onInputQueueDestroyed;
 	activity->callbacks->onLowMemory = onLowMemory;

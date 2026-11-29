@@ -85,7 +85,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeBackPressed(JNIEnv*, jobject)
 {
 	MinecraftClient* client = AndroidRuntime_getClient();
-	if (client) client->handleBack(true);
+	if (client) client->handleBack(false);
 }
 
 extern "C" JNIEXPORT void JNICALL

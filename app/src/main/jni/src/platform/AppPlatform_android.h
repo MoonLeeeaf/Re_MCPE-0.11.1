@@ -19,9 +19,9 @@ public:
 
 	void initWithActivity(ANativeActivity* activity);
 	void setNativeWindow(ANativeWindow* window);
-	void destroyNativeWindow();
-	void requestContextReset();
-	bool consumeContextReset();
+	void destroyNativeWindow(ANativeWindow* expected = nullptr);
+	void setRenderActive(bool active);
+	bool consumeContextReset() override;
 
 	int getScreenWidth() const override;
 	int getScreenHeight() const override;
@@ -31,6 +31,7 @@ public:
 	void unlockFrame() override;
 	void swapBuffers() override;
 	void tick() override;
+	void releaseRenderThread() override;
 	void finish() override;
 	std::string getDataPath() const override;
 	void showKeyboard(const std::string& text, int maxLength) override;
@@ -42,6 +43,7 @@ public:
 private:
 	bool createContext();
 	void destroyContext();
+	void resetContext();
 
 	ANativeActivity* activity;
 	ANativeWindow* window;
@@ -52,6 +54,7 @@ private:
 	mutable std::mutex mutex;
 	std::mutex frameMutex;
 	bool swapIntervalSet;
+	bool renderActive = true;
 	std::atomic<bool> contextResetRequested;
 	std::atomic<bool> contextResetDone;
 	int width;

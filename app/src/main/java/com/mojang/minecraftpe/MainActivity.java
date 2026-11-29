@@ -773,13 +773,11 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
 
     @Override // android.app.NativeActivity, android.app.Activity
     protected void onPause() {
-        nativeSuspend();
         super.onPause();
     }
 
     @Override // android.app.NativeActivity, android.app.Activity
     protected void onStop() {
-        nativeStopThis();
         super.onStop();
         this.deviceManager.unregister();
     }
@@ -791,9 +789,7 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
         for (ActivityListener listener : this.mActivityListeners) {
             listener.onDestroy();
         }
-        nativeUnregisterThis();
         super.onDestroy();
-        System.exit(0);
     }
 
     protected boolean isDemo() {

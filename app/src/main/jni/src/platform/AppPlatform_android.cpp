@@ -57,11 +57,13 @@ void AppPlatform_android::setNativeWindow(ANativeWindow* value)
 			if (width <= 0) width = 854;
 			if (height <= 0) height = 480;
 		}
-		// The context may still belong to an old, released surface.
-		contextResetRequested = true;
+		// A resize of the same window only changes the viewport. Recreating
+		// EGL here can feed back into another resize from setBuffersGeometry.
 		return;
 	}
 
+	if (value) ANativeWindow_acquire(value);
+	if (window) ANativeWindow_release(window);
 	window = value;
 	contextResetRequested = true;
 	if (window) {
@@ -72,18 +74,22 @@ void AppPlatform_android::setNativeWindow(ANativeWindow* value)
 	}
 }
 
-void AppPlatform_android::destroyNativeWindow()
+void AppPlatform_android::destroyNativeWindow(ANativeWindow* expected)
 {
 	std::lock_guard<std::mutex> frameLock(frameMutex);
 	std::lock_guard<std::mutex> lock(mutex);
 	// EGL teardown must happen on the render thread, which owns the current
 	// context. Just drop the window and mark the context for recreation.
-	window = 0;
+	if (expected && expected != window) return;
+	if (window) ANativeWindow_release(window);
+	window = nullptr;
 	contextResetRequested = true;
 }
 
-void AppPlatform_android::requestContextReset()
+void AppPlatform_android::setRenderActive(bool active)
 {
+	std::lock_guard<std::mutex> lock(mutex);
+	renderActive = active;
 	contextResetRequested = true;
 }
 
@@ -124,23 +130,34 @@ bool AppPlatform_android::createContext()
 	}
 
 	if (context == EGL_NO_CONTEXT) {
+		if (!eglBindAPI(EGL_OPENGL_ES_API)) return false;
 		EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
 		context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttribs);
 		if (context == EGL_NO_CONTEXT) {
-			LOGI("eglCreateContext failed");
+			LOGI("eglCreateContext failed: 0x%x", eglGetError());
 			return false;
 		}
 	}
 
 	if (surface == EGL_NO_SURFACE) {
+		EGLint format = 0;
+		if (eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format))
+			ANativeWindow_setBuffersGeometry(window, 0, 0, format);
 		surface = eglCreateWindowSurface(display, config, window, 0);
 		if (surface == EGL_NO_SURFACE) {
-			LOGI("eglCreateWindowSurface failed");
+			LOGI("eglCreateWindowSurface failed: 0x%x", eglGetError());
 			return false;
 		}
 	}
 
 	return true;
+}
+
+void AppPlatform_android::resetContext()
+{
+	destroyContext();
+	swapIntervalSet = false;
+	contextResetDone = true;
 }
 
 void AppPlatform_android::destroyContext()
@@ -159,41 +176,41 @@ void AppPlatform_android::destroyContext()
 
 int AppPlatform_android::getScreenWidth() const
 {
+	std::lock_guard<std::mutex> lock(mutex);
 	return width;
 }
 
 int AppPlatform_android::getScreenHeight() const
 {
+	std::lock_guard<std::mutex> lock(mutex);
 	return height;
 }
 
 bool AppPlatform_android::hasSurface() const
 {
-	return window != 0;
+	std::lock_guard<std::mutex> lock(mutex);
+	return renderActive && window != nullptr;
 }
 
 bool AppPlatform_android::makeCurrent()
 {
 	std::lock_guard<std::mutex> lock(mutex);
-	if (!window) return false;
+	if (!renderActive || !window) return false;
 
 	if (contextResetRequested.exchange(false)) {
-		// Safe here: makeCurrent() is only called from the render thread.
-		destroyContext();
-		swapIntervalSet = false;
-		contextResetDone = true;
+		resetContext();
 	}
 
-	if (!createContext()) return false;
+	if (!createContext()) { resetContext(); return false; }
 	if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE) {
-		// One retry with a brand new context/surface.
-		destroyContext();
-		if (!createContext()) return false;
-		if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE) {
-			contextResetRequested = true;
-			return false;
+		const EGLint error = eglGetError();
+		LOGI("eglMakeCurrent failed: 0x%x", error);
+		resetContext();
+		if (error == EGL_BAD_DISPLAY || error == EGL_NOT_INITIALIZED) {
+			display = EGL_NO_DISPLAY;
+			config = nullptr;
 		}
-		contextResetDone = true;
+		return false;
 	}
 	if (!swapIntervalSet) {
 		eglSwapInterval(display, 1);
@@ -222,12 +239,31 @@ void AppPlatform_android::swapBuffers()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	if (display != EGL_NO_DISPLAY && surface != EGL_NO_SURFACE) {
-		eglSwapBuffers(display, surface);
+		if (renderActive && !eglSwapBuffers(display, surface)) {
+			const EGLint error = eglGetError();
+			LOGI("eglSwapBuffers failed: 0x%x", error);
+			resetContext();
+			if (error == EGL_BAD_DISPLAY || error == EGL_NOT_INITIALIZED) {
+				display = EGL_NO_DISPLAY;
+				config = nullptr;
+			}
+		}
 	}
 }
 
 void AppPlatform_android::tick()
 {
+	std::lock_guard<std::mutex> frameLock(frameMutex);
+	std::lock_guard<std::mutex> lock(mutex);
+	if ((!renderActive || !window) && (context != EGL_NO_CONTEXT || surface != EGL_NO_SURFACE)) resetContext();
+}
+
+void AppPlatform_android::releaseRenderThread()
+{
+	std::lock_guard<std::mutex> frameLock(frameMutex);
+	std::lock_guard<std::mutex> lock(mutex);
+	resetContext();
+	eglReleaseThread();
 }
 
 void AppPlatform_android::finish()
