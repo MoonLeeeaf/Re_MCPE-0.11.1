@@ -29,7 +29,10 @@ SurvivalInventoryScreen::~SurvivalInventoryScreen() { delete menu; }
 void SurvivalInventoryScreen::init()
 {
 	BaseContainerScreen::init();
-	if (buttons.empty()) for (int i = 0; i < 4; ++i) buttons.push_back(new Button(i, ""));
+	if (buttons.empty()) {
+		for (int i = 0; i < 3; ++i) buttons.push_back(new Button(i, ""));
+		buttons.push_back(new InventoryCloseButton(3, renderContext));
+	}
 	if (!renderContext) return;
 	NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 	panel.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3));
@@ -79,10 +82,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		button->render(context, x, y);
 		const int px = button->x + (tabSize - 16) / 2;
 		const int py = button->y + (tabSize - 16) / 2;
-		if (button->id == 3) {
-			constexpr float s = 1.f / 256;
-			context.drawTexturePart("gui/spritesheet.png", px, py, 16, 16, 60*s, 0, 78*s, 18*s);
-		} else {
+		if (button->id != 3) {
 			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::chest) :
 				button->id == 1 ? ItemInstance(Tile::workBench) : ItemInstance(Item::chestplate_iron);
 			context.drawItem(&icon, px, py);

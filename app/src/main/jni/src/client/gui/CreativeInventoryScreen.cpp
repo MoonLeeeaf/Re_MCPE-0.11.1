@@ -26,7 +26,8 @@ void CreativeInventoryScreen::init()
 		items[std::clamp(group, 1, 4) - 1].push_back(item);
 	}
 	if (buttons.empty()) {
-		for (int i = 0; i < 5; ++i) buttons.push_back(new Button(i, ""));
+		for (int i = 0; i < 4; ++i) buttons.push_back(new Button(i, ""));
+		buttons.push_back(new InventoryCloseButton(4, renderContext));
 	}
 	if (renderContext) {
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
@@ -77,10 +78,7 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		button->selected = button->id == category;
 		button->render(context, x, y);
 		const int px = button->x + (tabSize - 16) / 2, py = button->y + (tabSize - 16) / 2;
-		if (button->id == 4) {
-			constexpr float s = 1.f / 256;
-			context.drawTexturePart("gui/spritesheet.png", px, py, 16, 16, 60*s, 0, 78*s, 18*s);
-		} else {
+		if (button->id != 4) {
 			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::redBrick) :
 				button->id == 1 ? ItemInstance(Tile::bookshelf) :
 				button->id == 2 ? ItemInstance(Item::sword_iron) : ItemInstance(Item::seeds_wheat);

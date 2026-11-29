@@ -3,6 +3,27 @@
 #include "GuiRenderContext.h"
 #include "NinePatch.h"
 
+InventoryCloseButton::InventoryCloseButton(int id, GuiRenderContext* context)
+	: Button(id, "")
+{
+	int w, h;
+	if (context && context->getImageSize("gui/spritesheet.png", w, h) && w >= 96 && h >= 18) {
+		atlasWidth = w;
+		atlasHeight = h;
+	}
+}
+
+void InventoryCloseButton::render(GuiRenderContext& context, int mouseX, int mouseY)
+{
+	if (!visible) return;
+	Button::render(context, mouseX, mouseY);
+	const int u = currentlyDown && pointInside(mouseX, mouseY) ? 78 : 60;
+	const int size = width < height ? width : height;
+	context.drawTexturePart("gui/spritesheet.png", x + (width - size) / 2, y + (height - size) / 2 + 1,
+	                        size, size, float(u) / atlasWidth, 0.f,
+	                        float(u + 18) / atlasWidth, 18.f / atlasHeight);
+}
+
 // _ZN6ButtonC2EiRKSs @ 0x...
 Button::Button(int id_, const std::string& msg_)
 	: GuiElement(true, true, 0, 0, 200, 20),

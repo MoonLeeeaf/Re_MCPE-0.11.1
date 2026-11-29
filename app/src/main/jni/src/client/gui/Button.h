@@ -41,4 +41,16 @@ public:
 	void setBackgroundColor(unsigned color) { backgroundColor = color; }
 };
 
+// Touch inventory close tab: ImageButton's two 18x18 atlas frames.
+class InventoryCloseButton : public Button
+{
+public:
+	InventoryCloseButton(int id, GuiRenderContext* context);
+	void render(GuiRenderContext& context, int mouseX, int mouseY) override;
+
+private:
+	int atlasWidth = 128;
+	int atlasHeight = 128;
+};
+
 #endif /*NET_MINECRAFT_CLIENT_GUI__BUTTON_H__*/
