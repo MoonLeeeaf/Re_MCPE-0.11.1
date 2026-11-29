@@ -1,4 +1,5 @@
 #include "client/MinecraftClient.h"
+#include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
 #include "client/gui/CreateWorldScreen.h"
 #include "client/gui/GuiRenderContext.h"
@@ -9,11 +10,13 @@
 #include "util/Language.h"
 #include "util/StringUtils.h"
 #include "world/level/Level.h"
+#include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/entity/player/Player.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/ItemInstance.h"
 #include "world/level/storage/LevelStorageSource.h"
+#include "world/level/storage/OriginalChunkStorage.h"
 
 #include <algorithm>
 #include <cassert>
@@ -21,9 +24,116 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <unistd.h>
+#include <zlib.h>
 
 namespace {
+std::string little(uint64_t value, int bytes)
+{
+	std::string out;
+	for (int i = 0; i < bytes; ++i) out.push_back(char(value >> (8 * i)));
+	return out;
+}
+
+std::string varint(uint64_t value)
+{
+	std::string out;
+	while (value >= 128) { out.push_back(char((value & 127) | 128)); value >>= 7; }
+	out.push_back(char(value));
+	return out;
+}
+
+uint32_t maskedCrc(const std::string& bytes)
+{
+	uint32_t crc = ~0u;
+	for (unsigned char byte : bytes) {
+		crc ^= byte;
+		for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ ((crc & 1) ? 0x82f63b78u : 0u);
+	}
+	crc = ~crc;
+	return ((crc >> 15) | (crc << 17)) + 0xa282ead8u;
+}
+
+std::string logRecord(unsigned type, const std::string& payload)
+{
+	const auto body = char(type) + payload;
+	return little(maskedCrc(body), 4) + little(payload.size(), 2) + body;
+}
+
+std::string tableEntry(const std::string& key, const std::string& value)
+{
+	return varint(0) + varint(key.size()) + varint(value.size()) + key + value + little(0, 4) + little(1, 4);
+}
+
+void verifyOriginalTerrain(const std::filesystem::path& world)
+{
+	constexpr size_t terrainBytes = LevelChunk::BLOCK_COUNT + 3 * LevelChunk::NIBBLE_COUNT;
+	std::string terrain(terrainBytes + 256, '\0');
+	const auto idx = LevelChunk::index(1, 5, 2);
+	terrain[idx] = 53;
+	terrain[LevelChunk::BLOCK_COUNT + idx / 2] = char(6 << 4);
+	std::string header(4096, '\0');
+	const auto length = terrain.size() + 4;
+	header.replace(4 * (1 + 32 * 2), 4, little(256 + (length + 4095) / 4096, 4));
+	{ std::ofstream out(world / "chunks.dat", std::ios::binary); out << header << little(length, 4) << terrain; }
+	Level level(false);
+	LevelChunk legacy(level, ChunkPos(1, 2), false);
+	assert(OriginalChunkStorage(world.string()).load(legacy) == LocalChunkStorage::LoadResult::Loaded);
+	assert(legacy.getTile(1, 5, 2) == 53 && legacy.getData(1, 5, 2) == 6);
+
+	// A closed original-style LevelDB whose most recent terrain is in a
+	// WriteBatch spanning multiple log blocks, at a signed chunk coordinate.
+	const auto db = world / "db";
+	std::filesystem::create_directory(db);
+	{ std::ofstream out(db / "CURRENT"); out << "MANIFEST-000001\n"; }
+	terrain.resize(terrainBytes + 256 + 1024, '\0');
+	const auto tableKey = little(3, 4) + little(2, 4) + '\x30' + little((6 << 8) | 1, 8);
+	const auto plain = tableEntry(tableKey, terrain);
+	uLongf compressedSize = compressBound(plain.size());
+	std::string compressed(compressedSize, '\0');
+	assert(compress(reinterpret_cast<Bytef*>(compressed.data()), &compressedSize,
+	                reinterpret_cast<const Bytef*>(plain.data()), plain.size()) == Z_OK);
+	compressed.resize(compressedSize);
+	const auto dataHandle = varint(0) + varint(compressed.size());
+	compressed += '\x02';
+	compressed += little(maskedCrc(compressed), 4);
+	const auto metaOffset = compressed.size();
+	const auto meta = little(0, 4) + little(1, 4);
+	const auto metaWithType = meta + '\0';
+	compressed += metaWithType + little(maskedCrc(metaWithType), 4);
+	const auto index = tableEntry(tableKey, dataHandle);
+	auto footer = varint(metaOffset) + varint(meta.size()) + varint(compressed.size()) + varint(index.size());
+	footer.resize(40, '\0');
+	footer += little(0xdb4775248b80fb57ULL, 8);
+	const auto indexWithType = index + '\0';
+	const auto table = compressed + indexWithType + little(maskedCrc(indexWithType), 4) + footer;
+	{ std::ofstream out(db / "000002.ldb", std::ios::binary); out << table; }
+	{
+		const auto bound = varint(tableKey.size()) + tableKey;
+		const auto edit = varint(2) + varint(3) + varint(7) + varint(0) + varint(2) + varint(table.size()) + bound + bound;
+		std::ofstream out(db / "MANIFEST-000001", std::ios::binary);
+		out << logRecord(1, edit);
+	}
+	terrain[idx] = 50;
+	terrain[LevelChunk::BLOCK_COUNT + idx / 2] = char(3 << 4);
+	const auto key = little(uint32_t(-1), 4) + little(2, 4) + '\x30';
+	const auto batch = little(7, 8) + little(1, 4) + '\x01' + varint(key.size()) + key + varint(terrain.size()) + terrain;
+	{
+		std::ofstream out(db / "000003.log", std::ios::binary);
+		constexpr size_t fragment = 32768 - 7;
+		for (size_t i = 0; i < batch.size(); i += fragment)
+			out << logRecord(i == 0 ? 2 : i + fragment >= batch.size() ? 4 : 3, batch.substr(i, fragment));
+	}
+	LevelChunk modern(level, ChunkPos(-1, 2), false);
+	OriginalChunkStorage original(world.string());
+	assert(original.load(modern) == LocalChunkStorage::LoadResult::Loaded);
+	assert(modern.getTile(1, 5, 2) == 50 && modern.getData(1, 5, 2) == 3);
+	LevelChunk compacted(level, ChunkPos(3, 2), false);
+	assert(original.load(compacted) == LocalChunkStorage::LoadResult::Loaded);
+	assert(compacted.getTile(1, 5, 2) == 53 && compacted.getData(1, 5, 2) == 6);
+}
+
 struct Platform : AppPlatform {
 	std::string root;
 	bool hasSurface() const override { return true; }
@@ -36,8 +146,9 @@ struct Platform : AppPlatform {
 
 struct Recorder : GuiRenderContext {
 	std::vector<std::string> draws;
+	std::set<uint64_t> drawnMeshes, releasedMeshes;
 	bool clipping = false;
-	void clear(unsigned) override { draws.clear(); }
+	void clear(unsigned) override { draws.clear(); drawnMeshes.clear(); }
 	void fill(int, int, int, int, unsigned color) override {
 		if (color == 0xFF8FB8E8u) draws.push_back("world");
 		if (color == 0x80000000u) draws.push_back("overlay");
@@ -45,9 +156,18 @@ struct Recorder : GuiRenderContext {
 	void drawText(const std::string& text, int, int, unsigned, bool) override { draws.push_back(text); }
 	void drawTexture(const std::string& name, int, int, int, int, int, int) override { draws.push_back(name); }
 	void drawItem(const ItemInstance*, int, int) override {}
-	void drawTexturedQuad(const std::string& name, const float*, const float*, const float*, const float*, unsigned) override {
-		draws.push_back(name);
+	void drawWorld(const std::string& name, const std::vector<WorldVertex>& vertices, bool lines, bool) override {
+		if (!vertices.empty()) {
+			assert(vertices.size() % (lines ? 2 : 3) == 0);
+			draws.push_back(name);
+		}
 	}
+	void drawWorldMesh(uint64_t id, const std::string& name, const std::vector<WorldVertex>& vertices,
+	                   const float* view, bool translucent) override {
+		drawnMeshes.insert(id);
+		GuiRenderContext::drawWorldMesh(id, name, vertices, view, translucent);
+	}
+	void releaseWorldMesh(uint64_t id) override { releasedMeshes.insert(id); }
 	void drawSkybox(float, float) override { draws.push_back("panorama"); }
 	bool getImageSize(const std::string&, int& w, int& h) override { w = h = 256; return true; }
 	void setClip(int, int, int, int) override { assert(!clipping); clipping = true; }
@@ -78,6 +198,9 @@ int main()
 {
 	char temp[] = "/tmp/mcpe-gui-test-XXXXXX";
 	assert(mkdtemp(temp));
+	const auto fixture = std::filesystem::path(temp) / "original-fixture";
+	std::filesystem::create_directory(fixture);
+	verifyOriginalTerrain(fixture);
 	{
 		Platform platform;
 		platform.root = temp;
@@ -108,20 +231,49 @@ int main()
 		LevelData data;
 		assert(storage.getLevelData(list[0].id, data));
 		assert(data.getGameType() == GameType::Survival && data.getSeed() == Util::hashCode("seed words"));
+		const auto metadata = std::filesystem::path(storage.getFullPath(list[0].id)) / "level.dat";
+		const auto backup = std::filesystem::path(metadata.string() + "_old");
+		std::filesystem::rename(metadata, backup);
+		{ std::ofstream broken(metadata, std::ios::binary); broken << "truncated"; }
+		LevelData recovered;
+		assert(storage.getLevelData(list[0].id, recovered) && recovered.getSeed() == data.getSeed());
+		std::filesystem::remove(metadata);
+		std::filesystem::rename(backup, metadata);
 
 		client.renderFrame();
 		assert(render.drew("world") && render.drew("gui/icons.png") && render.drew("gui/gui.png"));
 		Player* player = client.getPlayer();
 		for (int i = 0; i < 30; ++i) client.update();
 		assert(player->bb.y0 >= 3.999f && player->bb.y0 < 4.01f);
-		client.renderFrame();
+		for (int i = 0; i < 32; ++i) client.renderFrame();
 		assert(render.drew("terrain-atlas.tga"));
+		const auto steadyMeshes = render.drawnMeshes;
+		render.releasedMeshes.clear();
+		client.renderFrame();
+		assert(!steadyMeshes.empty() && render.drawnMeshes == steadyMeshes && render.releasedMeshes.empty());
 		ItemInstance dirt(3, 2, 0);
 		player->inventory->setItem(0, &dirt);
 		player->setRot(0, 45);
 		client.buildAt(client.width / 2, client.height / 2, false);
 		assert(client.getLevel()->getTileSource().getTile(int(player->posX), 4, int(player->posZ) + 2) == 3);
 		assert(player->inventory->getItem(0)->count == 1);
+		for (int i = 0; i < 32; ++i) client.renderFrame();
+		assert(std::any_of(steadyMeshes.begin(), steadyMeshes.end(), [&](uint64_t id) { return render.releasedMeshes.count(id) != 0; }));
+		// Start in an actual one-block depression. Jump whilst walking into its lip.
+		auto& region = client.getLevel()->getTileSource();
+		const int pitX = int(player->posX) + 4, pitZ = int(player->posZ);
+		assert(region.removeTile(pitX, 3, pitZ));
+		auto& local = dynamic_cast<LocalPlayer&>(*player);
+		local.setPos(pitX + 0.5f, 3.02f + local.yOffset - local.stepHeight, pitZ + 0.5f);
+		local.motionY = 0;
+		local.tick(region);
+		local.tick(region);
+		assert(local.onGround && local.bb.y0 < 3.01f);
+		local.setInput(1, 0, true, false);
+		local.setInput(1, 0, false, false); // quick tap between ticks
+		for (int i = 0; i < 12; ++i) local.tick(region);
+		assert(local.posZ > pitZ + 1.f && local.bb.y0 >= 3.999f);
+		local.setInput(0, 0, false, false);
 		client.handleBack(true);
 		assert(!client.getScreen());
 		client.handleBack(false);
@@ -141,9 +293,30 @@ int main()
 		client.setHideGui(false);
 		client.handleBack(false);
 		assert(!client.getScreen() && client.getPlayer() == player);
+		// Adjacent chunks on either side of the negative-X boundary.
+		assert(region.setTileAndData(-1, 4, 32, static_cast<TileID>(53), 6, 4));
+		assert(region.setTileAndData(0, 4, 32, static_cast<TileID>(44), 9, 4));
+		assert(region.setTileAndData(-1, 5, 32, static_cast<TileID>(50), 3, 4));
+		assert(region.removeTile(0, 3, 33));
+		client.onAppSuspended();
+		client.onAppResumed();
+		const auto chunks = std::filesystem::path(storage.getFullPath(list[0].id)) / "reconstructed-chunks";
+		assert(std::filesystem::exists(chunks / "-1.2.bin"));
+		assert(std::filesystem::exists(chunks / "0.2.bin"));
+		assert(!std::filesystem::exists(chunks / "1.2.bin"));
+		assert(region.setTileAndData(0, 4, 32, static_cast<TileID>(44), 11, 4));
 		client.handleBack(false);
 		click(client, language.get("pauseScreen.quit"));
 		assert(!client.getPlayer() && dynamic_cast<StartMenuScreen*>(client.getScreen()));
+		assert(client.startLocalGame(list[0].id));
+		auto& restored = client.getLevel()->getTileSource();
+		assert(restored.getTile(-1, 4, 32) == 53 && restored.getData(-1, 4, 32) == 6);
+		assert(restored.getTile(0, 4, 32) == 44 && restored.getData(0, 4, 32) == 11);
+		assert(restored.getTile(-1, 5, 32) == 50 && restored.getData(-1, 5, 32) == 3);
+		assert(restored.getTile(0, 3, 33) == 0 && restored.getTile(16, 3, 32) == 2);
+		assert(!client.getLevel()->getChunkAt(-1, 32)->unsaved);
+		client.handleBack(false);
+		click(client, language.get("pauseScreen.quit"));
 
 		click(client, language.get("menu.play"));
 		client.renderFrame();
