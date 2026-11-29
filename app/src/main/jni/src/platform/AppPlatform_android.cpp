@@ -275,8 +275,9 @@ void AppPlatform_android::finish()
 
 std::string AppPlatform_android::getDataPath() const
 {
-	if (activity && activity->internalDataPath)
-		return std::string(activity->internalDataPath);
+	// NativeActivity supplies getExternalFilesDir(null), including the package name.
+	if (activity && activity->externalDataPath)
+		return std::string(activity->externalDataPath);
 	return std::string();
 }
 

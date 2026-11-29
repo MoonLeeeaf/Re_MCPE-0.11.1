@@ -69,12 +69,14 @@ public:
 	bool startLocalGame(const std::string& levelId);
 	bool stopLocalGame();
 	void openPauseMenu();
-	void setHideGui(bool hide) { hideGui = hide; }
+	void setHideGui(bool hide);
 	bool getHideGui() const { return hideGui.load(); }
 	float getDpadSize() const { return dpadSize; }
 	void setDpadSize(float value);
 	bool getLeftHanded() const { return leftHanded; }
 	void setLeftHanded(bool value);
+	void setGameLanguage(const std::string& code);
+	void saveGameOptions();
 
 	Player* getPlayer() const { return player; }
 	Level* getLevel();
@@ -96,6 +98,7 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	void loadGameOptions();
 	void updateLocalPlayer();
 	Screen* inputScreen() const;
 	std::unique_ptr<InGameScreen> inGame;
@@ -103,6 +106,7 @@ private:
 	std::atomic<bool> hideGui{false};
 	float dpadSize = 0.5f;
 	bool leftHanded = false;
+	bool gameOptionsDirty = false;
 	int pointerX = -9999;
 	int pointerY = -9999;
 	int menuPointer = -1;

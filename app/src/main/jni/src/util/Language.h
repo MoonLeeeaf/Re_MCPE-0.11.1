@@ -22,6 +22,7 @@ public:
 
 	void load(AppPlatform* platform);
 	void setLanguage(const std::string& code);
+	const std::string& getLanguage() const { return languageCode; }
 
 	std::string get(const std::string& key) const;
 	std::string format(const std::string& key, const std::string& arg) const;

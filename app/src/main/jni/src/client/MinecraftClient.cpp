@@ -28,6 +28,12 @@
 
 #include <chrono>
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <limits>
+#include <locale>
+#include <sstream>
 
 namespace {
 bool g_worldRegistriesInitialized = false;
@@ -72,6 +78,7 @@ void MinecraftClient::init()
 	if (initialized) return;
 	initialized = true;
 
+	loadGameOptions();
 	Language::instance().load(platform);
 
 	if (!g_worldRegistriesInitialized) {
@@ -225,6 +232,7 @@ void MinecraftClient::stop()
 	running = false;
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (level) level->saveDirtyChunks();
+	saveGameOptions();
 }
 
 Level* MinecraftClient::getLevel()
@@ -376,14 +384,81 @@ void MinecraftClient::renderInventoryHotbar(GuiRenderContext& context) { if (inG
 
 void MinecraftClient::setDpadSize(float value)
 {
-	dpadSize = std::clamp(value, 0.f, 1.f);
+	if (!std::isfinite(value)) return;
+	value = std::clamp(value, 0.f, 1.f);
+	if (dpadSize == value) return;
+	dpadSize = value;
+	gameOptionsDirty = true;
 	if (inGame) inGame->cancelInput();
 }
 
 void MinecraftClient::setLeftHanded(bool value)
 {
+	if (leftHanded == value) return;
 	leftHanded = value;
+	gameOptionsDirty = true;
 	if (inGame) inGame->cancelInput();
+}
+
+void MinecraftClient::setHideGui(bool hide)
+{
+	if (hideGui.exchange(hide) != hide) gameOptionsDirty = true;
+}
+
+void MinecraftClient::setGameLanguage(const std::string& code)
+{
+	auto& language = Language::instance();
+	if (language.getLanguage() == code) return;
+	language.setLanguage(code);
+	language.load(platform);
+	gameOptionsDirty = true;
+}
+
+void MinecraftClient::loadGameOptions()
+{
+	const std::string root = platform ? platform->getDataPath() : std::string();
+	if (root.empty()) return;
+	std::ifstream file(root + "/options.txt");
+	std::string line;
+	while (std::getline(file, line)) {
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		const auto split = line.find(':');
+		if (split == std::string::npos) continue;
+		const auto key = line.substr(0, split), value = line.substr(split + 1);
+		if (key == "dpad_size") {
+			std::istringstream input(value);
+			input.imbue(std::locale::classic());
+			float size;
+			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
+				dpadSize = std::clamp(size, 0.f, 1.f);
+		} else if (key == "left_handed" && (value == "0" || value == "1")) {
+			leftHanded = value == "1";
+		} else if (key == "hide_gui" && (value == "0" || value == "1")) {
+			hideGui = value == "1";
+		} else if (key == "language" && (value == "en_US" || value == "zh_CN" || value == "zh_TW")) {
+			Language::instance().setLanguage(value);
+		}
+	}
+}
+
+void MinecraftClient::saveGameOptions()
+{
+	if (!gameOptionsDirty || !platform) return;
+	const auto root = platform->getDataPath();
+	if (root.empty()) return;
+	const auto path = root + "/options.txt";
+	const auto temp = path + ".tmp";
+	std::ofstream file(temp, std::ios::trunc);
+	if (!file) return;
+	file.imbue(std::locale::classic());
+	file.precision(std::numeric_limits<float>::max_digits10);
+	file << "dpad_size:" << dpadSize << '\n'
+	     << "left_handed:" << leftHanded << '\n'
+	     << "hide_gui:" << hideGui.load() << '\n'
+	     << "language:" << Language::instance().getLanguage() << '\n';
+	file.close();
+	if (file && std::rename(temp.c_str(), path.c_str()) == 0) gameOptionsDirty = false;
+	else std::remove(temp.c_str());
 }
 
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
@@ -483,6 +558,7 @@ void MinecraftClient::onAppSuspended()
 	onAppFocusLost();
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (level) level->saveDirtyChunks();
+	saveGameOptions();
 }
 
 // _ZN15MinecraftClient12onAppResumedEv @ 0x1da200

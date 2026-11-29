@@ -118,6 +118,7 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 bool MenuSettingsScreen::handleBackEvent(bool isDown)
 {
 	if (!isDown && minecraft) {
+		minecraft->saveGameOptions();
 		if (inGame && language) minecraft->setScreen(new MenuSettingsScreen(false, true));
 		else if (inGame) minecraft->setScreen(new PauseScreen());
 		else minecraft->setScreen(new StartMenuScreen());
@@ -130,11 +131,13 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 	if (!button || !minecraft) return;
 	if (button->id >= 1 && button->id <= 3) {
 		const char* codes[] = {"en_US", "zh_CN", "zh_TW"};
-		Language::instance().setLanguage(codes[button->id - 1]);
-		Language::instance().load(minecraft->getPlatform());
+		minecraft->setGameLanguage(codes[button->id - 1]);
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
-	else if (auto* control = dynamic_cast<OptionSwitch*>(button)) control->toggle();
+	else if (auto* control = dynamic_cast<OptionSwitch*>(button)) {
+		control->toggle();
+		minecraft->saveGameOptions();
+	}
 	else if (button->id >= Game && button->id <= Audio) { category = button->id - Game; updateCategory(); }
 	else if (button->id == Dpad) return;
 	else handleBackEvent(false);
@@ -148,6 +151,9 @@ void MenuSettingsScreen::mouseMoved(int x, int y)
 
 void MenuSettingsScreen::mouseReleased(int x, int y, int button)
 {
-	if (auto* slider = dynamic_cast<OptionSlider*>(clickedButton)) slider->dragTo(x);
+	if (auto* slider = dynamic_cast<OptionSlider*>(clickedButton)) {
+		slider->dragTo(x);
+		if (minecraft) minecraft->saveGameOptions();
+	}
 	Screen::mouseReleased(x, y, button);
 }
