@@ -1,4 +1,5 @@
 #include "StairTile.h"
+#include "../../phys/HitResult.h"
 
 #include "../TileSource.h"
 #include "../../entity/Mob.h"
@@ -350,6 +351,24 @@ void StairTile::addAABBs(TileSource* level, int x, int y, int z,
 	}
 
 	setShape(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+}
+
+HitResult StairTile::clip(TileSource* level, int x, int y, int z, const Vec3& from,
+                         const Vec3& to, bool, int)
+{
+	const AABB bounds(x - 1.f, y - 1.f, z - 1.f, x + 2.f, y + 2.f, z + 2.f);
+	std::vector<AABB> boxes;
+	addAABBs(level, x, y, z, &bounds, boxes);
+	HitResult closest;
+	for (const auto& box : boxes) {
+		auto hit = box.clip(from, to);
+		if (!hit.isHit() || (closest.isHit() && from.distanceToSqr(hit.pos) >= from.distanceToSqr(closest.pos))) continue;
+		hit.x = x;
+		hit.y = y;
+		hit.z = z;
+		closest = hit;
+	}
+	return closest;
 }
 
 int StairTile::getPlacementDataValue(Mob* by, int, int, int, int face,

@@ -19,19 +19,20 @@ public:
 	virtual ~LocalPlayer();
 
 	// forward: +1 = up, strafe: +1 = right, relative to yRot.
-	void setInput(float forward, float strafe, bool jump, bool sneak);
+	void setInput(float forward, float strafe, bool jump, bool sneak, float vertical = 0.f);
+	void clearInput();
 
 	void tick(TileSource& region) override;
 
 private:
-	bool isSolidAt(TileSource& region, int x, int y, int z) const;
 	void moveWithCollision(TileSource& region, float dx, float dy, float dz);
 
 	float inputForward;
 	float inputStrafe;
+	float inputVertical;
 	bool inputJump;
 	bool inputSneak;
-	bool jumpLatch;
+	bool jumpQueued;
 	int jumpTriggerTime;
 };
 

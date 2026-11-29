@@ -242,21 +242,22 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
 	sprite(context, "gui/gui.png", l.barX + barWidth - 16, height - 13, 14, 4, 228, 248, 28, 8);
 }
 
-// TouchInputMove::rebuild @ 0x1a176c: in flight the up/down and centre
-// sprites come from the second atlas row.
+// TouchInputMove::rebuild @ 0x1a176c: the vertical pair changes artwork
+// only while the flight gesture is active.
 void InGameScreen::renderTouchControls(GuiRenderContext& context)
 {
 	const auto l = layout();
 	const auto* player = minecraft ? minecraft->getPlayer() : nullptr;
 	const bool flying = player && player->abilities.flying;
+	const bool vertical = flying && flightGesture;
 	const auto button = [&](int col, int row, int u, int v, bool down) {
 		sprite(context, "gui/gui.png", l.pad.x + col*l.cell, l.pad.y + row*l.cell,
 		       l.cell, l.cell, u, v, 26, 26, down ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 	};
-	button(1, 0, flying ? 52 : 0, flying ? 133 : 107, keyUp);
+	button(1, 0, vertical ? 52 : 0, vertical ? 133 : 107, keyUp);
 	button(0, 1, 26, 107, keyLeft);
 	button(2, 1, 78, 107, keyRight);
-	button(1, 2, flying ? 78 : 52, flying ? 133 : 107, keyDown);
+	button(1, 2, vertical ? 78 : 52, vertical ? 133 : 107, keyDown);
 	button(1, 1, 104, flying ? 133 : 107, centerHeld);
 	if (keyUp && !flying) {
 		button(0, 0, 0, 133, keyLeft);
@@ -289,19 +290,21 @@ void InGameScreen::updateMovement()
 	LocalPlayer* local = dynamic_cast<LocalPlayer*>(player);
 	if (!local) return;
 
-	float forward = (keyUp ? 1.0f : 0.0f) - (keyDown ? 1.0f : 0.0f);
+	if (centerHeld && local->abilities.flying) flightGesture = true;
+	const float forward = (keyUp ? 1.0f : 0.0f) - (keyDown ? 1.0f : 0.0f);
 	float strafe = (keyRight ? 1.0f : 0.0f) - (keyLeft ? 1.0f : 0.0f);
-	local->setInput(forward, strafe, jumpHeld, local->isSneaking());
+	const bool vertical = local->abilities.flying && flightGesture;
+	local->setInput(vertical ? 0.f : forward, strafe, jumpHeld, local->isSneaking(), vertical ? forward : 0.f);
 }
 
 void InGameScreen::cancelInput()
 {
 	movePointer = lookPointer = guiPointer = -1;
 	turned = mined = false;
-	centerHeld = false;
+	centerHeld = flightGesture = false;
 	keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;
 	if (auto* local = dynamic_cast<LocalPlayer*>(minecraft ? minecraft->getPlayer() : nullptr))
-		local->setInput(0, 0, false, false);
+		local->clearInput();
 }
 
 bool InGameScreen::updateTouchButtons(int x, int y)
@@ -318,7 +321,7 @@ bool InGameScreen::updateTouchButtons(int x, int y)
 	keyLeft = (row == 1 || diagonal) && col == 0;
 	keyRight = (row == 1 || diagonal) && col == 2;
 	centerHeld = row == 1 && col == 1;
-	jumpHeld = centerHeld || (flying && (keyUp || keyDown));
+	jumpHeld = centerHeld;
 	return inside;
 }
 
@@ -363,7 +366,7 @@ void InGameScreen::touch(int action, int pointer, int x, int y)
 	} else if (action == 1) {
 		if (pointer == movePointer) {
 			movePointer = -1;
-			centerHeld = false;
+			centerHeld = flightGesture = false;
 			keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;
 			updateMovement();
 		} else if (pointer == lookPointer) {

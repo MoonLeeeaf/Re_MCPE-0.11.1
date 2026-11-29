@@ -54,6 +54,8 @@ public:
 	bool isCubeShaped() override;
 	void addAABBs(TileSource* level, int x, int y, int z,
 	              const AABB* clip, std::vector<AABB>& boxes) override;
+	HitResult clip(TileSource* level, int x, int y, int z, const Vec3& from,
+	               const Vec3& to, bool unknown, int flags) override;
 	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,
 	                          float clickX, float clickY, float clickZ,
 	                          int itemValue) override;

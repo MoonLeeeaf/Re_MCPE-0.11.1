@@ -14,7 +14,7 @@ SlabTile::SlabTile(int id, const std::string& name, bool isDoubleSlab_,
 		renderShape = 0;
 	} else {
 		Tile::lightBlock[id] = Brightness::MIN;
-		renderShape = 67; // 0.11.1 slab render shape
+		renderShape = RENDER_SHAPE;
 		tileType = 2;
 	}
 }

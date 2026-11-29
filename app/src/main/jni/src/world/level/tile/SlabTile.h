@@ -19,6 +19,7 @@
 class SlabTile : public Tile
 {
 public:
+	static constexpr int RENDER_SHAPE = 67;
 	SlabTile(int id, const std::string& name, bool isDoubleSlab,
 	         const Material* material);
 

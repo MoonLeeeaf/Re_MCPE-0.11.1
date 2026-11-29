@@ -54,6 +54,7 @@ private:
 	bool keyRight;
 	bool jumpHeld;
 	bool centerHeld = false;
+	bool flightGesture = false;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__INGAMESCREEN_H__*/
