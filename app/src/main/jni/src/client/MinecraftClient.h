@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -52,6 +53,10 @@ public:
 	struct TouchPoint { int id; float x, y; };
 	void enqueueTouch(int action, const TouchPoint* points, std::size_t count);
 	void openInventory();
+	void openChat();
+	void sendLocalChat(const std::string& message);
+	struct ChatMessage { std::string text; unsigned tick; };
+	const std::deque<ChatMessage>& getChatMessages() const { return chatMessages; }
 	int hotbarItemSlots() const;
 	int hotbarSlotAt(int x, int y) const;
 	void selectHotbarSlot(int slot);
@@ -105,6 +110,7 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	std::deque<ChatMessage> chatMessages;
 	bool saveLocalGame();
 	std::string localInventoryPath;
 	std::string savedInventory;

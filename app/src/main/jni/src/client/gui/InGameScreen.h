@@ -33,7 +33,7 @@ private:
 		int x, y, w, h;
 		bool contains(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
 	};
-	struct Layout { Rect pad, pause; int cell, slots, barX, barY; };
+	struct Layout { Rect pad, chat; int cell, slots, barX, barY; };
 	Layout layout() const;
 	void renderHearts(GuiRenderContext& context);
 	void renderVignette(GuiRenderContext& context, float darkness);

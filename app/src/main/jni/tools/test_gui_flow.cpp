@@ -1,6 +1,7 @@
 #include "client/MinecraftClient.h"
 #include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
+#include "client/gui/ChatScreen.h"
 #include "client/gui/ChestScreen.h"
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/CreateWorldScreen.h"
@@ -287,6 +288,31 @@ int main()
 
 		client.renderFrame();
 		assert(render.drew("world") && render.drew("gui/icons.png") && render.drew("gui/gui.png"));
+		const int inset = std::max(1, 4 / client.guiScale);
+		touch(client, client.width - inset - 1, inset);
+		assert(dynamic_cast<ChatScreen*>(client.getScreen()));
+		touch(client, 4, client.height - 10);
+		client.handleBack(false); // Keyboard closes before the chat screen.
+		assert(dynamic_cast<ChatScreen*>(client.getScreen()));
+		client.setTextboxText("   ");
+		client.typeCharacter("\n");
+		assert(client.getChatMessages().empty());
+		client.setTextboxText("hello chat");
+		client.typeCharacter("\n");
+		assert(client.getChatMessages().size() == 1);
+		const auto chatLine = client.getChatMessages().back().text;
+		client.handleBack(false);
+		assert(!client.getScreen());
+		client.renderFrame();
+		assert(render.drew(chatLine));
+		client.tickCounter += 200;
+		client.renderFrame();
+		assert(!render.drew(chatLine));
+		touch(client, client.width - inset - 1, inset);
+		client.renderFrame();
+		assert(render.drew(chatLine));
+		client.handleBack(false);
+		assert(!client.getScreen());
 		Player* player = client.getPlayer();
 		for (int i = 0; i < 30; ++i) client.update();
 		assert(player->bb.y0 >= 3.999f && player->bb.y0 < 4.01f);

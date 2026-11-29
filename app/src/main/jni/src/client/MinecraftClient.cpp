@@ -4,6 +4,7 @@
 #include "gui/StartMenuScreen.h"
 #include "gui/InGameScreen.h"
 #include "gui/PauseScreen.h"
+#include "gui/ChatScreen.h"
 #include "gui/CreativeInventoryScreen.h"
 #include "gui/SurvivalInventoryScreen.h"
 #include "gui/ChestScreen.h"
@@ -431,7 +432,8 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 bool MinecraftClient::stopLocalGame()
 {
 	if (!saveLocalGame()) return false;
-	if (dynamic_cast<TouchContainerScreen*>(screen)) setScreen(nullptr);
+	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen)) setScreen(nullptr);
+	chatMessages.clear();
 	localInventoryPath.clear();
 	savedInventory.clear();
 	inGame.reset();
@@ -515,6 +517,20 @@ void MinecraftClient::handleBack(bool isDown)
 void MinecraftClient::openPauseMenu()
 {
 	if (player && !screen) setScreen(new PauseScreen());
+}
+
+void MinecraftClient::openChat()
+{
+	if (player && !screen) setScreen(new ChatScreen());
+}
+
+void MinecraftClient::sendLocalChat(const std::string& message)
+{
+	if (!player || message.empty()) return;
+	const auto& name = player->getName();
+	chatMessages.push_back({"<" + (name.empty() ? "Steve" : name) + "> " + message, unsigned(tickCounter)});
+	// Gui::addMessage @ 0x186af8 caps the visible history at 0x1e entries.
+	if (chatMessages.size() > 30) chatMessages.pop_front();
 }
 
 bool MinecraftClient::isCreativeGame() const

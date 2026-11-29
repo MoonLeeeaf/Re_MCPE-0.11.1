@@ -1,4 +1,5 @@
 #include "InGameScreen.h"
+#include "ChatScreen.h"
 
 #include <cmath>
 #include <algorithm>
@@ -18,7 +19,7 @@
 #include <random>
 
 namespace {
-constexpr int pauseAction = 100;
+constexpr int chatAction = 100;
 void sprite(GuiRenderContext& context, const char* texture, int x, int y, int w, int h,
             int u, int v, int tw, int th, unsigned tint = 0xFFFFFFFFu)
 {
@@ -91,6 +92,7 @@ void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 	}
 	if (menuOpen) return;
 	renderHotbar(context, 166);
+	if (minecraft) ChatScreen::renderRecent(context, *minecraft, width, height);
 	const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - selectionTime).count();
 	if (player && player->inventory && flashedSlot >= 0 && elapsed < 2.0f) {
 		const auto* item = player->inventory->getSelectedItem();
@@ -263,8 +265,8 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 		button(0, 0, 0, 133, keyLeft);
 		button(2, 0, 26, 133, keyRight);
 	}
-	sprite(context, "gui/gui.png", l.pause.x, l.pause.y, l.pause.w, l.pause.h, 200, 82, 18, 18,
-	       guiPointer >= 0 && guiAction == pauseAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
+	sprite(context, "gui/gui.png", l.chat.x, l.chat.y, l.chat.w, l.chat.h, 200, 82, 18, 18,
+	       guiPointer >= 0 && guiAction == chatAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 
 	// Gui::_buildFeedbackCircle @ 0x17ea64: 24 segments around the active
 	// touch. The radius is adapted to the local logical viewport.
@@ -341,7 +343,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 	if (!player) return;
 	const int sx = int(std::floor(x)), sy = int(std::floor(y));
 	const auto guiAt = [&] { return minecraft->getHideGui() ? -1 :
-		(layout().pause.contains(sx, sy) ? pauseAction : hotbarSlotAt(sx, sy)); };
+		(layout().chat.contains(sx, sy) ? chatAction : hotbarSlotAt(sx, sy)); };
 	const int usableSlots = hotbarItemSlots();
 	if (action == 0) {
 		const int hit = guiAt();
@@ -402,7 +404,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 		} else if (pointer == guiPointer) {
 			guiPointer = -1;
 			if (guiAt() != guiAction) return;
-			if (guiAction == pauseAction) minecraft->openPauseMenu();
+			if (guiAction == chatAction) minecraft->openChat();
 			else if (guiAction == usableSlots) minecraft->openInventory();
 			else selectHotbarSlot(guiAction);
 		}
