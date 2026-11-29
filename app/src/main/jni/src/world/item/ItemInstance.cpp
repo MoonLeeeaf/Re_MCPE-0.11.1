@@ -11,7 +11,7 @@
 // _ZN12ItemInstance8_setItemEi @ 0x26bfdc
 static bool _setItemImpl(ItemInstance* instance, int itemId)
 {
-	if (itemId >= Item::MAX_ITEMS) {
+	if (itemId < 0 || itemId >= Item::MAX_ITEMS) {
 		instance->count = 0xFF;
 		instance->valid = false;
 		instance->item = 0;

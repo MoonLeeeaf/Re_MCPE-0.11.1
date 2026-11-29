@@ -1,34 +1,27 @@
-#ifndef NET_MINECRAFT_CLIENT_GUI_SCREENS__FURNACESCREEN_H__
-#define NET_MINECRAFT_CLIENT_GUI_SCREENS__FURNACESCREEN_H__
-
-//package net.minecraft.client.gui.screens;
-
+#pragma once
 #include "BaseContainerScreen.h"
+#include <vector>
 
-class Player;
 class FurnaceTileEntity;
-class ContainerMenu;
-class ItemInstance;
 
-class FurnaceScreen : public BaseContainerScreen
+class FurnaceScreen : public TouchContainerScreen
 {
 public:
 	FurnaceScreen(Player* player, FurnaceTileEntity* furnace);
-	virtual ~FurnaceScreen();
-
-	void init() override;
 	void setupPositions() override;
-	void tick() override;
 	void render(GuiRenderContext& context, int mouseX, int mouseY, float partialTick) override;
-	bool renderGameBehind() override;
 
-	void drawSlotItemAt(GuiRenderContext& context, const ItemInstance* item, int x, int y);
+protected:
+	int containerSlotAt(int x, int y) const override;
+	int inventorySlotAt(int index) const override;
+	int inventoryPaneSize() const override;
+	void activateSlot(int slot) override;
+	void moveItem(int slot, int count) override;
 
-	Player* player;
+private:
+	void refreshInventory();
 	FurnaceTileEntity* furnace;
-	int selectedSlot;
-	int guiX;
-	int guiY;
+	int slotX[3]{}, slotY[3]{};
+	int selectedSlot = 0;
+	std::vector<int> candidates;
 };
-
-#endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__FURNACESCREEN_H__*/

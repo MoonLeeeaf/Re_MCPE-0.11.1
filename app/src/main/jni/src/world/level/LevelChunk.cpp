@@ -7,6 +7,8 @@
 #include "tile/Tile.h"
 #include "tile/entity/TileEntity.h"
 #include "tile/entity/TileEntityFactory.h"
+#include "storage/StorageNbt.h"
+#include "../../nbt/CompoundTag.h"
 
 #include <cstring>
 
@@ -117,8 +119,12 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 	}
 
 	if (outTile != tile) {
+		Tile* oldTile = outTile > 0 ? Tile::tiles[outTile] : nullptr;
+		Tile* newTile = tile > 0 && tile < 256 ? Tile::tiles[tile] : nullptr;
 		TileEntity* oldEntity = getTileEntity(x, y, z);
-		if (oldEntity) {
+		const bool preserve = oldEntity && newTile && oldEntity->type == TILE_ENTITY_FURNACE &&
+			newTile->tileEntityType == TILE_ENTITY_FURNACE;
+		if (oldEntity && !preserve) {
 			oldEntity->setRemoved();
 			delete oldEntity;
 			setTileEntity(x, y, z, 0);
@@ -126,15 +132,13 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 
 		tileData[idx] = (uint8_t)tile;
 
-		Tile* oldTile = (outTile > 0 && outTile < 256) ? Tile::tiles[outTile] : 0;
-		Tile* newTile = (tile > 0 && tile < 256) ? Tile::tiles[tile] : 0;
 		if (fireSource) {
 			const int worldX = pos.x + (x & 15), worldZ = pos.z + (z & 15);
 			if (oldTile) oldTile->onRemove(fireSource, worldX, y, worldZ);
 			if (newTile) newTile->onPlace(fireSource, worldX, y, worldZ);
 		}
 
-		if (newTile && newTile->tileEntityType != 0) {
+		if (!preserve && newTile && newTile->tileEntityType != 0) {
 			TileEntity* entity = TileEntityFactory::createTileEntity(
 				newTile->tileEntityType,
 				TilePos(pos.x + (x & 15), y, pos.z + (z & 15)));
@@ -280,4 +284,55 @@ void LevelChunk::restoreTerrainTileEntities()
 		if (auto* entity = TileEntityFactory::createTileEntity(tile->tileEntityType, TilePos(pos.x+x, y, pos.z+z)))
 			setTileEntity(x, y, z, entity);
 	}
+}
+
+bool LevelChunk::loadContainerData(std::string_view bytes)
+{
+	std::vector<std::unique_ptr<CompoundTag>> tags;
+	while (!bytes.empty()) {
+		auto tag = StorageNbt::read(bytes);
+		if (!tag) return false;
+		tags.push_back(std::move(tag));
+	}
+	for (const auto& tag : tags) {
+		if (!tag->contains("x", Tag::TAG_Int) || !tag->contains("y", Tag::TAG_Int) || !tag->contains("z", Tag::TAG_Int)) continue;
+		const int x = tag->getInt("x"), y = tag->getInt("y"), z = tag->getInt("z");
+		if (!contains(x, y, z)) continue;
+		auto* entity = getTileEntity(x, y, z);
+		const auto id = tag->getString("id");
+		if (entity && ((entity->type == TILE_ENTITY_CHEST && id == "Chest") ||
+		               (entity->type == TILE_ENTITY_FURNACE && id == "Furnace"))) {
+			entity->load(*tag);
+			entity->storageDirty = false;
+		}
+	}
+	return true;
+}
+
+std::string LevelChunk::saveContainerData() const
+{
+	std::string bytes;
+	for (const auto& entry : tileEntities) {
+		auto* entity = entry.second;
+		if (!entity || entity->removed || (entity->type != TILE_ENTITY_CHEST && entity->type != TILE_ENTITY_FURNACE)) continue;
+		CompoundTag tag;
+		if (entity->save(tag)) bytes += StorageNbt::write(tag);
+	}
+	return bytes;
+}
+
+bool LevelChunk::needsLocalSave() const
+{
+	if (unsaved) return true;
+	for (const auto& entry : tileEntities) {
+		const auto* entity = entry.second;
+		if (entity && entity->storageDirty && (entity->type == TILE_ENTITY_CHEST || entity->type == TILE_ENTITY_FURNACE)) return true;
+	}
+	return false;
+}
+
+void LevelChunk::markLocalSaved()
+{
+	setSaved();
+	for (const auto& entry : tileEntities) if (entry.second) entry.second->storageDirty = false;
 }

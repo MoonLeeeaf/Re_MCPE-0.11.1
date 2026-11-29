@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <map>
 #include <vector>
+#include <string>
+#include <string_view>
 
 #include "Brightness.h"
 #include "ChunkPos.h"
@@ -75,6 +77,10 @@ public:
 
 	void tickTileEntities(TileSource& source);
 	void restoreTerrainTileEntities();
+	bool loadContainerData(std::string_view bytes);
+	std::string saveContainerData() const;
+	bool needsLocalSave() const;
+	void markLocalSaved();
 
 	Level* level;      // 0
 	TilePos pos;       // 4

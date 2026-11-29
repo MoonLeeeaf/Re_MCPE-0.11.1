@@ -94,7 +94,7 @@ bool FlatLevelSource::saveDirtyChunks()
 	bool saved = true;
 	for (const auto& entry : chunks) {
 		auto& chunk = *entry.second;
-		if (chunk.unsaved && (chunk.terrainReadFailed || !storage.save(chunk))) {
+		if (chunk.needsLocalSave() && (chunk.terrainReadFailed || !storage.save(chunk))) {
 			std::fprintf(stderr, "Unable to save terrain for chunk (%d, %d)\n", chunk.chunkX, chunk.chunkZ);
 			saved = false;
 		}

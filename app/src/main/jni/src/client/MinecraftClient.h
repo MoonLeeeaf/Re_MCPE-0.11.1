@@ -105,6 +105,9 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	bool saveLocalGame();
+	std::string localInventoryPath;
+	std::string savedInventory;
 	void syncScreenLayout();
 	using TouchTime = std::chrono::steady_clock::time_point;
 	struct TouchEvent { int action; TouchPoint point; TouchTime time; };

@@ -106,6 +106,7 @@ bool TileEntity::isFinished()
 void TileEntity::setChanged()
 {
 	changed = true;
+	storageDirty = true;
 }
 
 // _ZN10TileEntity10setRemovedEv @ 0x15d0b0

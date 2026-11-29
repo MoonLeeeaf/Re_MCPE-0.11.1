@@ -16,6 +16,6 @@
 
 class GuiRenderContext;
 
-void drawGuiTitleBar(GuiRenderContext& context, int width, int y = 0);
+void drawGuiTitleBar(GuiRenderContext& context, int width, int y = 0, int x = 0);
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__TITLEBAR_H__*/

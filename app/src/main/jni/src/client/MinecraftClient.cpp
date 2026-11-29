@@ -6,6 +6,8 @@
 #include "gui/PauseScreen.h"
 #include "gui/CreativeInventoryScreen.h"
 #include "gui/SurvivalInventoryScreen.h"
+#include "gui/ChestScreen.h"
+#include "gui/FurnaceScreen.h"
 #include "gui/GuiRenderContext.h"
 #include "WorldRenderer.h"
 #include "renderer/TerrainAtlas.h"
@@ -22,6 +24,10 @@
 #include "../world/Facing.h"
 #include "../util/Language.h"
 #include "../world/level/storage/LevelStorageSource.h"
+#include "../world/level/storage/StorageNbt.h"
+#include "../world/level/tile/entity/ChestTileEntity.h"
+#include "../world/level/tile/entity/FurnaceTileEntity.h"
+#include "../world/ContainerNbt.h"
 #include "../world/level/TileSource.h"
 #include "../world/entity/player/Player.h"
 #include "player/LocalPlayer.h"
@@ -30,6 +36,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
+#include <unistd.h>
 #include <fstream>
 #include <limits>
 #include <locale>
@@ -116,7 +124,7 @@ void MinecraftClient::tick(int, int)
 		level->tick();
 		if (player) updateLocalPlayer();
 	}
-	if (player && level && tickCounter % 400 == 0) level->saveDirtyChunks();
+	if (player && level && tickCounter % 400 == 0) saveLocalGame();
 }
 
 // Renderer attachment and surface dimensions can change between logic ticks.
@@ -264,7 +272,7 @@ void MinecraftClient::stop()
 	if (loopThread.joinable()) loopThread.join();
 	running = false;
 	std::lock_guard<std::mutex> lock(renderMutex);
-	if (level) level->saveDirtyChunks();
+	saveLocalGame();
 	saveGameOptions();
 }
 
@@ -282,8 +290,18 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (!source.getLevelData(levelId, data)) return false;
 	// Flush before probing: reopening the current world must not preload an
 	// older copy of the spawn chunk while the latest edits are still in memory.
-	if (level && !level->saveDirtyChunks()) return false;
-	auto next = std::make_unique<Level>(false, source.getFullPath(levelId));
+	if (!saveLocalGame()) return false;
+	const auto worldPath = source.getFullPath(levelId);
+	const auto inventoryPath = worldPath + "/reconstructed-inventory.dat";
+	std::string inventoryBytes;
+	std::unique_ptr<CompoundTag> inventoryTag;
+	if (::access(inventoryPath.c_str(), F_OK) == 0) {
+		if (!StorageNbt::readFile(inventoryPath, inventoryBytes)) return false;
+		std::string_view payload(inventoryBytes);
+		inventoryTag = StorageNbt::read(payload);
+		if (!inventoryTag || !payload.empty() || !inventoryTag->getList("Items")) return false;
+	} else if (errno != ENOENT) return false;
+	auto next = std::make_unique<Level>(false, worldPath);
 	if (!next->getChunkSource()->canOpenTerrain()) return false;
 	const TilePos savedSpawn = data.getSpawn();
 	if (savedSpawn.x < -30000000 || savedSpawn.x > 30000000 || savedSpawn.z < -30000000 || savedSpawn.z > 30000000) return false;
@@ -314,6 +332,12 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	setMinecraftLevel(level.get());
 
 	player = new LocalPlayer(*level, data.getGameType() == GameType::Creative);
+	localInventoryPath = inventoryPath;
+	savedInventory = std::move(inventoryBytes);
+	if (inventoryTag) {
+		ContainerNbt::load(*player->inventory, *inventoryTag);
+		player->inventory->selectSlot(inventoryTag->getInt("SelectedSlot"));
+	}
 	playerOwned = true;
 	player->setPos((float)spawn.x + 0.5f, (float)surfaceY + 0.02f + player->yOffset - player->stepHeight,
 	               (float)spawn.z + 0.5f);
@@ -333,7 +357,10 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 
 bool MinecraftClient::stopLocalGame()
 {
-	if (level && !level->saveDirtyChunks()) return false;
+	if (!saveLocalGame()) return false;
+	if (dynamic_cast<TouchContainerScreen*>(screen)) setScreen(nullptr);
+	localInventoryPath.clear();
+	savedInventory.clear();
 	inGame.reset();
 	if (worldRenderer && renderer) worldRenderer->clearMeshes(*renderer);
 	worldRenderer.reset();
@@ -346,6 +373,21 @@ bool MinecraftClient::stopLocalGame()
 	setMinecraftPlayer(0);
 	setMinecraftLevel(nullptr);
 	level.reset();
+	return true;
+}
+
+bool MinecraftClient::saveLocalGame()
+{
+	if (!level) return true;
+	if (!level->saveDirtyChunks()) return false;
+	if (localInventoryPath.empty() || !player || !player->inventory) return true;
+	CompoundTag tag;
+	ContainerNbt::save(*player->inventory, tag);
+	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
+	auto bytes = StorageNbt::write(tag);
+	if (bytes == savedInventory) return true;
+	if (!StorageNbt::replaceFile(localInventoryPath, bytes)) return false;
+	savedInventory = std::move(bytes);
 	return true;
 }
 
@@ -537,8 +579,18 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		return;
 	}
 	const float fx = hit.pos.x - hit.x, fy = hit.pos.y - hit.y, fz = hit.pos.z - hit.z;
-	if (!item || item->isNull()) return;
+	if (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit) {
+		auto* entity = source.getTileEntity(hit.x, hit.y, hit.z);
+		if (auto* chest = dynamic_cast<ChestTileEntity*>(entity)) {
+			if (!source.isSolidBlockingTile(hit.x, hit.y + 1, hit.z) && chest->stillValid(player))
+				setScreen(new ChestScreen(player, chest));
+		} else if (auto* furnace = dynamic_cast<FurnaceTileEntity*>(entity)) {
+			if (furnace->stillValid(player)) setScreen(new FurnaceScreen(player, furnace));
+		}
+		return;
+	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
+	if (!item || item->isNull()) return;
 	if (!item->tile) {
 		if (creative) {
 			ItemInstance copy(*item);
@@ -641,7 +693,7 @@ void MinecraftClient::onAppSuspended()
 	suspended = true;
 	onAppFocusLost();
 	std::lock_guard<std::mutex> lock(renderMutex);
-	if (level) level->saveDirtyChunks();
+	saveLocalGame();
 	saveGameOptions();
 }
 

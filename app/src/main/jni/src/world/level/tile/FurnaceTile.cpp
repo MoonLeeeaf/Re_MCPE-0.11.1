@@ -62,7 +62,7 @@ int FurnaceTile::getPlacementDataValue(Mob* by, int, int, int, int,
 // _ZN11FurnaceTile3useEP6Playeriii @ 0x28a200
 bool FurnaceTile::use(Player*, int, int, int)
 {
-	// TODO(reconstruction): open the furnace GUI.
+	// MinecraftClient::buildAt routes local touch interaction to FurnaceScreen.
 	return true;
 }
 
@@ -85,9 +85,9 @@ void FurnaceTile::setLit(bool lit_, TileSource& level, int x, int y, int z)
 	if (!tile) return;
 	if (lit_) {
 		if (Tile::furnace_lit) {
-			level.setTile(x, y, z, (TileID)Tile::furnace_lit->id, 3);
+			level.setTileAndData(x, y, z, (TileID)Tile::furnace_lit->id, level.getData(x, y, z), 3);
 		}
 	} else if (Tile::furnace) {
-		level.setTile(x, y, z, (TileID)Tile::furnace->id, 3);
+		level.setTileAndData(x, y, z, (TileID)Tile::furnace->id, level.getData(x, y, z), 3);
 	}
 }

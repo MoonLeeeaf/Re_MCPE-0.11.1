@@ -2,10 +2,13 @@
 
 #include "../../TileSource.h"
 #include "../../tile/Tile.h"
+#include "../../tile/FurnaceTile.h"
 #include "../../../entity/player/Player.h"
 #include "../../../item/Item.h"
 #include "../../../item/ItemInstance.h"
 #include "../../../../nbt/CompoundTag.h"
+#include "../../../ContainerNbt.h"
+#include <algorithm>
 
 // _ZN17FurnaceTileEntityC2ERK7TilePos @ 0x298ac8 (furnace variant)
 FurnaceTileEntity::FurnaceTileEntity(const TilePos& pos)
@@ -115,13 +118,22 @@ static ItemInstance smeltResult(int itemId)
 	return ItemInstance();
 }
 
+bool FurnaceTileEntity::isIngredient(const ItemInstance& item)
+{
+	return !item.isNull() && !smeltResult(item.getId()).isNull();
+}
+
+ItemInstance FurnaceTileEntity::getIngredientResult() const
+{
+	return items[SLOT_INGREDIENT].isNull() ? ItemInstance() : smeltResult(items[SLOT_INGREDIENT].getId());
+}
+
 bool FurnaceTileEntity::canSmelt()
 {
-	if (items[SLOT_INGREDIENT].isNull()) return false;
-	ItemInstance result = smeltResult(items[SLOT_INGREDIENT].getId());
+	const ItemInstance result = getIngredientResult();
 	if (result.isNull()) return false;
 	if (items[SLOT_RESULT].isNull()) return true;
-	if (items[SLOT_RESULT].getId() != result.getId()) return false;
+	if (!ItemInstance::isStackable(&items[SLOT_RESULT], &result)) return false;
 	return items[SLOT_RESULT].count < items[SLOT_RESULT].getMaxStackSize();
 }
 
@@ -168,6 +180,7 @@ void FurnaceTileEntity::burn()
 void FurnaceTileEntity::tick(TileSource& source)
 {
 	TileEntity::tick(source);
+	const int previousBurn = litTime, previousCook = tickCount;
 
 	if (litTime > 0) {
 		--litTime;
@@ -197,6 +210,10 @@ void FurnaceTileEntity::tick(TileSource& source)
 	} else {
 		tickCount = 0;
 	}
+	if (previousBurn != litTime || previousCook != tickCount) setChanged();
+	const auto* expected = isLit() ? Tile::furnace_lit : Tile::furnace;
+	if (expected && source.getTile(pos.x, pos.y, pos.z) != expected->id)
+		FurnaceTile::setLit(isLit(), source, pos.x, pos.y, pos.z);
 }
 
 int FurnaceTileEntity::getBurnProgress(int max)
@@ -219,14 +236,12 @@ bool FurnaceTileEntity::isFinished()
 bool FurnaceTileEntity::save(CompoundTag& tag)
 {
 	TileEntity::save(tag);
+	tag.putString("id", "Furnace");
 	tag.putShort("BurnTime", (short)litTime);
 	tag.putShort("CookTime", (short)tickCount);
 	tag.putShort("CookTimeTotal", (short)BURN_INTERVAL);
-	for (int i = 0; i < 3; ++i) {
-		if (items[i].isNull()) continue;
-		std::string key = "Item" + std::to_string(i);
-		tag.putCompound(key, new CompoundTag(items[i].save()));
-	}
+	tag.putInt("BurnDuration", litDuration);
+	ContainerNbt::save(*this, tag);
 	return true;
 }
 
@@ -234,13 +249,8 @@ bool FurnaceTileEntity::save(CompoundTag& tag)
 void FurnaceTileEntity::load(CompoundTag& tag)
 {
 	TileEntity::load(tag);
-	litTime = tag.getShort("BurnTime");
-	tickCount = tag.getShort("CookTime");
-	litDuration = getBurnDuration(items[SLOT_FUEL]);
-	for (int i = 0; i < 3; ++i) {
-		std::string key = "Item" + std::to_string(i);
-		CompoundTag* itemTag = tag.getCompound(key);
-		if (!itemTag) continue;
-		items[i].load(*itemTag);
-	}
+	ContainerNbt::load(*this, tag);
+	litTime = std::max(0, int(tag.getShort("BurnTime")));
+	tickCount = std::clamp(int(tag.getShort("CookTime")), 0, BURN_INTERVAL - 1);
+	litDuration = std::max({litTime, tag.getInt("BurnDuration"), getBurnDuration(items[SLOT_FUEL])});
 }

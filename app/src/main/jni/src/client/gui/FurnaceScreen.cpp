@@ -1,112 +1,113 @@
 #include "FurnaceScreen.h"
-
-#include "../../world/level/tile/entity/FurnaceTileEntity.h"
-#include "../../world/entity/player/Player.h"
-#include "../../world/entity/player/Inventory.h"
-#include "../../world/inventory/ContainerMenu.h"
-#include "../../world/item/ItemInstance.h"
 #include "GuiRenderContext.h"
+#include "../../util/Language.h"
+#include "../../world/entity/player/Inventory.h"
+#include "../../world/entity/player/Player.h"
+#include "../../world/level/tile/entity/FurnaceTileEntity.h"
+#include <algorithm>
 
-namespace {
-int nextFurnaceContainerId = 100;
-}
+FurnaceScreen::FurnaceScreen(Player* player, FurnaceTileEntity* furnace_)
+	: TouchContainerScreen(player, furnace_), furnace(furnace_) {}
 
-FurnaceScreen::FurnaceScreen(Player* player_, FurnaceTileEntity* furnace_)
-	: BaseContainerScreen(new ContainerMenu(player_, furnace_, nextFurnaceContainerId++)),
-	  player(player_),
-	  furnace(furnace_),
-	  selectedSlot(0),
-	  guiX(0),
-	  guiY(0)
-{
-}
-
-FurnaceScreen::~FurnaceScreen()
-{
-	delete menu;
-	menu = 0;
-}
-
-void FurnaceScreen::init()
-{
-	BaseContainerScreen::init();
-	setupPositions();
-}
-
+// FurnaceScreen::setupPositions @ 0x31a0b8, touch branch.
 void FurnaceScreen::setupPositions()
 {
-	guiX = (width - 176) / 2;
-	guiY = (height - 166) / 2;
+	TouchContainerScreen::setupPositions();
+	inventoryPane = {10, 32, std::max(1, (width / 2 - 20) / cell) * cell, std::max(1, height - 40)};
+	const int paneRight = inventoryPane.x + inventoryPane.width;
+	const int gap = std::max(0, (width - paneRight - 2 * (20 + slotSize)) / 2);
+	const int top = std::clamp(int(height * 0.35), 20, std::max(20, height - 96));
+	slotX[0] = slotX[1] = paneRight + gap;
+	slotX[2] = width - gap - slotSize;
+	slotY[0] = top;
+	slotY[1] = top + slotSize + 20;
+	slotY[2] = (slotY[0] + slotY[1]) / 2;
+	containerPane.height = 0;
+	refreshInventory();
 }
 
-void FurnaceScreen::tick()
+int FurnaceScreen::containerSlotAt(int x, int y) const
 {
-	BaseContainerScreen::tick();
+	for (int i = 0; i < 3; ++i)
+		if (x >= slotX[i] && x < slotX[i] + slotSize && y >= slotY[i] && y < slotY[i] + slotSize) return i;
+	return -1;
 }
 
-bool FurnaceScreen::renderGameBehind()
+int FurnaceScreen::inventorySlotAt(int index) const { return candidates[index]; }
+int FurnaceScreen::inventoryPaneSize() const { return int(candidates.size()); }
+
+void FurnaceScreen::refreshInventory()
 {
-	return false;
-}
-
-void FurnaceScreen::drawSlotItemAt(GuiRenderContext& context, const ItemInstance* item,
-                                   int x, int y)
-{
-	context.fill(x, y, 16, 16, 0xFF8B8B8Bu);
-	if (item && !item->isNull()) context.drawItem(item, x, y);
-}
-
-void FurnaceScreen::render(GuiRenderContext& context, int mouseX, int mouseY, float)
-{
-	renderBackground(context);
-
-	context.fill(guiX, guiY, 176, 166, 0xFFC6C6C6u);
-	context.fill(guiX + 1, guiY + 1, 174, 1, 0xFFF0F0F0u);
-	context.fill(guiX + 1, guiY + 164, 174, 1, 0xFF555555u);
-
-	context.drawText("Furnace", guiX + 8, guiY + 6, 0xFF404040u, false);
-	context.drawText("Inventory", guiX + 8, guiY + 72, 0xFF404040u, false);
-
-	std::vector<ItemInstance> items;
-	if (menu) items = menu->getItems();
-
-	// Ingredient / fuel / result slots.
-	int ingredientX = guiX + 56, ingredientY = guiY + 17;
-	int fuelX = guiX + 56, fuelY = guiY + 53;
-	int resultX = guiX + 116, resultY = guiY + 31;
-
-	drawSlotItemAt(context, items.size() > 0 ? &items[0] : 0, ingredientX, ingredientY);
-	drawSlotItemAt(context, items.size() > 1 ? &items[1] : 0, fuelX, fuelY);
-	drawSlotItemAt(context, items.size() > 2 ? &items[2] : 0, resultX, resultY);
-
-	// Burn time (vertical flame) and cook progress (arrow).
-	if (furnace) {
-		int burn = furnace->getBurnProgress(13);
-		context.fill(guiX + 56, guiY + 36 + (13 - burn), 14, burn, 0xFFFFAA00u);
-
-		int cook = furnace->getLitProgress(24);
-		context.fill(guiX + 79, guiY + 34, 24, 16, 0xFF8B8B8Bu);
-		context.fill(guiX + 79, guiY + 34, cook, 16, 0xFFFFFFFFu);
-	}
-
-	// Player inventory.
-	for (int row = 0; row < 3; ++row) {
-		for (int col = 0; col < 9; ++col) {
-			int sx = guiX + 8 + col * 18;
-			int sy = guiY + 84 + row * 18;
-			int index = 9 + col + row * 9;
-			ItemInstance* item = (player && player->inventory)
-				? player->inventory->getItem(index) : 0;
-			drawSlotItemAt(context, item, sx, sy);
+	candidates.clear();
+	auto& inventory = *player->inventory;
+	if (selectedSlot != FurnaceTileEntity::SLOT_RESULT) {
+		const int size = inventory.getContainerSize();
+		for (int i = 0; i < size; ++i) {
+			const int slot = (i + Inventory::MAX_SELECTION_SIZE) % size;
+			const auto* item = inventory.getItem(slot);
+			if (!item || item->isNull() || !item->count) continue;
+			if (selectedSlot == FurnaceTileEntity::SLOT_FUEL ? FurnaceTileEntity::isFuel(*item) : FurnaceTileEntity::isIngredient(*item))
+				candidates.push_back(slot);
 		}
 	}
-	for (int col = 0; col < 9; ++col) {
-		int sx = guiX + 8 + col * 18;
-		int sy = guiY + 142;
-		ItemInstance* item = (player && player->inventory)
-			? player->inventory->getItem(col) : 0;
-		drawSlotItemAt(context, item, sx, sy);
-	}
+	const int cols = inventoryPane.width / cell;
+	const int rows = (inventoryPaneSize() + cols - 1) / cols;
+	inventoryPane.scroll = std::min(inventoryPane.scroll, std::max(0, rows * cell - inventoryPane.height));
+}
 
-	(void)mouseX; (void)mouseY;
+void FurnaceScreen::render(GuiRenderContext& context, int, int, float)
+{
+	drawPanel(context);
+	drawHeader(context, Language::instance().get("furnaceScreen.header"), 0, width);
+	drawPane(context, inventoryPane, true);
+	const char* labels[] = {"furnaceScreen.input", "furnaceScreen.fuel", "furnaceScreen.result"};
+	const auto preview = furnace->getIngredientResult();
+	for (int i = 0; i < 3; ++i) {
+		const int labelY = i == FurnaceTileEntity::SLOT_FUEL ? slotY[i] + slotSize + 3 :
+		                   i == FurnaceTileEntity::SLOT_RESULT ? slotY[i] - 10 : slotY[i] - 12;
+		const int labelX = slotX[i] + (i == FurnaceTileEntity::SLOT_FUEL ? 4 : i == FurnaceTileEntity::SLOT_RESULT ? 0 : 2);
+		context.drawTextScaled(Language::instance().get(labels[i]), labelX, labelY, 0xfff0f0f0u, 1, true);
+		const auto* item = furnace->getItem(i);
+		drawSlot(context, item, slotX[i], slotY[i], selectedSlot == i);
+		if (i == FurnaceTileEntity::SLOT_RESULT && !item && !preview.isNull()) {
+			context.drawItem(&preview, slotX[i] + 7, slotY[i] + 8);
+			context.fill(slotX[i] + 7, slotY[i] + 8, 16, 16, 0x50000000u);
+		}
+	}
+	// FurnaceScreen::render @ 0x30ef60: 2x atlas texels per GUI unit.
+	const int burn = furnace->isLit() ? furnace->getBurnProgress(14) + 2 : 0;
+	const int progress = furnace->getLitProgress(24);
+	const int y = slotY[2] + 8;
+	blit(context, slotX[0] + 8, y, 16, 16, 80, 40, 32, 32);
+	blit(context, slotX[0] + 8, y + 16 - burn, 16, burn, 112, 72 - 2 * burn, 32, 2 * burn);
+	blit(context, slotX[0] + 40, y, 24, 16, 144, 40, 48, 32);
+	blit(context, slotX[0] + 40, y, progress, 16, 144, 72, 2 * progress, 32);
+}
+
+void FurnaceScreen::activateSlot(int slot)
+{
+	if (slot < 0) return;
+	// FurnaceScreen::buttonClicked @ 0x3043a0, touch branch.
+	if (slot == selectedSlot) {
+		const auto* item = furnace->getItem(slot);
+		if (item && !item->isNull()) moveItem(slot, item->count);
+	} else {
+		selectedSlot = slot;
+		inventoryPane.scroll = 0;
+		refreshInventory();
+	}
+}
+
+void FurnaceScreen::moveItem(int slot, int count)
+{
+	if (slot >= 0) {
+		if (transfer(*furnace, slot, *player->inventory, count, -1, Inventory::MAX_SELECTION_SIZE)) refreshInventory();
+		return;
+	}
+	const int source = -slot - 1;
+	const auto* item = player->inventory->getItem(source);
+	if (!item) return;
+	const bool allowed = selectedSlot == FurnaceTileEntity::SLOT_INGREDIENT ? FurnaceTileEntity::isIngredient(*item) :
+	                     selectedSlot == FurnaceTileEntity::SLOT_FUEL && FurnaceTileEntity::isFuel(*item);
+	if (allowed && transfer(*player->inventory, source, *furnace, count, selectedSlot)) refreshInventory();
 }

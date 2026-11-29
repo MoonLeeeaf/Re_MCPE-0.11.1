@@ -1,4 +1,6 @@
 #include "OriginalChunkStorage.h"
+#include "StorageNbt.h"
+#include "../../../nbt/CompoundTag.h"
 
 #include "../LevelChunk.h"
 #include <algorithm>
@@ -173,7 +175,7 @@ bool blockEntries(std::string_view block, Visit visit)
 
 bool terrainKey(std::string_view key)
 {
-	return key.size() == 9 && key.back() == '\x30'; // Overworld legacy terrain
+	return key.size() == 9 && (key.back() == '\x30' || key.back() == '\x31');
 }
 
 std::string chunkKey(int x, int z)
@@ -208,6 +210,7 @@ OriginalChunkStorage::OriginalChunkStorage(const std::string& worldPath)
 {
 	if (world.empty()) return;
 	hasRegion = exists(world + "/chunks.dat");
+	if (hasRegion) regionContainersReady = readRegionContainers();
 	hasDatabase = exists(world + "/db");
 	if (hasDatabase) databaseReady = openDatabase();
 }
@@ -317,6 +320,29 @@ bool OriginalChunkStorage::readTable(const std::string& path, const std::string&
 	});
 }
 
+bool OriginalChunkStorage::readRegionContainers()
+{
+	const auto path = world + "/entities.dat";
+	if (!exists(path)) return true;
+	std::string bytes;
+	if (!StorageNbt::readFile(path, bytes) || bytes.size() < 12) return false;
+	const auto length = fixed(std::string_view(bytes).substr(8, 4));
+	if (length > bytes.size() - 12) return false;
+	auto payload = std::string_view(bytes).substr(12, length);
+	auto root = StorageNbt::read(payload);
+	if (!root || !payload.empty()) return false;
+	if (const auto* list = root->getList("TileEntities")) {
+		for (int i = 0; i < list->size(); ++i) {
+			const auto* tag = dynamic_cast<const CompoundTag*>(list->get(i));
+			if (!tag) continue;
+			const auto id = tag->getString("id");
+			if (id == "Chest" || id == "Furnace")
+				regionContainers[chunkKey(tag->getInt("x") >> 4, tag->getInt("z") >> 4)] += StorageNbt::write(*tag);
+		}
+	}
+	return true;
+}
+
 Result OriginalChunkStorage::loadRegion(LevelChunk& chunk) const
 {
 	if (!hasRegion || chunk.chunkX < 0 || chunk.chunkX >= 32 || chunk.chunkZ < 0 || chunk.chunkZ >= 32) return Result::Missing;
@@ -348,24 +374,36 @@ Result OriginalChunkStorage::loadRegion(LevelChunk& chunk) const
 	if (bytes.size() == withoutLight+256) loadArrays(chunk, std::string_view(bytes).substr(0,withoutLight));
 	else if (bytes.size() >= terrainSize+256) loadArrays(chunk, bytes);
 	else return Result::Error;
+	if (!regionContainersReady) return Result::Error;
+	const auto containers = regionContainers.find(chunkKey(chunk.chunkX, chunk.chunkZ));
+	if (containers != regionContainers.end() && !chunk.loadContainerData(containers->second)) return Result::Error;
 	return Result::Loaded;
+}
+
+bool OriginalChunkStorage::readEntry(const std::string& key, Entry& entry) const
+{
+	for (const auto& table : tables) {
+		if (key < table.first || key > table.last) continue;
+		if (!readTable(table.path,key,entry)) return false;
+	}
+	const auto found = journal.find(key);
+	if (found != journal.end() && found->second.sequence >= entry.sequence) entry = found->second;
+	return true;
 }
 
 Result OriginalChunkStorage::load(LevelChunk& chunk) const
 {
 	if (hasDatabase) {
 		if (!databaseReady) return Result::Error;
-		const auto key = chunkKey(chunk.chunkX,chunk.chunkZ);
+		auto key = chunkKey(chunk.chunkX,chunk.chunkZ);
 		Entry entry;
-		for (const auto& table : tables) {
-			if (key < table.first || key > table.last) continue;
-			if (!readTable(table.path,key,entry)) return Result::Error;
-		}
-		const auto found = journal.find(key);
-		if (found != journal.end() && found->second.sequence >= entry.sequence) entry = found->second;
+		if (!readEntry(key, entry)) return Result::Error;
 		if (entry.present) {
 			if (entry.value.size() != terrainSize+256+1024) return Result::Error;
 			loadArrays(chunk,entry.value);
+			key.back() = '\x31';
+			Entry containers;
+			if (!readEntry(key, containers) || (containers.present && !chunk.loadContainerData(containers.value))) return Result::Error;
 			return Result::Loaded;
 		}
 		if (entry.sequence) return Result::Missing;

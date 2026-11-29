@@ -1,4 +1,5 @@
 #include "LevelStorageSource.h"
+#include "StorageNbt.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -282,6 +283,43 @@ bool LevelStorageSource::readLevelFile(const std::string& path, LevelData& out,
 	out = LevelData(*tag);
 	if (!tag->contains("StorageVersion", Tag::TAG_Int)) out.setStorageVersion(version);
 	return true;
+}
+
+std::unique_ptr<CompoundTag> StorageNbt::read(std::string_view& bytes)
+{
+	if (bytes.empty() || uint8_t(bytes.front()) != 10) return nullptr;
+	auto remainder = bytes.substr(1);
+	if (!skipNbtString(remainder) || !validateNbt(remainder, 10, 0)) return nullptr;
+	const auto length = bytes.size() - remainder.size();
+	MemoryDataInput input(bytes.data(), length);
+	auto tag = NbtIo::read(input);
+	if (tag) bytes.remove_prefix(length);
+	return tag;
+}
+
+std::string StorageNbt::write(const CompoundTag& tag)
+{
+	MemoryDataOutput output;
+	NbtIo::write(tag, output);
+	return std::move(output.data);
+}
+
+bool StorageNbt::readFile(const std::string& path, std::string& bytes)
+{
+	return readWholeFile(path, bytes);
+}
+
+bool StorageNbt::replaceFile(const std::string& path, const std::string& bytes)
+{
+	const auto tmp = path + ".tmp";
+	FILE* file = std::fopen(tmp.c_str(), "wb");
+	if (!file) return false;
+	const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size() &&
+	                     std::fflush(file) == 0 && ::fsync(::fileno(file)) == 0;
+	const bool closed = std::fclose(file) == 0;
+	if (written && closed && std::rename(tmp.c_str(), path.c_str()) == 0) return true;
+	std::remove(tmp.c_str());
+	return false;
 }
 
 bool LevelStorageSource::addLevelSummaryIfExists(

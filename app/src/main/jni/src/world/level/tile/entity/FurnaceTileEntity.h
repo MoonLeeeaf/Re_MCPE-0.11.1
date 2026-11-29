@@ -43,9 +43,11 @@ public:
 
 	void burn();
 	static bool isFuel(const ItemInstance& item);
+	static bool isIngredient(const ItemInstance& item);
 	static int getBurnDuration(const ItemInstance& item);
 	bool canBurn();
 	bool canSmelt();
+	ItemInstance getIngredientResult() const;
 
 	bool save(CompoundTag& tag) override;
 	void load(CompoundTag& tag) override;

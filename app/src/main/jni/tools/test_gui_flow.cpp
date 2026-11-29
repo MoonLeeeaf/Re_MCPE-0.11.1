@@ -1,6 +1,8 @@
 #include "client/MinecraftClient.h"
 #include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
+#include "client/gui/ChestScreen.h"
+#include "client/gui/FurnaceScreen.h"
 #include "client/gui/CreateWorldScreen.h"
 #include "client/gui/GuiRenderContext.h"
 #include "client/gui/PauseScreen.h"
@@ -17,6 +19,10 @@
 #include "world/item/ItemInstance.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
+#include "world/level/storage/StorageNbt.h"
+#include "world/level/tile/entity/ChestTileEntity.h"
+#include "world/level/tile/entity/FurnaceTileEntity.h"
+#include "nbt/CompoundTag.h"
 
 #include <algorithm>
 #include <cassert>
@@ -72,15 +78,39 @@ void verifyOriginalTerrain(const std::filesystem::path& world)
 	std::string terrain(terrainBytes + 256, '\0');
 	const auto idx = LevelChunk::index(1, 5, 2);
 	terrain[idx] = 53;
+	terrain[LevelChunk::index(2, 5, 2)] = 54;
 	terrain[LevelChunk::BLOCK_COUNT + idx / 2] = char(6 << 4);
 	std::string header(4096, '\0');
 	const auto length = terrain.size() + 4;
 	header.replace(4 * (1 + 32 * 2), 4, little(256 + (length + 4095) / 4096, 4));
 	{ std::ofstream out(world / "chunks.dat", std::ios::binary); out << header << little(length, 4) << terrain; }
+	CompoundTag chestTag;
+	chestTag.putString("id", "Chest");
+	chestTag.putInt("x", 18);
+	chestTag.putInt("y", 5);
+	chestTag.putInt("z", 34);
+	auto item = std::make_unique<CompoundTag>();
+	item->putByte("Slot", 4);
+	item->putByte("Count", 9);
+	item->putShort("id", 5);
+	item->putShort("Damage", 1);
+	auto items = std::make_unique<ListTag>();
+	items->add(std::move(item));
+	chestTag.put("Items", std::move(items));
+	CompoundTag legacyEntities;
+	auto entities = std::make_unique<ListTag>();
+	auto legacyChest = std::make_unique<CompoundTag>();
+	legacyChest->copyFrom(chestTag);
+	entities->add(std::move(legacyChest));
+	legacyEntities.put("TileEntities", std::move(entities));
+	const auto oldNbt = StorageNbt::write(legacyEntities);
+	{ std::ofstream out(world / "entities.dat", std::ios::binary); out << little(0, 4) << little(1, 4) << little(oldNbt.size(), 4) << oldNbt; }
 	Level level(false);
 	LevelChunk legacy(level, ChunkPos(1, 2), false);
 	assert(OriginalChunkStorage(world.string()).load(legacy) == LocalChunkStorage::LoadResult::Loaded);
 	assert(legacy.getTile(1, 5, 2) == 53 && legacy.getData(1, 5, 2) == 6);
+	auto* oldChest = dynamic_cast<ChestTileEntity*>(legacy.getTileEntity(2, 5, 2));
+	assert(oldChest && oldChest->getItem(4) && oldChest->getItem(4)->count == 9);
 
 	// A closed original-style LevelDB whose most recent terrain is in a
 	// WriteBatch spanning multiple log blocks, at a signed chunk coordinate.
@@ -119,16 +149,31 @@ void verifyOriginalTerrain(const std::filesystem::path& world)
 	terrain[LevelChunk::BLOCK_COUNT + idx / 2] = char(3 << 4);
 	const auto key = little(uint32_t(-1), 4) + little(2, 4) + '\x30';
 	const auto batch = little(7, 8) + little(1, 4) + '\x01' + varint(key.size()) + key + varint(terrain.size()) + terrain;
+	chestTag.putInt("x", -14);
+	const auto containerKey = key.substr(0, 8) + '\x31';
+	const auto nbt = StorageNbt::write(chestTag);
 	{
 		std::ofstream out(db / "000003.log", std::ios::binary);
 		constexpr size_t fragment = 32768 - 7;
 		for (size_t i = 0; i < batch.size(); i += fragment)
 			out << logRecord(i == 0 ? 2 : i + fragment >= batch.size() ? 4 : 3, batch.substr(i, fragment));
+		out << logRecord(1, little(8, 8) + little(1, 4) + '\x01' + varint(containerKey.size()) + containerKey + varint(nbt.size()) + nbt);
 	}
 	LevelChunk modern(level, ChunkPos(-1, 2), false);
 	OriginalChunkStorage original(world.string());
 	assert(original.load(modern) == LocalChunkStorage::LoadResult::Loaded);
 	assert(modern.getTile(1, 5, 2) == 50 && modern.getData(1, 5, 2) == 3);
+	auto* chest = dynamic_cast<ChestTileEntity*>(modern.getTileEntity(2, 5, 2));
+	assert(chest && chest->getItem(4) && chest->getItem(4)->getAuxValue() == 1);
+	assert(!modern.needsLocalSave());
+	chest->setItem(4, nullptr);
+	assert(!modern.unsaved && modern.needsLocalSave());
+	LocalChunkStorage overlay(world.string());
+	assert(overlay.save(modern));
+	LevelChunk cleared(level, ChunkPos(-1, 2), false);
+	assert(overlay.load(cleared) == LocalChunkStorage::LoadResult::Loaded);
+	auto* emptyChest = dynamic_cast<ChestTileEntity*>(cleared.getTileEntity(2, 5, 2));
+	assert(emptyChest && !emptyChest->getItem(4));
 	LevelChunk compacted(level, ChunkPos(3, 2), false);
 	assert(original.load(compacted) == LocalChunkStorage::LoadResult::Loaded);
 	assert(compacted.getTile(1, 5, 2) == 53 && compacted.getData(1, 5, 2) == 6);
@@ -200,7 +245,6 @@ int main()
 	assert(mkdtemp(temp));
 	const auto fixture = std::filesystem::path(temp) / "original-fixture";
 	std::filesystem::create_directory(fixture);
-	verifyOriginalTerrain(fixture);
 	{
 		Platform platform;
 		platform.root = temp;
@@ -209,6 +253,7 @@ int main()
 		client.setPlatform(&platform);
 		client.setRenderer(&render);
 		client.init();
+		verifyOriginalTerrain(fixture);
 		client.update();
 		assert(dynamic_cast<StartMenuScreen*>(client.getScreen()));
 		client.renderFrame();
@@ -298,6 +343,41 @@ int main()
 		assert(region.setTileAndData(0, 4, 32, static_cast<TileID>(44), 9, 4));
 		assert(region.setTileAndData(-1, 5, 32, static_cast<TileID>(50), 3, 4));
 		assert(region.removeTile(0, 3, 33));
+		assert(region.setTileAndData(1, 4, 33, static_cast<TileID>(54), 3, 4));
+		auto* chest = dynamic_cast<ChestTileEntity*>(region.getTileEntity(1, 4, 33));
+		assert(chest);
+		ItemInstance planks(5, 9, 1);
+		chest->setItem(0, &planks);
+		player->inventory->swapSlots(0, 9);
+		player->setPos(1.5f, 5.5f, 34.5f);
+		client.setScreen(new ChestScreen(player, chest));
+		const int paneX = (client.width / 2 - std::max(1, (client.width / 2 - 5) / 26) * 26) / 2;
+		touch(client, client.width / 2 + paneX + 12, 36);
+		assert(chest->getItem(0)->count == 8 && player->inventory->getItem(10)->getId() == 5);
+		touch(client, paneX + 12, 36);
+		assert(chest->getItem(1)->getId() == 3 && !player->inventory->getItem(9));
+		client.handleBack(false);
+		assert(!client.getScreen());
+		assert(region.setTileAndData(2, 4, 33, static_cast<TileID>(61), 4, 4));
+		auto* furnace = dynamic_cast<FurnaceTileEntity*>(region.getTileEntity(2, 4, 33));
+		assert(furnace);
+		ItemInstance sand(12, 2, 0), coal(263, 1, 0);
+		furnace->setItem(0, &sand);
+		player->inventory->setItem(9, &coal);
+		client.setScreen(new FurnaceScreen(player, furnace));
+		// Coal isn't shown in the ingredient pane. Select the fuel slot first.
+		touch(client, 22, 44);
+		assert(!furnace->getItem(1));
+		const int paneRight = 10 + std::max(1, (client.width / 2 - 20) / 26) * 26;
+		const int furnaceX = paneRight + std::max(0, (client.width - paneRight - 104) / 2);
+		const int furnaceY = std::clamp(int(client.height * 0.35), 20, std::max(20, client.height - 96));
+		touch(client, furnaceX + 12, furnaceY + 64);
+		touch(client, 22, 44);
+		assert(furnace->getItem(1) && furnace->getItem(1)->getId() == 263);
+		client.handleBack(false);
+		furnace->tick(region);
+		assert(region.getTileEntity(2, 4, 33) == furnace && region.getTile(2, 4, 33) == 62);
+		assert(region.getData(2, 4, 33) == 4 && furnace->litTime > 0 && furnace->tickCount == 1);
 		client.onAppSuspended();
 		client.onAppResumed();
 		const auto chunks = std::filesystem::path(storage.getFullPath(list[0].id)) / "reconstructed-chunks";
@@ -314,6 +394,12 @@ int main()
 		assert(restored.getTile(0, 4, 32) == 44 && restored.getData(0, 4, 32) == 11);
 		assert(restored.getTile(-1, 5, 32) == 50 && restored.getData(-1, 5, 32) == 3);
 		assert(restored.getTile(0, 3, 33) == 0 && restored.getTile(16, 3, 32) == 2);
+		auto* restoredChest = dynamic_cast<ChestTileEntity*>(restored.getTileEntity(1, 4, 33));
+		assert(restoredChest && restoredChest->getItem(0)->count == 8 && restoredChest->getItem(1)->getId() == 3);
+		assert(client.getPlayer()->inventory->getItem(10)->getId() == 5 && client.getPlayer()->inventory->getItem(10)->count == 1);
+		auto* restoredFurnace = dynamic_cast<FurnaceTileEntity*>(restored.getTileEntity(2, 4, 33));
+		assert(restoredFurnace && restoredFurnace->litTime > 0 && restoredFurnace->tickCount > 0);
+		assert(restoredFurnace->getItem(0)->count == 2 && !restoredFurnace->getItem(1));
 		assert(!client.getLevel()->getChunkAt(-1, 32)->unsaved);
 		client.handleBack(false);
 		click(client, language.get("pauseScreen.quit"));

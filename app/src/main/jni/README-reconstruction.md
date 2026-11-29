@@ -371,16 +371,25 @@
 
 ### 本地区块存档
 
-- **原版导入**：退出原版游戏后，把完整世界目录复制到 `minecraftWorlds/`（保留 `level.dat` 和整个 `db/`，或旧式 `chunks.dat`）。世界列表读取小端 NBT，主文件不可读时尝试 `level.dat_old`。区块按本项目地形修改、原版 LevelDB、未迁移的旧区块、平坦生成的顺序读取。
-- 原版读取参照 `DBChunkStorage::loadChunk`、`LevelChunk::deserializeTerrain`、`LegacyChunkStorage` 和 `RegionFile::readChunk`。LevelDB 只读解析 `CURRENT`、MANIFEST、活动表和日志，读取 128 高主世界地形键，支持无压缩及 Mojang zlib 数据块。本项目的区块修改写到独立目录；当前未导入原版实体、玩家与容器 NBT、群系和待执行刻。尚未用实际 0.11.1 世界验证；宿主流程用例包含旧区块文件、zlib 压缩表块及跨日志页的 LevelDB 地形记录。
+- **原版导入**：退出原版游戏后，把完整世界目录复制到 `minecraftWorlds/`（保留 `level.dat` 和整个 `db/`，或旧式 `chunks.dat` 与 `entities.dat`）。世界列表读取小端 NBT，主文件不可读时尝试 `level.dat_old`。区块按本项目本地覆盖、原版 LevelDB、未迁移的旧区块、平坦生成的顺序读取。
+- 原版读取参照 `DBChunkStorage::loadChunk`、`LevelChunk::deserializeTerrain`、`LevelChunk::deserializeTileEntities`、`LegacyChunkStorage` 和 `RegionFile::readChunk`。LevelDB 读取 128 高主世界地形键 `0x30` 及方块实体键 `0x31`，支持无压缩及 Mojang zlib 数据块；旧区块从 `entities.dat` 的 `TileEntities` 列表取容器数据。箱子和熔炉使用带 `Slot` 的 `Items` 列表。原版实体、原版玩家物品栏、玩家位置、群系与待执行刻尚未导入。
 - Android 使用 `NativeActivity.externalDataPath`（应用专属外部文件目录）。默认包名的根目录为 `/sdcard/Android/data/com.mojang.minecraftpe/files/`，其中 `options.txt` 保存游戏设置，`games/com.mojang/minecraftWorlds/` 保存世界和区块。外部目录不可用时不回退到内部目录；旧存档不迁移。
 - Android 4.4（API 19）及以上无需存储运行时权限。旧系统保留 `WRITE_EXTERNAL_STORAGE` 的安装时声明；登录凭据不属于此选项文件。
 - 参照 `LevelChunk::deserializeTerrain`（`0x1d5964`）的连续数组顺序保存方块 ID、4 位附加数据、天光和方块光。
   本项目用独立的 `reconstructed-chunks/<x>.<z>.bin`，格式含版本标识、坐标与 CRC；不是原版 LevelDB 或 `chunks.dat`，不会修改原版区块文件。
 - 先读已存地形，缺失时才生成普通平坦区块。每 400 tick、退回标题、应用挂起及停止时保存脏区块，临时文件写完后原子替换。
   读坏的区块使用只读生成地形回退，保留原文件；写入失败时退回标题会留在暂停页供重试。
-- 这阶段只保存地形：方块实体会按方块类型重新创建，但箱子内容、熔炉状态、实体、玩家位置和待执行刻不在这个格式中。
+- 当前 `MCR2` 覆盖文件把容器数据和地形一起保存、校验；只取放物品也会触发区块保存。仍可读取旧 `MCR1` 地形覆盖，但它没有容器数据；已经有旧覆盖的区块不会回填原版箱子，验证导入时请用原版世界的全新副本。
+- 本地玩家物品栏槽位和选中槽单独写到 `reconstructed-inventory.dat`。熔炉保存原料、燃料、产物、剩余燃烧时间和熔炼进度。
 - **验收**：跨越一个区块边界放置楼梯、上半砖和墙上火把，再挖一格坑；分别用「退回标题」和切后台触发保存，重进检查方块与附加数据。
+
+### 箱子与熔炉触控
+
+- 箱子参照 `ChestScreen::setupPane`（`0x2d5614`）还原全屏九宫格底板、左右标题及两个 26 单位网格。短点一格转移 1 件；长按显示批量转移进度，松手时转移当前数量，按满自动转移整组。拖动滚动不转移物品。分配物品时先合并堆叠，放不下的留在原位。
+- 熔炉参照 `FurnaceScreen::setupPositions`（`0x31a0b8`）和 `render`（`0x30ef60`）还原选中框、产物预览、火焰与进度箭头。先点原料或燃料槽，左侧只显示对应物品；再点选中的炉槽取出物品。右上角或系统返回关闭界面。双箱合并和容器破坏掉落尚未接通。
+- 标题按 `Touch::THeader::render/renderBg`（`0x15e8ac` / `0x1914e4`）使用 26 单位高的 `touchgui.png` 标题栏、原始字号、居中灰白字及阴影。熔炉标签也用原始字号；物品数量按 `Gui::renderSlotText`（`0x17ec44`）以灰字定位到格子左上角 `(+3,+3)`。
+- 关闭按钮按 `ImageButton::render`（`0x2b33d8`）用贴图的实际宽高换算 UV：`spritesheet.png` 的普通帧起点为 `(60,0)`，按下帧为 `(78,0)`，均为 18×18 像素。箱子及熔炉内的实际物品堆叠在创造、生存模式下均显示数量；单件不显示 `1`。
+- **真机验收**：在原版副本中核对单箱的槽位、数量及变种，取一件、放一件，再退出重进。熔炉默认选中原料槽，从左栏加入沙子；切到燃料槽加入煤。熔炼到一半退出重进，检查火焰、箭头与熔炼进度，并选中产物槽后再点一次取出玻璃。
 
 ## 下一步（按依赖顺序）
 

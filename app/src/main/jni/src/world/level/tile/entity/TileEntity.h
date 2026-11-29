@@ -67,6 +67,7 @@ public:
 	float wobbleTimer; // 72
 	float wobbleX, wobbleY, wobbleZ, wobbleAmp; // 76..
 	bool changed;     // 92
+	bool storageDirty = false;
 
 	static int _runningId;
 };

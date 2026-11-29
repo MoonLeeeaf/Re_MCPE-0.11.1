@@ -5,6 +5,7 @@
 #include "../../../entity/player/Player.h"
 #include "../../../item/ItemInstance.h"
 #include "../../../../nbt/CompoundTag.h"
+#include "../../../ContainerNbt.h"
 
 #include <cmath>
 
@@ -181,13 +182,8 @@ void ChestTileEntity::_getCenter(float& x, float& y, float& z)
 bool ChestTileEntity::save(CompoundTag& tag)
 {
 	TileEntity::save(tag);
-	tag.putShort("OpenCount", (short)openCount);
-
-	for (int i = 0; i < (int)items.size(); ++i) {
-		if (!items[i] || items[i]->isNull()) continue;
-		std::string key = "Item" + std::to_string(i);
-		tag.putCompound(key, new CompoundTag(items[i]->save()));
-	}
+	tag.putString("id", "Chest");
+	ContainerNbt::save(*this, tag);
 	return true;
 }
 
@@ -195,15 +191,8 @@ bool ChestTileEntity::save(CompoundTag& tag)
 void ChestTileEntity::load(CompoundTag& tag)
 {
 	TileEntity::load(tag);
-	openCount = tag.getShort("OpenCount");
-
-	for (int i = 0; i < (int)items.size(); ++i) {
-		std::string key = "Item" + std::to_string(i);
-		CompoundTag* itemTag = tag.getCompound(key);
-		if (!itemTag) continue;
-		if (!items[i]) items[i] = new ItemInstance();
-		items[i]->load(*itemTag);
-	}
+	openCount = 0;
+	ContainerNbt::load(*this, tag);
 }
 
 void ChestTileEntity::_saveClientSideState(CompoundTag& tag)
