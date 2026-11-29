@@ -54,8 +54,10 @@ bool LocalPlayer::isSolidAt(TileSource& region, int x, int y, int z) const
 }
 
 void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
-                                    float dz)
+                                     float dz)
 {
+	// clip*Collide is called on the stationary block with the moving player
+	// box as its argument. Reversing them makes downward motion miss floors.
 	AABB box = bb;
 	bool wasOnGround = onGround;
 	onGround = false;
@@ -72,10 +74,9 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 			for (int z = z0; z <= z1; ++z)
 				for (int x = x0; x <= x1; ++x)
 					if (isSolidAt(region, x, y, z))
-						moveY = box.clipYCollide(
-							AABB((float)x, (float)y, (float)z,
+						moveY = AABB((float)x, (float)y, (float)z,
 							     (float)x + 1.0f, (float)y + 1.0f,
-							     (float)z + 1.0f), moveY);
+							     (float)z + 1.0f).clipYCollide(box, moveY);
 		box.move(0.0f, moveY, 0.0f);
 		if (dy < 0.0f && moveY != dy) onGround = true;
 		if (dy > 0.0f && moveY != dy) motionY = 0.0f;
@@ -93,10 +94,9 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 			for (int z = z0; z <= z1; ++z)
 				for (int x = x0; x <= x1; ++x)
 					if (isSolidAt(region, x, y, z))
-						moveX = box.clipXCollide(
-							AABB((float)x, (float)y, (float)z,
+						moveX = AABB((float)x, (float)y, (float)z,
 							     (float)x + 1.0f, (float)y + 1.0f,
-							     (float)z + 1.0f), moveX);
+							     (float)z + 1.0f).clipXCollide(box, moveX);
 		box.move(moveX, 0.0f, 0.0f);
 		if (moveX != dx) motionX = 0.0f;
 	}
@@ -113,15 +113,14 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 			for (int z = z0; z <= z1; ++z)
 				for (int x = x0; x <= x1; ++x)
 					if (isSolidAt(region, x, y, z))
-						moveZ = box.clipZCollide(
-							AABB((float)x, (float)y, (float)z,
+						moveZ = AABB((float)x, (float)y, (float)z,
 							     (float)x + 1.0f, (float)y + 1.0f,
-							     (float)z + 1.0f), moveZ);
+							     (float)z + 1.0f).clipZCollide(box, moveZ);
 		box.move(0.0f, 0.0f, moveZ);
 		if (moveZ != dz) motionZ = 0.0f;
 	}
 
-	setPos((box.x0 + box.x1) * 0.5f, box.y0,
+	setPos((box.x0 + box.x1) * 0.5f, box.y0 + yOffset - stepHeight,
 	       (box.z0 + box.z1) * 0.5f);
 
 	if (onGround) {

@@ -262,7 +262,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 
 	player = new LocalPlayer(*level, data.getGameType() == GameType::Creative);
 	playerOwned = true;
-	player->setPos((float)spawn.x + 0.5f, (float)surfaceY + 0.02f,
+	player->setPos((float)spawn.x + 0.5f, (float)surfaceY + 0.02f + player->yOffset - player->stepHeight,
 	               (float)spawn.z + 0.5f);
 	player->setRot(0.0f, 20.0f);
 	level->addEntity(player);
@@ -296,7 +296,7 @@ void MinecraftClient::updateLocalPlayer()
 {
 	if (!worldRenderer || !player) return;
 	worldRenderer->camX = player->posX;
-	worldRenderer->camY = player->posY + 1.62f;
+	worldRenderer->camY = player->bb.y0 + 1.62f;
 	worldRenderer->camZ = player->posZ;
 	worldRenderer->yaw = player->yRot;
 	worldRenderer->pitch = player->xRot;
@@ -367,11 +367,13 @@ void MinecraftClient::setLeftHanded(bool value)
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
 void MinecraftClient::buildAt(int x, int y, bool destroy)
 {
-	if (screen || !worldRenderer || !isCreativeGame() || !player->inventory ||
+	if (screen || !worldRenderer || !level || !player || !player->inventory ||
 	    x < 0 || y < 0 || x >= width || y >= height) return;
+	const bool creative = isCreativeGame();
+	if (destroy && !creative) return; // Survival mining needs progressive damage and drops.
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
-	const auto hit = worldRenderer->pick(source, width, height, x, y, 12.f);
+	const auto hit = worldRenderer->pick(source, width, height, x, y, creative ? 12.f : 5.f);
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) return;
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
 	auto* item = player->inventory->getSelectedItem();
@@ -387,8 +389,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	if (!item || item->isNull()) return;
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
 	if (!item->tile) {
-		ItemInstance copy(*item);
-		copy.useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
+		if (creative) {
+			ItemInstance copy(*item);
+			copy.useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
+		} else item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
 		return;
 	}
 	const bool replace = block->material->isReplaceable();
@@ -407,7 +411,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 			if (player->bb.intersects(bounds)) return;
 		}
 	}
-	source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3);
+	if (source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3) && !creative)
+		item->remove(1);
 }
 
 Screen* MinecraftClient::inputScreen() const

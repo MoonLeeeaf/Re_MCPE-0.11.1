@@ -69,13 +69,13 @@ void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 	auto* level = minecraft ? minecraft->getLevel() : nullptr;
 	if (player && level) {
 		const auto light = level->getTileSource().getBrightness(int(std::floor(player->posX)),
-			int(std::floor(player->posY + 1.62f)), int(std::floor(player->posZ)));
+			int(std::floor(player->bb.y0 + 1.62f)), int(std::floor(player->posZ)));
 		renderVignette(context, 1.f - light);
 	}
 	renderHearts(context);
 	if (player && level && level->getLevelData()->getGameType() == GameType::Survival &&
 	    level->getTileSource().getMaterial(int(std::floor(player->posX)),
-	        int(std::floor(player->posY + 1.62f)), int(std::floor(player->posZ))) == Material::water) {
+	        int(std::floor(player->bb.y0 + 1.62f)), int(std::floor(player->posZ))) == Material::water) {
 		// Gui::renderBubbles @ 0x17f404.
 		constexpr float s = 1.0f / 256.0f;
 		const int full = int(std::ceil((player->air - 2) / 30.0f));
