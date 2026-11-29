@@ -100,6 +100,7 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 	outData = getNibble(dataArray, idx);
 
 	if (outTile == tile && outData == data) return;
+	setNibble(dataArray, idx, data);
 
 	int column = (x & 15) | ((z & 15) << 4);
 	if (y >= heights[column] - 1) {
@@ -120,8 +121,9 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 		Tile* oldTile = (outTile > 0 && outTile < 256) ? Tile::tiles[outTile] : 0;
 		Tile* newTile = (tile > 0 && tile < 256) ? Tile::tiles[tile] : 0;
 		if (fireSource) {
-			if (oldTile) oldTile->onRemove(fireSource, x, y, z);
-			if (newTile) newTile->onPlace(fireSource, x, y, z);
+			const int worldX = pos.x + (x & 15), worldZ = pos.z + (z & 15);
+			if (oldTile) oldTile->onRemove(fireSource, worldX, y, worldZ);
+			if (newTile) newTile->onPlace(fireSource, worldX, y, worldZ);
 		}
 
 		if (newTile && newTile->tileEntityType != 0) {
@@ -131,8 +133,6 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 			if (entity) setTileEntity(x, y, z, entity);
 		}
 	}
-
-	if (outData != data) setNibble(dataArray, idx, data);
 
 	setUnsaved();
 }

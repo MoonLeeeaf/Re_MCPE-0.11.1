@@ -12,7 +12,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string&)
 
 	// Standard Pocket Edition flat world: bedrock, two dirt layers, grass.
 	if (level) {
-		layers[0] = 1; // rock
+		layers[0] = 7; // bedrock
 		layers[1] = 3; // dirt
 		layers[2] = 3; // dirt
 		layers[3] = 2; // grass

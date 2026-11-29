@@ -9,7 +9,7 @@
 // camera and draws them as screen-space quads, which is enough to verify the
 // "enter world" pipeline end to end.
 
-#include <string>
+#include "../world/phys/HitResult.h"
 
 class GuiRenderContext;
 class TileSource;
@@ -28,13 +28,12 @@ public:
 	float fov;
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
-	            int height);
+	            int height, const HitResult& selection = HitResult());
+	HitResult pick(TileSource& source, int width, int height, int x, int y, float range) const;
 
 private:
 	bool project(float x, float y, float z, int width, int height,
 	             float& sx, float& sy, float& depth) const;
-	void drawQuad(GuiRenderContext& context, const float* points,
-	              unsigned color) const;
 };
 
 #endif /*NET_MINECRAFT_CLIENT__WORLDRENDERER_H__*/
