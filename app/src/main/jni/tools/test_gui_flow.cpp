@@ -330,11 +330,20 @@ int main()
 		click(client, language.get("createWorldScreen.alwaysDay"));
 		assert(storage.getLevelData(list[0].id, data));
 		assert(data.getLevelName() == "Renamed world" && data.getGameType() == GameType::Creative && data.getStopTime() == 5000);
+		click(client, language.get("createWorldScreen.alwaysDay"));
+		assert(storage.getLevelData(list[0].id, data) && data.getStopTime() == -1);
 		click(client, language.get("createWorldScreen.delete"));
 		click(client, language.get("gui.cancel"));
-		assert(storage.getLevelData(list[0].id, data));
+		assert(dynamic_cast<PlayScreen*>(client.getScreen()) && storage.getLevelData(list[0].id, data));
+		touch(client, client.width - 20, 40);
+		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		click(client, language.get("createWorldScreen.delete"));
-		click(client, language.get("selectWorld.deleteButton"));
+		client.handleBack(false);
+		assert(dynamic_cast<PlayScreen*>(client.getScreen()) && storage.getLevelData(list[0].id, data));
+		touch(client, client.width - 20, 40);
+		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
+		click(client, language.get("createWorldScreen.delete"));
+		click(client, language.get("selectServer.delete"));
 		assert(dynamic_cast<PlayScreen*>(client.getScreen()));
 		assert(storage.getLevelList(list) && list.empty());
 	}

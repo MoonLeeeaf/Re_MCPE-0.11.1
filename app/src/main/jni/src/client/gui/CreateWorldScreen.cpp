@@ -3,6 +3,7 @@
 #include "Button.h"
 #include "GuiRenderContext.h"
 #include "NinePatch.h"
+#include "OptionControls.h"
 #include "PlayScreen.h"
 #include "TextBox.h"
 #include "TitleBar.h"
@@ -20,7 +21,7 @@
 
 namespace {
 enum Control { Back, AdvancedOrDelete, Action, Survival, Creative, Old, Infinite, Flat,
-               AlwaysDay, Confirm, Cancel };
+               AlwaysDay };
 
 std::string tr(const char* key) { return Language::instance().get(key); }
 
@@ -29,9 +30,12 @@ void centered(GuiRenderContext& context, const std::string& text, int width, int
 	context.drawTextScaled(text, (width - context.getTextWidth(text, 1)) / 2, y, 0xFFFFFFFFu, 1, true);
 }
 
-void wrapped(GuiRenderContext& context, const std::string& text, int x, int y, int width)
+int wrapped(GuiRenderContext& context, const std::string& text, int x, int y, int width, bool center = false)
 {
-	if (width <= 0) return;
+	if (width <= 0) return y;
+	const auto draw = [&](const std::string& line) {
+		context.drawTextScaled(line, center ? x - context.getTextWidth(line, 1) / 2 : x, y, 0xFFFFFFFFu, 1, true);
+	};
 	std::string line;
 	size_t lastSpace = std::string::npos;
 	for (size_t pos = 0; pos < text.size();) {
@@ -40,17 +44,93 @@ void wrapped(GuiRenderContext& context, const std::string& text, int x, int y, i
 		const auto glyph = text.substr(pos, end - pos);
 		if (!line.empty() && context.getTextWidth(line + glyph, 1) > width) {
 			const auto breakAt = lastSpace == std::string::npos ? line.size() : lastSpace;
-			context.drawTextScaled(line.substr(0, breakAt), x, y, 0xFFFFFFFFu, 1, true);
+			draw(line.substr(0, breakAt));
 			line = breakAt == line.size() ? std::string() : line.substr(breakAt + 1);
-			lastSpace = std::string::npos;
+			lastSpace = line.find_last_of(' ');
 			y += 10;
 		}
 		if (glyph == " ") lastSpace = line.size();
 		if (glyph != " " || !line.empty()) line += glyph;
 		pos = end;
 	}
-	if (!line.empty()) context.drawTextScaled(line, x, y, 0xFFFFFFFFu, 1, true);
+	if (!line.empty()) { draw(line); y += 10; }
+	return y;
 }
+
+// TouchDeleteWorldScreen @ 0x269348 uses ConfirmScreen's layout and returns to PlayScreen.
+class DeleteWorldScreen final : public Screen
+{
+public:
+	explicit DeleteWorldScreen(const LevelSummary& world) : world(world) {}
+
+private:
+	void init() override
+	{
+		if (!buttons.empty()) return;
+		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+		for (const char* key : {"selectServer.delete", "gui.cancel"}) {
+			auto* button = new Button(int(buttons.size()), tr(key));
+			button->setTextScale(1);
+			button->setNinePatch(factory.createSymmetrical({8, 32, 8, 8}, 2, 2));
+			button->setPressedNinePatch(factory.createSymmetrical({0, 32, 8, 8}, 2, 2));
+			buttons.push_back(button);
+		}
+	}
+
+	void setupPositions() override
+	{
+		// ConfirmScreen::setupPositions @ 0x2afb08: two 120x24 buttons, 8 units apart.
+		const int w = std::clamp(width / 2 - 8, 1, 120);
+		buttonY = std::max(24, std::min(height / 6 + 72, height - 24 - (failed ? 12 : 0)));
+		for (auto* button : buttons) {
+			button->x = width / 2 + (button->id == 0 ? -w - 4 : 4);
+			button->y = buttonY;
+			button->width = w;
+			button->height = 24;
+		}
+	}
+
+	void render(GuiRenderContext& context, int x, int y, float) override
+	{
+		context.drawTextureTiled("gui/background.png", 0, 0, width, height, 32, 32);
+		context.fill(0, 0, width, height, 0xBF000000u);
+		// ConfirmScreen::render @ 0x2b6fe0: centered question at 50,
+		// centered, word-wrapped warning at 60 and 90% of the screen width.
+		const int titleY = std::clamp(buttonY - 40, 2, 50);
+		const int warningY = wrapped(context, tr("selectWorld.deleteQuestion"), width / 2, titleY, width * 9 / 10, true);
+		context.setClip(0, 0, width, buttonY - 2);
+		wrapped(context, "'" + world.name + "' " + tr("selectWorld.deleteWarning"), width / 2, warningY, width * 9 / 10, true);
+		context.clearClip();
+		for (auto* button : buttons) button->render(context, x, y);
+		if (failed) centered(context, "Could not delete world", width, height - 10);
+	}
+
+	bool renderGameBehind() override { return false; }
+	bool isInGameScreen() override { return false; }
+	bool handleBackEvent(bool down) override
+	{
+		if (!down) finish(false);
+		return true;
+	}
+	void buttonClicked(Button* button) override { finish(button->id == 0); }
+
+	void finish(bool confirmed)
+	{
+		if (confirmed) {
+			auto* platform = minecraft->getPlatform();
+			if (!platform || !LevelStorageSource(platform->getDataPath()).deleteLevel(world.id)) {
+				failed = true;
+				setupPositions();
+				return;
+			}
+		}
+		minecraft->setScreen(new PlayScreen());
+	}
+
+	LevelSummary world;
+	int buttonY = 0;
+	bool failed = false;
+};
 }
 
 CreateWorldScreen::CreateWorldScreen() : defaultSeed(static_cast<unsigned>(std::time(nullptr))) {}
@@ -79,14 +159,16 @@ void CreateWorldScreen::init()
 		const char* labels[] = {"gui.back", editing ? "createWorldScreen.delete" : "createWorldScreen.advanced",
 			editing ? "createWorldScreen.action.editLocal" : "createWorldScreen.action.local",
 			"createWorldScreen.gameMode.survival", "createWorldScreen.gameMode.creative",
-			"generator.old", "generator.infinite", "generator.flat", "createWorldScreen.alwaysDay",
-			"selectWorld.deleteButton", "gui.cancel"};
-		for (int i = Back; i <= Cancel; ++i) buttons.push_back(new Button(i, tr(labels[i])));
+			"generator.old", "generator.infinite", "generator.flat"};
+		for (int i = Back; i < AlwaysDay; ++i) buttons.push_back(new Button(i, tr(labels[i])));
+		buttons.push_back(new OptionSwitch(AlwaysDay, tr("createWorldScreen.alwaysDay"),
+			[this] { return alwaysDay; }, [this](bool enabled) { setAlwaysDay(enabled); }));
 	}
 	if (renderContext) {
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 		backdrop.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3, 32, 32));
 		for (Button* button : buttons) {
+			if (button->id == AlwaysDay) continue;
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical(IntRectangle(8, 32, 8, 8), 2, 2, 100, 26));
 			button->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2, 100, 26));
@@ -125,10 +207,13 @@ void CreateWorldScreen::setupPositions()
 	place(Infinite, 22 + modeWidth, typeY, modeWidth + 5, 20);
 	place(Flat, 32 + 2 * modeWidth, typeY, modeWidth + 5, 20);
 	place(Action, half, actionY, std::max(12, int(width * 0.43478f)), 26);
-	place(AlwaysDay, 10, actionY, 2 * modeWidth + 2, 26);
-	const int confirmWidth = std::max(20, (width - 30) / 2);
-	place(Confirm, 10, height / 2 + 12, confirmWidth, 26);
-	place(Cancel, width - confirmWidth - 10, height / 2 + 12, confirmWidth, 26);
+	const int labelWidth = renderContext ? renderContext->getTextWidth(buttons[AlwaysDay]->msg, 1) : 100;
+	const int dayWidth = std::min(std::max(38, width - 20), std::max(2 * modeWidth + 2, labelWidth + 44));
+	place(AlwaysDay, 10, actionY, dayWidth, 20);
+	if (editing && generator == GeneratorType::OLD && dayWidth + 10 > half) {
+		buttons[Action]->y = actionY + 20;
+		buttons[Action]->height = std::clamp(height - buttons[Action]->y - 4, 1, 26);
+	}
 	updateControls();
 }
 
@@ -138,36 +223,25 @@ void CreateWorldScreen::updateControls()
 		buttons[id]->setVisible(visible);
 		buttons[id]->active = visible && enabled;
 	};
-	const bool form = !confirmDelete;
 	const bool flat = advanced && generator == GeneratorType::FLAT;
-	show(Back, form);
-	show(AdvancedOrDelete, form, !editing || loaded);
-	show(Action, form && (!editing || (loaded && generator == GeneratorType::OLD)), !editing);
-	show(Survival, form, !flat && (!editing || loaded));
-	show(Creative, form, !flat && (!editing || loaded));
+	show(Back, true);
+	show(AdvancedOrDelete, true, !editing || loaded);
+	show(Action, !editing || (loaded && generator == GeneratorType::OLD), !editing);
+	show(Survival, true, !flat && (!editing || loaded));
+	show(Creative, true, !flat && (!editing || loaded));
 	for (int id = Old; id <= Flat; ++id) {
-		show(id, form && advanced);
+		show(id, advanced);
 		buttons[id]->selected = id - Old == generator;
 	}
 	buttons[Survival]->selected = !flat && gameMode == GameType::Survival;
 	buttons[Creative]->selected = flat || gameMode == GameType::Creative;
-	show(AlwaysDay, form && editing && loaded && gameMode == GameType::Creative);
-	buttons[AlwaysDay]->selected = alwaysDay;
-	show(Confirm, confirmDelete);
-	show(Cancel, confirmDelete);
-	nameBox->visible = form;
-	seedBox->visible = form && advanced;
+	show(AlwaysDay, editing && loaded && gameMode == GameType::Creative);
+	seedBox->visible = advanced;
 }
 
 void CreateWorldScreen::render(GuiRenderContext& context, int x, int y, float partialTick)
 {
-	if (confirmDelete) {
-		// Touch::TouchDeleteWorldScreen (class_Touch_part1.c).
-		context.drawTextureTiled("gui/background.png", 0, 0, width, height, 32, 32);
-		context.fill(0, 0, width, height, 0x80000000u);
-		centered(context, tr("selectWorld.deleteQuestion"), width, height / 4);
-		centered(context, "'" + savedName + "' " + tr("selectWorld.deleteWarning"), width, height / 4 + 12);
-	} else if (nameBox->isFocused() || seedBox->isFocused()) {
+	if (nameBox->isFocused() || seedBox->isFocused()) {
 		// CreateWorldScreen::render @ 0x285898: text entry hides the form.
 		renderBackground(context);
 		for (TextBox* box : textBoxes) if (box->visible) box->render(context, x, y);
@@ -175,7 +249,9 @@ void CreateWorldScreen::render(GuiRenderContext& context, int x, int y, float pa
 	} else {
 		renderMenuPanorama(context, partialTick);
 		if (backdrop) {
-			backdrop->setSize(std::max(1, width - 10), buttons[Action]->y + buttons[Action]->height - 31);
+			const auto* day = buttons[AlwaysDay];
+			const int bottom = std::max(buttons[Action]->y + buttons[Action]->height, day->visible ? day->y + day->height : 0);
+			backdrop->setSize(std::max(1, width - 10), bottom - 31);
 			backdrop->draw(context, 5, 36);
 		}
 		drawGuiTitleBar(context, width, 0);
@@ -215,21 +291,20 @@ void CreateWorldScreen::commitName()
 	LevelData data;
 	if (storage->getLevelData(world.id, data)) {
 		data.setLevelName(name);
-		if (storage->saveLevelData(world.id, data)) { savedName = name; return; }
+		if (storage->saveLevelData(world.id, data)) { savedName = world.name = name; return; }
 	}
 	status = "Could not rename world";
 }
 
 void CreateWorldScreen::tick()
 {
-	if (nameBox && !nameBox->isFocused() && !confirmDelete) commitName();
+	if (nameBox && !nameBox->isFocused()) commitName();
 }
 
 bool CreateWorldScreen::handleBackEvent(bool isDown)
 {
 	if (isDown) return true;
-	if (confirmDelete) { confirmDelete = false; updateControls(); }
-	else if (nameBox->isFocused() || seedBox->isFocused()) clearTextFocus();
+	if (nameBox->isFocused() || seedBox->isFocused()) clearTextFocus();
 	else close();
 	return true;
 }
@@ -284,39 +359,39 @@ void CreateWorldScreen::buttonClicked(Button* button)
 	switch (button->id) {
 	case Back: close(); return;
 	case AdvancedOrDelete:
-		if (editing) { commitName(); confirmDelete = true; }
+		if (editing) { commitName(); minecraft->setScreen(new DeleteWorldScreen(world)); return; }
 		else { advanced = !advanced; setupPositions(); }
 		break;
 	case Action:
 		if (!editing) createWorld();
 		else status = "World conversion is unavailable"; // MakeInfiniteScreen needs the original chunk storage.
 		break;
-	case Survival: case Creative: case AlwaysDay: {
-		const int mode = button->id == AlwaysDay ? gameMode : button->id - Survival;
-		const bool day = button->id == AlwaysDay ? !alwaysDay : (mode == GameType::Creative && alwaysDay);
+	case AlwaysDay: static_cast<OptionSwitch*>(button)->toggle(); return;
+	case Survival: case Creative: {
+		const int mode = button->id - Survival;
 		if (editing) {
 			LevelData data;
 			if (!storage || !storage->getLevelData(world.id, data)) { status = "Could not read world"; return; }
-			if (button->id != AlwaysDay) {
-				data.setGameType(mode);
-				data.setSpawnMobs(mode == GameType::Survival);
-			}
-			data.setStopTime(day ? 5000 : -1);
+			data.setGameType(mode);
+			data.setSpawnMobs(mode == GameType::Survival);
+			if (mode == GameType::Survival) data.setStopTime(-1);
 			if (!storage->saveLevelData(world.id, data)) { status = "Could not update world"; return; }
+			alwaysDay = data.getStopTime() >= 0;
 		}
 		gameMode = mode;
-		alwaysDay = day;
 		break;
 	}
 	case Old: case Infinite: case Flat: generator = button->id - Old; break;
-	case Confirm:
-		if (confirmDelete && editing && storage && storage->deleteLevel(world.id)) {
-			if (minecraft) minecraft->setScreen(new PlayScreen());
-			return;
-		}
-		status = "Could not delete world";
-		break;
-	case Cancel: confirmDelete = false; break;
 	}
 	updateControls();
+}
+
+void CreateWorldScreen::setAlwaysDay(bool enabled)
+{
+	LevelData data;
+	if (!storage || !storage->getLevelData(world.id, data)) { status = "Could not read world"; return; }
+	// CreateWorldScreen::buttonClicked: persist 5000 when on, -1 to resume day/night.
+	data.setStopTime(enabled ? 5000 : -1);
+	if (!storage->saveLevelData(world.id, data)) { status = "Could not update world"; return; }
+	alwaysDay = enabled;
 }

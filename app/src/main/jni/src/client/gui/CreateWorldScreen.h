@@ -30,13 +30,13 @@ private:
 	void commitName();
 	void createWorld();
 	void updateControls();
+	void setAlwaysDay(bool enabled);
 	std::unique_ptr<LevelStorageSource> storage;
 	std::unique_ptr<NinePatchLayer> backdrop;
 	LevelSummary world{};
 	bool editing = false;
 	bool advanced = false;
 	bool alwaysDay = false;
-	bool confirmDelete = false;
 	bool loaded = false;
 	int gameMode = 1;
 	int generator = 1;
