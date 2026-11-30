@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -199,10 +200,13 @@ struct Platform : AppPlatform {
 
 struct Recorder : GuiRenderContext {
 	std::vector<std::string> draws;
+	std::vector<WorldVertex> handVertices;
+	size_t heldItemVertices = 0;
 	std::set<int> clippedItems;
 	std::set<uint64_t> drawnMeshes, releasedMeshes;
 	bool clipping = false;
-	void clear(unsigned) override { draws.clear(); drawnMeshes.clear(); clippedItems.clear(); }
+	float worldXScale = 0.f, worldYScale = 0.f, worldNear = 0.f;
+	void clear(unsigned) override { draws.clear(); handVertices.clear(); heldItemVertices = 0; drawnMeshes.clear(); clippedItems.clear(); }
 	void fill(int, int, int, int, unsigned color) override {
 		if (color == 0xFF8FB8E8u) draws.push_back("world");
 		if (color == 0x80000000u) draws.push_back("overlay");
@@ -212,10 +216,17 @@ struct Recorder : GuiRenderContext {
 	void drawItem(const ItemInstance* item, int, int) override {
 		if (clipping && item && !item->isNull()) clippedItems.insert(item->getId());
 	}
+	void beginWorld(float xScale, float yScale, float nearPlane, float) override {
+		worldXScale = xScale;
+		worldYScale = yScale;
+		worldNear = nearPlane;
+	}
 	void drawWorld(const std::string& name, const std::vector<WorldVertex>& vertices, bool lines, bool) override {
 		if (!vertices.empty()) {
 			assert(vertices.size() % (lines ? 2 : 3) == 0);
 			draws.push_back(name);
+			if (name == "mob/steve.png") handVertices = vertices;
+			if (name == "items-opaque.png") heldItemVertices = vertices.size();
 		}
 	}
 	void drawWorldMesh(uint64_t id, const std::string& name, const std::vector<WorldVertex>& vertices,
@@ -230,6 +241,60 @@ struct Recorder : GuiRenderContext {
 	void clearClip() override { assert(clipping); clipping = false; }
 	bool drew(const std::string& name) const { return std::find(draws.begin(), draws.end(), name) != draws.end(); }
 };
+
+void verifyEmptyHandPose()
+{
+	constexpr int width = 1280, height = 720;
+	ItemInHandRenderer hand;
+	Recorder render;
+	hand.render(render, width, height, 0.f, false);
+	const auto right = render.handVertices;
+	assert(right.size() == 36);
+	const auto capCenter = [](const std::vector<WorldVertex>& vertices, int start) {
+		Vec3 center(0.f, 0.f, 0.f);
+		for (int i : {0, 1, 2, 5}) {
+			const auto& v = vertices[start + i];
+			center = center + Vec3(v.x, v.y, v.z) * .25f;
+		}
+		return center;
+	};
+	// Project the cap centers: the fist is farther away, inboard, and
+	// clearly above the shoulder, which sits below the bottom of the view.
+	const auto shoulder = capCenter(right, 0), fist = capCenter(right, 6);
+	for (const auto& v : right) assert(v.z > render.worldNear);
+	const float xScale = render.worldXScale, yScale = render.worldYScale;
+	const float sx = xScale * shoulder.x / shoulder.z, sy = yScale * shoulder.y / shoulder.z;
+	const float fx = xScale * fist.x / fist.z, fy = yScale * fist.y / fist.z;
+	assert(fist.z > shoulder.z + .3f);
+	assert(fx > 0.f && fx < sx && sx < 1.f);
+	assert(fy > -1.f && fy < 0.f && sy < -1.f);
+	assert(fy - sy > 2.f * (sx - fx));
+
+	render.clear(0);
+	hand.render(render, width, height, 0.f, true);
+	assert(render.handVertices.size() == right.size());
+	for (size_t i = 0; i < right.size(); ++i) {
+		const auto& left = render.handVertices[i];
+		assert(left.x == -right[i].x && left.y == right[i].y && left.z == right[i].z);
+	}
+
+	hand.swing();
+	render.clear(0);
+	hand.render(render, width, height, 1.f, false);
+	assert(render.handVertices.size() == right.size());
+	assert(std::abs(capCenter(render.handVertices, 6).x - fist.x) > .1f);
+	for (int i = 0; i < 6; ++i) hand.tick(nullptr, false);
+	render.clear(0);
+	hand.render(render, width, height, 0.f, false);
+	assert(render.handVertices.size() == right.size());
+	assert(capCenter(render.handVertices, 6).x == fist.x);
+
+	hand.itemPlaced();
+	render.clear(0);
+	hand.render(render, width, height, 0.f, false);
+	assert(render.handVertices.size() == right.size());
+	assert(capCenter(render.handVertices, 6).y < fist.y - .5f);
+}
 
 void touch(MinecraftClient& client, int x, int y)
 {
@@ -316,6 +381,7 @@ int main()
 		client.setPlatform(&platform);
 		client.setRenderer(&render);
 		client.init();
+		verifyEmptyHandPose();
 		verifyOriginalTerrain(fixture);
 		const auto recipeFixture = std::filesystem::path(temp) / "building-recipes";
 		std::filesystem::create_directory(recipeFixture);
@@ -360,6 +426,24 @@ int main()
 
 		client.renderFrame();
 		assert(render.drew("world") && render.drew("gui/icons.png") && render.drew("gui/gui.png"));
+		assert(render.drew("mob/steve.png"));
+		{
+			auto& inventory = *client.getPlayer()->inventory;
+			ItemInstance pick(Item::pickAxe_wood);
+			inventory.setItem(1, &pick);
+			client.selectHotbarSlot(1);
+			for (int i = 0; i < 3; ++i) client.update();
+			client.renderFrame();
+			assert(render.drew("items-opaque.png") && !render.drew("mob/steve.png"));
+			assert(render.heldItemVertices > 12); // Two caps plus the pickaxe silhouette walls.
+			client.setHideGui(true);
+			client.renderFrame();
+			assert(!render.drew("items-opaque.png"));
+			client.setHideGui(false);
+			client.selectHotbarSlot(0);
+			inventory.setItem(1, nullptr);
+			client.update();
+		}
 		const int inset = std::max(1, 4 / client.guiScale);
 		touch(client, client.width - inset - 1, inset);
 		assert(dynamic_cast<ChatScreen*>(client.getScreen()));

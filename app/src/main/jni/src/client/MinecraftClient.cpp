@@ -162,6 +162,7 @@ void MinecraftClient::init()
 
 	loadGameOptions();
 	Language::instance().load(platform);
+	handRenderer.loadAtlases(platform);
 
 	if (!g_worldRegistriesInitialized) {
 		Tile::setTextureAtlas(std::make_shared<TextureAtlas>(platform, TextureUVCoordinateSet::TERRAIN));
@@ -198,6 +199,8 @@ void MinecraftClient::tick(int, int)
 		level->tick();
 		if (player && !player->isAlive() && (!screen || !screen->isPauseScreen())) setScreen(new DeathScreen());
 		if (player) updateLocalPlayer();
+		if (player && player->inventory)
+			handRenderer.tick(player->inventory->getSelectedItem(), !screen && miningTile != 0);
 	}
 	if (player && level && tickCounter % 400 == 0) saveLocalGame();
 }
@@ -298,6 +301,7 @@ void MinecraftClient::renderFrame(float partialTick)
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
+			if (!screen && player->isAlive()) handRenderer.render(*renderer, width, height, partialTick, leftHanded);
 			inGame->renderHud(*renderer, screen != nullptr);
 			if (!screen) inGame->renderTouchControls(*renderer);
 		}
@@ -456,6 +460,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	}
 	level->addEntity(player);
 	setMinecraftPlayer(player);
+	handRenderer.reset(player->inventory->getSelectedItem());
 
 	if (platform) TerrainAtlas::instance().load(platform);
 	worldRenderer = std::make_unique<WorldRenderer>();
@@ -471,6 +476,7 @@ bool MinecraftClient::stopLocalGame()
 {
 	if (!saveLocalGame()) return false;
 	cancelMining();
+	handRenderer.reset(nullptr);
 	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen) ||
 	    dynamic_cast<SurvivalInventoryScreen*>(screen)) setScreen(nullptr);
 	chatMessages.clear();
@@ -756,6 +762,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		const bool broken = source.removeTile(hit.x, hit.y, hit.z);
 		cancelMining();
 		if (broken) {
+			handRenderer.swing();
 			block->destroy(&source, hit.x, hit.y, hit.z, data);
 			if (!creative) {
 				if (item && !item->isNull() && item->item) item->mineBlock(id, hit.x, hit.y, hit.z, player);
@@ -787,10 +794,12 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
 	if (!item || item->isNull()) return;
 	if (!item->tile) {
+		int used;
 		if (creative) {
 			ItemInstance copy(*item);
-			copy.useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
-		} else item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
+			used = copy.useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
+		} else used = item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
+		if (used) { handRenderer.itemPlaced(); handRenderer.swing(); }
 		return;
 	}
 	const bool replace = block->material->isReplaceable();
@@ -809,8 +818,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 			if (player->bb.intersects(bounds)) return;
 		}
 	}
-	if (source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3) && !creative)
-		item->remove(1);
+	if (source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3)) {
+		if (!creative) item->remove(1);
+		handRenderer.itemPlaced();
+		handRenderer.swing();
+	}
 }
 
 Screen* MinecraftClient::inputScreen() const

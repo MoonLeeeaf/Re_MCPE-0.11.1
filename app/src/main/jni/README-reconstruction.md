@@ -326,7 +326,8 @@
 - [x] 快捷栏触摸选中、滑动选格；物品栏与快捷栏使用 `terrain.meta` / `items.meta` 图标
 - [x] 快捷栏数量、耐久、选中名称淡出及槽位闪光
 - [x] 普通方块的立体旋转掉落物与形状感知缩略图：参照 `ItemRenderer::render`（`0x2ed804`）、`renderGuiItemNew`（`0x302a3c`）与 `TileTessellator::canRender`（`0x2227a4`）选择模型或平面图标。半砖和楼梯按各自的几何绘制；特殊模型仍待补齐。
-- [ ] 手持渲染与特殊方块的完整模型
+- [x] 第一人称手持：按 `ItemInHandRenderer::render`（`0x27b8e8`）和 `tick`（`0x26c070`）接入持物位置、挥动与抬起动画。空手按 `PlayerRenderer::renderHand` 的 Steve 右臂模型和原版空手矩阵链绘制；方块复用立体几何，工具和普通物品参照 `TextureTessellator`，沿图标的不透明像素轮廓加上一像素厚的侧面。支持左手镜像、切换快捷槽、持续挖掘和成功放置的动作。
+- [ ] 第一人称特殊模型与进食、拉弓等专用动作
 - [x] 参照 `Gui::renderHearts/renderBubbles` 绘制护甲和氧气泡
 - [x] 血量闪烁、低血量抖动、基于亮度的暗角和创造长按反馈环
 - [ ] 核对并补齐其他 HUD、全屏受伤与水下/岩浆覆盖
@@ -414,6 +415,10 @@
 - 创造模式按 `CreativeMode::startDestroyBlock`（`0x269290`）与 `GameMode::destroyBlock`（`0x265778`）移除方块，不查生存硬度；基岩的生存硬度仍为 `-1`。
 - 按 `Entity::move`（`0x2d03fc`）保留碰撞解算后的 AABB，避免低层落地时用玩家 Y 重建箱体产生的浮点穿透。虚空碰撞面来自 `TileSource::getCubes`（`0x1f481c`），位于 `Y=-40`。`Entity::baseTick` 在玩家坐标 `posY < 0` 时调用 `LocalPlayer::outOfWorld`，尝试造成 4 点虚空伤害，受伤冷却与创造无敌照常生效。
 - **真机验收**：分别降落并站在 `Y=2、1、0` 的方块上；创造模式拆掉最后一层后应穿过 `Y=0`、在虚空中降到 `Y=-40`，并能重新飞起。生存模式走进预先挖空的底层，确认受到虚空伤害后可从死亡界面重生。
+
+### 音频接入准备
+
+- 提取素材位于 `/home/leaf/桌面/MCPE-0.11.0-audio/`，含 `manifest.tsv`、`wav/` 和 `ogg/`。接入时以 0.11.1 的音效事件名为准，用清单核对 0.11.0 素材的对应关系。先从点击、脚步、挖掘、放置和拾取接起，再扩展到其他事件。
 
 ## 下一步（按依赖顺序）
 

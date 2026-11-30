@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Minecraft.h"
+#include "renderer/ItemInHandRenderer.h"
 
 class Screen;
 class Level;
@@ -111,6 +112,7 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	ItemInHandRenderer handRenderer;
 	int miningX = 0, miningY = 0, miningZ = 0;
 	int miningTile = 0, miningData = 0, miningSlot = -1, miningTool = 0, miningAux = 0;
 	int miningCooldown = 0;
