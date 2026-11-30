@@ -2,6 +2,7 @@
 
 #include "../TileSource.h"
 #include "../TilePos.h"
+#include "../../entity/player/Player.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 
 // _ZN8DoorTileC1EiPK8Material @ 0x25ecd4
@@ -32,11 +33,10 @@ TextureUVCoordinateSet* DoorTile::getTexture(int, int)
 	return material == Material::metal ? &doorTex[2] : &doorTex[0];
 }
 
-// The full environment-aware UV selection is deferred; fall back to the
-// material-based door texture.
-TextureUVCoordinateSet* DoorTile::getTexture(TileSource*, int, int, int, int face)
+TextureUVCoordinateSet* DoorTile::getTexture(TileSource* level, int x, int y, int z, int)
 {
-	return getTexture(face, 0);
+	const int base = material == Material::metal ? 2 : 0;
+	return &doorTex[base + (isUpper(level->getData(x, y, z)) ? 0 : 1)];
 }
 
 // _ZN8DoorTile11getResourceEiP6Random @ 0x254864
@@ -47,6 +47,33 @@ int DoorTile::getResource(int data, Random*)
 		return Item::door_iron ? Item::door_iron->id : 0;
 	}
 	return Item::door_wood ? Item::door_wood->id : 0;
+}
+
+bool DoorTile::use(Player* player, int x, int y, int z)
+{
+	if (material == Material::metal || !player || !player->region) return true;
+	auto& source = *player->region;
+	if (isUpper(source.getData(x, y, z))) --y;
+	if (source.getTile(x, y, z) == id && source.getTile(x, y + 1, z) == id) {
+		const int data = source.getData(x, y, z);
+		if (!isUpper(data) && isUpper(source.getData(x, y + 1, z)))
+			source.setTileAndData(x, y, z, static_cast<TileID>(id), data ^ 4, 3);
+	}
+	return true;
+}
+
+void DoorTile::neighborChanged(TileSource* level, int x, int y, int z, int, int, int)
+{
+	if (level->getTile(x, y, z) != id) return;
+	const int data = level->getData(x, y, z);
+	if (isUpper(data)) {
+		if (level->getTile(x, y - 1, z) != id) level->removeTile(x, y, z);
+	} else if (level->getTile(x, y + 1, z) != id || !level->isSolidBlockingTile(x, y - 1, z)) {
+		if (level->removeTile(x, y, z)) {
+			const int resource = getResource(data, nullptr);
+			if (resource > 0) popResource(level, x, y, z, ItemInstance(resource, 1, 0));
+		}
+	}
 }
 
 // _ZN8DoorTile8mayPlaceEP10TileSourceiii @ 0x2549a0
@@ -63,7 +90,7 @@ int DoorTile::getCompositeData(TileSource* level, const TilePos& pos)
 	int data = level->getData(pos);
 	if ((data & 8) != 0) {
 		int below = level->getData(TilePos(pos.x, pos.y - 1, pos.z));
-		return (data & 7) | 8 | (16 * (below & 1));
+		return (below & 7) | 8 | (16 * (data & 1));
 	}
 	int above = level->getData(TilePos(pos.x, pos.y + 1, pos.z));
 	return (data & 7) | (data & 8) | (16 * (above & 1));

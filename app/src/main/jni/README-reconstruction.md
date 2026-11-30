@@ -321,6 +321,7 @@
 - [x] 生存背包与快捷栏互换、护甲操作、基础手工合成，以及箱子和熔炉入口
 - [x] 工作台入口与基础配方：按 `WorkbenchTile::use`、`LocalPlayer::startCrafting` 和 `ToolRecipes` 接入五种材质的镐、锹、斧、锄、剑，以及箱子和熔炉，材料不足或产物放不下不扣材料。
 - [x] 切石机：按 `StonecutterTile::use`（`0x1c19f4`）、`LocalPlayer::startStonecutting`（`0x1ee8dc`）和 `CraftingFilters::isStonecutterItem`（`0x2f7e64`）接入独立的石材配方页。手工合成用 4 块圆石制作切石机；首批配方包含圆石墙、苔石墙、圆石楼梯、石砖和石砖楼梯。
+- [x] 手工合成、工作台和切石机共用 `world/inventory/CraftingRecipes`。按原版 `Recipes` 补充六种木材的楼梯、半砖、栅栏和木门配方，以及切石机的六种石质半砖。木质配方要求对应材质，六种木材的门配方产出同一种木门。木门可双格放置、点按开关，并保存朝向和开关状态。
 - [ ] 完整配方表和原版护甲人物预览
 - [x] 快捷栏触摸选中、滑动选格；物品栏与快捷栏使用 `terrain.meta` / `items.meta` 图标
 - [x] 快捷栏数量、耐久、选中名称淡出及槽位闪光

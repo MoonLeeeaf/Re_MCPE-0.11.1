@@ -1,0 +1,98 @@
+#include "CraftingRecipes.h"
+
+#include "../entity/player/Inventory.h"
+#include "../item/Item.h"
+#include "../level/tile/Tile.h"
+#include <algorithm>
+
+namespace CraftingRecipes {
+bool Ingredient::matches(const ItemInstance& stack) const
+{
+	return !stack.isNull() && stack.getId() == id && (data < 0 || stack.getAuxValue() == data);
+}
+
+const std::vector<Recipe>& recipes(Station station)
+{
+	if (station == Station::Stonecutter) {
+		// CraftingFilters::isStonecutterItem and Recipes' masonry registrations.
+		static const std::vector<Recipe> stone = {
+			{ItemInstance(Tile::cobbleWall, 6, 0), {{Tile::stoneBrick->id, 6}}, "AAA" "AAA" "   "},
+			{ItemInstance(Tile::cobbleWall, 6, 1), {{Tile::mossStone->id, 6}}, "AAA" "AAA" "   "},
+			{ItemInstance(Tile::stairs_stone, 4), {{Tile::stoneBrick->id, 6}}, "A  " "AA " "AAA"},
+			{ItemInstance(Tile::stairs_stoneBrickSmooth, 4), {{Tile::stoneBrickSmooth->id, 6}}, "A  " "AA " "AAA"},
+			{ItemInstance(Tile::stoneBrickSmooth, 4), {{Tile::rock->id, 4}}, "AA " "AA " "   "},
+			{ItemInstance(Tile::stoneSlabHalf, 6, 0), {{Tile::rock->id, 3}}, "AAA" "   " "   "},
+			{ItemInstance(Tile::stoneSlabHalf, 6, 1), {{Tile::sandStone->id, 3}}, "AAA" "   " "   "},
+			{ItemInstance(Tile::stoneSlabHalf, 6, 3), {{Tile::stoneBrick->id, 3}}, "AAA" "   " "   "},
+			{ItemInstance(Tile::stoneSlabHalf, 6, 4), {{Tile::redBrick->id, 3}}, "AAA" "   " "   "},
+			{ItemInstance(Tile::stoneSlabHalf, 6, 5), {{Tile::stoneBrickSmooth->id, 3}}, "AAA" "   " "   "},
+			{ItemInstance(Tile::stoneSlabHalf, 6, 6), {{Tile::quartzBlock->id, 3}}, "AAA" "   " "   "}
+		};
+		return stone;
+	}
+	static const auto hand = [] {
+		std::vector<Recipe> result;
+		for (int wood = 0; wood < 6; ++wood)
+			result.push_back({ItemInstance(Tile::wood, 4, wood), {{wood < 4 ? Tile::log->id : Tile::log2->id, 1, wood & 3}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Item::stick, 4), {{Tile::wood->id, 2}}, "A  " "A  " "   "});
+		result.push_back({ItemInstance(Tile::workBench), {{Tile::wood->id, 4}}, "AA " "AA " "   "});
+		result.push_back({ItemInstance(Tile::torch, 4), {{Item::coal->id, 1}, {Item::stick->id, 1}}, "A  " "B  " "   "});
+		result.push_back({ItemInstance(Tile::stonecutterBench), {{Tile::stoneBrick->id, 4}}, "AA " "AA " "   "});
+		return result;
+	}();
+	if (station == Station::Hand) return hand;
+	static const auto table = [] {
+		auto result = hand;
+		const int materials[] = {Tile::wood->id, Tile::stoneBrick->id, Item::ironIngot->id, Item::diamond->id, Item::goldIngot->id};
+		const Item* tools[][5] = {
+			{Item::pickAxe_wood, Item::pickAxe_stone, Item::pickAxe_iron, Item::pickAxe_diamond, Item::pickAxe_gold},
+			{Item::shovel_wood, Item::shovel_stone, Item::shovel_iron, Item::shovel_diamond, Item::shovel_gold},
+			{Item::hatchet_wood, Item::hatchet_stone, Item::hatchet_iron, Item::hatchet_diamond, Item::hatchet_gold},
+			{Item::hoe_wood, Item::hoe_stone, Item::hoe_iron, Item::hoe_diamond, Item::hoe_gold},
+			{Item::sword_wood, Item::sword_stone, Item::sword_iron, Item::sword_diamond, Item::sword_gold}
+		};
+		const char* patterns[] = {"AAA" " B " " B ", "A  " "B  " "B  ", "AA " "AB " " B ", "AA " " B " " B ", "A  " "A  " "B  "};
+		for (int tool = 0; tool < 5; ++tool) for (int tier = 0; tier < 5; ++tier) {
+			const auto* pattern = patterns[tool];
+			result.push_back({ItemInstance(tools[tool][tier]),
+				{{materials[tier], int(std::count(pattern, pattern + 9, 'A'))},
+				 {Item::stick->id, int(std::count(pattern, pattern + 9, 'B'))}}, pattern});
+		}
+		result.push_back({ItemInstance(Tile::chest), {{Tile::wood->id, 8}}, "AAAA AAAA"});
+		result.push_back({ItemInstance(Tile::furnace), {{Tile::stoneBrick->id, 8}}, "AAAA AAAA"});
+		// Recipes registers each wood species separately, including input metadata.
+		const Tile* stairs[] = {Tile::stairs_wood, Tile::woodStairsDark, Tile::woodStairsBirch,
+		                       Tile::woodStairsJungle, Tile::woodStairsAcacia, Tile::woodStairsBigOak};
+		for (int wood = 0; wood < 6; ++wood) {
+			result.push_back({ItemInstance(Tile::woodSlabHalf, 6, wood), {{Tile::wood->id, 3, wood}}, "AAA" "   " "   "});
+			result.push_back({ItemInstance(stairs[wood], 4), {{Tile::wood->id, 6, wood}}, "A  " "AA " "AAA"});
+			result.push_back({ItemInstance(Item::door_wood), {{Tile::wood->id, 6, wood}}, "AA " "AA " "AA "});
+			result.push_back({ItemInstance(Tile::fence, 3, wood), {{Tile::wood->id, 4, wood}, {Item::stick->id, 2}}, "ABA" "ABA" "   "});
+		}
+		return result;
+	}();
+	return table;
+}
+
+bool craft(Inventory& inventory, const Recipe& recipe, bool apply)
+{
+	FillingContainer staged(inventory.getContainerSize(), 0, false);
+	for (int i = 0; i < inventory.getContainerSize(); ++i) staged.setItem(i, inventory.getItem(i));
+	for (const auto& ingredient : recipe.ingredients) {
+		int remaining = ingredient.count;
+		for (int i = 0; i < staged.getContainerSize() && remaining; ++i) {
+			auto* stack = staged.getItem(i);
+			if (!stack || !ingredient.matches(*stack)) continue;
+			const int taken = std::min(remaining, int(stack->count));
+			stack->remove(taken);
+			if (stack->isNull()) staged.setItem(i, nullptr);
+			remaining -= taken;
+		}
+		if (remaining) return false;
+	}
+	ItemInstance output = recipe.output;
+	if (!staged.addItem(&output)) return false;
+	if (apply) staged.items.swap(inventory.items);
+	return true;
+}
+}

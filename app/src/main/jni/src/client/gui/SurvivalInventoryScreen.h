@@ -4,6 +4,7 @@
 //package net.minecraft.client.gui.screens;
 
 #include "BaseContainerScreen.h"
+#include "../../world/inventory/CraftingRecipes.h"
 #include <memory>
 
 class Player;
@@ -14,7 +15,7 @@ class TilePos;
 class SurvivalInventoryScreen : public BaseContainerScreen
 {
 public:
-	enum class CraftingType { Hand, Workbench, Stonecutter };
+	using CraftingType = CraftingRecipes::Station;
 	explicit SurvivalInventoryScreen(Player* player);
 	SurvivalInventoryScreen(Player* player, const TilePos& station, CraftingType type);
 	virtual ~SurvivalInventoryScreen();

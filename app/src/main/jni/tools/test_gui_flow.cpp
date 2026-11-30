@@ -21,6 +21,7 @@
 #include "world/entity/player/Inventory.h"
 #include "world/item/ItemInstance.h"
 #include "world/item/Item.h"
+#include "world/inventory/CraftingRecipes.h"
 #include "world/item/ArmorItem.h"
 #include "world/level/tile/Tile.h"
 #include "world/entity/item/ItemEntity.h"
@@ -247,6 +248,58 @@ void click(MinecraftClient& client, const std::string& label)
 	}
 	assert(false && "button not found");
 }
+
+void verifyBuildingRecipes(const std::string& path)
+{
+	using namespace CraftingRecipes;
+	const auto find = [](Station station, int id, int data) {
+		const auto& list = recipes(station);
+		const auto found = std::find_if(list.begin(), list.end(), [&](const Recipe& recipe) {
+			return recipe.output.getId() == id && recipe.output.getAuxValue() == data;
+		});
+		return found == list.end() ? nullptr : &*found;
+	};
+	const auto* stairs = find(Station::Workbench, Tile::woodStairsBirch->id, 0);
+	assert(stairs && !find(Station::Hand, Tile::woodStairsBirch->id, 0));
+	const auto* slab = find(Station::Stonecutter, Tile::stoneSlabHalf->id, 3);
+	assert(slab && !find(Station::Workbench, Tile::stoneSlabHalf->id, 3));
+	{
+		Level world(false, path);
+		auto& source = world.getTileSource();
+		LocalPlayer player(world, false);
+		auto& inventory = *player.inventory;
+		ItemInstance oak(Tile::wood, 6, 0), birch(Tile::wood, 5, 2);
+		inventory.setItem(0, &oak);
+		inventory.setItem(1, &birch);
+		assert(!craft(inventory, *stairs, true) && inventory.getItem(1)->count == 5);
+		birch.count = 6;
+		inventory.setItem(1, &birch);
+		assert(craft(inventory, *stairs, true) && inventory.getItem(0)->count == 6 && inventory.getItem(1)->count == 4);
+		ItemInstance rubble(Tile::stoneBrick, 3);
+		inventory.setItem(2, &rubble);
+		assert(craft(inventory, *slab, true) && inventory.getItem(2)->count == 6);
+		auto* stairTile = inventory.getItem(1)->tile;
+		auto* slabTile = inventory.getItem(2)->tile;
+		const int stairData = stairTile->getPlacementDataValue(&player, 0, 4, 0, 1, .5f, 1.f, .5f, 0);
+		const int slabData = slabTile->getPlacementDataValue(&player, 1, 4, 0, 0, .5f, 0.f, .5f, inventory.getItem(2)->getAuxValue());
+		assert(slabData == (8 | 3));
+		assert(source.setTileAndData(0, 4, 0, static_cast<TileID>(stairTile->id), stairData, 4));
+		assert(source.setTileAndData(1, 4, 0, static_cast<TileID>(slabTile->id), slabData, 4));
+		const auto* door = find(Station::Workbench, Item::door_wood->id, 0);
+		assert(door && craft(inventory, *door, true));
+		auto* doorStack = inventory.getItem(0);
+		assert(doorStack->useOn(&player, 3, 3, 0, 1, .5f, 1.f, .5f) && doorStack->isNull());
+		assert(source.getTile(3, 4, 0) == Tile::door_wood->id && (source.getData(3, 5, 0) & 8));
+		Tile::door_wood->use(&player, 3, 5, 0);
+		assert(source.getData(3, 4, 0) & 4);
+		assert(world.saveDirtyChunks());
+	}
+	Level restored(false, path);
+	auto& source = restored.getTileSource();
+	assert(source.getTile(0, 4, 0) == Tile::woodStairsBirch->id);
+	assert(source.getTile(1, 4, 0) == Tile::stoneSlabHalf->id && source.getData(1, 4, 0) == (8 | 3));
+	assert(source.getTile(3, 4, 0) == Tile::door_wood->id && (source.getData(3, 4, 0) & 4));
+}
 }
 
 int main()
@@ -264,6 +317,9 @@ int main()
 		client.setRenderer(&render);
 		client.init();
 		verifyOriginalTerrain(fixture);
+		const auto recipeFixture = std::filesystem::path(temp) / "building-recipes";
+		std::filesystem::create_directory(recipeFixture);
+		verifyBuildingRecipes(recipeFixture.string());
 		client.update();
 		assert(dynamic_cast<StartMenuScreen*>(client.getScreen()));
 		client.renderFrame();

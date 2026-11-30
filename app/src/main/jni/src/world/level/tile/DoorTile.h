@@ -8,8 +8,7 @@
 //                                              door[3], door[2])
 // data bits: 0..1 direction, bit2 open, bit3 upper half, bit4 hinge side.
 //
-// setOpen/neighborChanged/use/playerWillDestroy are deferred (they require the
-// Level broadcast/tile-update API and Player::level).
+// Redstone and audio integration are deferred.
 
 #include <string>
 
@@ -27,6 +26,9 @@ public:
 	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;
 	int getResource(int data, Random* random) override;
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
+	bool isCubeShaped() override { return false; }
+	bool use(Player* player, int x, int y, int z) override;
+	void neighborChanged(TileSource* level, int x, int y, int z, int tileId, int, int) override;
 	AABB* getShape(TileSource* level, int x, int y, int z, AABB& out, bool unknown) override;
 	int getSecondPart(TileSource& level, const TilePos& pos, TilePos& out) override;
 
