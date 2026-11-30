@@ -133,7 +133,7 @@
 | 动力铁轨 | `src/world/level/tile/PoweredRailTile.{h,cpp}` | 继承 BaseRailTile（usesDataBit），金轨/充能金轨贴图，供电状态更新 |
 | 作物茎 | `src/world/level/tile/StemTile.{h,cpp}` | 西瓜/南瓜茎、连接纹理、7 阶段生长、耕地放置、面连接方向 |
 | 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、方向感知 AABB、放置朝向、`use` 开关待 Level 事件 |
-| 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；本地工作台可打开 3×3 合成，切石机待补 |
+| 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；短点打开各自的 3×3 配方页 |
 | 作物变种 | `src/world/level/tile/{CarrotTile,PotatoTile,BeetrootTile}.{h,cpp}` | 继承 CropTile，各自图集（carrots/potatoes/beetroot）与 4 阶段贴图、种子/果实 ID 虚函数 |
 | 刷怪笼 | `src/world/level/tile/MobSpawnerTile.{h,cpp}` | EntityTile + `tileEntityType=5`，无掉落 |
 | 银鱼蛋 | `src/world/level/tile/MonsterEggTile.{h,cpp}` | 伪装石/石砖/石砖变种贴图、宿主方块映射、银鱼生成待 Entity |
@@ -225,7 +225,6 @@
   粒子与 `Level::addEntity` 已接入；`Level` 已具备区块源、实体表与基础 tick。
 - `FallingTile` 的放置路径使用 `TileSource::setTile` 简化，原版还调用
   `TileSource::mayPlace(FullTile,...)` 与 `ItemInstance` 掉落。
-- 切石机的 `use()` 仍需接入对应合成模式。
 - `WoodSlabTile::Item`（双层合并放置物品）尚未实现。
 - `BushTile` 的 `mayPlaceOn` 已覆盖草/泥土/耕地/灰化土；`FlowerTile` 的
   `getTessellatedUVs`、`_randomWalk`、`onFertilized` 仍未实现；
@@ -321,7 +320,8 @@
 - [x] 生存物品栏入口与物品/护甲显示
 - [x] 生存背包与快捷栏互换、护甲操作、基础手工合成，以及箱子和熔炉入口
 - [x] 工作台入口与基础配方：按 `WorkbenchTile::use`、`LocalPlayer::startCrafting` 和 `ToolRecipes` 接入五种材质的镐、锹、斧、锄、剑，以及箱子和熔炉，材料不足或产物放不下不扣材料。
-- [ ] 完整配方表、切石机和原版护甲人物预览
+- [x] 切石机：按 `StonecutterTile::use`（`0x1c19f4`）、`LocalPlayer::startStonecutting`（`0x1ee8dc`）和 `CraftingFilters::isStonecutterItem`（`0x2f7e64`）接入独立的石材配方页。手工合成用 4 块圆石制作切石机；首批配方包含圆石墙、苔石墙、圆石楼梯、石砖和石砖楼梯。
+- [ ] 完整配方表和原版护甲人物预览
 - [x] 快捷栏触摸选中、滑动选格；物品栏与快捷栏使用 `terrain.meta` / `items.meta` 图标
 - [x] 快捷栏数量、耐久、选中名称淡出及槽位闪光
 - [x] 普通方块的立体旋转掉落物与形状感知缩略图：参照 `ItemRenderer::render`（`0x2ed804`）、`renderGuiItemNew`（`0x302a3c`）与 `TileTessellator::canRender`（`0x2227a4`）选择模型或平面图标。半砖和楼梯按各自的几何绘制；特殊模型仍待补齐。

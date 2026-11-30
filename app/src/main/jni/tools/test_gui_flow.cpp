@@ -500,7 +500,7 @@ int main()
 			auto* station = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
 			assert(station && station->selectedTab == 1);
 			const int recipeColumns = std::max(1, columns / 2);
-			const int woodenPick = 9;
+			const int woodenPick = 10;
 			touch(client, gridX + woodenPick % recipeColumns * 26 + 12, 22 + woodenPick / recipeColumns * 26);
 			click(client, language.get("reconstruction.craft"));
 			assert(inventory.hasResource(Item::pickAxe_wood->id) && !inventory.hasResource(Item::stick->id));
@@ -515,6 +515,59 @@ int main()
 			for (int i = 1; i < inventory.getContainerSize(); ++i)
 				if (const auto* stack = inventory.getItem(i); stack &&
 				    (stack->getId() == Tile::wood->id || stack->getId() == Item::pickAxe_wood->id)) inventory.setItem(i, nullptr);
+		}
+		{
+			auto& inventory = *player->inventory;
+			ItemInstance cobblestone(Tile::stoneBrick, 10);
+			inventory.setItem(12, &cobblestone);
+			client.openInventory();
+			auto* backpack = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
+			assert(backpack);
+			const auto* craftingTab = backpack->buttons[1];
+			touch(client, craftingTab->x + craftingTab->width / 2, craftingTab->y + craftingTab->height / 2);
+			const int tab = std::clamp((client.height - 25) / 5 - 2, 12, 30);
+			const int inner = std::max(0, client.width - tab - 18);
+			const int columns = std::max(1, inner / 26);
+			const int gridX = tab + 9 + std::max(0, inner - columns * 26) / 2;
+			const int recipeColumns = std::max(1, columns / 2);
+			const int cutterRecipe = 9;
+			touch(client, gridX + cutterRecipe % recipeColumns * 26 + 12, 22 + cutterRecipe / recipeColumns * 26);
+			click(client, language.get("reconstruction.craft"));
+			assert(inventory.getItem(12)->count == 6);
+			int cutterSlot = -1;
+			for (int i = 0; i < inventory.getContainerSize(); ++i) {
+				const auto* stack = inventory.getItem(i);
+				if (stack && !stack->isNull() && stack->getId() == Tile::stonecutterBench->id) { cutterSlot = i; break; }
+			}
+			assert(cutterSlot >= 0);
+			client.handleBack(false);
+			inventory.swapSlots(cutterSlot, 4);
+			player->setPos(5.5f, 6.f + player->yOffset - player->stepHeight, 33.5f);
+			player->setRot(0.f, 90.f);
+			client.selectHotbarSlot(4);
+			client.buildAt(client.width / 2, client.height / 2, false);
+			assert(region.getTile(5, 4, 33) == Tile::stonecutterBench->id);
+			client.buildAt(client.width / 2, client.height / 2, false);
+			auto* station = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
+			assert(station && station->selectedTab == 1);
+			client.renderFrame();
+			assert(render.clippedItems.count(Tile::cobbleWall->id));
+			assert(!render.clippedItems.count(Item::pickAxe_wood->id));
+			touch(client, gridX + 12, 22);
+			click(client, language.get("reconstruction.craft"));
+			assert(!inventory.hasResource(Tile::stoneBrick->id) && !station->buttons.back()->active);
+			int wallSlot = -1;
+			for (int i = 0; i < inventory.getContainerSize(); ++i) {
+				const auto* stack = inventory.getItem(i);
+				if (stack && !stack->isNull() && stack->getId() == Tile::cobbleWall->id) { wallSlot = i; break; }
+			}
+			assert(wallSlot >= 0 && inventory.getItem(wallSlot)->count == 6);
+			client.handleBack(false);
+			inventory.swapSlots(wallSlot, 4);
+			player->setPos(6.5f, 6.f + player->yOffset - player->stepHeight, 33.5f);
+			client.buildAt(client.width / 2, client.height / 2, false);
+			assert(region.getTile(6, 4, 33) == Tile::cobbleWall->id && inventory.getItem(4)->count == 5);
+			client.selectHotbarSlot(0);
 		}
 		// Adjacent chunks on either side of the negative-X boundary.
 		assert(region.setTileAndData(-1, 4, 32, static_cast<TileID>(53), 6, 4));
@@ -578,6 +631,7 @@ int main()
 		assert(returning->yRot == 72.f && returning->xRot == -18.f);
 		assert(client.getPlayer()->getArmor(static_cast<ArmorItem*>(Item::helmet_iron)->slot));
 		auto& restored = client.getLevel()->getTileSource();
+		assert(restored.getTile(6, 4, 33) == Tile::cobbleWall->id);
 		assert(restored.getTile(-1, 4, 32) == 53 && restored.getData(-1, 4, 32) == 6);
 		assert(restored.getTile(0, 4, 32) == 44 && restored.getData(0, 4, 32) == 11);
 		assert(restored.getTile(-1, 5, 32) == 50 && restored.getData(-1, 5, 32) == 3);

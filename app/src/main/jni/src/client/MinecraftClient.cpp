@@ -777,9 +777,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		}
 		return;
 	}
-	// WorkbenchTile::use -> LocalPlayer::startCrafting(1) in 0.11.1.
-	if (block == Tile::workBench && !creative) {
-		setScreen(new SurvivalInventoryScreen(player, TilePos(hit.x, hit.y, hit.z)));
+	// LocalPlayer::startCrafting / startStonecutting select a SurvivalInventoryScreen mode.
+	if (!creative && (block == Tile::workBench || block == Tile::stonecutterBench)) {
+		using CraftingType = SurvivalInventoryScreen::CraftingType;
+		setScreen(new SurvivalInventoryScreen(player, TilePos(hit.x, hit.y, hit.z),
+			block == Tile::stonecutterBench ? CraftingType::Stonecutter : CraftingType::Workbench));
 		return;
 	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;

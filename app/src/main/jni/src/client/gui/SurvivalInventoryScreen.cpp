@@ -24,8 +24,22 @@ constexpr int craftButtonId = 20;
 struct Ingredient { int id, count, data = -1; };
 struct Recipe { ItemInstance output; std::vector<Ingredient> ingredients; const char* pattern; };
 
-const std::vector<Recipe>& recipes(bool workbench)
+using CraftingType = SurvivalInventoryScreen::CraftingType;
+
+const std::vector<Recipe>& recipes(CraftingType type)
 {
+	if (type == CraftingType::Stonecutter) {
+		// CraftingFilters::isStonecutterItem @ 0x2f7e64 routes these outputs
+		// to the stonecutter. Counts and patterns come from Recipes/StructureRecipes.
+		static const std::vector<Recipe> stone = {
+			{ItemInstance(Tile::cobbleWall, 6, 0), {{Tile::stoneBrick->id, 6}}, "AAA" "AAA" "   "},
+			{ItemInstance(Tile::cobbleWall, 6, 1), {{Tile::mossStone->id, 6}}, "AAA" "AAA" "   "},
+			{ItemInstance(Tile::stairs_stone, 4), {{Tile::stoneBrick->id, 6}}, "A  " "AA " "AAA"},
+			{ItemInstance(Tile::stairs_stoneBrickSmooth, 4), {{Tile::stoneBrickSmooth->id, 6}}, "A  " "AA " "AAA"},
+			{ItemInstance(Tile::stoneBrickSmooth, 4), {{Tile::rock->id, 4}}, "AA " "AA " "   "}
+		};
+		return stone;
+	}
 	// Hand-crafting recipes from Recipes and StructureRecipes.
 	static const auto list = [] {
 		std::vector<Recipe> result;
@@ -34,9 +48,10 @@ const std::vector<Recipe>& recipes(bool workbench)
 		result.push_back({ItemInstance(Item::stick, 4), {{Tile::wood->id, 2}}, "A  " "A  " "   "});
 		result.push_back({ItemInstance(Tile::workBench), {{Tile::wood->id, 4}}, "AA " "AA " "   "});
 		result.push_back({ItemInstance(Tile::torch, 4), {{Item::coal->id, 1}, {Item::stick->id, 1}}, "A  " "B  " "   "});
+		result.push_back({ItemInstance(Tile::stonecutterBench), {{Tile::stoneBrick->id, 4}}, "AA " "AA " "   "});
 		return result;
 	}();
-	if (!workbench) return list;
+	if (type == CraftingType::Hand) return list;
 	// ToolRecipes and WeaponRecipes register the same patterns for five materials.
 	static const auto table = [] {
 		auto result = list;
@@ -101,12 +116,12 @@ SurvivalInventoryScreen::SurvivalInventoryScreen(Player* player_)
 
 SurvivalInventoryScreen::~SurvivalInventoryScreen() { delete menu; }
 
-SurvivalInventoryScreen::SurvivalInventoryScreen(Player* player, const TilePos& workbench)
+SurvivalInventoryScreen::SurvivalInventoryScreen(Player* player, const TilePos& station, CraftingType type)
 	: SurvivalInventoryScreen(player)
 {
-	atWorkbench = true;
+	craftingType = type;
 	selectedTab = 1;
-	stationX = workbench.x; stationY = workbench.y; stationZ = workbench.z;
+	stationX = station.x; stationY = station.y; stationZ = station.z;
 }
 
 void SurvivalInventoryScreen::init()
@@ -169,8 +184,9 @@ void SurvivalInventoryScreen::setupPositions()
 bool SurvivalInventoryScreen::canCraftHere() const
 {
 	if (!player || !player->isAlive() || !player->inventory) return false;
-	if (!atWorkbench) return true;
-	if (!player->region || player->region->getTilePtr(stationX, stationY, stationZ) != Tile::workBench) return false;
+	if (craftingType == CraftingType::Hand) return true;
+	const auto* station = craftingType == CraftingType::Stonecutter ? Tile::stonecutterBench : Tile::workBench;
+	if (!player->region || player->region->getTilePtr(stationX, stationY, stationZ) != station) return false;
 	const float dx = player->posX - (stationX + .5f), dy = player->posY - (stationY + .5f), dz = player->posZ - (stationZ + .5f);
 	return dx * dx + dy * dy + dz * dz <= 64.f;
 }
@@ -207,7 +223,8 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		const int py = button->y + (tabSize - 16) / 2;
 		if (button->id != 3) {
 			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::chest) :
-				button->id == 1 ? ItemInstance(Tile::workBench) : ItemInstance(Item::chestplate_iron);
+				button->id == 1 ? ItemInstance(craftingType == CraftingType::Stonecutter ? Tile::stonecutterBench : Tile::workBench)
+				                : ItemInstance(Item::chestplate_iron);
 			context.drawItem(&icon, px, py);
 		}
 	}
@@ -253,7 +270,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		for (int i = scroll / cell * recipeColumns; i < gridCount(); ++i) {
 			const int px = gridX + i % recipeColumns * cell, py = gridY + i / recipeColumns * cell - scroll;
 			if (py >= gridY + visibleHeight) break;
-			const auto& recipe = recipes(atWorkbench)[i];
+			const auto& recipe = recipes(craftingType)[i];
 			context.fill(px + 2, py + 2, cell - 4, cell - 4, i == selectedRecipe ? 0x66ffffffu : 0x44000000u);
 			drawSlotItemAt(context, &recipe.output, px + 5, py + 5);
 			if (!craft(*player->inventory, recipe, false)) context.fill(px + 2, py + 2, cell - 4, cell - 4, 0x88000000u);
@@ -268,12 +285,12 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 void SurvivalInventoryScreen::renderCraftPreview(GuiRenderContext& context)
 {
 	if (previewWidth < 4) return;
-	const int size = atWorkbench ? 3 : 2;
+	const int size = craftingType == CraftingType::Hand ? 2 : 3;
 	const auto* button = buttons.back();
 	const int step = std::clamp(std::min((previewWidth - 4) / size, (button->y - gridY - 18) / 3), 8, 20);
 	const int left = previewX + (previewWidth - size * step) / 2;
 	const int top = gridY + (3 - size) * step / 2;
-	const auto* recipe = selectedRecipe >= 0 ? &recipes(atWorkbench)[selectedRecipe] : nullptr;
+	const auto* recipe = selectedRecipe >= 0 ? &recipes(craftingType)[selectedRecipe] : nullptr;
 	std::vector<int> available;
 	if (recipe) {
 		for (const auto& input : recipe->ingredients) {
@@ -375,7 +392,7 @@ void SurvivalInventoryScreen::mouseReleased(int x, int y, int button)
 int SurvivalInventoryScreen::gridCount() const
 {
 	if (!player || !player->inventory) return 0;
-	if (selectedTab == 1) return static_cast<int>(recipes(atWorkbench).size());
+	if (selectedTab == 1) return static_cast<int>(recipes(craftingType).size());
 	const int size = player->inventory->getContainerSize();
 	return selectedTab == 2 ? size + 4 : size;
 }
@@ -433,14 +450,14 @@ void SurvivalInventoryScreen::updateCraftButton()
 	auto* button = buttons.back();
 	button->visible = selectedTab == 1;
 	button->active = button->visible && selectedRecipe >= 0 && canCraftHere() &&
-	                 craft(*player->inventory, recipes(atWorkbench)[selectedRecipe], false);
+	                 craft(*player->inventory, recipes(craftingType)[selectedRecipe], false);
 }
 
 void SurvivalInventoryScreen::buttonClicked(Button* button)
 {
 	if (button->id == 3) handleBackEvent(false);
 	else if (button->id == craftButtonId) {
-		if (selectedRecipe >= 0 && canCraftHere()) craft(*player->inventory, recipes(atWorkbench)[selectedRecipe], true);
+		if (selectedRecipe >= 0 && canCraftHere()) craft(*player->inventory, recipes(craftingType)[selectedRecipe], true);
 		updateCraftButton();
 	} else {
 		selectedTab = button->id;

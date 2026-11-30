@@ -30,6 +30,6 @@ TextureUVCoordinateSet* StonecutterTile::getTexture(int face)
 // _ZN15StonecutterTile3useEP6Playeriii @ 0x1c19f4
 bool StonecutterTile::use(Player*, int, int, int)
 {
-	// TODO(reconstruction): open the stonecutter GUI.
+	// MinecraftClient::buildAt opens the local player's stonecutting screen.
 	return true;
 }

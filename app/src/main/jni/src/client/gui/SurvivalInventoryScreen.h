@@ -14,8 +14,9 @@ class TilePos;
 class SurvivalInventoryScreen : public BaseContainerScreen
 {
 public:
+	enum class CraftingType { Hand, Workbench, Stonecutter };
 	explicit SurvivalInventoryScreen(Player* player);
-	SurvivalInventoryScreen(Player* player, const TilePos& workbench);
+	SurvivalInventoryScreen(Player* player, const TilePos& station, CraftingType type);
 	virtual ~SurvivalInventoryScreen();
 
 	void init() override;
@@ -45,7 +46,7 @@ private:
 	void renderCraftPreview(GuiRenderContext& context);
 	std::unique_ptr<NinePatchLayer> panel;
 	std::unique_ptr<NinePatchLayer> slotPanel, insetPanel;
-	bool atWorkbench = false;
+	CraftingType craftingType = CraftingType::Hand;
 	int stationX = 0, stationY = 0, stationZ = 0;
 	int recipeColumns = 1, previewX = 0, previewWidth = 0;
 	int tabSize = 24, columns = 1, gridX = 0, gridHeight = 0;
