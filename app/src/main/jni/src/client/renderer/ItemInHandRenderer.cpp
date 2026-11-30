@@ -130,16 +130,22 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 	}
 	const float root = std::sqrt(f) * pi, wave = std::sin(root);
 	const bool block = held.tile && BlockItemGeometry::isModel(held.tile->getRenderShape());
-	const float reach = std::min(1.f, float(width) / height / 1.5f);
-	// ItemInHandRenderer::render @ 0x27b8e8, adapted to positive camera Z.
-	const Vec3 origin((.56f - .4f * wave) * reach,
+	// ItemInHandRenderer::render @ 0x27b8e8. Apply the original
+	// post-multiplied matrices in reverse order, in negative-Z camera space.
+	const Vec3 origin(.56f - .4f * wave,
 	                  -.52f - (1.f - equipped) * .6f + .2f * std::sin(2.f * root),
-	                  .72f + .2f * std::sin(f * pi));
+	                  -.72f - .2f * std::sin(f * pi));
+	const float swingYaw = -20.f * std::sin(f*f*pi);
+	// The item vtable's +36 predicate is false for the pickaxe and bow,
+	// but true for the fishing rod. It is separate from handEquipped().
+	const bool turnAround = held.item && held.item == Item::fishingRod;
 	const auto pose = [&](Vec3 p) {
+		if (turnAround) p = rotate(p, 180.f, 1);
+		p = p * .4f;
 		p = rotate(p, -80.f * wave, 0);
 		p = rotate(p, -20.f * wave, 2);
-		p = rotate(p, (block ? -45.f : -15.f) + 20.f * std::sin(f*f*pi), 1);
-		return Vec3(side * (origin.x + p.x), origin.y + p.y, origin.z + p.z);
+		p = rotate(p, 45.f + swingYaw, 1) + origin;
+		return Vec3(side * p.x, p.y, -p.z);
 	};
 	std::vector<WorldVertex> terrain, items;
 	const auto quad = [&](std::vector<WorldVertex>& batch, const Vec3 (&p)[4], const float (&u)[4], const float (&v)[4], float light) {
@@ -160,7 +166,7 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 			float u[4], v[4];
 			for (int i = 0; i < 4; ++i) {
 				const auto q = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[face][i]);
-				p[i] = (q - Vec3(.5f,.42f,.5f)) * .4f;
+				p[i] = q - Vec3(.5f,.5f,.5f);
 				u[i] = uv->u0 + (uv->u1 - uv->u0) * BlockItemGeometry::textureU(q, face);
 				v[i] = uv->v0 + (uv->v1 - uv->v0) * BlockItemGeometry::textureV(q, face);
 			}
@@ -173,18 +179,17 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 			const bool itemTexture = uv->file == TextureUVCoordinateSet::ITEM;
 			const auto& image = itemTexture ? itemAtlas : terrainAtlas;
 			auto& batch = itemTexture ? items : terrain;
-			const bool tool = held.item && held.item->isHandEquipped();
-			// TextureTessellator::tessellate @ 0x183e8c: one texel of depth
-			// and side faces only on exposed edges of opaque texels.
-			constexpr float size = .44f, halfDepth = size / 32.f;
-			const auto point = [&](float x, float y, float z) {
-				Vec3 p(-.22f + x * size, .26f - y * size, z);
-				p = rotate(p, -30.f, 1);
-				return rotate(p, tool ? 18.f : -12.f, 2) + Vec3(-.08f,.12f,.06f);
+			// renderItem @ 0x27b438 takes (column, depth, row) from
+			// TextureTessellator. Fold Tz(-16), Ry(-90), Rx(-90), Rz(90)
+			// and S(1/16) together for the normalized 16x16 atlas cell.
+			const auto point = [](float x, float y, float depth) {
+				Vec3 p(-x, 1.f - y, -depth / 16.f);
+				p = p + Vec3(.075f, -.245f, -.1f);
+				return rotate(rotate(p, -25.f, 2), 50.f, 1) * 1.5f;
 			};
-			for (float z : {-halfDepth, halfDepth}) {
+			for (float z : {0.f, 1.f}) {
 				const Vec3 p[] = {point(0,1,z),point(1,1,z),point(1,0,z),point(0,0,z)};
-				rect(batch, p, uv->u0, uv->v0, uv->u1, uv->v1, z < 0 ? 1.f : .85f);
+				rect(batch, p, uv->u0, uv->v0, uv->u1, uv->v1, z == 0.f ? 1.f : .85f);
 			}
 			if (!image.pixels.empty()) {
 				const int x0 = int(uv->u0 * image.width), y0 = int(uv->v0 * image.height);
@@ -201,8 +206,8 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 					const float l = normX(x), r = normX(x+1), t = normY(y), b = normY(y+1);
 					const float u = (x + .5f) / image.width, v = (y + .5f) / image.height;
 					const auto edge = [&](float ax, float ay, float bx, float by, float light) {
-						const Vec3 p[] = {point(ax,ay,-halfDepth),point(bx,by,-halfDepth),
-						                  point(bx,by,halfDepth),point(ax,ay,halfDepth)};
+						const Vec3 p[] = {point(ax,ay,0.f),point(bx,by,0.f),
+						                  point(bx,by,1.f),point(ax,ay,1.f)};
 						rect(batch, p, u, v, u, v, light);
 					};
 					if (!opaque(x-1,y)) edge(l,t,l,b,.65f);
