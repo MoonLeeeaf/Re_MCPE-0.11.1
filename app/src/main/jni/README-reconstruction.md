@@ -355,7 +355,7 @@
 ### 世界几何与移动
 
 - 步行参照 `Player::getBaseSpeed`（`0x1c1440`）、`Entity::moveRelative`（`0x2b1850`）与 `Mob::travel`（`0x2616d0`）：地面基础加速度为 0.1，按脚下方块摩擦修正，并保留移动惯性。视角灵敏度按 `Options::updateGameSensitivity`、`GameRenderer::render` 与 `Entity::turn` 的增益链，使用物理像素滑动距离。
-- 双击前进疾跑是重建版新增：轻点前进，松手后 250 ms 内再次按住，地面和飞行时的水平移动均为 1.5 倍。松手或使用飞行升降手势时结束疾跑。
+- 双击前进疾跑是重建版新增：轻点前进，松手后 250 ms 内再次按住，地面和飞行时的水平移动均为 1.3 倍。松手或使用飞行升降手势时结束疾跑。
 
 - `LocalPlayer` 对照 `Entity::move`（`0x2d03fc`）调用方块各自的 `addAABBs`，
   按 Y/X/Z 裁剪，并在横移受阻时尝试半格踏步。起跳首帧先移动，再按
