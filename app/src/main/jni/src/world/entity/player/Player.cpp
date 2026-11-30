@@ -159,6 +159,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 	health -= damage;
 	hurtTime = 10;
 	animateHurt();
+	playSound("random.hurt", 1.f, 1.f);
 	if (health <= 0) {
 		health = 0;
 		die(source);

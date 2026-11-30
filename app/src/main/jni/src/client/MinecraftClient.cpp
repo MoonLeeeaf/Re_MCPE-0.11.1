@@ -723,9 +723,12 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	if (name == "step.cloth" || name == "step.grass" || name == "step.gravel" ||
 	    name == "step.sand" || name == "step.stone" || name == "step.wood") variants = 4;
 	else if (name == "random.glass") variants = 3;
-	else if (name != "random.click" && name != "random.pop" && name != "random.fizz") return;
-	auto path = "sounds/" + name;
-	path[6 + name.find('.')] = '/';
+	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&
+	         name != "random.door_open" && name != "random.door_close" &&
+	         name != "random.chestopen" && name != "random.chestclosed" &&
+	         name != "random.hurt" && name != "random.break" && name != "random.splash") return;
+	const auto separator = name.find('.');
+	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
 	if (variants) path += std::to_string(1 + soundVariant++ % variants);
 	volume = std::min(1.f, volume);
 	pan = std::clamp(pan, -1.f, 1.f);
@@ -736,6 +739,13 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 void MinecraftClient::playGuiClick()
 {
 	playSound("random.click", 1.f, 1.f);
+}
+
+void MinecraftClient::playInventorySelectSound()
+{
+	// SurvivalInventoryScreen passes 0.3 pitch, but SoundSystemSL::playAt
+	// plays PCM at the sample's native rate on 0.11.1 Android.
+	playSound("random.pop2", 1.f, 1.f);
 }
 
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
@@ -783,14 +793,17 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 				miningSlot = slot; miningTool = tool; miningAux = aux;
 			}
 			miningProgress += block->destroyTime == 0.f ? 1.f : block->getDestroyProgress(player);
-			if (miningProgress < 1.f) {
-				if (miningSoundTicks++ % 4 == 0 && block->soundType) {
-					const auto& sound = *block->soundType;
-					level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getStepSound(),
-					                 sound.getVolume() * .25f, sound.getPitch() * .5f);
-				}
-				return;
+			// SurvivalMode::continueDestroyBlock @ 0x2935a0 checks the
+			// four-tick cadence before the completion check. The Android
+			// backend leaves the clip at its native sample rate.
+			const int miningTick = miningSoundTicks++;
+			if (miningTick % 4 == 0 && (miningTick > 0 || miningProgress < 1.f) &&
+			    block->soundType && block->soundType->getVolume() > 0.f) {
+				const auto& sound = *block->soundType;
+				level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getStepSound(),
+				                 (sound.getVolume() + 1.f) * .125f, 1.f);
 			}
+			if (miningProgress < 1.f) return;
 		}
 		const bool harvest = !creative && player->canDestroy(block);
 		std::vector<ItemInstance> contents;
@@ -808,7 +821,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 			if (block->soundType && block->soundType->getVolume() > 0.f) {
 				const auto& sound = *block->soundType;
 				level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getBreakSound(),
-				                 (sound.getVolume() + 1.f) * .5f, sound.getPitch() * .8f);
+				                 (sound.getVolume() + 1.f) * .5f, 1.f);
 			}
 			block->destroy(&source, hit.x, hit.y, hit.z, data);
 			if (!creative) {

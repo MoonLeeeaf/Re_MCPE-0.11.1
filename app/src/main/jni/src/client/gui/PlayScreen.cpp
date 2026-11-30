@@ -193,6 +193,8 @@ void PlayScreen::mouseReleased(int x, int y, int button)
 	dragging = false;
 	Screen::mouseReleased(x, y, button);
 	if (click && minecraft) {
+		// LocalServerListItemElement plays random.click on row activation.
+		minecraft->playGuiClick();
 		if (pressedEdit) minecraft->setScreen(new CreateWorldScreen(worlds[row]));
 		else if (!minecraft->startLocalGame(worlds[row].id)) {
 			openFailed = true;

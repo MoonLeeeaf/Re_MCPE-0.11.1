@@ -62,7 +62,10 @@ static int onInputEvent(int, int, void* data)
 		if (type == AINPUT_EVENT_TYPE_KEY) {
 			int code = AKeyEvent_getKeyCode(event);
 			int action = AKeyEvent_getAction(event);
-			if (code == AKEYCODE_BACK && action == AKEY_EVENT_ACTION_UP && g_client) {
+			if (code == AKEYCODE_VOLUME_UP || code == AKEYCODE_VOLUME_DOWN || code == AKEYCODE_VOLUME_MUTE) {
+				// Let the Activity/PhoneWindow adjust the STREAM_MUSIC volume.
+				handled = 0;
+			} else if (code == AKEYCODE_BACK && action == AKEY_EVENT_ACTION_UP && g_client) {
 				g_client->handleBack(false);
 			}
 		} else if (type == AINPUT_EVENT_TYPE_MOTION && g_client) {

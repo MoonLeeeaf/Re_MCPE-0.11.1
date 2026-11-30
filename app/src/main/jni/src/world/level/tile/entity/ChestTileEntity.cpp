@@ -1,5 +1,6 @@
 #include "ChestTileEntity.h"
 
+#include "../../Level.h"
 #include "../../TileSource.h"
 #include "../../tile/Tile.h"
 #include "../../../entity/player/Player.h"
@@ -39,16 +40,23 @@ void ChestTileEntity::setItem(int slot, ItemInstance* item)
 }
 
 // _ZN15ChestTileEntity9startOpenER6Player @ 0x289290
-void ChestTileEntity::startOpen(Player&)
+void ChestTileEntity::startOpen(Player& player)
 {
-	++openCount;
+	// The local UI opens immediately; play once for the first viewer.
+	if (++openCount == 1) {
+		if (auto* level = player.getLevel())
+			level->playSound(pos.x + .5f, pos.y + .5f, pos.z + .5f, "random.chestopen", .5f, .95f);
+	}
 	setChanged();
 }
 
 // _ZN15ChestTileEntity8stopOpenER6Player @ 0x28a230
-void ChestTileEntity::stopOpen(Player&)
+void ChestTileEntity::stopOpen(Player& player)
 {
-	if (openCount > 0) --openCount;
+	if (openCount > 0 && --openCount == 0 && !removed) {
+		if (auto* level = player.getLevel())
+			level->playSound(pos.x + .5f, pos.y + .5f, pos.z + .5f, "random.chestclosed", .5f, .95f);
+	}
 	setChanged();
 }
 

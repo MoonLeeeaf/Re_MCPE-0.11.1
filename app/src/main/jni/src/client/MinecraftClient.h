@@ -66,6 +66,7 @@ public:
 	void buildAt(int x, int y, bool destroy);
 	void cancelMining();
 	void playGuiClick();
+	void playInventorySelectSound();
 	void onAppSuspended();
 	void onAppResumed();
 	void onAppFocusLost();

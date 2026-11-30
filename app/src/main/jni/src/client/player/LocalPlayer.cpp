@@ -201,6 +201,24 @@ void LocalPlayer::tick(TileSource& region)
 	motionX += (fx * forward + rx * strafe) * amount;
 	motionZ += (fz * forward + rz * strafe) * amount;
 	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
+	const auto moveAndCheckWater = [&](float dx, float dy, float dz) {
+		moveWithCollision(region, dx, dy, dz);
+		// Sample the water surface at the player's feet. This is audio only;
+		// water movement still uses the existing collision and travel code.
+		const int x = int(std::floor(posX)), y = int(std::floor(bb.y0)), z = int(std::floor(posZ));
+		bool wet = false;
+		if (region.getMaterial(x, y, z) == Material::water) {
+			const int data = region.getData(x, y, z);
+			const bool full = data >= 8 || region.getMaterial(x, y + 1, z) == Material::water;
+			wet = bb.y0 < y + (full ? 1.f : 1.f - (data + 1) / 9.f);
+		}
+		if (wet && !isInWater) {
+			const float volume = .2f * std::sqrt(dy*dy + .2f * (dx*dx + dz*dz));
+			playSound("random.splash", std::min(1.f, volume), 1.f);
+			stepDistance = 0.f;
+		}
+		isInWater = wet;
+	};
 
 	if (abilities.flying) {
 		stepDistance = 0.f;
@@ -209,7 +227,7 @@ void LocalPlayer::tick(TileSource& region)
 		if (inputVertical != 0.f) finishJumpInFlight = false;
 		motionY += inputVertical * 0.15f;
 		onGround = false;
-		moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
+		moveAndCheckWater(motionX * sprint, motionY, motionZ * sprint);
 		if (finishJumpInFlight) {
 			motionY = std::max(0.f, (motionY - GRAVITY) * 0.98f);
 			finishJumpInFlight = motionY > 0.f;
@@ -229,8 +247,8 @@ void LocalPlayer::tick(TileSource& region)
 	}
 
 	const float oldX = posX, oldZ = posZ;
-	moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
-	if (onGround && !inputSneak) {
+	moveAndCheckWater(motionX * sprint, motionY, motionZ * sprint);
+	if (onGround && !inputSneak && !isInWater) {
 		stepDistance += std::hypot(posX - oldX, posZ - oldZ);
 		if (stepDistance >= 1.6f) {
 			stepDistance -= 1.6f;

@@ -77,6 +77,10 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     private final HashSet<Integer> loadedSounds = new HashSet<>();
     private SoundPool soundPool;
     private boolean soundActive;
+    private boolean loggedSoundStream;
+    private boolean loggedSoundFailure;
+    private boolean loggedSoundNotReady;
+    private boolean loggedSoundInactive;
     private Bundle data;
     private InputDeviceManager deviceManager;
     private AlertDialog mDialog;
@@ -145,7 +149,15 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
             soundPool = new SoundPool(12, AudioManager.STREAM_MUSIC, 0);
             soundPool.setOnLoadCompleteListener((pool, id, status) -> {
                 synchronized (soundLock) {
-                    if (pool == soundPool && status == 0) loadedSounds.add(id);
+                    if (pool != soundPool) return;
+                    if (status == 0) {
+                        loadedSounds.add(id);
+                        if (Integer.valueOf(id).equals(soundIds.get("sounds/random/click.ogg"))) {
+                            Log.i("MinecraftPE", "SoundPool menu click ready");
+                        }
+                    } else {
+                        Log.w("MinecraftPE", "SoundPool load failed: sample=" + id + " status=" + status);
+                    }
                 }
             });
             for (String folder : new String[]{"sounds/random", "sounds/step"}) {
@@ -156,6 +168,7 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
                         try (AssetFileDescriptor asset = getAssets().openFd(path)) {
                             int id = soundPool.load(asset, 1);
                             if (id != 0) soundIds.put(path, id);
+                            else Log.w("MinecraftPE", "SoundPool rejected " + path);
                         } catch (IOException e) {
                             Log.w("MinecraftPE", "Could not load " + path, e);
                         }
@@ -170,9 +183,34 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     // Called by AppPlatform_android on the game thread.
     public void playSoundAsset(String path, float left, float right, float pitch) {
         synchronized (soundLock) {
-            if (!soundActive || soundPool == null) return;
+            if (!soundActive || soundPool == null) {
+                if (!loggedSoundInactive) {
+                    loggedSoundInactive = true;
+                    Log.w("MinecraftPE", "SoundPool playback skipped: " + path
+                            + (soundPool == null ? " (no pool)" : " (activity inactive)"));
+                }
+                return;
+            }
             Integer id = soundIds.get(path);
-            if (id != null && loadedSounds.contains(id)) soundPool.play(id, left, right, 1, 0, pitch);
+            if (id == null || !loadedSounds.contains(id)) {
+                if (!loggedSoundNotReady) {
+                    loggedSoundNotReady = true;
+                    Log.w("MinecraftPE", "SoundPool sample unavailable: " + path
+                            + (id == null ? " (not loaded)" : " (not ready)"));
+                }
+                return;
+            }
+            int stream = soundPool.play(id, left, right, 1, 0, pitch);
+            if (stream == 0 && !loggedSoundFailure) {
+                loggedSoundFailure = true;
+                Log.w("MinecraftPE", "SoundPool could not start " + path);
+            } else if (stream != 0 && !loggedSoundStream) {
+                loggedSoundStream = true;
+                AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                Log.i("MinecraftPE", "SoundPool started " + path + " stream=" + stream
+                        + (audio == null ? "" : " mediaVolume=" + audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        + "/" + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)));
+            }
         }
     }
 

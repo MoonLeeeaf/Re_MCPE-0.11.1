@@ -276,6 +276,7 @@ void ItemInstance::hurtAndBreak(int amount, Mob* miner)
 	const int damage = getAuxValue() + amount;
 	if (damage > getMaxDamage()) {
 		remove(1);
+		if (miner) miner->playSound("random.break", 1.f, .9f);
 		if (!isNull()) setAuxValue(0);
 	} else setAuxValue(damage);
 }

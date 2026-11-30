@@ -340,10 +340,13 @@ void SurvivalInventoryScreen::activateGrid(int index)
 				inventory.swapSlots(slot, selected);
 				minecraft->selectHotbarSlot(selected);
 			}
+			minecraft->playInventorySelectSound();
 		}
 	} else if (selectedTab == 1) {
+		// addItemCraftingScreen @ 0x240c40: preview selection uses random.pop2.
 		selectedRecipe = index;
 		updateCraftButton();
+		minecraft->playInventorySelectSound();
 	} else if (index < 4) {
 		const auto* armor = player->getArmor(index);
 		if (!armor) return;
