@@ -52,6 +52,13 @@ void InGameScreen::tick()
 	}
 	updateMovement();
 	const auto now = std::chrono::steady_clock::now();
+	// After a hold starts mining, re-pick at the current touch position even
+	// during a camera drag. buildAt resets progress only when the target changes.
+	if (!minecraft->isCreativeGame() && lookPointer >= 0 && (!turned || mined) &&
+	    now - lookDown >= std::chrono::milliseconds(250)) {
+		minecraft->buildAt(int(std::floor(lookX)), int(std::floor(lookY)), true);
+		mined = true;
+	}
 	if (lookPointer >= 0 && !turned && minecraft->isCreativeGame() &&
 	    now - lookDown >= std::chrono::milliseconds(250) &&
 	    (!mined || now - lastMine >= std::chrono::milliseconds(500))) {
@@ -307,6 +314,7 @@ void InGameScreen::updateMovement()
 
 void InGameScreen::cancelInput()
 {
+	if (minecraft) minecraft->cancelMining();
 	movePointer = lookPointer = guiPointer = -1;
 	turned = mined = false;
 	centerHeld = flightGesture = false;
@@ -397,9 +405,10 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			updateMovement();
 		} else if (pointer == lookPointer) {
 			lookPointer = -1;
+			minecraft->cancelMining();
 			if (!turned && !mined && std::abs(x - lookStartX) + std::abs(y - lookStartY) < 4) {
 				const bool held = time - lookDown >= std::chrono::milliseconds(250);
-				minecraft->buildAt(sx, sy, held);
+				if (!held || minecraft->isCreativeGame()) minecraft->buildAt(sx, sy, held);
 			}
 		} else if (pointer == guiPointer) {
 			guiPointer = -1;
@@ -413,7 +422,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 
 bool InGameScreen::targetPoint(int& x, int& y) const
 {
-	if (lookPointer < 0 || turned) return false;
+	if (lookPointer < 0 || (turned && (!mined || minecraft->isCreativeGame()))) return false;
 	x = int(std::floor(lookX)); y = int(std::floor(lookY));
 	return true;
 }

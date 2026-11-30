@@ -424,6 +424,8 @@ bool LevelStorageSource::saveLevelData(const std::string& id,
 	if (data.getGameType() != before.getGameType()) tag->putInt("GameType", data.getGameType());
 	if (data.getSpawnMobs() != before.getSpawnMobs()) tag->putBoolean("spawnMobs", data.getSpawnMobs());
 	if (data.getStopTime() != before.getStopTime()) tag->putInt("DayCycleStopTime", data.getStopTime());
+	if (data.getGeneratorVersionLock() != before.getGeneratorVersionLock())
+		tag->putInt(LevelData::GeneratorVersionKey, data.getGeneratorVersionLock());
 	const std::string staging = path + ".reconstruction.tmp";
 	if (!writeLevelTag(staging, *tag, version) || std::rename(staging.c_str(), path.c_str()) != 0) {
 		std::remove(staging.c_str());

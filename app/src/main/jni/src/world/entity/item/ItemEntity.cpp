@@ -1,6 +1,8 @@
 #include "ItemEntity.h"
 
 #include "../../item/ItemInstance.h"
+#include "../player/Player.h"
+#include "../player/Inventory.h"
 #include "../../level/TileSource.h"
 #include "../../level/Level.h"
 #include "../../level/material/Material.h"
@@ -54,6 +56,54 @@ ItemEntity::~ItemEntity()
 {
 }
 
+void ItemEntity::tick(TileSource&)
+{
+	normalTick();
+	if (removed || !region || !region->getLevel()) return;
+	for (auto* entity : region->getLevel()->getEntities()) {
+		if (!entity || entity->isRemoved || entity->removed || !entity->isPlayer()) continue;
+		if (entity->bb.grow(1.f, 0.5f, 1.f).intersects(bb)) playerTouch(static_cast<Player*>(entity));
+		if (removed) break;
+	}
+}
+
+void ItemEntity::moveDrop(float dx, float dy, float dz)
+{
+	const auto next = bb.translated(dx, dy, dz);
+	const auto area = bb.merge(Vec3(next.x0, next.y0, next.z0)).merge(Vec3(next.x1, next.y1, next.z1));
+	std::vector<AABB> obstacles;
+	if (region) for (int x = Mth::floor(area.x0); x <= Mth::floor(area.x1); ++x)
+		for (int z = Mth::floor(area.z0); z <= Mth::floor(area.z1); ++z)
+			for (int y = Mth::floor(area.y0) - 1; y <= Mth::floor(area.y1); ++y) {
+				auto* tile = region->getTilePtr(x, y, z);
+				if (tile && tile->material && tile->material->blocksMotion())
+					tile->addAABBs(region, x, y, z, &area, obstacles);
+			}
+	const float wantedY = dy, wantedX = dx, wantedZ = dz;
+	float landingY = bb.y0;
+	for (const auto& obstacle : obstacles) {
+		const float clipped = obstacle.clipYCollide(bb, dy);
+		if (dy < 0.f && clipped != dy) landingY = obstacle.y1;
+		dy = clipped;
+	}
+	bb.move(0, dy, 0);
+	onGround = wantedY < 0.f && wantedY != dy;
+	if (onGround) {
+		bb.y0 = landingY;
+		bb.y1 = landingY + bbHeight;
+	}
+	for (const auto& obstacle : obstacles) dx = obstacle.clipXCollide(bb, dx);
+	bb.move(dx, 0, 0);
+	for (const auto& obstacle : obstacles) dz = obstacle.clipZCollide(bb, dz);
+	bb.move(0, 0, dz);
+	posX = (bb.x0 + bb.x1) * 0.5f;
+	posY = bb.y0 + yOffset - stepHeight;
+	posZ = (bb.z0 + bb.z1) * 0.5f;
+	if (wantedY != dy && !onGround) motionY = 0;
+	if (wantedX != dx) motionX = 0;
+	if (wantedZ != dz) motionZ = 0;
+}
+
 // _ZN10ItemEntity10normalTickEv @ 0x2aed88
 void ItemEntity::normalTick()
 {
@@ -78,7 +128,7 @@ void ItemEntity::normalTick()
 	}
 
 	checkInTile(posX, posY, posZ);
-	move(motionX, motionY, motionZ);
+	moveDrop(motionX, motionY, motionZ);
 
 	if (onGround) {
 		int under = region ? region->getTile(Mth::floor(posX),
@@ -99,7 +149,7 @@ void ItemEntity::normalTick()
 	}
 
 	++age;
-	if (age >= lifespan) remove();
+	if (age >= lifespan || posY < -40.f) remove();
 }
 
 // _ZN10ItemEntity4hurtER18EntityDamageSourcei @ 0x287104
@@ -124,12 +174,10 @@ void ItemEntity::burn(int damage)
 void ItemEntity::playerTouch(Player* player)
 {
 	if (region && region->getLevel() && region->getLevel()->isClientSide) return;
-	if (pickupDelay != 0 || health <= 0) return;
-
-	// TODO(reconstruction): Player::isAlive(), PlayerInventory::add(&item)
-	// and Player::take() are not reconstructed yet. The original plays
-	// "random.pop", takes the item stack and removes this entity.
-	(void)player;
+	if (removed || pickupDelay != 0 || health <= 0 || !player || !player->isAlive() || !player->inventory) return;
+	if (player->abilities.instabuild) return;
+	// addItem leaves any part that did not fit in the entity's stack.
+	if (player->inventory->addItem(&item)) remove();
 }
 
 // _ZN10ItemEntity12isItemEntityEv @ 0x28715c

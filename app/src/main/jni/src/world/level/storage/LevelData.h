@@ -130,6 +130,17 @@ public:
 	// _ZN9LevelData12setGeneratorE13GeneratorType @ 0x233090
 	void setGenerator(int value) { generator = value; }
 
+	// Separate from the original Generator tag, which identifies the world type.
+	static constexpr int LegacyGeneratorVersion = 1;
+	static constexpr int LatestGeneratorVersion = LegacyGeneratorVersion;
+	static constexpr int FollowLatestGenerator = 0;
+	static constexpr char GeneratorVersionKey[] = "ReconstructedGeneratorVersion";
+	int getGeneratorVersionLock() const { return generatorVersionLock; }
+	void setGeneratorVersionLock(int version) { generatorVersionLock = version; }
+	int getEffectiveGeneratorVersion() const {
+		return generatorVersionLock == FollowLatestGenerator ? LatestGeneratorVersion : generatorVersionLock;
+	}
+
 	// _ZN9LevelData13recordStartUpEv @ 0x2330b0
 	void recordStartUp() { --worldStartCount; }
 	int getWorldStartCount() const { return worldStartCount; }
@@ -160,6 +171,7 @@ private:
 	int dayCycleStopTime;
 	int generator;
 	int worldStartCount;
+	int generatorVersionLock;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_STORAGE__LEVELDATA_H__*/

@@ -34,6 +34,7 @@ public:
 	virtual ~ItemEntity();
 
 	void normalTick() override;
+	void tick(TileSource&) override;
 
 	bool hurt(EntityDamageSource& source, int damage) override;
 	void burn(int damage) override;
@@ -54,6 +55,9 @@ public:
 	float bobOffs;     // 348
 	int health;        // 352
 	int lifespan;      // 356
+
+private:
+	void moveDrop(float dx, float dy, float dz);
 };
 
 #endif /*NET_MINECRAFT_WORLD_ENTITY_ITEM__ITEMENTITY_H__*/

@@ -44,11 +44,13 @@ void OptionSwitch::render(GuiRenderContext& context, int, int)
 {
 	if (!visible) return;
 	const bool on = read();
-	const int left = x + width - 38, top = y + (height - 20) / 2;
+	const int iconHeight = std::min(height, 20);
+	const int iconWidth = 38 * iconHeight / 20;
+	const int left = x + width - iconWidth, top = y + (height - iconHeight) / 2;
 	context.drawTextScaled(msg, x, y + (height - 8) / 2, 0xFFFFFFFFu, 1, true);
 	// OptionsGroup::createToggle @ 0x2197a0 and ImageButton::render:
 	// each state occupies one 38x20 sprite, with the second immediately to the right.
 	const int u = on ? 198 : 160;
 	constexpr float s = 1.f / 256.f;
-	context.drawTexturePart("gui/touchgui.png", left, top, 38, 20, u*s, 206*s, (u+38)*s, 226*s);
+	context.drawTexturePart("gui/touchgui.png", left, top, iconWidth, iconHeight, u*s, 206*s, (u+38)*s, 226*s);
 }

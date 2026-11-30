@@ -29,6 +29,7 @@ void LevelData::initDefaults()
 	dayCycleStopTime = -1;
 	generator = GeneratorType::NORMAL;
 	worldStartCount = -1;
+	generatorVersionLock = LegacyGeneratorVersion;
 }
 
 // _ZN9LevelDataC2ERK13LevelSettingsRKSs13GeneratorTypePK7TilePos @ 0x2342e0
@@ -41,6 +42,7 @@ LevelData::LevelData(const LevelSettings& settings,
 	levelName = levelName_;
 	storageVersion = 4;
 	seed = settings.getSeed();
+	generatorVersionLock = LatestGeneratorVersion;
 	generator = generatorType;
 	gameType = settings.getGameType();
 	spawnMobs = (gameType == GameType::Survival);
@@ -81,7 +83,8 @@ LevelData::LevelData(const LevelData& rhs)
 	  spawnMobs(rhs.spawnMobs),
 	  dayCycleStopTime(rhs.dayCycleStopTime),
 	  generator(rhs.generator),
-	  worldStartCount(rhs.worldStartCount)
+	  worldStartCount(rhs.worldStartCount),
+	  generatorVersionLock(rhs.generatorVersionLock)
 {
 	loadedPlayerTag.copyFrom(rhs.loadedPlayerTag);
 }
@@ -109,6 +112,7 @@ LevelData& LevelData::operator=(const LevelData& rhs)
 	dayCycleStopTime = rhs.dayCycleStopTime;
 	generator = rhs.generator;
 	worldStartCount = rhs.worldStartCount;
+	generatorVersionLock = rhs.generatorVersionLock;
 	return *this;
 }
 
@@ -149,6 +153,8 @@ void LevelData::getTagData(const CompoundTag& tag)
 	storageVersion = tag.getInt("StorageVersion");
 	dimension = tag.getInt("Dimension");
 	generator = tag.getInt("Generator");
+	generatorVersionLock = tag.contains(GeneratorVersionKey, Tag::TAG_Int)
+		? tag.getInt(GeneratorVersionKey) : LegacyGeneratorVersion;
 	currentTick = tag.getInt64("currentTick");
 
 	dayCycleStopTime = -1;
@@ -206,6 +212,7 @@ std::unique_ptr<CompoundTag> LevelData::createTag() const
 	tag->putInt("StorageVersion", storageVersion);
 	tag->putInt("Dimension", dimension);
 	tag->putInt("Generator", generator);
+	tag->putInt(GeneratorVersionKey, generatorVersionLock);
 	tag->putInt64("currentTick", currentTick);
 	tag->putInt("DayCycleStopTime", dayCycleStopTime);
 	tag->putInt("LimitedWorldOriginX", limitedWorldOriginX);

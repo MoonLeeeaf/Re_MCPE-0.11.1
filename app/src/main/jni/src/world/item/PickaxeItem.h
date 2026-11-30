@@ -11,6 +11,10 @@ public:
 	PickaxeItem(int id, const Tier& tier);
 
 	float getDestroySpeed(ItemInstance* instance, Tile* tile) override;
+	bool canDestroySpecial(Tile* tile) const override;
+
+private:
+	int harvestLevel;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ITEM__PICKAXEITEM_H__*/

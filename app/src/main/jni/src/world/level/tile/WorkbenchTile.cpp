@@ -30,6 +30,6 @@ TextureUVCoordinateSet* WorkbenchTile::getTexture(int face)
 // _ZN13WorkbenchTile3useEP6Playeriii @ 0x1c1a6c
 bool WorkbenchTile::use(Player*, int, int, int)
 {
-	// TODO(reconstruction): open the crafting GUI.
+	// MinecraftClient::buildAt opens the local player's 3x3 crafting screen.
 	return true;
 }

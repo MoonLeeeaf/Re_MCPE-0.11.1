@@ -63,6 +63,7 @@ public:
 	void renderInventoryHotbar(GuiRenderContext& context);
 	bool isCreativeGame() const;
 	void buildAt(int x, int y, bool destroy);
+	void cancelMining();
 	void onAppSuspended();
 	void onAppResumed();
 	void onAppFocusLost();
@@ -110,6 +111,10 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	int miningX = 0, miningY = 0, miningZ = 0;
+	int miningTile = 0, miningData = 0, miningSlot = -1, miningTool = 0, miningAux = 0;
+	int miningCooldown = 0;
+	float miningProgress = 0.f;
 	std::deque<ChatMessage> chatMessages;
 	bool saveLocalGame();
 	std::string localInventoryPath;

@@ -20,6 +20,7 @@ ChestTile::ChestTile(int id)
 	texC = item[2];
 	tex = texA;
 	tileEntityType = TILE_ENTITY_CHEST;
+	setShape(.025f, 0.f, .025f, .975f, .95f, .975f);
 }
 
 // _ZN9ChestTile10getTextureEa @ 0x1961a0
@@ -31,16 +32,21 @@ TextureUVCoordinateSet* ChestTile::getTexture(int face)
 }
 
 // _ZN9ChestTile10getTextureEP10TileSourceiiia @ 0x1970e0
-TextureUVCoordinateSet* ChestTile::getTexture(TileSource*, int, int, int, int face)
+TextureUVCoordinateSet* ChestTile::getTexture(TileSource* source, int x, int y, int z, int face)
 {
-	return getTexture(face);
+	// ChestRenderer::render @ 0x230cdc uses metadata 2/3/4/5 for the front.
+	const int front = source ? source->getData(x, y, z) & 7 : 3;
+	return face <= 1 ? &texA : face == (front >= 2 && front <= 5 ? front : 3) ? &texC : &texB;
 }
 
 // _ZN9ChestTile21getPlacementDataValueEP3Mobiiiafffi @ 0x197eac
 int ChestTile::getPlacementDataValue(Mob* by, int, int, int, int,
                                      float, float, float, int itemValue)
 {
-	float v = by->yRot * 0.011111f + 0.5f;
+	// The rebuilt camera's positive yaw points toward +X, opposite the
+	// original yaw convention used by this placement routine.
+	float v = -by->yRot / 90.f + 0.5f;
+	itemValue &= ~7;
 	int dir = ((int)floorf(v)) & 3;
 	switch (dir) {
 	case 0: return itemValue | 2;

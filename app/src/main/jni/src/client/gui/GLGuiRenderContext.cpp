@@ -5,6 +5,7 @@
 #include "../../world/item/ItemInstance.h"
 #include "../../world/item/Item.h"
 #include "../../world/level/tile/Tile.h"
+#include "../renderer/BlockItemGeometry.h"
 #include "../../platform/AppPlatform.h"
 #include "../renderer/PNG.h"
 #include "../renderer/TGA.h"
@@ -1115,21 +1116,32 @@ void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)
 		const float vs[] = {uv.v0, uv.v0, uv.v1, uv.v1};
 		drawTexturedQuad(uv.file == TextureUVCoordinateSet::ITEM ? "items-opaque.png" : "terrain-atlas.tga", xs, ys, us, vs, tint);
 	};
-	if (item->tile) {
-		const auto tex = [&](int face) { return item->tile->getCarriedTexture(face, item->getAuxValue()); };
-		const float left[] = {float(x), x+8.f, x+8.f, float(x)};
-		const float right[] = {x+8.f, x+16.f, x+16.f, x+8.f};
-		const float ly[] = {y+4.f, y+8.f, y+16.f, y+12.f};
-		const float ry[] = {y+8.f, y+4.f, y+12.f, y+16.f};
-		const float top[] = {float(x), x+8.f, x+16.f, x+8.f};
-		const float ty[] = {y+4.f, float(y), y+4.f, y+8.f};
-		if (const auto* uv = tex(3)) draw(*uv, left, ly, 0xFFCCCCCCu);
-		if (const auto* uv = tex(5)) draw(*uv, right, ry, 0xFF999999u);
-		if (const auto* uv = tex(1)) draw(*uv, top, ty, item->getId() == 2 ? 0xFF80BC52u : 0xFFFFFFFFu);
-	} else if (item->item) {
+	if (auto* tile = item->tile; tile && BlockItemGeometry::isModel(tile->getRenderShape())) {
+		for (const auto& box : BlockItemGeometry::boxes(*tile, item->getAuxValue())) {
+			for (int face : {1, 3, 5}) {
+				const auto* uv = tile->getCarriedTexture(face, item->getAuxValue());
+				if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
+				float xs[4], ys[4], us[4], vs[4];
+				for (int i = 0; i < 4; ++i) {
+					const auto p = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[face][i]);
+					xs[i] = x + 8.f + 8.f * (p.x - p.z);
+					ys[i] = y + 8.f + 4.f * (p.x + p.z) - 8.f * p.y;
+					us[i] = uv->u0 + (uv->u1 - uv->u0) * BlockItemGeometry::textureU(p, face);
+					vs[i] = uv->v0 + (uv->v1 - uv->v0) * BlockItemGeometry::textureV(p, face);
+				}
+				const unsigned tint = face == 3 ? 0xffccccccu : face == 5 ? 0xff999999u :
+				                      tile == Tile::grass ? 0xff80bc52u : 0xffffffffu;
+				drawTexturedQuad(uv->file == TextureUVCoordinateSet::ITEM ? "items-opaque.png" : "terrain-atlas.tga",
+				                 xs, ys, us, vs, tint);
+			}
+		}
+	} else {
 		const float xs[] = {float(x), x+16.f, x+16.f, float(x)};
 		const float ys[] = {float(y), float(y), y+16.f, y+16.f};
-		draw(item->item->icon, xs, ys, 0xFFFFFFFFu);
+		const auto* uv = item->item ? &item->item->icon : nullptr;
+		if ((!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) && item->tile)
+			uv = item->tile->getCarriedTexture(3, item->getAuxValue());
+		if (uv) draw(*uv, xs, ys, 0xFFFFFFFFu);
 	}
 }
 

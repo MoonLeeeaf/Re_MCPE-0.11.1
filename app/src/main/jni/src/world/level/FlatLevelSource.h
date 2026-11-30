@@ -30,7 +30,7 @@ public:
 	void loadChunk(LevelChunk* chunk) override;
 	void tickChunks(TileSource& source) override;
 	bool saveDirtyChunks() override;
-	bool canOpenTerrain() const override { return original.usable(); }
+	bool canOpenTerrain() const override { return generatorSupported && original.usable(); }
 	bool hasOriginalTerrain() const override { return original.hasOriginalTerrain(); }
 
 	void setLayers(const unsigned char* layers, int count);
@@ -42,6 +42,7 @@ public:
 private:
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
+	bool generatorSupported = false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__*/

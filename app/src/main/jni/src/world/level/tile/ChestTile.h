@@ -12,6 +12,7 @@ class ChestTile : public EntityTile
 {
 public:
 	ChestTile(int id);
+	bool isCubeShaped() override { return false; }
 
 	TextureUVCoordinateSet* getTexture(int face) override;
 	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;

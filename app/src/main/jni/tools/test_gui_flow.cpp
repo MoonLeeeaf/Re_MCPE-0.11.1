@@ -9,15 +9,21 @@
 #include "client/gui/PauseScreen.h"
 #include "client/gui/PlayScreen.h"
 #include "client/gui/StartMenuScreen.h"
+#include "client/gui/SurvivalInventoryScreen.h"
 #include "platform/AppPlatform.h"
 #include "util/Language.h"
 #include "util/StringUtils.h"
 #include "world/level/Level.h"
+#include "world/level/FlatLevelSource.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/entity/player/Player.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/ItemInstance.h"
+#include "world/item/Item.h"
+#include "world/item/ArmorItem.h"
+#include "world/level/tile/Tile.h"
+#include "world/entity/item/ItemEntity.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
 #include "world/level/storage/StorageNbt.h"
@@ -192,16 +198,19 @@ struct Platform : AppPlatform {
 
 struct Recorder : GuiRenderContext {
 	std::vector<std::string> draws;
+	std::set<int> clippedItems;
 	std::set<uint64_t> drawnMeshes, releasedMeshes;
 	bool clipping = false;
-	void clear(unsigned) override { draws.clear(); drawnMeshes.clear(); }
+	void clear(unsigned) override { draws.clear(); drawnMeshes.clear(); clippedItems.clear(); }
 	void fill(int, int, int, int, unsigned color) override {
 		if (color == 0xFF8FB8E8u) draws.push_back("world");
 		if (color == 0x80000000u) draws.push_back("overlay");
 	}
 	void drawText(const std::string& text, int, int, unsigned, bool) override { draws.push_back(text); }
 	void drawTexture(const std::string& name, int, int, int, int, int, int) override { draws.push_back(name); }
-	void drawItem(const ItemInstance*, int, int) override {}
+	void drawItem(const ItemInstance* item, int, int) override {
+		if (clipping && item && !item->isNull()) clippedItems.insert(item->getId());
+	}
 	void drawWorld(const std::string& name, const std::vector<WorldVertex>& vertices, bool lines, bool) override {
 		if (!vertices.empty()) {
 			assert(vertices.size() % (lines ? 2 : 3) == 0);
@@ -277,6 +286,13 @@ int main()
 		LevelData data;
 		assert(storage.getLevelData(list[0].id, data));
 		assert(data.getGameType() == GameType::Survival && data.getSeed() == Util::hashCode("seed words"));
+		assert(data.getGeneratorVersionLock() == LevelData::LatestGeneratorVersion);
+		const LevelData legacyData(CompoundTag{});
+		assert(legacyData.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
+		LevelData unsupported = data;
+		unsupported.setGeneratorVersionLock(999);
+		Level unsupportedWorld(false, {}, &unsupported);
+		assert(!unsupportedWorld.getChunkSource()->canOpenTerrain());
 		const auto metadata = std::filesystem::path(storage.getFullPath(list[0].id)) / "level.dat";
 		const auto backup = std::filesystem::path(metadata.string() + "_old");
 		std::filesystem::rename(metadata, backup);
@@ -377,6 +393,28 @@ int main()
 		client.buildAt(client.width / 2, client.height / 2, true);
 		assert(region.getTile(pitX, 4, pitZ) == 0);
 		liveData->setGameType(GameType::Survival);
+		assert(region.setTileAndData(pitX, 4, pitZ, static_cast<TileID>(3), 0, 4));
+		for (int i = 0; i < 10; ++i) client.buildAt(client.width / 2, client.height / 2, true);
+		assert(region.getTile(pitX, 4, pitZ) == 3);
+		client.cancelMining();
+		for (int i = 0; i < 10; ++i) client.buildAt(client.width / 2, client.height / 2, true);
+		assert(region.getTile(pitX, 4, pitZ) == 3); // A canceled hold must not carry progress over.
+		player->setRot(15.f, 88.f); // The ray is still inside the same block.
+		for (int i = 0; i < 6 && region.getTile(pitX, 4, pitZ) != 0; ++i)
+			client.buildAt(client.width / 2, client.height / 2, true);
+		assert(region.getTile(pitX, 4, pitZ) == 0);
+		const auto& entities = client.getLevel()->getEntities();
+		assert(entities.size() == 2);
+		auto* drop = dynamic_cast<ItemEntity*>(entities.back());
+		assert(drop && drop->item.getId() == 3 && drop->pickupDelay == 10);
+		drop->motionX = drop->motionZ = 0.f; // Isolate pickup timing from the randomized scatter.
+		player->setPos(drop->posX, drop->posY + player->yOffset - player->stepHeight - 0.5f, drop->posZ);
+		player->motionX = player->motionY = player->motionZ = 0;
+		client.getLevel()->tickEntities();
+		assert(entities.size() == 2 && player->inventory->getItem(0)->count == 1);
+		for (int i = 0; i < 25 && entities.size() > 1; ++i) client.getLevel()->tickEntities();
+		assert(entities.size() == 1 && player->inventory->getItem(0)->count == 2);
+		client.cancelMining();
 		player->setPos(oldX, oldY, oldZ);
 		player->setRot(oldYaw, oldPitch);
 		client.handleBack(true);
@@ -398,6 +436,86 @@ int main()
 		client.setHideGui(false);
 		client.handleBack(false);
 		assert(!client.getScreen() && client.getPlayer() == player);
+		{
+			const float yaw = player->yRot, pitch = player->xRot;
+			const int front[] = {2, 4, 3, 5};
+			for (int i = 0; i < 4; ++i) {
+				player->setRot(i * 90.f, pitch);
+				const int data = Tile::chest->getPlacementDataValue(player, 3, 4, 33, 1, .5f, 1.f, .5f, 0);
+				assert(data == front[i]);
+				assert(region.setTileAndData(3, 4, 33, static_cast<TileID>(54), data, 4));
+				assert(Tile::chest->getTexture(&region, 3, 4, 33, data) == Tile::chest->getTexture(3));
+			}
+			player->setRot(yaw, pitch);
+		}
+		{
+			auto& inventory = *player->inventory;
+			ItemInstance log(Tile::log, 2);
+			ItemInstance helmet(Item::helmet_iron);
+			ItemInstance stick(Item::stick);
+			inventory.setItem(1, &stick);
+			inventory.setItem(9, &log);
+			inventory.setItem(11, &helmet);
+			client.openInventory();
+			auto* backpack = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
+			assert(backpack);
+			const int tab = std::clamp((client.height - 25) / 5 - 2, 12, 30);
+			const int inner = std::max(0, client.width - tab - 18);
+			const int columns = std::max(1, inner / 26);
+			const int gridX = tab + 9 + std::max(0, inner - columns * 26) / 2;
+			const auto gridTap = [&](int i) { touch(client, gridX + (i % columns) * 26 + 12, 22 + (i / columns) * 26); };
+			const auto tabTap = [&](int i) {
+				const auto* button = backpack->buttons[i];
+				touch(client, button->x + button->width / 2, button->y + button->height / 2);
+			};
+			client.renderFrame();
+			assert(render.clippedItems.count(Item::stick->id)); // An item in a hotbar slot also appears in the backpack.
+			gridTap(1);
+			assert(inventory.getSelectedSlot() == 1 && inventory.getSelectedItem()->getId() == Item::stick->id);
+			gridTap(0);
+			assert(inventory.getSelectedSlot() == 0 && inventory.getSelectedItem()->getId() == 3);
+			gridTap(9);
+			assert(inventory.getItem(0)->getId() == Tile::log->id && inventory.getItem(9)->count == 2);
+			tabTap(1);
+			gridTap(0);
+			assert(inventory.getItem(0)->count == 2); // Selecting a recipe does not consume inputs.
+			click(client, language.get("reconstruction.craft"));
+			assert(inventory.getItem(0)->count == 1 && inventory.hasResource(Tile::wood->id));
+			tabTap(2);
+			gridTap(4 + 11);
+			const int armorSlot = static_cast<ArmorItem*>(Item::helmet_iron)->slot;
+			assert(player->getArmor(armorSlot) && !inventory.getItem(11));
+			client.handleBack(false);
+
+			// The placed workbench opens directly on the 3x3 recipe page, even
+			// with an empty hand, and makes recipes unavailable by hand usable.
+			ItemInstance sticks(Item::stick, 2);
+			inventory.setItem(1, &sticks);
+			assert(region.setTileAndData(4, 4, 33, static_cast<TileID>(58), 0, 4));
+			player->setPos(4.5f, 6.f + player->yOffset - player->stepHeight, 33.5f);
+			player->setRot(0.f, 90.f);
+			client.selectHotbarSlot(4);
+			assert(!inventory.getSelectedItem() || inventory.getSelectedItem()->isNull());
+			client.buildAt(client.width / 2, client.height / 2, false);
+			auto* station = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
+			assert(station && station->selectedTab == 1);
+			const int recipeColumns = std::max(1, columns / 2);
+			const int woodenPick = 9;
+			touch(client, gridX + woodenPick % recipeColumns * 26 + 12, 22 + woodenPick / recipeColumns * 26);
+			click(client, language.get("reconstruction.craft"));
+			assert(inventory.hasResource(Item::pickAxe_wood->id) && !inventory.hasResource(Item::stick->id));
+			assert(!station->buttons.back()->active); // No second craft with the same inputs.
+			assert(region.removeTile(4, 4, 33));
+			client.update();
+			assert(!client.getScreen());
+			client.selectHotbarSlot(0);
+			inventory.setItem(0, inventory.getItem(9));
+			inventory.setItem(9, nullptr);
+			inventory.setItem(1, nullptr);
+			for (int i = 1; i < inventory.getContainerSize(); ++i)
+				if (const auto* stack = inventory.getItem(i); stack &&
+				    (stack->getId() == Tile::wood->id || stack->getId() == Item::pickAxe_wood->id)) inventory.setItem(i, nullptr);
+		}
 		// Adjacent chunks on either side of the negative-X boundary.
 		assert(region.setTileAndData(-1, 4, 32, static_cast<TileID>(53), 6, 4));
 		assert(region.setTileAndData(0, 4, 32, static_cast<TileID>(44), 9, 4));
@@ -415,7 +533,9 @@ int main()
 		touch(client, client.width / 2 + paneX + 12, 36);
 		assert(chest->getItem(0)->count == 8 && player->inventory->getItem(10)->getId() == 5);
 		touch(client, paneX + 12, 36);
-		assert(chest->getItem(1)->getId() == 3 && !player->inventory->getItem(9));
+		assert(chest->getItem(1)->getId() == 3 && player->inventory->getItem(9)->count == 1);
+		touch(client, paneX + 12, 36);
+		assert(chest->getItem(1)->count == 2 && !player->inventory->getItem(9));
 		client.handleBack(false);
 		assert(!client.getScreen());
 		assert(region.setTileAndData(2, 4, 33, static_cast<TileID>(61), 4, 4));
@@ -438,29 +558,47 @@ int main()
 		furnace->tick(region);
 		assert(region.getTileEntity(2, 4, 33) == furnace && region.getTile(2, 4, 33) == 62);
 		assert(region.getData(2, 4, 33) == 4 && furnace->litTime > 0 && furnace->tickCount == 1);
+		assert(region.getTile(16, 3, 32) == 2); // Request this chunk without editing it.
 		client.onAppSuspended();
 		client.onAppResumed();
 		const auto chunks = std::filesystem::path(storage.getFullPath(list[0].id)) / "reconstructed-chunks";
 		assert(std::filesystem::exists(chunks / "-1.2.bin"));
 		assert(std::filesystem::exists(chunks / "0.2.bin"));
-		assert(!std::filesystem::exists(chunks / "1.2.bin"));
+		assert(std::filesystem::exists(chunks / "1.2.bin"));
 		assert(region.setTileAndData(0, 4, 32, static_cast<TileID>(44), 11, 4));
+		// Leave from another chunk with a different view after the suspend save.
+		player->setPos(-2.5f, 4.f + player->yOffset - player->stepHeight, 34.5f);
+		player->setRot(72.f, -18.f);
 		client.handleBack(false);
 		click(client, language.get("pauseScreen.quit"));
 		assert(!client.getPlayer() && dynamic_cast<StartMenuScreen*>(client.getScreen()));
 		assert(client.startLocalGame(list[0].id));
+		const auto* returning = client.getPlayer();
+		assert(returning && returning->posX == -2.5f && returning->bb.y0 == 4.f && returning->posZ == 34.5f);
+		assert(returning->yRot == 72.f && returning->xRot == -18.f);
+		assert(client.getPlayer()->getArmor(static_cast<ArmorItem*>(Item::helmet_iron)->slot));
 		auto& restored = client.getLevel()->getTileSource();
 		assert(restored.getTile(-1, 4, 32) == 53 && restored.getData(-1, 4, 32) == 6);
 		assert(restored.getTile(0, 4, 32) == 44 && restored.getData(0, 4, 32) == 11);
 		assert(restored.getTile(-1, 5, 32) == 50 && restored.getData(-1, 5, 32) == 3);
-		assert(restored.getTile(0, 3, 33) == 0 && restored.getTile(16, 3, 32) == 2);
+		assert(restored.getTile(0, 3, 33) == 0);
 		auto* restoredChest = dynamic_cast<ChestTileEntity*>(restored.getTileEntity(1, 4, 33));
-		assert(restoredChest && restoredChest->getItem(0)->count == 8 && restoredChest->getItem(1)->getId() == 3);
+		assert(restoredChest && restoredChest->getItem(0)->count == 8 && restoredChest->getItem(1)->getId() == 3 && restoredChest->getItem(1)->count == 2);
 		assert(client.getPlayer()->inventory->getItem(10)->getId() == 5 && client.getPlayer()->inventory->getItem(10)->count == 1);
 		auto* restoredFurnace = dynamic_cast<FurnaceTileEntity*>(restored.getTileEntity(2, 4, 33));
 		assert(restoredFurnace && restoredFurnace->litTime > 0 && restoredFurnace->tickCount > 0);
 		assert(restoredFurnace->getItem(0)->count == 2 && !restoredFurnace->getItem(1));
 		assert(!client.getLevel()->getChunkAt(-1, 32)->unsaved);
+		// Simulate a future terrain policy: the snapshot wins over new layers.
+		{
+			Level reopened(false, storage.getFullPath(list[0].id), &data);
+			auto* reopenedSource = dynamic_cast<FlatLevelSource*>(reopened.getChunkSource());
+			assert(reopenedSource);
+			const unsigned char replacementLayers[] = {7, 1, 1, 1};
+			reopenedSource->setLayers(replacementLayers, sizeof(replacementLayers));
+			assert(reopened.getTileSource().getTile(16, 3, 32) == 2);
+			assert(reopened.getTileSource().getTile(1024, 3, 1024) == 1);
+		}
 		client.handleBack(false);
 		click(client, language.get("pauseScreen.quit"));
 
@@ -469,6 +607,14 @@ int main()
 		assert(render.drew(list[0].name) && !render.clipping);
 		touch(client, client.width - 20, 40);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
+		click(client, language.get("reconstruction.lockGenerator"));
+		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::FollowLatestGenerator);
+		client.handleBack(false);
+		assert(dynamic_cast<PlayScreen*>(client.getScreen()));
+		touch(client, client.width - 20, 40);
+		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
+		click(client, language.get("reconstruction.lockGenerator"));
+		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::LatestGeneratorVersion);
 		touch(client, 24, 56);
 		client.setTextboxText("Renamed world");
 		client.handleBack(false);

@@ -6,6 +6,7 @@
 
 #include "gui/GuiRenderContext.h"
 #include "renderer/TerrainAtlas.h"
+#include "renderer/BlockItemGeometry.h"
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/level/tile/SlabTile.h"
@@ -14,6 +15,8 @@
 #include "../world/level/Level.h"
 #include "../world/level/ChunkSource.h"
 #include "../world/Facing.h"
+#include "../world/entity/item/ItemEntity.h"
+#include "../world/item/Item.h"
 #include <atomic>
 #include <chrono>
 #include <limits>
@@ -312,7 +315,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 }
 
 void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
-                           int width, int height, const HitResult& selection)
+                           int width, int height, const HitResult& selection, int crackStage)
 {
 	if (width <= 0 || height <= 0) return;
 	context.fill(0, 0, width, height, 0xFF8FB8E8u);
@@ -398,6 +401,64 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	for (const auto& item : visible) { draw(item,0); draw(item,1); }
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.depth > b.depth; });
 	for (const auto& item : visible) draw(item,2);
+	const auto quad = [](std::vector<WorldVertex>& vertices, const std::array<float,12>& view,
+	                     const Vec3 (&points)[4], float u0, float v0, float u1, float v1) {
+		const float u[] = {u0,u1,u1,u0}, v[] = {v1,v1,v0,v0};
+		for (int i : {0,1,2,0,2,3}) {
+			const auto& p = points[i];
+			vertices.push_back({view[0]*p.x+view[1]*p.y+view[2]*p.z+view[3],
+			                    view[4]*p.x+view[5]*p.y+view[6]*p.z+view[7],
+			                    view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],u[i],v[i],1,1,1});
+		}
+	};
+	std::vector<WorldVertex> drops[2];
+	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
+		if (!entity || entity->removed || entity->isRemoved || !entity->isItemEntity()) continue;
+		const auto& drop = static_cast<const ItemEntity&>(*entity);
+		if (drop.item.isNull()) continue;
+		const float r = .15f, bob = .06f * std::sin(drop.age * .1f + drop.bobOffs);
+		if (auto* tile = drop.item.tile; tile && BlockItemGeometry::isModel(tile->getRenderShape())) {
+			const auto view = viewAt(drop.posX, drop.posY + bob, drop.posZ);
+			const float angle = drop.bobOffs + drop.age * .05f;
+			const float c = std::cos(angle), s = std::sin(angle);
+			for (const auto& box : BlockItemGeometry::boxes(*tile, drop.item.getAuxValue())) {
+				for (int side = 0; side < 6; ++side) {
+					const auto* uv = tile->getCarriedTexture(side, drop.item.getAuxValue());
+					if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
+					Vec3 points[4];
+					for (int i = 0; i < 4; ++i) {
+						const auto p = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[side][i]);
+						const float x = (p.x - .5f) * 2 * r, z = (p.z - .5f) * 2 * r;
+						points[i] = Vec3(c*x - s*z, p.y * 2 * r, s*x + c*z);
+					}
+					auto& batch = drops[uv->file == TextureUVCoordinateSet::ITEM];
+					const auto first = batch.size();
+					quad(batch, view, points, uv->u0, uv->v0, uv->u1, uv->v1);
+					constexpr int order[] = {0,1,2,0,2,3};
+					for (int i = 0; i < 6; ++i) {
+						auto& vertex = batch[first + i];
+						const auto p = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[side][order[i]]);
+						vertex.u = uv->u0 + (uv->u1 - uv->u0) * BlockItemGeometry::textureU(p, side);
+						vertex.v = uv->v0 + (uv->v1 - uv->v0) * BlockItemGeometry::textureV(p, side);
+						vertex.r = vertex.g = vertex.b = BlockItemGeometry::light[side];
+						if (tile == Tile::grass && side == Facing::UP) {
+							vertex.r *= .50f; vertex.g *= .74f; vertex.b *= .32f;
+						}
+					}
+				}
+			}
+			continue;
+		}
+		const auto* uv = drop.item.item ? &drop.item.item->icon : nullptr;
+		if ((!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) && drop.item.tile)
+			uv = drop.item.tile->getCarriedTexture(3, drop.item.getAuxValue());
+		if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
+		const Vec3 points[] = {{-r*cy,0,r*sy},{r*cy,0,-r*sy},{r*cy,2*r,-r*sy},{-r*cy,2*r,r*sy}};
+		quad(drops[uv->file == TextureUVCoordinateSet::ITEM], viewAt(drop.posX, drop.posY + bob, drop.posZ),
+		     points, uv->u0, uv->v0, uv->u1, uv->v1);
+	}
+	if (!drops[0].empty()) context.drawWorld("terrain-atlas.tga", drops[0]);
+	if (!drops[1].empty()) context.drawWorld("items-opaque.png", drops[1]);
 	if (selection.type == TILE) {
 		const int x = selection.x, y = selection.y, z = selection.z;
 		if (auto* tile = source.getTilePtr(x,y,z)) {
@@ -410,7 +471,20 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				boxes.push_back(shape->translated(x,y,z));
 			const auto view = viewAt(x,y,z);
 			std::vector<WorldVertex> outline;
+			std::vector<WorldVertex> cracks;
 			for (const auto& box : boxes) {
+				if (crackStage >= 0) {
+					const auto c = box.grow(.001f,.001f,.001f).translated(-x,-y,-z);
+					const Vec3 faces[][4] = {
+						{{c.x0,c.y0,c.z0},{c.x1,c.y0,c.z0},{c.x1,c.y1,c.z0},{c.x0,c.y1,c.z0}},
+						{{c.x1,c.y0,c.z1},{c.x0,c.y0,c.z1},{c.x0,c.y1,c.z1},{c.x1,c.y1,c.z1}},
+						{{c.x0,c.y0,c.z1},{c.x0,c.y0,c.z0},{c.x0,c.y1,c.z0},{c.x0,c.y1,c.z1}},
+						{{c.x1,c.y0,c.z0},{c.x1,c.y0,c.z1},{c.x1,c.y1,c.z1},{c.x1,c.y1,c.z0}},
+						{{c.x0,c.y1,c.z0},{c.x1,c.y1,c.z0},{c.x1,c.y1,c.z1},{c.x0,c.y1,c.z1}},
+						{{c.x0,c.y0,c.z1},{c.x1,c.y0,c.z1},{c.x1,c.y0,c.z0},{c.x0,c.y0,c.z0}}
+					};
+					for (const auto& face : faces) quad(cracks, view, face, 0, 0, 1, 1);
+				}
 				const auto b = box.grow(0.002f,0.002f,0.002f);
 				for (int i=0; i<8; ++i) for (int bit : {1,2,4}) if (!(i&bit)) {
 					for (int j : {i,i|bit}) {
@@ -420,6 +494,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					}
 				}
 			}
+			if (!cracks.empty()) context.drawWorld("environment/destroy_stage_" + std::to_string(crackStage) + ".png", cracks, false, true);
 			context.drawWorld({},outline,true);
 		}
 	}

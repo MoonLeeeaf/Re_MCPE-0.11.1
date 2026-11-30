@@ -28,7 +28,7 @@ public:
 	void updateSprintFov(bool sprinting);
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
-	            int height, const HitResult& selection = HitResult());
+	            int height, const HitResult& selection = HitResult(), int crackStage = -1);
 	HitResult pick(TileSource& source, int width, int height, int x, int y, float range) const;
 
 private:

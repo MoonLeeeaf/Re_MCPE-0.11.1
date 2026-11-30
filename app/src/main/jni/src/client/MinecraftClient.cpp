@@ -22,6 +22,7 @@
 #include "../world/level/material/Material.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/item/Item.h"
+#include "../world/item/ArmorItem.h"
 #include "../world/item/ItemInstance.h"
 #include "../world/entity/player/Inventory.h"
 #include "../world/Facing.h"
@@ -144,6 +145,7 @@ MinecraftClient::~MinecraftClient()
 	stop();
 	setScreen(0);
 	if (playerOwned && player) {
+		if (level) level->removeEntity(player);
 		delete player;
 		player = 0;
 		playerOwned = false;
@@ -290,7 +292,10 @@ void MinecraftClient::renderFrame(float partialTick)
 			inGame->targetPoint(tx, ty);
 			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f);
 		}
-		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection);
+		const int stage = miningTile && selection.type == TILE && selection.x == miningX &&
+		                  selection.y == miningY && selection.z == miningZ
+			? std::clamp(int(miningProgress * 10), 0, 9) : -1;
+		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
 			inGame->renderHud(*renderer, screen != nullptr);
@@ -374,15 +379,30 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 		inventoryTag = StorageNbt::read(payload);
 		if (!inventoryTag || !payload.empty() || !inventoryTag->getList("Items")) return false;
 	} else if (errno != ENOENT) return false;
-	auto next = std::make_unique<Level>(false, worldPath);
+	auto next = std::make_unique<Level>(false, worldPath, &data);
 	if (!next->getChunkSource()->canOpenTerrain()) return false;
 	const TilePos savedSpawn = data.getSpawn();
 	if (savedSpawn.x < -30000000 || savedSpawn.x > 30000000 || savedSpawn.z < -30000000 || savedSpawn.z > 30000000) return false;
 	if (const auto* chunk = next->getChunkAt(savedSpawn); !chunk || chunk->terrainReadFailed) return false;
+	const auto* location = inventoryTag ? inventoryTag->getCompound("Location") : nullptr;
+	float savedX = 0.f, savedFeetY = 0.f, savedZ = 0.f;
+	if (location) {
+		savedX = location->getFloat("X");
+		savedFeetY = location->getFloat("FeetY");
+		savedZ = location->getFloat("Z");
+		if (!location->contains("X", Tag::TAG_Float) || !location->contains("FeetY", Tag::TAG_Float) ||
+		    !location->contains("Z", Tag::TAG_Float) || !std::isfinite(savedX) || !std::isfinite(savedFeetY) ||
+		    !std::isfinite(savedZ) || std::abs(savedX) > 30000000.f || std::abs(savedZ) > 30000000.f ||
+		    savedFeetY < -40.f || savedFeetY > 30000000.f) {
+			location = nullptr;
+		} else {
+			const auto* chunk = next->getChunkAt(int(std::floor(savedX)), int(std::floor(savedZ)));
+			if (!chunk || chunk->terrainReadFailed) location = nullptr;
+		}
+	}
 	if (!stopLocalGame()) return false;
 
 	level = std::move(next);
-	*level->getLevelData() = data;
 	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() : data.getTime());
 
 	TilePos spawn = data.getSpawn();
@@ -411,11 +431,29 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
 		player->inventory->selectSlot(inventoryTag->getInt("SelectedSlot"));
+		for (int slot = 0; slot < 4; ++slot) {
+			if (const auto* tag = inventoryTag->getCompound("Armor" + std::to_string(slot))) {
+				ItemInstance stack;
+				stack.load(*tag);
+				const auto* armor = stack.isNull() ? nullptr : dynamic_cast<const ArmorItem*>(stack.item);
+				if (armor && armor->slot == slot && stack.count == 1) player->setArmor(slot, &stack);
+			}
+		}
 	}
 	playerOwned = true;
 	player->setPos((float)spawn.x + 0.5f, (float)surfaceY + 0.02f + player->yOffset - player->stepHeight,
 	               (float)spawn.z + 0.5f);
 	player->setRot(0.0f, 20.0f);
+	if (location) {
+		player->setPos(savedX, savedFeetY + player->yOffset - player->stepHeight, savedZ);
+		// Preserve the stored contact plane rather than rounding through entity Y.
+		player->bb.y0 = savedFeetY;
+		player->bb.y1 = savedFeetY + player->bbHeight;
+		const float yaw = location->getFloat("Yaw"), pitch = location->getFloat("Pitch");
+		if (std::isfinite(yaw) && std::isfinite(pitch))
+			player->setRot(yaw, std::clamp(pitch, -90.f, 90.f));
+		player->abilities.flying = player->abilities.mayfly && location->getBoolean("Flying");
+	}
 	level->addEntity(player);
 	setMinecraftPlayer(player);
 
@@ -432,7 +470,9 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 bool MinecraftClient::stopLocalGame()
 {
 	if (!saveLocalGame()) return false;
-	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen)) setScreen(nullptr);
+	cancelMining();
+	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen) ||
+	    dynamic_cast<SurvivalInventoryScreen*>(screen)) setScreen(nullptr);
 	chatMessages.clear();
 	localInventoryPath.clear();
 	savedInventory.clear();
@@ -459,6 +499,19 @@ bool MinecraftClient::saveLocalGame()
 	CompoundTag tag;
 	ContainerNbt::save(*player->inventory, tag);
 	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
+	for (int slot = 0; slot < 4; ++slot)
+		if (const auto* armor = player->getArmor(slot))
+			tag.putCompound("Armor" + std::to_string(slot), std::make_unique<CompoundTag>(armor->save()));
+	if (player->isAlive()) {
+		auto location = std::make_unique<CompoundTag>();
+		location->putFloat("X", player->posX);
+		location->putFloat("FeetY", player->bb.y0);
+		location->putFloat("Z", player->posZ);
+		location->putFloat("Yaw", player->yRot);
+		location->putFloat("Pitch", player->xRot);
+		location->putBoolean("Flying", player->abilities.flying);
+		tag.putCompound("Location", std::move(location));
+	}
 	auto bytes = StorageNbt::write(tag);
 	if (bytes == savedInventory) return true;
 	if (!StorageNbt::replaceFile(localInventoryPath, bytes)) return false;
@@ -647,25 +700,70 @@ void MinecraftClient::saveGameOptions()
 }
 
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
+void MinecraftClient::cancelMining()
+{
+	miningTile = 0;
+	miningProgress = 0.f;
+	miningCooldown = 0;
+}
+
 void MinecraftClient::buildAt(int x, int y, bool destroy)
 {
-	if (screen || !worldRenderer || !level || !player || !player->inventory ||
-	    x < 0 || y < 0 || x >= width || y >= height) return;
+	if (screen || !worldRenderer || !level || !player || !player->isAlive() || !player->inventory ||
+	    x < 0 || y < 0 || x >= width || y >= height) { cancelMining(); return; }
 	const bool creative = isCreativeGame();
-	if (destroy && !creative) return; // Survival mining needs progressive damage and drops.
+	if (!destroy || creative) cancelMining();
+	if (destroy && !creative && miningCooldown > 0) { --miningCooldown; return; }
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
 	const auto hit = worldRenderer->pick(source, width, height, x, y, creative ? 12.f : 5.f);
-	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) return;
+	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); return; }
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
 	auto* item = player->inventory->getSelectedItem();
-	if (!block) return;
+	if (!block) { cancelMining(); return; }
 	if (destroy) {
 		// CreativeMode::startDestroyBlock checks the held bow, not block hardness.
-		if (item && item->item == Item::bow) return;
+		if (creative && item && item->item == Item::bow) return;
 		const int data = source.getData(hit.x, hit.y, hit.z);
+		const int id = block->id;
+		if (!creative) {
+			const int slot = player->inventory->selectedSlot;
+			const int tool = item && !item->isNull() ? item->getId() : 0;
+			const int aux = tool ? item->getAuxValue() : 0;
+			if (block->destroyTime < 0 || !source.getWritableChunk(ChunkPos(hit.x >> 4, hit.z >> 4))) {
+				cancelMining();
+				return;
+			}
+			if (miningTile != id || miningData != data || miningX != hit.x || miningY != hit.y || miningZ != hit.z ||
+			    miningSlot != slot || miningTool != tool || miningAux != aux) {
+				miningProgress = 0.f;
+				miningTile = id; miningData = data;
+				miningX = hit.x; miningY = hit.y; miningZ = hit.z;
+				miningSlot = slot; miningTool = tool; miningAux = aux;
+			}
+			miningProgress += block->destroyTime == 0.f ? 1.f : block->getDestroyProgress(player);
+			if (miningProgress < 1.f) return;
+		}
+		const bool harvest = !creative && player->canDestroy(block);
+		std::vector<ItemInstance> contents;
+		if (!creative && (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit)) {
+			if (auto* container = dynamic_cast<Container*>(source.getTileEntity(hit.x, hit.y, hit.z))) {
+				for (int slot = 0; slot < container->getContainerSize(); ++slot)
+					if (const auto* stack = container->getItem(slot); stack && !stack->isNull()) contents.push_back(*stack);
+			}
+		}
 		block->playerWillDestroy(player, hit.x, hit.y, hit.z, data);
-		if (source.removeTile(hit.x, hit.y, hit.z)) block->playerDestroy(player, hit.x, hit.y, hit.z, data);
+		const bool broken = source.removeTile(hit.x, hit.y, hit.z);
+		cancelMining();
+		if (broken) {
+			block->destroy(&source, hit.x, hit.y, hit.z, data);
+			if (!creative) {
+				if (item && !item->isNull() && item->item) item->mineBlock(id, hit.x, hit.y, hit.z, player);
+				if (harvest) block->playerDestroy(player, hit.x, hit.y, hit.z, data);
+				for (const auto& stack : contents) block->popResource(&source, hit.x, hit.y, hit.z, stack);
+				miningCooldown = 5;
+			}
+		}
 		return;
 	}
 	const float fx = hit.pos.x - hit.x, fy = hit.pos.y - hit.y, fz = hit.pos.z - hit.z;
@@ -677,6 +775,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		} else if (auto* furnace = dynamic_cast<FurnaceTileEntity*>(entity)) {
 			if (furnace->stillValid(player)) setScreen(new FurnaceScreen(player, furnace));
 		}
+		return;
+	}
+	// WorkbenchTile::use -> LocalPlayer::startCrafting(1) in 0.11.1.
+	if (block == Tile::workBench && !creative) {
+		setScreen(new SurvivalInventoryScreen(player, TilePos(hit.x, hit.y, hit.z)));
 		return;
 	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;

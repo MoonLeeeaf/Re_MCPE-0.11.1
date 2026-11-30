@@ -266,11 +266,7 @@ ItemInstance* Player::getCarriedItem()
 void Player::take(Entity* entity, int)
 {
 	if (!entity || !entity->isItemEntity()) return;
-	ItemEntity* itemEntity = static_cast<ItemEntity*>(entity);
-	if (itemEntity->item.isNull() || !inventory) return;
-	if (inventory->add(&itemEntity->item)) {
-		itemEntity->remove();
-	}
+	entity->playerTouch(this);
 }
 
 // _ZN6Player4dropEPK12ItemInstance @ 0x2daa80

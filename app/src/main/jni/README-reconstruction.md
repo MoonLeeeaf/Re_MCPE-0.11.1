@@ -133,7 +133,7 @@
 | 动力铁轨 | `src/world/level/tile/PoweredRailTile.{h,cpp}` | 继承 BaseRailTile（usesDataBit），金轨/充能金轨贴图，供电状态更新 |
 | 作物茎 | `src/world/level/tile/StemTile.{h,cpp}` | 西瓜/南瓜茎、连接纹理、7 阶段生长、耕地放置、面连接方向 |
 | 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、方向感知 AABB、放置朝向、`use` 开关待 Level 事件 |
-| 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；GUI 打开逻辑待 Player 接口 |
+| 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；本地工作台可打开 3×3 合成，切石机待补 |
 | 作物变种 | `src/world/level/tile/{CarrotTile,PotatoTile,BeetrootTile}.{h,cpp}` | 继承 CropTile，各自图集（carrots/potatoes/beetroot）与 4 阶段贴图、种子/果实 ID 虚函数 |
 | 刷怪笼 | `src/world/level/tile/MobSpawnerTile.{h,cpp}` | EntityTile + `tileEntityType=5`，无掉落 |
 | 银鱼蛋 | `src/world/level/tile/MonsterEggTile.{h,cpp}` | 伪装石/石砖/石砖变种贴图、宿主方块映射、银鱼生成待 Entity |
@@ -225,7 +225,7 @@
   粒子与 `Level::addEntity` 已接入；`Level` 已具备区块源、实体表与基础 tick。
 - `FallingTile` 的放置路径使用 `TileSource::setTile` 简化，原版还调用
   `TileSource::mayPlace(FullTile,...)` 与 `ItemInstance` 掉落。
-- `WorkbenchTile`/`StonecutterTile` 的 `use()` 需要 Player 的 GUI 打开方法。
+- 切石机的 `use()` 仍需接入对应合成模式。
 - `WoodSlabTile::Item`（双层合并放置物品）尚未实现。
 - `BushTile` 的 `mayPlaceOn` 已覆盖草/泥土/耕地/灰化土；`FlowerTile` 的
   `getTessellatedUVs`、`_randomWalk`、`onFertilized` 仍未实现；
@@ -312,17 +312,20 @@
 触屏快捷栏随可用宽度使用 6–8 格，最后一格是背包入口；方向键、聊天按钮的绘制和触摸共用布局。右上角气泡打开聊天，游戏中按系统返回键打开暂停菜单。
 窄屏方向键与快捷栏相交时会上移。游戏内菜单继续使用独立的绘制层。
 创造和生存物品栏参照各自的 `setupPositions`，使用侧边图标、九宫格面板与底部快捷栏；
-创造选物会留在物品栏，可连续更换不同快捷槽。生存页当前只显示物品和护甲，合成与装备操作待补。
+创造选物会留在物品栏，可连续更换不同快捷槽。生存物品页显示全部物品槽和当前选中槽：点按快捷栏已显示的物品可直接切换，点按其余物品则与当前快捷槽互换；护甲页支持装备、替换和卸下，已装备护甲随玩家存档保存。按 `SurvivalInventoryScreen::setupPositions`（`0x250640`）和 `renderCraftingScreen`（`0x234e9c`）实现左右分栏：左侧选配方，右侧看材料排列和产物，再点「合成」。背包手工合成用 2×2 预览，工作台短点打开 3×3 页。
 
 - [x] `PauseScreen`：返回键打开暂停菜单，继续时保留游戏会话
 - [x] `ChatScreen`、本地聊天消息：参照 `ChatScreen::drawChatMessages`（`0x1a52f0`）、`Gui::addMessage`（`0x186af8`）和 `Gui::renderChatMessages`（`0x17f6dc`），保留本次世界会话的最近 30 条消息，支持换行和滚动；关闭聊天后 HUD 最多显示 10 行近期消息，在 200 tick 内淡出。点输入区唤起键盘，回车或发送按钮发送；返回先收起键盘，再关闭聊天。当前消息仅本地显示。
 - [ ] toast/提示消息
 - [x] 创造物品栏：点击快捷栏 `…` 打开，分类滑动列表，点击物品写入当前快捷槽
 - [x] 生存物品栏入口与物品/护甲显示
-- [ ] 生存物品转移、装备、配方及箱子/熔炉/工作台等容器入口
+- [x] 生存背包与快捷栏互换、护甲操作、基础手工合成，以及箱子和熔炉入口
+- [x] 工作台入口与基础配方：按 `WorkbenchTile::use`、`LocalPlayer::startCrafting` 和 `ToolRecipes` 接入五种材质的镐、锹、斧、锄、剑，以及箱子和熔炉，材料不足或产物放不下不扣材料。
+- [ ] 完整配方表、切石机和原版护甲人物预览
 - [x] 快捷栏触摸选中、滑动选格；物品栏与快捷栏使用 `terrain.meta` / `items.meta` 图标
 - [x] 快捷栏数量、耐久、选中名称淡出及槽位闪光
-- [ ] 手持与掉落物渲染、精确的特殊方块图标
+- [x] 普通方块的立体旋转掉落物与形状感知缩略图：参照 `ItemRenderer::render`（`0x2ed804`）、`renderGuiItemNew`（`0x302a3c`）与 `TileTessellator::canRender`（`0x2227a4`）选择模型或平面图标。半砖和楼梯按各自的几何绘制；特殊模型仍待补齐。
+- [ ] 手持渲染与特殊方块的完整模型
 - [x] 参照 `Gui::renderHearts/renderBubbles` 绘制护甲和氧气泡
 - [x] 血量闪烁、低血量抖动、基于亮度的暗角和创造长按反馈环
 - [ ] 核对并补齐其他 HUD、全屏受伤与水下/岩浆覆盖
@@ -373,24 +376,37 @@
 ### 本地区块存档
 
 - **原版导入**：退出原版游戏后，把完整世界目录复制到 `minecraftWorlds/`（保留 `level.dat` 和整个 `db/`，或旧式 `chunks.dat` 与 `entities.dat`）。世界列表读取小端 NBT，主文件不可读时尝试 `level.dat_old`。区块按本项目本地覆盖、原版 LevelDB、未迁移的旧区块、平坦生成的顺序读取。
-- 原版读取参照 `DBChunkStorage::loadChunk`、`LevelChunk::deserializeTerrain`、`LevelChunk::deserializeTileEntities`、`LegacyChunkStorage` 和 `RegionFile::readChunk`。LevelDB 读取 128 高主世界地形键 `0x30` 及方块实体键 `0x31`，支持无压缩及 Mojang zlib 数据块；旧区块从 `entities.dat` 的 `TileEntities` 列表取容器数据。箱子和熔炉使用带 `Slot` 的 `Items` 列表。原版实体、原版玩家物品栏、玩家位置、群系与待执行刻尚未导入。
+- 原版读取参照 `DBChunkStorage::loadChunk`、`LevelChunk::deserializeTerrain`、`LevelChunk::deserializeTileEntities`、`LegacyChunkStorage` 和 `RegionFile::readChunk`。LevelDB 读取 128 高主世界地形键 `0x30` 及方块实体键 `0x31`，支持无压缩及 Mojang zlib 数据块；旧区块从 `entities.dat` 的 `TileEntities` 列表取容器数据。箱子和熔炉使用带 `Slot` 的 `Items` 列表。原版实体、原版玩家数据、群系与待执行刻尚未导入。
 - Android 使用 `NativeActivity.externalDataPath`（应用专属外部文件目录）。默认包名的根目录为 `/sdcard/Android/data/com.mojang.minecraftpe/files/`，其中 `options.txt` 保存游戏设置，`games/com.mojang/minecraftWorlds/` 保存世界和区块。外部目录不可用时不回退到内部目录；旧存档不迁移。
 - Android 4.4（API 19）及以上无需存储运行时权限。旧系统保留 `WRITE_EXTERNAL_STORAGE` 的安装时声明；登录凭据不属于此选项文件。
 - 参照 `LevelChunk::deserializeTerrain`（`0x1d5964`）的连续数组顺序保存方块 ID、4 位附加数据、天光和方块光。
   本项目用独立的 `reconstructed-chunks/<x>.<z>.bin`，格式含版本标识、坐标与 CRC；不是原版 LevelDB 或 `chunks.dat`，不会修改原版区块文件。
-- 先读已存地形，缺失时才生成普通平坦区块。每 400 tick、退回标题、应用挂起及停止时保存脏区块，临时文件写完后原子替换。
+- 先读已存地形，缺失时才生成区块。重建版世界首次生成的区块即使没有被编辑，也会在下一次保存时写入完整快照。每 400 tick、退回标题、应用挂起及停止时保存，临时文件写完后原子替换。
   读坏的区块使用只读生成地形回退，保留原文件；写入失败时退回标题会留在暂停页供重试。
 - 当前 `MCR2` 覆盖文件把容器数据和地形一起保存、校验；只取放物品也会触发区块保存。仍可读取旧 `MCR1` 地形覆盖，但它没有容器数据；已经有旧覆盖的区块不会回填原版箱子，验证导入时请用原版世界的全新副本。
-- 本地玩家物品栏槽位和选中槽单独写到 `reconstructed-inventory.dat`。熔炉保存原料、燃料、产物、剩余燃烧时间和熔炼进度。
+- `reconstructed-inventory.dat` 保存本地玩家的物品栏、选中槽、位置、视角和飞行状态。旧文件没有位置时从出生点进入；存档位置无效、所在区块无法读取或玩家在死亡状态退出时，也从出生点进入。熔炉保存原料、燃料、产物、剩余燃烧时间和熔炼进度。
 - **验收**：跨越一个区块边界放置楼梯、上半砖和墙上火把，再挖一格坑；分别用「退回标题」和切后台触发保存，重进检查方块与附加数据。
+
+### 生成器版本锁定
+
+- 世界编辑页可随时切换「锁定生成器」，与游戏模式独立。开关在下次进入世界时生效：开启时固定当前版本，关闭时跟随本程序的最新版本。已落盘的区块始终优先，不会因切换而重生成。
+- `level.dat` 的 `ReconstructedGeneratorVersion` 字段保存版本号（`0` 表示跟随最新），不更改原版的 `Generator` 世界类型。没有该字段的旧世界按 `flat-v1` 锁定，新建世界默认锁定创建时的版本。目前只有 `flat-v1`，切换开关暂时不会改变新区块地形。
+- 导入世界优先读取原版区块；缺失区块暂时沿用原来的 `flat-v1` 回退，未经编辑的回退区块不会自动落盘。锁定只影响重建版生成器，不重写原版地形。
+- **验收**：走过一个未修改的区块后退出，确认它已写入 `reconstructed-chunks`；在世界编辑页关闭锁定，返回列表再打开编辑页确认状态保留，然后重新锁定并进入世界，检查原区块仍在。
 
 ### 箱子与熔炉触控
 
 - 箱子参照 `ChestScreen::setupPane`（`0x2d5614`）还原全屏九宫格底板、左右标题及两个 26 单位网格。短点一格转移 1 件；长按显示批量转移进度，松手时转移当前数量，按满自动转移整组。拖动滚动不转移物品。分配物品时先合并堆叠，放不下的留在原位。
-- 熔炉参照 `FurnaceScreen::setupPositions`（`0x31a0b8`）和 `render`（`0x30ef60`）还原选中框、产物预览、火焰与进度箭头。先点原料或燃料槽，左侧只显示对应物品；再点选中的炉槽取出物品。右上角或系统返回关闭界面。双箱合并和容器破坏掉落尚未接通。
+- 熔炉参照 `FurnaceScreen::setupPositions`（`0x31a0b8`）和 `render`（`0x30ef60`）还原选中框、产物预览、火焰与进度箭头。先点原料或燃料槽，左侧只显示对应物品；再点选中的炉槽取出物品。右上角或系统返回关闭界面。双箱合并尚未接通。
 - 标题按 `Touch::THeader::render/renderBg`（`0x15e8ac` / `0x1914e4`）使用 26 单位高的 `touchgui.png` 标题栏、原始字号、居中灰白字及阴影。熔炉标签也用原始字号；物品数量按 `Gui::renderSlotText`（`0x17ec44`）以灰字定位到格子左上角 `(+3,+3)`。
 - 关闭按钮按 `ImageButton::render`（`0x2b33d8`）用贴图的实际宽高换算 UV：`spritesheet.png` 的普通帧起点为 `(60,0)`，按下帧为 `(78,0)`，均为 18×18 像素。箱子及熔炉内的实际物品堆叠在创造、生存模式下均显示数量；单件不显示 `1`。
 - **真机验收**：在原版副本中核对单箱的槽位、数量及变种，取一件、放一件，再退出重进。熔炉默认选中原料槽，从左栏加入沙子；切到燃料槽加入煤。熔炼到一半退出重进，检查火焰、箭头与熔炼进度，并选中产物槽后再点一次取出玻璃。
+
+### 生存挖掘与拾取
+
+- `SurvivalMode::startDestroyBlock` / `continueDestroyBlock`：触屏长按后逐 tick 累加方块破坏进度，渲染阶段裂纹。长按已开始挖掘后拖动视角，只要仍命中同一方块就保留进度；换目标、丢失目标、松手或切换工具会重置。挖掉后有 5 tick 的连挖间隔，生存模式不能破坏基岩。
+- 可采集的方块生成掉落物；生存挖掉箱子或熔炉时也会掉出内容。掉落物会受重力和方块碰撞，靠近后可拾取，放不下的留在地上。地上的掉落物暂不跨会话保存。
+- **验收**：长按泥土看到裂纹后提前松手，再按时进度应从头开始；挖掉后走近拾取，存进箱子，退出重进核对数量。用手和木镐分别挖石头，核对只有镐能采集，且会消耗耐久。
 
 ### 基岩与世界下界
 

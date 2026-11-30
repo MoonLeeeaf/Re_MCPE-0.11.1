@@ -33,7 +33,7 @@ class TileEntity;
 
 class Level
 {public:
-	explicit Level(bool isClientSide = false, const std::string& worldPath = "");
+	explicit Level(bool isClientSide = false, const std::string& worldPath = "", const LevelData* savedData = nullptr);
 	virtual ~Level();
 
 	// Creates the default in-memory ChunkSource and the primary TileSource.

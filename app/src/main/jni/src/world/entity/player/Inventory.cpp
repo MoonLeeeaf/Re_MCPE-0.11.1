@@ -56,7 +56,7 @@ bool Inventory::canDestroy(Tile* tile)
 float Inventory::getDestroySpeed(Tile* tile)
 {
 	ItemInstance* item = getSelectedItem();
-	return item ? item->getDestroySpeed(tile) : 1.0f;
+	return item && !item->isNull() && item->item ? item->getDestroySpeed(tile) : 1.0f;
 }
 
 // _ZN9Inventory3addEP12ItemInstance @ 0x2da3e8

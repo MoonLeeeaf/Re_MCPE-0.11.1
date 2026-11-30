@@ -21,7 +21,7 @@
 
 namespace {
 enum Control { Back, AdvancedOrDelete, Action, Survival, Creative, Old, Infinite, Flat,
-               AlwaysDay };
+               AlwaysDay, LockGenerator };
 
 std::string tr(const char* key) { return Language::instance().get(key); }
 
@@ -151,6 +151,7 @@ void CreateWorldScreen::init()
 			gameMode = data.getGameType();
 			generator = data.getGenerator();
 			alwaysDay = data.getStopTime() >= 0;
+			generatorLocked = data.getGeneratorVersionLock() != LevelData::FollowLatestGenerator;
 		}
 		savedName = editing ? world.name : "My World";
 		nameBox = new TextBox(0, 10, 51, 100, 20, savedName);
@@ -163,12 +164,14 @@ void CreateWorldScreen::init()
 		for (int i = Back; i < AlwaysDay; ++i) buttons.push_back(new Button(i, tr(labels[i])));
 		buttons.push_back(new OptionSwitch(AlwaysDay, tr("createWorldScreen.alwaysDay"),
 			[this] { return alwaysDay; }, [this](bool enabled) { setAlwaysDay(enabled); }));
+		buttons.push_back(new OptionSwitch(LockGenerator, tr("reconstruction.lockGenerator"),
+			[this] { return generatorLocked; }, [this](bool enabled) { setGeneratorLocked(enabled); }));
 	}
 	if (renderContext) {
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 		backdrop.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3, 32, 32));
 		for (Button* button : buttons) {
-			if (button->id == AlwaysDay) continue;
+			if (button->id >= AlwaysDay) continue;
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical(IntRectangle(8, 32, 8, 8), 2, 2, 100, 26));
 			button->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2, 100, 26));
@@ -197,9 +200,15 @@ void CreateWorldScreen::setupPositions()
 	nameBox->height = seedBox->height = advanced && height < 170 ? 14 : 20;
 	seedBox->x = half + 4;
 	const int modeWidth = std::max(12, (half - 20) / 2);
-	const int modeHeight = advanced ? 20 : 26;
+	const bool compactEdit = editing && height < 155;
+	if (compactEdit) {
+		nameBox->y = 43;
+		nameBox->height = 16;
+	}
+	const int modeHeight = advanced || compactEdit ? 20 : 26;
 	const int actionY = std::max(76, std::min(mid + 48, height - 36));
-	const int modeY = advanced ? std::max(100, std::min(mid + 50, actionY)) : std::max(74, std::min(mid + 12, actionY - 27));
+	const int modeY = editing ? (compactEdit ? 71 : std::clamp(mid + 12, 74, height - 74)) :
+		advanced ? std::max(100, std::min(mid + 50, actionY)) : std::max(74, std::min(mid + 12, actionY - 27));
 	const int typeY = std::max(74, std::min(mid + 12, modeY - 25));
 	place(Survival, 10, modeY, modeWidth, modeHeight);
 	place(Creative, 12 + modeWidth, modeY, modeWidth, modeHeight);
@@ -207,12 +216,20 @@ void CreateWorldScreen::setupPositions()
 	place(Infinite, 22 + modeWidth, typeY, modeWidth + 5, 20);
 	place(Flat, 32 + 2 * modeWidth, typeY, modeWidth + 5, 20);
 	place(Action, half, actionY, std::max(12, int(width * 0.43478f)), 26);
-	const int labelWidth = renderContext ? renderContext->getTextWidth(buttons[AlwaysDay]->msg, 1) : 100;
-	const int dayWidth = std::min(std::max(38, width - 20), std::max(2 * modeWidth + 2, labelWidth + 44));
-	place(AlwaysDay, 10, actionY, dayWidth, 20);
-	if (editing && generator == GeneratorType::OLD && dayWidth + 10 > half) {
-		buttons[Action]->y = actionY + 20;
-		buttons[Action]->height = std::clamp(height - buttons[Action]->y - 4, 1, 26);
+	if (editing) {
+		const int switchY = modeY + modeHeight + 2;
+		const int rowHeight = std::clamp((height - switchY - 3) / 2, 10, 20);
+		int switchWidth = 2 * modeWidth + 2;
+		if (renderContext) {
+			for (int id : {AlwaysDay, LockGenerator})
+				switchWidth = std::max(switchWidth, renderContext->getTextWidth(buttons[id]->msg, 1) + 44);
+		}
+		switchWidth = std::min(switchWidth, std::max(38, width - 20));
+		place(AlwaysDay, 10, switchY, switchWidth, rowHeight);
+		place(LockGenerator, 10, switchY + (gameMode == GameType::Creative ? rowHeight : 0), switchWidth, rowHeight);
+		// Keep the disabled conversion control clear of the switches in Old worlds.
+		if (generator == GeneratorType::OLD)
+			place(Action, half, nameBox->y, std::max(12, int(width * 0.43478f)), nameBox->height);
 	}
 	updateControls();
 }
@@ -236,6 +253,7 @@ void CreateWorldScreen::updateControls()
 	buttons[Survival]->selected = !flat && gameMode == GameType::Survival;
 	buttons[Creative]->selected = flat || gameMode == GameType::Creative;
 	show(AlwaysDay, editing && loaded && gameMode == GameType::Creative);
+	show(LockGenerator, editing && loaded);
 	seedBox->visible = advanced;
 }
 
@@ -249,8 +267,9 @@ void CreateWorldScreen::render(GuiRenderContext& context, int x, int y, float pa
 	} else {
 		renderMenuPanorama(context, partialTick);
 		if (backdrop) {
-			const auto* day = buttons[AlwaysDay];
-			const int bottom = std::max(buttons[Action]->y + buttons[Action]->height, day->visible ? day->y + day->height : 0);
+			int bottom = 36;
+			for (const auto* button : buttons)
+				if (button->visible) bottom = std::max(bottom, button->y + button->height);
 			backdrop->setSize(std::max(1, width - 10), bottom - 31);
 			backdrop->draw(context, 5, 36);
 		}
@@ -366,7 +385,7 @@ void CreateWorldScreen::buttonClicked(Button* button)
 		if (!editing) createWorld();
 		else status = "World conversion is unavailable"; // MakeInfiniteScreen needs the original chunk storage.
 		break;
-	case AlwaysDay: static_cast<OptionSwitch*>(button)->toggle(); return;
+	case AlwaysDay: case LockGenerator: static_cast<OptionSwitch*>(button)->toggle(); return;
 	case Survival: case Creative: {
 		const int mode = button->id - Survival;
 		if (editing) {
@@ -384,6 +403,7 @@ void CreateWorldScreen::buttonClicked(Button* button)
 	case Old: case Infinite: case Flat: generator = button->id - Old; break;
 	}
 	updateControls();
+	if (editing) setupPositions();
 }
 
 void CreateWorldScreen::setAlwaysDay(bool enabled)
@@ -394,4 +414,13 @@ void CreateWorldScreen::setAlwaysDay(bool enabled)
 	data.setStopTime(enabled ? 5000 : -1);
 	if (!storage->saveLevelData(world.id, data)) { status = "Could not update world"; return; }
 	alwaysDay = enabled;
+}
+
+void CreateWorldScreen::setGeneratorLocked(bool enabled)
+{
+	LevelData data;
+	if (!storage || !storage->getLevelData(world.id, data)) { status = "Could not read world"; return; }
+	data.setGeneratorVersionLock(enabled ? data.getEffectiveGeneratorVersion() : LevelData::FollowLatestGenerator);
+	if (!storage->saveLevelData(world.id, data)) { status = "Could not update world"; return; }
+	generatorLocked = enabled;
 }

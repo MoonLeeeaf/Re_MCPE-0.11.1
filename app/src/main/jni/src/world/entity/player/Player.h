@@ -46,6 +46,7 @@ public:
 	int getScore() const { return score; }
 	void setScore(int value) { score = value; }
 	int getMaxHealth() override;
+	bool isPlayer() const override { return true; }
 	bool isHurt();
 	bool isInCreativeMode() const { return abilities.instabuild; }
 	bool isCreativeModeAllowed() override { return true; }

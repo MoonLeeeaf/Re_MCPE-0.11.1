@@ -16,7 +16,7 @@
 #include <cmath>
 
 // _ZN5LevelC2ER11SoundPlayerSt10unique_ptrI12LevelStorage... @ 0x2848c0
-Level::Level(bool isClientSide_, const std::string& worldPath)
+Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* savedData)
 	: isClientSide(isClientSide_),
 	  sender(0),
 	  random(),
@@ -41,15 +41,19 @@ Level::Level(bool isClientSide_, const std::string& worldPath)
 	// The real 0.11.1 Level constructor receives a LevelData built from
 	// LevelSettings/storage. This simplified overload has no settings, so use
 	// Survival + mob spawning as the functional default for a fresh world.
-	levelData.setGameType(GameType::Survival);
-	levelData.setSpawnMobs(true);
-	levelData.setSpawn(TilePos(128, 64, 128));
+	if (savedData) levelData = *savedData;
+	else {
+		levelData.setGameType(GameType::Survival);
+		levelData.setSpawnMobs(true);
+		levelData.setSpawn(TilePos(128, 64, 128));
+	}
 
 	initializeSources(worldPath);
 }
 
 Level::~Level()
 {
+	for (auto* entity : entities) if (entity && entity->isItemEntity()) delete entity;
 	delete tileSource;
 	delete tickingQueue;
 	delete chunkSource;
@@ -195,11 +199,18 @@ void Level::tickEntities()
 	std::vector<Entity*> snapshot = entities;
 	for (size_t i = 0; i < snapshot.size(); ++i) {
 		Entity* entity = snapshot[i];
-		if (!entity || entity->isRemoved) continue;
+		if (!entity || entity->isRemoved || entity->removed) continue;
 		if (tileSource) entity->tick(*tileSource);
 	}
 	entities.erase(std::remove_if(entities.begin(), entities.end(),
-	                              [](Entity* e) { return !e || e->isRemoved; }),
+	                              [this](Entity* e) {
+		if (!e) return true;
+		if (!e->isRemoved && !e->removed) return false;
+		entityMap.erase(e->uniqueID);
+		if (e->isPlayer()) players.erase(std::remove(players.begin(), players.end(), static_cast<Player*>(e)), players.end());
+		if (e->isItemEntity()) delete e;
+		return true;
+	}),
 	               entities.end());
 }
 

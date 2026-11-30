@@ -2,6 +2,7 @@
 
 #include "Item.h"
 #include "../level/tile/Tile.h"
+#include "../entity/player/Player.h"
 #include "../../nbt/CompoundTag.h"
 
 // ---------------------------------------------------------------------------
@@ -267,10 +268,16 @@ ItemInstance* ItemInstance::useAsFuel()
 }
 
 // _ZN12ItemInstance12hurtAndBreakEiP3Mob @ 0x26cdc8
-void ItemInstance::hurtAndBreak(int, Mob*)
+void ItemInstance::hurtAndBreak(int amount, Mob* miner)
 {
-	// TODO(reconstruction): needs Mob/Level (game-mode check, damage sound).
-	// The full control flow is in class_ItemInstance_part1.c @ 0x26cdc8.
+	if (amount <= 0 || !isDamageableItem() || isNull()) return;
+	const auto* player = dynamic_cast<const Player*>(miner);
+	if (player && player->abilities.instabuild) return;
+	const int damage = getAuxValue() + amount;
+	if (damage > getMaxDamage()) {
+		remove(1);
+		if (!isNull()) setAuxValue(0);
+	} else setAuxValue(damage);
 }
 
 int ItemInstance::hurtEnemy(Mob* mob, Mob* attacker)
