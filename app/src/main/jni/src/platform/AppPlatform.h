@@ -28,6 +28,7 @@ public:
 		(void)text; (void)maxLength;
 	}
 	virtual void hideKeyboard() {}
+	virtual void playSoundAsset(const std::string&, float, float, float) {}
 	virtual std::string readAssetFile(const std::string& name) {
 		(void)name;
 		return std::string();

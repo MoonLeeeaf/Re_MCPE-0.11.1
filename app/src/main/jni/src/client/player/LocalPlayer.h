@@ -38,6 +38,7 @@ private:
 	bool finishJumpInFlight = false;
 	bool jumpQueued;
 	int jumpTriggerTime;
+	float stepDistance = 0.f;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_PLAYER__LOCALPLAYER_H__*/

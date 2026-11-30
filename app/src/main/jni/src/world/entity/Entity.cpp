@@ -419,7 +419,10 @@ void Entity::setEquippedSlot(int, int, int) {}
 void Entity::setLevel(Level*) {}
 void Entity::setRegion(TileSource& region_) { region = &region_; }
 void Entity::playStepSound(int, int, int, int) {}
-void Entity::playSound(const std::string&, float, float) {}
+void Entity::playSound(const std::string& name, float volume, float pitch)
+{
+	if (region && region->getLevel()) region->getLevel()->playSound(this, name, volume, pitch);
+}
 void Entity::outOfWorld() {}
 void Entity::checkFallDamage(float, bool) {}
 void Entity::causeFallDamage(float) {}

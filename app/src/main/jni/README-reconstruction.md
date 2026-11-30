@@ -418,7 +418,7 @@
 
 ### 音频接入准备
 
-- 提取素材位于 `/home/leaf/桌面/MCPE-0.11.0-audio/`，含 `manifest.tsv`、`wav/` 和 `ogg/`。接入时以 0.11.1 的音效事件名为准，用清单核对 0.11.0 素材的对应关系。先从点击、脚步、挖掘、放置和拾取接起，再扩展到其他事件。
+- 已从本地 0.11.0 提取素材选取 Ogg 音效，按 0.11.1 事件分组放入 `app/src/main/assets/sounds/random/` 和 `step/`。菜单点击、脚步、挖掘/破坏、方块放置、拾取及物品遇熔岩音效已接入。Android 使用 `SoundPool` 预加载短音效；世界音效按玩家距离衰减并做左右声道定位。
 
 ## 下一步（按依赖顺序）
 
@@ -441,7 +441,7 @@
    `initCreativeItems()` 也已完成。
 7. 渲染/GUI/网络层：GUI 框架、容器屏幕、GLES2 GUI 渲染、主菜单与
    Android/EGL 入口已完成骨架；世界/实体 Tessellator、PNG/字体解码、
-   音频与网络仍待补。
+   音频已接入基础短音效；音乐与网络仍待补。
 8. 世界模拟（`Level`、`ChunkSource`、`TileSource`）核心已完成；
    `FlatLevelSource` 与 `LightUpdate` 可用，随机地形待补。
 

@@ -407,6 +407,16 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (!stopLocalGame()) return false;
 
 	level = std::move(next);
+	level->setSoundListener([this](float x, float y, float z, const std::string& name, float volume, float pitch) {
+		if (!player) return;
+		const float dx = x - player->posX, dy = y - player->posY, dz = z - player->posZ;
+		const float distance = std::sqrt(dx*dx + dy*dy + dz*dz);
+		const float range = 16.f * std::max(1.f, volume);
+		if (distance >= range) return;
+		const float yaw = player->yRot * .0174532925f;
+		const float pan = (dx * std::cos(yaw) - dz * std::sin(yaw)) / std::max(4.f, distance);
+		playSound(name, volume * (1.f - distance / range), pitch, pan);
+	});
 	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() : data.getTime());
 
 	TilePos spawn = data.getSpawn();
@@ -705,12 +715,36 @@ void MinecraftClient::saveGameOptions()
 	else std::remove(temp.c_str());
 }
 
+void MinecraftClient::playSound(const std::string& name, float volume, float pitch, float pan)
+{
+	if (!platform || suspended || volume <= 0.f) return;
+	// SoundEngine's event families use numbered variations from the bundled bank.
+	int variants = 0;
+	if (name == "step.cloth" || name == "step.grass" || name == "step.gravel" ||
+	    name == "step.sand" || name == "step.stone" || name == "step.wood") variants = 4;
+	else if (name == "random.glass") variants = 3;
+	else if (name != "random.click" && name != "random.pop" && name != "random.fizz") return;
+	auto path = "sounds/" + name;
+	path[6 + name.find('.')] = '/';
+	if (variants) path += std::to_string(1 + soundVariant++ % variants);
+	volume = std::min(1.f, volume);
+	pan = std::clamp(pan, -1.f, 1.f);
+	platform->playSoundAsset(path + ".ogg", volume * (1.f - std::max(0.f, pan)),
+	                         volume * (1.f + std::min(0.f, pan)), std::clamp(pitch, .5f, 2.f));
+}
+
+void MinecraftClient::playGuiClick()
+{
+	playSound("random.click", 1.f, 1.f);
+}
+
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
 void MinecraftClient::cancelMining()
 {
 	miningTile = 0;
 	miningProgress = 0.f;
 	miningCooldown = 0;
+	miningSoundTicks = 0;
 }
 
 void MinecraftClient::buildAt(int x, int y, bool destroy)
@@ -743,12 +777,20 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 			if (miningTile != id || miningData != data || miningX != hit.x || miningY != hit.y || miningZ != hit.z ||
 			    miningSlot != slot || miningTool != tool || miningAux != aux) {
 				miningProgress = 0.f;
+				miningSoundTicks = 0;
 				miningTile = id; miningData = data;
 				miningX = hit.x; miningY = hit.y; miningZ = hit.z;
 				miningSlot = slot; miningTool = tool; miningAux = aux;
 			}
 			miningProgress += block->destroyTime == 0.f ? 1.f : block->getDestroyProgress(player);
-			if (miningProgress < 1.f) return;
+			if (miningProgress < 1.f) {
+				if (miningSoundTicks++ % 4 == 0 && block->soundType) {
+					const auto& sound = *block->soundType;
+					level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getStepSound(),
+					                 sound.getVolume() * .25f, sound.getPitch() * .5f);
+				}
+				return;
+			}
 		}
 		const bool harvest = !creative && player->canDestroy(block);
 		std::vector<ItemInstance> contents;
@@ -763,6 +805,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		cancelMining();
 		if (broken) {
 			handRenderer.swing();
+			if (block->soundType && block->soundType->getVolume() > 0.f) {
+				const auto& sound = *block->soundType;
+				level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getBreakSound(),
+				                 (sound.getVolume() + 1.f) * .5f, sound.getPitch() * .8f);
+			}
 			block->destroy(&source, hit.x, hit.y, hit.z, data);
 			if (!creative) {
 				if (item && !item->isNull() && item->item) item->mineBlock(id, hit.x, hit.y, hit.z, player);
@@ -819,6 +866,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		}
 	}
 	if (source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3)) {
+		if (placed->soundType && placed->soundType->getVolume() > 0.f) {
+			const auto& sound = *placed->soundType;
+			level->playSound(bx + .5f, by + .5f, bz + .5f, sound.getStepSound(),
+			                 (sound.getVolume() + 1.f) * .5f, sound.getPitch() * .8f);
+		}
 		if (!creative) item->remove(1);
 		handRenderer.itemPlaced();
 		handRenderer.swing();

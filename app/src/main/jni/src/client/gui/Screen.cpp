@@ -73,6 +73,7 @@ void Screen::setupPositions()
 void Screen::updateEvents()
 {
 	if (clickedButton) {
+		if (minecraft) minecraft->playGuiClick();
 		buttonClicked(clickedButton);
 		clickedButton = 0;
 	}
@@ -255,6 +256,7 @@ void Screen::mouseReleased(int x, int y, int)
 		if (buttons[i]) buttons[i]->released(x, y);
 	}
 	if (clicked && clicked->pointInside(x, y)) {
+		if (minecraft) minecraft->playGuiClick();
 		buttonClicked(clicked);
 	}
 }

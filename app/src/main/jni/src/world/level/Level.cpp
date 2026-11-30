@@ -279,10 +279,9 @@ void Level::playSound(Entity* entity, const std::string& name, float volume, flo
 }
 
 // _ZN5Level9playSoundEfffRKSsff @ 0x265314
-void Level::playSound(float, float, float, const std::string& name, float volume, float pitch)
+void Level::playSound(float x, float y, float z, const std::string& name, float volume, float pitch)
 {
-	// TODO(reconstruction): dispatch to the active SoundPlayer / network.
-	(void)name; (void)volume; (void)pitch;
+	if (soundListener && volume > 0.f) soundListener(x, y, z, name, volume, pitch);
 }
 
 void Level::playSoundAt(const Vec3& pos, const std::string& name,

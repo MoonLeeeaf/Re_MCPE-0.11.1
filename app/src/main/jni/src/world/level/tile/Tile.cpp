@@ -112,7 +112,11 @@ const Tile::SoundType Tile::SOUND_GRAVEL("gravel", 1, 1);
 const Tile::SoundType Tile::SOUND_GRASS("grass", 0.5f, 1);
 const Tile::SoundType Tile::SOUND_STONE("stone", 1, 1);
 const Tile::SoundType Tile::SOUND_METAL("stone", 1, 1.5f);
-const Tile::SoundType Tile::SOUND_GLASS("glass", 1, 1);
+const Tile::SoundType Tile::SOUND_GLASS = [] {
+	SoundType sound("stone", 1, 1);
+	sound.breakSound = "random.glass";
+	return sound;
+}();
 const Tile::SoundType Tile::SOUND_CLOTH("cloth", 1, 1);
 const Tile::SoundType Tile::SOUND_SAND("sand", 1, 1);
 const Tile::SoundType Tile::SOUND_SILENT("", 0, 0);

@@ -36,6 +36,7 @@ public:
 	std::string getDataPath() const override;
 	void showKeyboard(const std::string& text, int maxLength) override;
 	void hideKeyboard() override;
+	void playSoundAsset(const std::string& path, float left, float right, float pitch) override;
 	std::string readAssetFile(const std::string& name) override;
 
 	static AppPlatform_android* instance;

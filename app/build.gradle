@@ -8,6 +8,10 @@ android {
     compileSdk 34
 
     ndkVersion "20.1.5948944"
+
+    androidResources {
+        noCompress += ['ogg'] // SoundPool opens a file descriptor into the APK.
+    }
     
     defaultConfig {
         applicationId "com.mojang.minecraftpe"

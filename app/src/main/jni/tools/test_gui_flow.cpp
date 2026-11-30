@@ -190,6 +190,16 @@ void verifyOriginalTerrain(const std::filesystem::path& world)
 
 struct Platform : AppPlatform {
 	std::string root;
+	std::vector<std::string> playedSounds;
+	void playSoundAsset(const std::string& name, float left, float right, float pitch) override {
+		assert(left >= 0.f && left <= 1.f && right >= 0.f && right <= 1.f);
+		assert(pitch >= .5f && pitch <= 2.f);
+		assert(!readAssetFile(name).empty());
+		playedSounds.push_back(name);
+	}
+	bool played(const std::string& prefix) const {
+		return std::any_of(playedSounds.begin(), playedSounds.end(), [&](const auto& sound) { return sound.find(prefix) == 0; });
+	}
 	bool hasSurface() const override { return true; }
 	std::string getDataPath() const override { return root; }
 	std::string readAssetFile(const std::string& path) override {
@@ -392,6 +402,7 @@ int main()
 		assert(render.drew("panorama") && render.drew("gui/title.png") && !render.drew("world"));
 		auto& language = Language::instance();
 		click(client, language.get("menu.play"));
+		assert(platform.played("sounds/random/click.ogg"));
 		assert(dynamic_cast<PlayScreen*>(client.getScreen()));
 		click(client, language.get("playscreen.new"));
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
@@ -481,7 +492,9 @@ int main()
 		ItemInstance dirt(3, 2, 0);
 		player->inventory->setItem(0, &dirt);
 		player->setRot(0, 45);
+		platform.playedSounds.clear();
 		client.buildAt(client.width / 2, client.height / 2, false);
+		assert(platform.played("sounds/step/gravel"));
 		assert(client.getLevel()->getTileSource().getTile(int(player->posX), 4, int(player->posZ) + 2) == 3);
 		assert(player->inventory->getItem(0)->count == 1);
 		for (int i = 0; i < 32; ++i) client.renderFrame();
@@ -534,7 +547,9 @@ int main()
 		assert(region.getTile(pitX, 4, pitZ) == 0);
 		liveData->setGameType(GameType::Survival);
 		assert(region.setTileAndData(pitX, 4, pitZ, static_cast<TileID>(3), 0, 4));
+		platform.playedSounds.clear();
 		for (int i = 0; i < 10; ++i) client.buildAt(client.width / 2, client.height / 2, true);
+		assert(platform.played("sounds/step/gravel"));
 		assert(region.getTile(pitX, 4, pitZ) == 3);
 		client.cancelMining();
 		for (int i = 0; i < 10; ++i) client.buildAt(client.width / 2, client.height / 2, true);
@@ -550,10 +565,13 @@ int main()
 		drop->motionX = drop->motionZ = 0.f; // Isolate pickup timing from the randomized scatter.
 		player->setPos(drop->posX, drop->posY + player->yOffset - player->stepHeight - 0.5f, drop->posZ);
 		player->motionX = player->motionY = player->motionZ = 0;
+		platform.playedSounds.clear();
 		client.getLevel()->tickEntities();
 		assert(entities.size() == 2 && player->inventory->getItem(0)->count == 1);
+		assert(!platform.played("sounds/random/pop.ogg"));
 		for (int i = 0; i < 25 && entities.size() > 1; ++i) client.getLevel()->tickEntities();
 		assert(entities.size() == 1 && player->inventory->getItem(0)->count == 2);
+		assert(platform.played("sounds/random/pop.ogg"));
 		client.cancelMining();
 		player->setPos(oldX, oldY, oldZ);
 		player->setRot(oldYaw, oldPitch);

@@ -331,6 +331,34 @@ void AppPlatform_android::hideKeyboard()
 	if (attached) activity->vm->DetachCurrentThread();
 }
 
+void AppPlatform_android::playSoundAsset(const std::string& path, float left, float right, float pitch)
+{
+	if (!activity || !activity->clazz || !activity->vm) return;
+	JNIEnv* env = nullptr;
+	bool attached = false;
+	if (activity->vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+		if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+		attached = true;
+	}
+	jclass cls = env->GetObjectClass(activity->clazz);
+	if (cls) {
+		const auto method = env->GetMethodID(cls, "playSoundAsset", "(Ljava/lang/String;FFF)V");
+		if (method) {
+			const auto value = env->NewStringUTF(path.c_str());
+			if (value) {
+				env->CallVoidMethod(activity->clazz, method, value, left, right, pitch);
+				env->DeleteLocalRef(value);
+			}
+		}
+		env->DeleteLocalRef(cls);
+	}
+	if (env->ExceptionCheck()) {
+		env->ExceptionDescribe();
+		env->ExceptionClear();
+	}
+	if (attached) activity->vm->DetachCurrentThread();
+}
+
 std::string AppPlatform_android::readAssetFile(const std::string& name)
 {
 	if (!activity || !activity->assetManager) return std::string();

@@ -9,6 +9,7 @@
 // pipeline are kept as TODOs but have their entry points in place.
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -83,6 +84,8 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
+	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
+	void setSoundListener(const SoundListener& listener) { soundListener = listener; }
 	void playSound(Entity* entity, const std::string& name, float volume, float pitch);
 	void playSound(float x, float y, float z, const std::string& name,
 	               float volume, float pitch);
@@ -129,6 +132,9 @@ class Level
 
 	// Replaces the 0.11.1 inline LevelData at Level+2760.
 	LevelData levelData;
+
+private:
+	SoundListener soundListener;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LEVEL_H__*/

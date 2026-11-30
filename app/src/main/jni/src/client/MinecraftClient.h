@@ -65,6 +65,7 @@ public:
 	bool isCreativeGame() const;
 	void buildAt(int x, int y, bool destroy);
 	void cancelMining();
+	void playGuiClick();
 	void onAppSuspended();
 	void onAppResumed();
 	void onAppFocusLost();
@@ -112,10 +113,13 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
+	unsigned soundVariant = 0;
 	ItemInHandRenderer handRenderer;
 	int miningX = 0, miningY = 0, miningZ = 0;
 	int miningTile = 0, miningData = 0, miningSlot = -1, miningTool = 0, miningAux = 0;
 	int miningCooldown = 0;
+	int miningSoundTicks = 0;
 	float miningProgress = 0.f;
 	std::deque<ChatMessage> chatMessages;
 	bool saveLocalGame();

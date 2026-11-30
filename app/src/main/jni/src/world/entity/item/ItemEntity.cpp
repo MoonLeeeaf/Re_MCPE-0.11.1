@@ -177,7 +177,10 @@ void ItemEntity::playerTouch(Player* player)
 	if (removed || pickupDelay != 0 || health <= 0 || !player || !player->isAlive() || !player->inventory) return;
 	if (player->abilities.instabuild) return;
 	// addItem leaves any part that did not fit in the entity's stack.
-	if (player->inventory->addItem(&item)) remove();
+	const int before = item.count;
+	const bool all = player->inventory->addItem(&item);
+	if (all || item.count < before) playSound("random.pop", .2f, 1.f + Mth::random() * .4f);
+	if (all) remove();
 }
 
 // _ZN10ItemEntity12isItemEntityEv @ 0x28715c

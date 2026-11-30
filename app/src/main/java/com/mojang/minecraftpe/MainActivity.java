@@ -10,10 +10,13 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioManager;
+import android.media.SoundPool;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.Uri;
@@ -59,6 +62,8 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -67,6 +72,11 @@ import java.util.concurrent.TimeUnit;
 
 /* JADX INFO: loaded from: classes.dex */
 public class MainActivity extends NativeActivity implements View.OnKeyListener {
+    private final Object soundLock = new Object();
+    private final HashMap<String, Integer> soundIds = new HashMap<>();
+    private final HashSet<Integer> loadedSounds = new HashSet<>();
+    private SoundPool soundPool;
+    private boolean soundActive;
     private Bundle data;
     private InputDeviceManager deviceManager;
     private AlertDialog mDialog;
@@ -120,12 +130,50 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     @Override // android.app.NativeActivity, android.app.Activity
     public void onCreate(Bundle savedInstanceState) {
         this.platform = Platform.createPlatform(true);
-        setVolumeControlStream(3);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         super.onCreate(savedInstanceState);
+        initSounds();
         nativeRegisterThis();
         this.deviceManager = InputDeviceManager.create(this);
         this.platform.onAppStart(getWindow().getDecorView());
         mInstance = this;
+    }
+
+    @SuppressWarnings("deprecation") // Also works on the original client's minimum API.
+    private void initSounds() {
+        synchronized (soundLock) {
+            soundPool = new SoundPool(12, AudioManager.STREAM_MUSIC, 0);
+            soundPool.setOnLoadCompleteListener((pool, id, status) -> {
+                synchronized (soundLock) {
+                    if (pool == soundPool && status == 0) loadedSounds.add(id);
+                }
+            });
+            for (String folder : new String[]{"sounds/random", "sounds/step"}) {
+                try {
+                    for (String file : getAssets().list(folder)) {
+                        if (!file.endsWith(".ogg")) continue;
+                        String path = folder + "/" + file;
+                        try (AssetFileDescriptor asset = getAssets().openFd(path)) {
+                            int id = soundPool.load(asset, 1);
+                            if (id != 0) soundIds.put(path, id);
+                        } catch (IOException e) {
+                            Log.w("MinecraftPE", "Could not load " + path, e);
+                        }
+                    }
+                } catch (IOException e) {
+                    Log.w("MinecraftPE", "Could not list " + folder, e);
+                }
+            }
+        }
+    }
+
+    // Called by AppPlatform_android on the game thread.
+    public void playSoundAsset(String path, float left, float right, float pitch) {
+        synchronized (soundLock) {
+            if (!soundActive || soundPool == null) return;
+            Integer id = soundIds.get(path);
+            if (id != null && loadedSounds.contains(id)) soundPool.play(id, left, right, 1, 0, pitch);
+        }
     }
 
     @Override // android.app.Activity, android.view.Window.Callback
@@ -761,6 +809,10 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     @Override // android.app.NativeActivity, android.app.Activity
     protected void onResume() {
         super.onResume();
+        synchronized (soundLock) {
+            soundActive = true;
+            if (soundPool != null) soundPool.autoResume();
+        }
         if (this.mHiddenTextInputDialog != null) {
             String oldText = this.textInputWidget.getText().toString();
             int maxNumCharacters = this.textInputWidget.allowedLength;
@@ -773,6 +825,10 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
 
     @Override // android.app.NativeActivity, android.app.Activity
     protected void onPause() {
+        synchronized (soundLock) {
+            soundActive = false;
+            if (soundPool != null) soundPool.autoPause();
+        }
         super.onPause();
     }
 
@@ -784,6 +840,13 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
 
     @Override // android.app.NativeActivity, android.app.Activity
     protected void onDestroy() {
+        synchronized (soundLock) {
+            soundActive = false;
+            if (soundPool != null) soundPool.release();
+            soundPool = null;
+            soundIds.clear();
+            loadedSounds.clear();
+        }
         mInstance = null;
         System.out.println("onDestroy");
         for (ActivityListener listener : this.mActivityListeners) {

@@ -203,6 +203,7 @@ void LocalPlayer::tick(TileSource& region)
 	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
 
 	if (abilities.flying) {
+		stepDistance = 0.f;
 		// Keep the upward jump arc on entry, then hover at its apex. Explicit
 		// altitude input takes over immediately; falling uses normal flight drag.
 		if (inputVertical != 0.f) finishJumpInFlight = false;
@@ -227,7 +228,21 @@ void LocalPlayer::tick(TileSource& region)
 		onGround = false;
 	}
 
+	const float oldX = posX, oldZ = posZ;
 	moveWithCollision(region, motionX * sprint, motionY, motionZ * sprint);
+	if (onGround && !inputSneak) {
+		stepDistance += std::hypot(posX - oldX, posZ - oldZ);
+		if (stepDistance >= 1.6f) {
+			stepDistance -= 1.6f;
+			const int x = int(std::floor(posX)), y = int(std::floor(bb.y0 - .01f)), z = int(std::floor(posZ));
+			const auto* block = region.getTilePtr(x, y, z);
+			if (!block) block = region.getTilePtr(x, y - 1, z);
+			if (block && block->soundType) {
+				const auto& sound = *block->soundType;
+				playSound(sound.getStepSound(), sound.getVolume() * .25f, sound.getPitch());
+			}
+		}
+	}
 	// Keep the original velocity accumulator so releasing sprint does not
 	// carry the boost into the next walk. Collision still clears blocked axes.
 	motionX *= friction;
