@@ -35,7 +35,8 @@ public:
 	static bool isUpper(int data) { return ((data >> 3) & 1) != 0; }
 	static bool isOpen(int data) { return ((data >> 2) & 1) != 0; }
 
-	int getCompositeData(TileSource* level, const TilePos& pos);
+	int getCompositeData(TileSource* level, const TilePos& pos) const;
+	static bool reversesTextureU(int compositeData, int face);
 
 	TextureUVCoordinateSet doorTex[4];
 };

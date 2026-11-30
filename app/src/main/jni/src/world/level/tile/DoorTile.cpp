@@ -3,6 +3,7 @@
 #include "../TileSource.h"
 #include "../TilePos.h"
 #include "../../entity/player/Player.h"
+#include "../../Facing.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 
 // _ZN8DoorTileC1EiPK8Material @ 0x25ecd4
@@ -85,7 +86,7 @@ bool DoorTile::mayPlace(TileSource* level, int x, int y, int z)
 }
 
 // _ZN8DoorTile16getCompositeDataER10TileSourceRK7TilePos @ 0x25ef4c
-int DoorTile::getCompositeData(TileSource* level, const TilePos& pos)
+int DoorTile::getCompositeData(TileSource* level, const TilePos& pos) const
 {
 	int data = level->getData(pos);
 	if ((data & 8) != 0) {
@@ -94,6 +95,19 @@ int DoorTile::getCompositeData(TileSource* level, const TilePos& pos)
 	}
 	int above = level->getData(TilePos(pos.x, pos.y + 1, pos.z));
 	return (data & 7) | (data & 8) | (16 * (above & 1));
+}
+
+bool DoorTile::reversesTextureU(int data, int face)
+{
+	if (face < Facing::NORTH || face > Facing::EAST) return false;
+	// North/East reverse the base U axis in the original tessellator.
+	// DoorTile::getTexture @ 0x25f0a0 then mirrors one face and, when
+	// closed, mirrors the texture again for the opposite hinge.
+	constexpr int closedMirror[] = {Facing::EAST, Facing::SOUTH, Facing::WEST, Facing::NORTH};
+	constexpr int openMirror[] = {Facing::NORTH, Facing::EAST, Facing::SOUTH, Facing::WEST};
+	const bool open = isOpen(data);
+	const int mirror = (open ? openMirror : closedMirror)[data & 3];
+	return (face == Facing::NORTH || face == Facing::EAST) ^ (face == mirror) ^ (!open && (data & 16) != 0);
 }
 
 // _ZN8DoorTile8getShapeEP10TileSourceiiiR4AABBb @ 0x25efb8

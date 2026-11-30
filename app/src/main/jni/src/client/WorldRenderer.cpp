@@ -10,6 +10,7 @@
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/level/tile/SlabTile.h"
+#include "../world/level/tile/DoorTile.h"
 #include "../world/level/LevelConstants.h"
 #include "../world/level/LevelChunk.h"
 #include "../world/level/Level.h"
@@ -197,6 +198,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				const int tile = block->id;
 				const int renderShape = block->getRenderShape();
 				if (renderShape == Tile::SHAPE_INVISIBLE) continue;
+				const auto* door = renderShape == Tile::SHAPE_DOOR ? dynamic_cast<DoorTile*>(block) : nullptr;
+				const int doorData = door ? door->getCompositeData(&source, TilePos(bx, by, bz)) : 0;
 				const bool blend = block->isLiquid || block == Tile::glass;
 				const auto texture = [&](int side) {
 					TexUV uv{};
@@ -290,7 +293,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						for (int i = 0; i < 4; ++i) {
 							const int c = corners[side][i];
 							p[i] = Vec3(c&1 ? high[0] : low[0], c&4 ? high[1] : low[1], c&2 ? high[2] : low[2]);
-							const float u = dx ? p[i].z-bz : p[i].x-bx;
+							float u = dx ? p[i].z-bz : p[i].x-bx;
+							if (door && DoorTile::reversesTextureU(doorData, side)) u = 1.f - u;
 							const float v = dy ? p[i].z-bz : 1.f-(p[i].y-by);
 							us[i] = uv.u0 + (uv.u1-uv.u0)*std::clamp(u,0.f,1.f);
 							vs[i] = uv.v0 + (uv.v1-uv.v0)*std::clamp(v,0.f,1.f);
