@@ -623,6 +623,69 @@ void verifyPoweredRailPropagation()
 	assert(!lit(3,6,12) && !lit(4,6,12) && lit(5,5,12) && lit(6,5,12));
 }
 
+void verifyRedstoneWire()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world, false);
+	player.setPos(8.5f, 6.f, 12.5f);
+	const auto rail = static_cast<TileID>(Tile::goldenRail->id);
+	const auto power = static_cast<TileID>(Tile::redstoneBlock->id);
+	const auto stone = static_cast<TileID>(Tile::rock->id);
+	const int wire = Tile::redStoneDust->id;
+	ItemInstance dust(Item::redStone, 18, 0);
+	assert(!dust.useOn(&player, 2,6,8,1,.5f,1.f,.5f) && dust.count == 18);
+	for (int x = 2; x <= 17; ++x) {
+		assert(dust.useOn(&player, x,3,8,1,.5f,1.f,.5f));
+		assert(source.getTile(x,4,8) == wire);
+	}
+	assert(dust.count == 2 && !dust.useOn(&player, 2,3,8,1,.5f,1.f,.5f));
+	assert(source.setTileAndData(16,4,9,rail,0,3));
+	assert(source.setTileAndData(17,4,7,rail,0,3));
+	assert(source.setTileAndData(1,4,8,power,0,3));
+	assert(source.getData(2,4,8) == 0); // Batched until the next game tick.
+	world.tick();
+	for (int x = 2; x <= 17; ++x) assert(source.getData(x,4,8) == 17-x);
+	assert((source.getData(16,4,9) & 8) && !(source.getData(17,4,7) & 8));
+	assert(source.removeTile(8,4,8));
+	world.tick();
+	assert(source.getData(7,4,8) == 10 && source.getData(9,4,8) == 0);
+	assert(!(source.getData(16,4,9) & 8));
+
+	assert(source.setTileAndData(3,4,4,stone,0,3));
+	assert(dust.useOn(&player,2,3,4,1,.5f,1.f,.5f));
+	assert(dust.useOn(&player,3,4,4,1,.5f,1.f,.5f) && dust.isNull());
+	assert(source.setTileAndData(1,4,4,power,0,3));
+	world.tick();
+	assert(source.getData(2,4,4) == 15 && source.getData(3,5,4) == 14);
+	assert(source.setTileAndData(2,5,4,stone,0,3));
+	world.tick();
+	assert(source.getData(2,4,4) == 15 && source.getData(3,5,4) == 0);
+	assert(source.removeTile(2,5,4));
+	world.tick();
+	assert(source.getData(3,5,4) == 14);
+	assert(source.removeTile(3,4,4) && source.isEmptyTile(3,5,4));
+	assert(source.removeTile(1,4,4));
+	world.tick();
+	assert(source.getData(2,4,4) == 0);
+
+	// A wire loop must not retain its old power after its last source is removed.
+	const auto wireId = static_cast<TileID>(wire);
+	for (int x : {4, 5}) for (int z : {12, 13})
+		assert(source.setTileAndData(x,4,z,wireId,0,3));
+	assert(source.setTileAndData(3,4,12,power,0,3));
+	assert(source.setTileAndData(6,4,13,power,0,3));
+	world.tick();
+	assert(source.getData(4,4,12) == 15 && source.getData(5,4,13) == 15);
+	assert(source.removeTile(3,4,12));
+	world.tick();
+	assert(source.getData(4,4,12) == 13);
+	assert(source.removeTile(6,4,13));
+	world.tick();
+	for (int x : {4, 5}) for (int z : {12, 13})
+		assert(source.getData(x,4,z) == 0);
+}
+
 void verifyGlassMesh()
 {
 	struct GlassRecorder : Recorder {
@@ -888,6 +951,7 @@ int main()
 		verifyLadderApproach();
 		verifyRailAndWoodVariants();
 		verifyPoweredRailPropagation();
+		verifyRedstoneWire();
 		verifyGlassMesh();
 		verifyGlassPane();
 		const auto animalsFixture = std::filesystem::path(temp) / "animals";

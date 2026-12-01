@@ -18,7 +18,6 @@ public:
 
 	unsigned char tileId; // +72
 
-protected:
 	static bool placeBlock(ItemInstance& stack, Player& player, Tile& tile, int x, int y, int z, int data);
 };
 

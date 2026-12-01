@@ -24,6 +24,7 @@
 #include "ChunkPos.h"
 #include "FullTile.h"
 #include "TileID.h"
+#include "TilePos.h"
 
 class Level;
 class ChunkSource;
@@ -143,6 +144,8 @@ public:
 
 	// _ZN10TileSource17hasNeighborSignalEiii @ 0x1e8ae0
 	virtual bool hasNeighborSignal(int x, int y, int z) const;
+	void queueRedstoneUpdate(const TilePos& pos);
+	void tickRedstone();
 
 protected:
 	unsigned int threadId;          // 4
@@ -155,6 +158,7 @@ protected:
 	TileTickingQueue* tickingQueue; // 36
 	std::vector<Entity*> entities;  // 40
 	std::vector<AABB*> cubes;       // 52
+	std::vector<TilePos> redstoneChanges;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILESOURCE_H__*/

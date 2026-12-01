@@ -21,6 +21,7 @@
 #include "MinecartItem.h"
 #include "MonsterPlacerItem.h"
 #include "PickaxeItem.h"
+#include "RedStoneDustItem.h"
 #include "SaddleItem.h"
 #include "SeedFoodItem.h"
 #include "SeedItem.h"
@@ -815,7 +816,7 @@ void Item::initItems()
 		->setIcon("saddle", 0)->setCategory(3)->setDescriptionId("saddle");
 	Item::door_iron = (new DoorItem(74, Material::metal))
 		->setIcon("door_iron", 0)->setCategory(2)->setDescriptionId("doorIron");
-	Item::redStone = (new Item(75))
+	Item::redStone = (new RedStoneDustItem(75))
 		->setIcon("redstone_dust", 0)->setCategory(3)->setDescriptionId("redstone");
 	Item::snowBall = (new SnowballItem(76))
 		->setIcon("snowball", 0)->setCategory(3)->setDescriptionId("snowball");

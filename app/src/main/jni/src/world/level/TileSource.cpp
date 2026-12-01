@@ -10,6 +10,7 @@
 #include "material/Material.h"
 #include "tile/Tile.h"
 #include "tile/PoweredRailTile.h"
+#include "tile/RedStoneWireTile.h"
 #include "../../util/Mth.h"
 
 #include <algorithm>
@@ -358,6 +359,20 @@ bool TileSource::hasNeighborSignal(int x, int y, int z) const
 	return false;
 }
 
+void TileSource::queueRedstoneUpdate(const TilePos& pos)
+{
+	if (!level->isClientSide) redstoneChanges.push_back(pos);
+}
+
+void TileSource::tickRedstone()
+{
+	while (!redstoneChanges.empty()) {
+		std::vector<TilePos> changes;
+		changes.swap(redstoneChanges);
+		RedStoneWireTile::evaluate(*this, changes);
+	}
+}
+
 // _ZN10TileSource7setTileEiii6TileIDi @ 0x203d48
 bool TileSource::setTile(int x, int y, int z, TileID id, int update)
 {
@@ -415,6 +430,17 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 		    (Tile::redstoneBlock && (id == Tile::redstoneBlock->id || oldTile == Tile::redstoneBlock->id)) ||
 		    BaseRailTile::isRail(id) || BaseRailTile::isRail(oldTile)))
 			PoweredRailTile::refreshAround(*this, TilePos(x, y, z));
+		if (Tile::redStoneDust && !level->isClientSide) {
+			// A change to the ceiling, step, or support can break a diagonal link.
+			const int dust = Tile::redStoneDust->id;
+			bool affected = id == dust || oldTile == dust;
+			for (int ay = -1; ay <= 1 && !affected; ++ay) {
+				affected = getTile(x,y+ay,z) == dust;
+				for (int face = 2; face < 6 && !affected; ++face)
+					affected = getTile(x+dx[face],y+ay,z+dz[face]) == dust;
+			}
+			if (affected) queueRedstoneUpdate(TilePos(x,y,z));
+		}
 		if (tile && Tile::shouldTick[id] && tickingQueue) {
 			tickingQueue->add(*this, TilePos(x, y, z), id, tile->getTickDelay());
 		}

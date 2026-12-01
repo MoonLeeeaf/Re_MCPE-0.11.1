@@ -80,6 +80,7 @@ void Level::initializeSources(const std::string& worldPath)
 
 bool Level::saveDirtyChunks()
 {
+	if (tileSource) tileSource->tickRedstone();
 	return !chunkSource || chunkSource->saveDirtyChunks();
 }
 
@@ -259,6 +260,7 @@ void Level::tickTiles()
 	if (chunkSource && tileSource) {
 		chunkSource->tickChunks(*tileSource);
 	}
+	if (tileSource) tileSource->tickRedstone();
 }
 
 void Level::tickEntities()

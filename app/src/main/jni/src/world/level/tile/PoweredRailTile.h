@@ -19,6 +19,7 @@ public:
 	                 int a, int b, int newId) override;
 
 	static void refreshAround(TileSource& source, const TilePos& changed);
+	static void refreshAround(TileSource& source, const std::vector<TilePos>& changes);
 
 	TextureUVCoordinateSet poweredTex; // +144
 };

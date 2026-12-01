@@ -68,6 +68,11 @@ bool reachesSource(TileSource& source, TilePos pos, int step, int direction)
 
 void PoweredRailTile::refreshAround(TileSource& source, const TilePos& changed)
 {
+	refreshAround(source, std::vector<TilePos>{changed});
+}
+
+void PoweredRailTile::refreshAround(TileSource& source, const std::vector<TilePos>& changes)
+{
 	if (!Tile::goldenRail || !source.getLevel() || source.getLevel()->isClientSide) return;
 	// Include both directions of possible links and both levels of a slope,
 	// so removing a source or a rail also clears the downstream power bits.
@@ -78,7 +83,7 @@ void PoweredRailTile::refreshAround(TileSource& source, const TilePos& changed)
 		if (isPoweredRail(source, pos) && visited.emplace(pos.x, pos.y, pos.z).second)
 			pending.push_back({pos, distance});
 	};
-	for (int dy = -1; dy <= 1; ++dy) {
+	for (const auto& changed : changes) for (int dy = -1; dy <= 1; ++dy) {
 		add(TilePos(changed.x, changed.y + dy, changed.z), 0);
 		for (const auto& offset : offsets)
 			add(TilePos(changed.x + offset[0], changed.y + dy, changed.z + offset[1]), 0);

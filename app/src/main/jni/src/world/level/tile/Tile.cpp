@@ -68,6 +68,7 @@
 #include "PodzolTile.h"
 #include "PotatoTile.h"
 #include "PoweredRailTile.h"
+#include "RedStoneWireTile.h"
 #include "PumpkinTile.h"
 #include "QuartzBlockTile.h"
 #include "RailTile.h"
@@ -1314,6 +1315,9 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setNameId("chest");
 
+	Tile::redStoneDust = (new RedStoneWireTile(55))
+		->init()->setDestroyTime(0.f)->setSoundType(SOUND_STONE)->setNameId("redstone");
+
 	Tile::diamondOre = (new Tile(56, "oreDiamond", Material::stone))
 		->init()
 		->setDestroyTime(3.0f)
@@ -2068,7 +2072,7 @@ void Tile::initTiles()
 
 	// Every tile without a specialised item gets a plain TileItem.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
-		if (Tile::tiles[i] && !Item::items[i]) {
+		if (Tile::tiles[i] && Tile::tiles[i] != Tile::redStoneDust && !Item::items[i]) {
 			TileItem* item = new TileItem(i - 256);
 			item->category = Tile::tiles[i]->category;
 			Item::items[i] = item;

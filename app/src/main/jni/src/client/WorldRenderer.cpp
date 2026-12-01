@@ -10,6 +10,7 @@
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/level/tile/BaseRailTile.h"
+#include "../world/level/tile/RedStoneWireTile.h"
 #include "../world/level/tile/SlabTile.h"
 #include "../world/level/tile/DoorTile.h"
 #include "../world/level/tile/FenceTile.h"
@@ -238,6 +239,51 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					tileUV(tile, side == Facing::UP ? FACE_TOP : FACE_POS_X, atlas, uv);
 					return uv;
 				};
+				if (renderShape == Tile::SHAPE_RED_DUST) {
+					const TilePos pos(bx,by,bz);
+					bool links[6] = {};
+					bool rises[6] = {};
+					for (int face = Facing::NORTH; face <= Facing::EAST; ++face) {
+						const TilePos next = RedStoneWireTile::connection(source,pos,face);
+						const int nx = bx + Facing::STEP_X[face], nz = bz + Facing::STEP_Z[face];
+						auto* neighbor = source.getTilePtr(nx,by,nz);
+						links[face] = next != pos || (neighbor && (neighbor == Tile::redstoneBlock || neighbor == Tile::goldenRail));
+						rises[face] = next.y > by;
+					}
+					const bool ns = links[Facing::NORTH] || links[Facing::SOUTH];
+					const bool ew = links[Facing::WEST] || links[Facing::EAST];
+					const auto line = Tile::getTextureUVCoordinateSet("redstone_dust_line",0);
+					const auto cross = texture(Facing::UP);
+					const bool straight = ns != ew && line.u1 > line.u0 && line.v1 > line.v0;
+					const TexUV uv = straight ? TexUV{line.u0,line.v0,line.u1,line.v1,true} : cross;
+					const float loX = links[Facing::WEST] ? 0.f : .3125f, hiX = links[Facing::EAST] ? 1.f : .6875f;
+					const float loZ = links[Facing::NORTH] ? 0.f : .3125f, hiZ = links[Facing::SOUTH] ? 1.f : .6875f;
+					const float y = by + .015625f;
+					const unsigned tint = unsigned(76 + 179 * data / 15) << 16;
+					const Vec3 top[] = {{bx+loX,y,bz+loZ},{bx+loX,y,bz+hiZ},{bx+hiX,y,bz+hiZ},{bx+hiX,y,bz+loZ}};
+					const float xs[] = {loX,loX,hiX,hiX}, zs[] = {loZ,hiZ,hiZ,loZ};
+					const auto sample = [](float lo, float hi, float t) {
+						return lo + (hi-lo)*std::clamp(t,.5f/16.f,15.5f/16.f);
+					};
+					float u[4], v[4];
+					for (int i = 0; i < 4; ++i) {
+						u[i] = sample(uv.u0,uv.u1,straight && ns ? zs[i] : xs[i]);
+						v[i] = sample(uv.v0,uv.v1,straight && ns ? xs[i] : zs[i]);
+					}
+					if (uv.valid) emit(top,u,v,true,false,tint,1.f);
+					if (line.u1 > line.u0 && line.v1 > line.v0) for (int face = Facing::NORTH; face <= Facing::EAST; ++face) {
+						if (!rises[face]) continue;
+						const float dx = Facing::STEP_X[face], dz = Facing::STEP_Z[face];
+						const Vec3 base(bx+.5f+dx*.499f,y,bz+.5f+dz*.499f);
+						const Vec3 across(dz*.1875f,0,dx*.1875f), up(0,1,0);
+						const Vec3 side[] = {base-across,base-across+up,base+across+up,base+across};
+						const float u0 = sample(line.u0,line.u1,0), u1 = sample(line.u0,line.u1,1);
+						const float v0 = sample(line.v0,line.v1,.3125f), v1 = sample(line.v0,line.v1,.6875f);
+						const float su[] = {u0,u1,u1,u0}, sv[] = {v0,v0,v1,v1};
+						emit(side,su,sv,true,false,tint,1.f);
+					}
+					continue;
+				}
 				if (renderShape == Tile::SHAPE_RAIL) {
 					const auto* rail = dynamic_cast<const BaseRailTile*>(block);
 					if (!rail) continue;
