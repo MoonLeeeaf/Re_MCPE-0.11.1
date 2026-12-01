@@ -9,7 +9,7 @@
 //   level, x, y, z, usesDataBit, std::vector<TilePos> connections
 // Rail data values:
 //   0 NS, 1 EW, 2 ascend east, 3 ascend west, 4 ascend north, 5 ascend south,
-//   6 NE, 7 NW, 8 SW, 9 SE.
+//   6 SE, 7 SW, 8 NW, 9 NE.
 
 #include <vector>
 
@@ -57,6 +57,8 @@ public:
 	AABB* getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	              int unknown1, bool unknown2, int unknown3) override;
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
+	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,
+	                          float clickX, float clickY, float clickZ, int itemValue) override;
 	void onRemove(TileSource* level, int x, int y, int z) override;
 	void onPlace(TileSource* level, int x, int y, int z) override;
 	void neighborChanged(TileSource* level, int x, int y, int z,

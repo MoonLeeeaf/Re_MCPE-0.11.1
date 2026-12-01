@@ -9,6 +9,7 @@
 #include "TilePos.h"
 #include "material/Material.h"
 #include "tile/Tile.h"
+#include "tile/PoweredRailTile.h"
 #include "../../util/Mth.h"
 
 #include <algorithm>
@@ -410,6 +411,10 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 		}
 
 		Tile* tile = (id != 0) ? Tile::tiles[id] : 0;
+		if (Tile::goldenRail && (id == Tile::goldenRail->id || oldTile == Tile::goldenRail->id ||
+		    (Tile::redstoneBlock && (id == Tile::redstoneBlock->id || oldTile == Tile::redstoneBlock->id)) ||
+		    BaseRailTile::isRail(id) || BaseRailTile::isRail(oldTile)))
+			PoweredRailTile::refreshAround(*this, TilePos(x, y, z));
 		if (tile && Tile::shouldTick[id] && tickingQueue) {
 			tickingQueue->add(*this, TilePos(x, y, z), id, tile->getTickDelay());
 		}

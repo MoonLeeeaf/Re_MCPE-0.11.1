@@ -1,6 +1,10 @@
 #include "PoweredRailTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include <set>
+#include <tuple>
+#include <vector>
 
 // _ZN15PoweredRailTileC1Ei @ 0x2fb370
 PoweredRailTile::PoweredRailTile(int id)
@@ -14,39 +18,91 @@ PoweredRailTile::PoweredRailTile(int id)
 // _ZN15PoweredRailTile10getTextureEa @ 0x2dba50
 TextureUVCoordinateSet* PoweredRailTile::getTexture(int)
 {
-	return &poweredTex;
+	return &tex;
 }
 
 // _ZN15PoweredRailTile10getTextureEai @ 0x2dba4c
-TextureUVCoordinateSet* PoweredRailTile::getTexture(int, int)
+TextureUVCoordinateSet* PoweredRailTile::getTexture(int, int data)
 {
-	return &poweredTex;
+	return data & 8 ? &poweredTex : &tex;
 }
 
-// _ZN15PoweredRailTile19isSameRailWithPowerEP10TileSourceiiibii @ 0x2fb480
-bool PoweredRailTile::isSameRailWithPower(TileSource* level, int x, int y, int z,
-                                          bool, int, int)
+namespace {
+constexpr int maxRailHops = 8;
+constexpr int offsets[][2] = {{-1,0},{1,0},{0,-1},{0,1}};
+
+bool isPoweredRail(TileSource& source, const TilePos& pos)
 {
-	return level->getTile(x, y, z) == (int)id;
+	return Tile::goldenRail && source.getTile(pos) == Tile::goldenRail->id;
 }
 
-// _ZN15PoweredRailTile21findPoweredRailSignalEP10TileSourceiiiibi @ 0x2fb4c0
-bool PoweredRailTile::findPoweredRailSignal(TileSource*, int, int, int,
-                                            int, bool, int, int)
+int axis(int shape) { return shape >= 1 && shape <= 3 ? 1 : 0; }
+
+// Trace from the receiver toward the source. The receiver's slope chooses
+// the height; the next rail only needs the same axis, not a return link.
+bool reachesSource(TileSource& source, TilePos pos, int step, int direction)
 {
-	// TODO(reconstruction): walk the rail chain up to 8 blocks looking for a
-	// powered/golden rail; the connection graph is available via Rail.
+	for (int hops = 0; hops < maxRailHops; ++hops) {
+		const int shape = source.getData(pos) & 7;
+		if (shape > 5 || axis(shape) != direction) return false;
+		TilePos next(pos.x + (direction ? step : 0), pos.y, pos.z + (direction ? 0 : step));
+		const bool rises = direction ? (step > 0 ? shape == 2 : shape == 3)
+		                             : (step > 0 ? shape == 5 : shape == 4);
+		if (rises) ++next.y;
+		const auto matches = [&](const TilePos& p) {
+			if (!isPoweredRail(source, p)) return false;
+			const int nextShape = source.getData(p) & 7;
+			return nextShape <= 5 && axis(nextShape) == direction;
+		};
+		if (!matches(next)) {
+			if (rises) return false;
+			--next.y;
+			if (!matches(next)) return false;
+		}
+		if (source.hasNeighborSignal(next.x, next.y, next.z)) return true;
+		pos = next;
+	}
 	return false;
+}
+}
+
+void PoweredRailTile::refreshAround(TileSource& source, const TilePos& changed)
+{
+	if (!Tile::goldenRail || !source.getLevel() || source.getLevel()->isClientSide) return;
+	// Include both directions of possible links and both levels of a slope,
+	// so removing a source or a rail also clears the downstream power bits.
+	std::set<std::tuple<int, int, int>> visited;
+	struct Candidate { TilePos pos; int distance; };
+	std::vector<Candidate> pending;
+	const auto add = [&](const TilePos& pos, int distance) {
+		if (isPoweredRail(source, pos) && visited.emplace(pos.x, pos.y, pos.z).second)
+			pending.push_back({pos, distance});
+	};
+	for (int dy = -1; dy <= 1; ++dy) {
+		add(TilePos(changed.x, changed.y + dy, changed.z), 0);
+		for (const auto& offset : offsets)
+			add(TilePos(changed.x + offset[0], changed.y + dy, changed.z + offset[1]), 0);
+	}
+	for (size_t i = 0; i < pending.size(); ++i) {
+		const auto [pos, distance] = pending[i];
+		if (distance >= maxRailHops) continue;
+		for (const auto& offset : offsets) for (int dy = -1; dy <= 1; ++dy)
+			add(TilePos(pos.x + offset[0], pos.y + dy, pos.z + offset[1]), distance + 1);
+	}
+	for (const auto& candidate : pending) {
+		const auto& pos = candidate.pos;
+		const int data = source.getData(pos), shape = data & 7;
+		const bool powered = source.hasNeighborSignal(pos.x, pos.y, pos.z) ||
+		                     reachesSource(source, pos, -1, axis(shape)) || reachesSource(source, pos, 1, axis(shape));
+		const int next = shape | (powered ? 8 : 0);
+		if (next != data)
+			source.setTileAndData(pos.x, pos.y, pos.z, static_cast<TileID>(Tile::goldenRail->id), next, 4);
+	}
 }
 
 // _ZN15PoweredRailTile11updateStateEP10TileSourceiiiiii @ 0x2fb604
 void PoweredRailTile::updateState(TileSource* level, int x, int y, int z,
                                   int, int, int)
 {
-	bool powered = level->hasNeighborSignal(x, y, z);
-	int data = level->getData(x, y, z);
-	int newData = powered ? (data | 8) : (data & ~8);
-	if (newData != data) {
-		level->setTileAndData(x, y, z, (TileID)id, newData, 3);
-	}
+	refreshAround(*level, TilePos(x, y, z));
 }

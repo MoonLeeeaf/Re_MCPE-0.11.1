@@ -709,22 +709,22 @@ int Tile::getColor(int)
 
 bool Tile::isSignalSource()
 {
-	return false;
+	return this == Tile::redstoneBlock;
 }
 
 bool Tile::getSignal(TileSource*, int, int, int)
 {
-	return false;
+	return this == Tile::redstoneBlock;
 }
 
-bool Tile::getSignal(TileSource*, int, int, int, int)
+bool Tile::getSignal(TileSource* level, int x, int y, int z, int)
 {
-	return false;
+	return getSignal(level, x, y, z);
 }
 
 bool Tile::getDirectSignal(TileSource*, int, int, int, int)
 {
-	return false;
+	return this == Tile::redstoneBlock;
 }
 
 void Tile::entityInside(TileSource*, int, int, int, Entity*)

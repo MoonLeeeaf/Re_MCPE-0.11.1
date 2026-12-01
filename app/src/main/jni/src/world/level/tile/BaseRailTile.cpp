@@ -2,9 +2,11 @@
 
 #include "../TileSource.h"
 #include "../Level.h"
+#include "../../entity/Mob.h"
 #include "../../phys/Vec3.h"
 
 #include <algorithm>
+#include <cmath>
 
 // ---------------------------------------------------------------------------
 // BaseRailTile
@@ -34,6 +36,7 @@ int BaseRailTile::getResourceCount(Random*)
 // _ZN12BaseRailTile8getShapeEhR4AABBb @ 0x289f40
 AABB* BaseRailTile::getShape(uint8_t data, AABB& out, bool)
 {
+	if (usesDataBit) data &= 7;
 	float height = ((unsigned)(data - 2) > 3u) ? 0.125f : 0.625f;
 	out.set(0.0f, 0.0f, 0.0f, 1.0f, height, 1.0f);
 	return &out;
@@ -48,7 +51,8 @@ AABB* BaseRailTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	}
 
 	int data = level->getData(x, y, z);
-	float height = ((unsigned)(data - 2) > 4u) ? 0.0625f : 0.5f;
+	if (usesDataBit) data &= 7;
+	float height = ((unsigned)(data - 2) > 3u) ? 0.0625f : 0.5f;
 	out.set(Vec3::ZERO, Vec3(1.0f, height, 1.0f));
 	out.move((float)x, (float)y, (float)z);
 	return &out;
@@ -60,16 +64,31 @@ bool BaseRailTile::mayPlace(TileSource* level, int x, int y, int z)
 	return level->isTopSolidBlocking(x, y - 1, z);
 }
 
+int BaseRailTile::getPlacementDataValue(Mob* by, int, int, int, int, float, float, float, int)
+{
+	return by ? int(std::floor(by->yRot / 90.f + .5f)) & 1 : 0;
+}
+
+namespace {
+void refreshSlopeNeighbors(TileSource* level, int x, int y, int z)
+{
+	for (const auto& offset : {TilePos(-1,0,0), TilePos(1,0,0), TilePos(0,0,-1), TilePos(0,0,1)})
+		for (int dy : {-1, 1})
+			if (BaseRailTile::isRail(level, x + offset.x, y + dy, z + offset.z))
+				BaseRailTile::updateDir(level, x + offset.x, y + dy, z + offset.z, false);
+}
+}
+
 // _ZN12BaseRailTile8onRemoveEP10TileSourceiii @ 0x288d00
 void BaseRailTile::onRemove(TileSource* level, int x, int y, int z)
 {
-	// Neighbouring rails are refreshed by neighborChanged in the original.
-	(void)level; (void)x; (void)y; (void)z;
+	refreshSlopeNeighbors(level, x, y, z);
 }
 
 void BaseRailTile::onPlace(TileSource* level, int x, int y, int z)
 {
-	updateDir(level, x, y, z, false);
+	updateDir(level, x, y, z, true);
+	refreshSlopeNeighbors(level, x, y, z);
 }
 
 void BaseRailTile::neighborChanged(TileSource* level, int x, int y, int z,
@@ -124,7 +143,8 @@ BaseRailTile::Rail::Rail(TileSource* level_, int x_, int y_, int z_)
 	BaseRailTile* railTile = (id > 0 && Tile::tiles[id])
 		? static_cast<BaseRailTile*>(Tile::tiles[id]) : 0;
 	usesDataBit = railTile ? railTile->usesDataBit : false;
-	updateConnections(level->getData(x, y, z));
+	const int data = level->getData(x, y, z);
+	updateConnections(usesDataBit ? data & 7 : data);
 }
 
 // _ZN12BaseRailTile4Rail7hasRailEiii @ 0x29d8fc
@@ -248,7 +268,7 @@ void BaseRailTile::Rail::removeSoftConnections()
 {
 	for (size_t i = 0; i < connections.size(); ) {
 		Rail other;
-		if (getRail(level, connections[i], other) && connectsTo(other)) {
+		if (getRail(level, connections[i], other) && other.connectsTo(*this)) {
 			connections[i] = TilePos(other.x, other.y, other.z);
 			++i;
 		} else {
@@ -289,42 +309,44 @@ int BaseRailTile::Rail::place(bool hasSignal, bool force)
 	const bool w = hasNeighborRail(x - 1, y, z);
 	const bool e = hasNeighborRail(x + 1, y, z);
 
-	int shape = 0;
+	const int previous = level->getData(x, y, z);
+	const int previousShape = usesDataBit ? previous & 7 : previous;
+	int shape = !n && !s && !w && !e && previousShape <= 1 ? previousShape : 0;
 
 	if (n && s && !e && !w) {
 		shape = 0;
 	} else if (e && w && !n && !s) {
 		shape = 1;
-	} else if (n && e && !s && !w) {
-		shape = 6;
-	} else if (n && w && !s && !e) {
-		shape = 7;
-	} else if (s && w && !n && !e) {
-		shape = 8;
-	} else if (s && e && !n && !w) {
+	} else if (!usesDataBit && n && e && !s && !w) {
 		shape = 9;
-	} else if (n || s) {
-		shape = 0;
+	} else if (!usesDataBit && n && w && !s && !e) {
+		shape = 8;
+	} else if (!usesDataBit && s && w && !n && !e) {
+		shape = 7;
+	} else if (!usesDataBit && s && e && !n && !w) {
+		shape = 6;
 	} else if (e || w) {
 		shape = 1;
 	}
 
-	if (n && !s && BaseRailTile::isRail(level, x, y + 1, z - 1)) {
+	if (shape == 0 && n && BaseRailTile::isRail(level, x, y + 1, z - 1)) {
 		shape = 4;
-	} else if (s && !n && BaseRailTile::isRail(level, x, y + 1, z + 1)) {
+	} else if (shape == 0 && s && BaseRailTile::isRail(level, x, y + 1, z + 1)) {
 		shape = 5;
-	} else if (e && !w && BaseRailTile::isRail(level, x + 1, y + 1, z)) {
+	} else if (shape == 1 && e && BaseRailTile::isRail(level, x + 1, y + 1, z)) {
 		shape = 2;
-	} else if (w && !e && BaseRailTile::isRail(level, x - 1, y + 1, z)) {
+	} else if (shape == 1 && w && BaseRailTile::isRail(level, x - 1, y + 1, z)) {
 		shape = 3;
 	}
 
-	(void)hasSignal;
 	updateConnections(shape);
+	// The power pass runs after the surrounding rail shapes have settled.
+	(void)hasSignal;
+	const int data = shape | (usesDataBit ? previous & 8 : 0);
 
-	if (force || level->getData(x, y, z) != shape) {
+	if (force || level->getData(x, y, z) != data) {
 		int id = level->getTile(x, y, z);
-		level->setTileAndData(x, y, z, (TileID)id, shape, 4);
+		level->setTileAndData(x, y, z, (TileID)id, data, 4);
 	}
 
 	// Re-connect neighbours after reshaping.

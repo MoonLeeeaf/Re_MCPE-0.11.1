@@ -18,10 +18,7 @@ public:
 	void updateState(TileSource* level, int x, int y, int z,
 	                 int a, int b, int newId) override;
 
-	bool isSameRailWithPower(TileSource* level, int x, int y, int z,
-	                         bool unknown, int dir, int distance);
-	bool findPoweredRailSignal(TileSource* level, int x, int y, int z,
-	                           int dir, bool unknown, int distance, int max);
+	static void refreshAround(TileSource& source, const TilePos& changed);
 
 	TextureUVCoordinateSet poweredTex; // +144
 };

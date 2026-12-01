@@ -608,6 +608,7 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::bone, 0);
 	addCreativeItem(Item::beef_raw, 0);
 	addCreativeItem(Item::bowl, 0);
+	addCreativeItem(Item::redStone, 0);
 	for (int i = 0; i < 4; ++i) addCreativeItem(Item::fish_raw, i);
 	for (int i = 0; i < 2; ++i) addCreativeItem(Item::fish_cooked, i);
 	for (int type : MonsterPlacerItem::creativeTypes) addCreativeItem(Item::mobPlacer, type);
