@@ -13,7 +13,7 @@ TextureUVCoordinateSet* RotatedPillarTile::getTexture(int face, int data)
 	if (axis == 8 && (face == 2 || face == 3)) {
 		return getDirTexture(0, data);
 	}
-	return getDirTexture(1, data);
+	return getDirTexture(5, data);
 }
 
 // _ZN17RotatedPillarTile13getDirTextureEai @ 0x2da9f8

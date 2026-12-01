@@ -5,6 +5,15 @@
 #include "../entity/player/Player.h"
 #include "../../nbt/CompoundTag.h"
 
+const TextureUVCoordinateSet* ItemInstance::getIcon() const
+{
+	if (tile) {
+		const auto* uv = tile->getCarriedTexture(3, auxValue);
+		if (uv && uv->u0 < uv->u1 && uv->v0 < uv->v1) return uv;
+	}
+	return item ? &item->getIconForData(auxValue) : nullptr;
+}
+
 // ---------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------

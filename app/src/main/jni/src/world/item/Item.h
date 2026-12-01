@@ -105,6 +105,7 @@ public:
 
 	// _ZN4Item7setIconERKSsi @ 0x264420
 	virtual Item* setIcon(const std::string& name, int index);
+	virtual const TextureUVCoordinateSet& getIconForData(int) const { return icon; }
 
 	// _ZN4Item3useER12ItemInstanceR6Player @ 0x252180
 	virtual int use(ItemInstance& instance, Player& player);

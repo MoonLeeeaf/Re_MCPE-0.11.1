@@ -17,6 +17,9 @@ inline std::vector<AABB> boxes(Tile& tile, int data)
 {
 	if (tile.getRenderShape() == Tile::SHAPE_STAIRS)
 		return {AABB(0,0,0,1,.5f,1), AABB(0,.5f,.5f,1,1,1)};
+	if (tile.getRenderShape() == Tile::SHAPE_FENCE)
+		return {AABB(.375f,0,.375f,.625f,1,.625f),
+		        AABB(0,.375f,.4375f,1,.5625f,.5625f), AABB(0,.75f,.4375f,1,.9375f,.5625f)};
 	AABB shape;
 	if (const auto* bounds = tile.getShape(static_cast<uint8_t>(data), shape, false); bounds && !bounds->isEmpty())
 		return {*bounds};
@@ -32,4 +35,24 @@ inline Vec3 vertex(const AABB& box, int i)
 
 inline float textureU(const Vec3& p, int face) { return face >= 4 ? p.z : p.x; }
 inline float textureV(const Vec3& p, int face) { return face <= 1 ? p.z : 1.f - p.y; }
+
+inline void orientLogUV(const Tile* tile, int data, int face, float& u, float& v)
+{
+	if (tile != Tile::log && tile != Tile::log2) return;
+	const int axis = data & 12;
+	// When the log axis runs across a face, turn the bark grain with it.
+	if ((axis == 4 && face < 4) || (axis == 8 && face >= 4)) {
+		const float oldU = u;
+		u = 1.f - v;
+		v = oldU;
+	}
+}
+
+inline unsigned tint(const Tile* tile, int data, int face)
+{
+	if (tile == Tile::leaves && (data & 3) == 1) return 0x619961u;
+	if (tile == Tile::leaves && (data & 3) == 2) return 0x80a755u;
+	if (tile == Tile::leaves || tile == Tile::leaves2 || (tile == Tile::grass && face == 1)) return 0x80bc52u;
+	return 0xffffffu;
+}
 }

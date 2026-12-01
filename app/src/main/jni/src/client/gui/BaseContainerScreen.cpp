@@ -137,7 +137,7 @@ void TouchContainerScreen::drawSlot(GuiRenderContext& context, const ItemInstanc
 		highlight->draw(context, x - 2, y - 2);
 	}
 	if (!item || item->isNull() || !item->count) return;
-	context.drawItem(item, x + 7, y + 8);
+	context.drawItem(item, x + (slotSize - 16) / 2, y + (slotSize - 16) / 2);
 	drawStackCount(context, *item, x, y);
 }
 

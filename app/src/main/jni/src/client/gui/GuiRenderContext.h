@@ -108,7 +108,7 @@ public:
 		fill((int)minX, (int)minY, (int)(maxX - minX), (int)(maxY - minY),
 		     0xFF808080u);
 	}
-	virtual void drawItem(const ItemInstance* item, int x, int y) = 0;
+	virtual void drawItem(const ItemInstance* item, float x, float y) = 0;
 	virtual void drawColorQuad(const float*, const float*, unsigned) {}
 	virtual void drawColorTriangle(const float*, const float*, const unsigned*) {}
 	virtual void drawSkybox(float yaw, float pitch) { (void)yaw; (void)pitch; }

@@ -56,7 +56,7 @@ public:
 	void drawTexturedQuad(const std::string& texture, const float xs[4],
 	                      const float ys[4], const float us[4],
 	                      const float vs[4], unsigned color) override;
-	void drawItem(const ItemInstance* item, int x, int y) override;
+	void drawItem(const ItemInstance* item, float x, float y) override;
 	void drawColorQuad(const float* xs, const float* ys, unsigned color) override;
 	void drawColorTriangle(const float* xs, const float* ys, const unsigned* colors) override;
 	void drawSkybox(float yaw, float pitch) override;

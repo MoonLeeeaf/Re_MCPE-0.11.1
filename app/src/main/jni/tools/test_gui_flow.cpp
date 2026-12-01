@@ -223,7 +223,7 @@ struct Recorder : GuiRenderContext {
 	}
 	void drawText(const std::string& text, int, int, unsigned, bool) override { draws.push_back(text); }
 	void drawTexture(const std::string& name, int, int, int, int, int, int) override { draws.push_back(name); }
-	void drawItem(const ItemInstance* item, int, int) override {
+	void drawItem(const ItemInstance* item, float, float) override {
 		if (clipping && item && !item->isNull()) clippedItems.insert(item->getId());
 	}
 	void beginWorld(float xScale, float yScale, float nearPlane, float) override {

@@ -10,6 +10,7 @@
 #include "../renderer/PNG.h"
 #include "../renderer/TGA.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -1107,7 +1108,7 @@ bool GLGuiRenderContext::getImageSize(const std::string& name, int& outW,
 	return true;
 }
 
-void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)
+void GLGuiRenderContext::drawItem(const ItemInstance* item, float x, float y)
 {
 	if (!item || item->isNull()) return;
 	const auto draw = [&](const TextureUVCoordinateSet& uv, const float* xs, const float* ys, unsigned tint) {
@@ -1117,30 +1118,54 @@ void GLGuiRenderContext::drawItem(const ItemInstance* item, int x, int y)
 		drawTexturedQuad(uv.file == TextureUVCoordinateSet::ITEM ? "items-opaque.png" : "terrain-atlas.tga", xs, ys, us, vs, tint);
 	};
 	if (auto* tile = item->tile; tile && BlockItemGeometry::isModel(tile->getRenderShape())) {
-		for (const auto& box : BlockItemGeometry::boxes(*tile, item->getAuxValue())) {
+		auto boxes = BlockItemGeometry::boxes(*tile, item->getAuxValue());
+		const auto depth = [](const AABB& box) {
+			return .6123724f * (box.x0 + box.x1 + box.z0 + box.z1) + .5f * (box.y0 + box.y1);
+		};
+		std::stable_sort(boxes.begin(), boxes.end(), [&](const AABB& a, const AABB& b) { return depth(a) < depth(b); });
+		const auto project = [](const Vec3& p) {
+			return Vec3(9.f * .7071068f * (p.x - p.z),
+			            9.f * (.3535534f * (p.x + p.z) - .8660254f * p.y), 0.f);
+		};
+		float minX = 100.f, minY = 100.f, maxX = -100.f, maxY = -100.f;
+		for (const auto& box : boxes) for (int i = 0; i < 8; ++i) {
+			const auto p = project(BlockItemGeometry::vertex(box, i));
+			minX = std::min(minX,p.x); maxX = std::max(maxX,p.x);
+			minY = std::min(minY,p.y); maxY = std::max(maxY,p.y);
+		}
+		bool drawn = false;
+		for (const auto& box : boxes) {
 			for (int face : {1, 3, 5}) {
 				const auto* uv = tile->getCarriedTexture(face, item->getAuxValue());
 				if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
 				float xs[4], ys[4], us[4], vs[4];
 				for (int i = 0; i < 4; ++i) {
 					const auto p = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[face][i]);
-					xs[i] = x + 8.f + 8.f * (p.x - p.z);
-					ys[i] = y + 8.f + 4.f * (p.x + p.z) - 8.f * p.y;
-					us[i] = uv->u0 + (uv->u1 - uv->u0) * BlockItemGeometry::textureU(p, face);
-					vs[i] = uv->v0 + (uv->v1 - uv->v0) * BlockItemGeometry::textureV(p, face);
+					// ItemRenderer::renderGuiItemInChunk @ 0x3028d0 uses
+					// uniform scale 9 and Tessellator's 45/210 degree tilt.
+					const auto projected = project(p);
+					xs[i] = x + 8.f + projected.x - (minX + maxX) * .5f;
+					ys[i] = y + 8.f + projected.y - (minY + maxY) * .5f;
+					float u = BlockItemGeometry::textureU(p, face), v = BlockItemGeometry::textureV(p, face);
+					BlockItemGeometry::orientLogUV(tile,item->getAuxValue(),face,u,v);
+					us[i] = uv->u0 + (uv->u1 - uv->u0) * u;
+					vs[i] = uv->v0 + (uv->v1 - uv->v0) * v;
 				}
-				const unsigned tint = face == 3 ? 0xffccccccu : face == 5 ? 0xff999999u :
-				                      tile == Tile::grass ? 0xff80bc52u : 0xffffffffu;
+				const unsigned color = BlockItemGeometry::tint(tile,item->getAuxValue(),face);
+				const float shade = BlockItemGeometry::light[face];
+				const unsigned tint = 0xff000000u | (unsigned(((color >> 16) & 255) * shade) << 16) |
+				                      (unsigned(((color >> 8) & 255) * shade) << 8) | unsigned((color & 255) * shade);
 				drawTexturedQuad(uv->file == TextureUVCoordinateSet::ITEM ? "items-opaque.png" : "terrain-atlas.tga",
 				                 xs, ys, us, vs, tint);
 			}
 		}
-	} else {
+		if (drawn) return;
+	}
+	{
 		const float xs[] = {float(x), x+16.f, x+16.f, float(x)};
+				drawn = true;
 		const float ys[] = {float(y), float(y), y+16.f, y+16.f};
-		const auto* uv = item->item ? &item->item->icon : nullptr;
-		if ((!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) && item->tile)
-			uv = item->tile->getCarriedTexture(3, item->getAuxValue());
+		const auto* uv = item->getIcon();
 		if (uv) draw(*uv, xs, ys, 0xFFFFFFFFu);
 	}
 }

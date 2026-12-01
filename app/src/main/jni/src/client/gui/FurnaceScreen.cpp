@@ -70,7 +70,7 @@ void FurnaceScreen::render(GuiRenderContext& context, int, int, float)
 		const auto* item = furnace->getItem(i);
 		drawSlot(context, item, slotX[i], slotY[i], selectedSlot == i);
 		if (i == FurnaceTileEntity::SLOT_RESULT && !item && !preview.isNull()) {
-			context.drawItem(&preview, slotX[i] + 7, slotY[i] + 8);
+			context.drawItem(&preview, slotX[i] + (slotSize - 16) / 2, slotY[i] + (slotSize - 16) / 2);
 			context.fill(slotX[i] + 7, slotY[i] + 8, 16, 16, 0x50000000u);
 		}
 	}

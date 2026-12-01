@@ -230,13 +230,13 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
 	const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - selectionTime).count();
 	if (flashedSlot >= 0 && flashedSlot < l.slots - 1 && elapsed < 0.2f) {
 		const unsigned alpha = unsigned(81 - std::cos(elapsed * 62.8f) * 80);
-		context.fill(l.barX + flashedSlot * 20 + 2, height - 19, 16, 16, (alpha << 24) | 0xFFFFFFu);
+		context.fill(l.barX + flashedSlot * 20 + 4, l.barY + 3, 16, 16, (alpha << 24) | 0xFFFFFFu);
 	}
 	for (int i = 0; i < l.slots - 1; ++i) {
 		ItemInstance* item = player->inventory->getItem(i);
 		if (!item || item->isNull()) continue;
-		const int x = l.barX + 4 + i * 20, y = height - 20;
-		context.drawItem(item, x, y);
+		const int x = l.barX + 4 + i * 20, y = l.barY + 3;
+		context.drawItem(item, x - .5f, y);
 		if (item->isDamageableItem() && item->getAuxValue() > 0 && item->getMaxDamage() > 0) {
 			const float remaining = std::clamp(1.f - float(item->getAuxValue()) / item->getMaxDamage(), 0.f, 1.f);
 			context.fill(x + 1, y + 13, 13, 2, 0xFF000000u);

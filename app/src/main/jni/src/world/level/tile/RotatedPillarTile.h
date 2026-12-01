@@ -23,7 +23,8 @@ public:
 	                          float clickX, float clickY, float clickZ,
 	                          int itemValue) override;
 
-	static int getType(int data) { return (data & 0xC) >> 2; }
+	// getType @ 0x2edff0 returns the species, not the axis bits.
+	static int getType(int data) { return data & 3; }
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_TILE__ROTATEDPILLARTILE_H__*/

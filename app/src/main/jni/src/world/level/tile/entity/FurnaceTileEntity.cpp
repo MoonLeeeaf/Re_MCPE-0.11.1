@@ -68,7 +68,7 @@ bool FurnaceTileEntity::isSlotEmpty(int slot)
 	return items[slot].isNull() || items[slot].count == 0;
 }
 
-static ItemInstance smeltResult(int itemId)
+static ItemInstance smeltResult(int itemId, int data)
 {
 	if (Tile::sand && itemId == Tile::sand->id && Tile::glass) {
 		return ItemInstance(Tile::glass->id, 1, 0);
@@ -107,7 +107,7 @@ static ItemInstance smeltResult(int itemId)
 		return ItemInstance(Item::chicken_cooked->id, 1, 0);
 	}
 	if (Item::fish_raw && itemId == Item::fish_raw->id && Item::fish_cooked) {
-		return ItemInstance(Item::fish_cooked->id, 1, 0);
+		return data == 0 || data == 1 ? ItemInstance(Item::fish_cooked->id, 1, data) : ItemInstance();
 	}
 	if (Item::potato && itemId == Item::potato->id && Item::potatoBaked) {
 		return ItemInstance(Item::potatoBaked->id, 1, 0);
@@ -120,12 +120,13 @@ static ItemInstance smeltResult(int itemId)
 
 bool FurnaceTileEntity::isIngredient(const ItemInstance& item)
 {
-	return !item.isNull() && !smeltResult(item.getId()).isNull();
+	return !item.isNull() && !smeltResult(item.getId(), item.getAuxValue()).isNull();
 }
 
 ItemInstance FurnaceTileEntity::getIngredientResult() const
 {
-	return items[SLOT_INGREDIENT].isNull() ? ItemInstance() : smeltResult(items[SLOT_INGREDIENT].getId());
+	const auto& input = items[SLOT_INGREDIENT];
+	return input.isNull() ? ItemInstance() : smeltResult(input.getId(), input.getAuxValue());
 }
 
 bool FurnaceTileEntity::canSmelt()
@@ -194,7 +195,7 @@ void FurnaceTileEntity::tick(TileSource& source)
 		++tickCount;
 		if (tickCount >= BURN_INTERVAL) {
 			tickCount = 0;
-			ItemInstance result = smeltResult(items[SLOT_INGREDIENT].getId());
+			ItemInstance result = getIngredientResult();
 			if (items[SLOT_RESULT].isNull()) {
 				items[SLOT_RESULT] = result;
 			} else {

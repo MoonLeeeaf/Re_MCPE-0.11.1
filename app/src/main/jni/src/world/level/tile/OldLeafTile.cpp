@@ -7,8 +7,11 @@ OldLeafTile::OldLeafTile(int id, const std::string& name)
 	: LeafTile(id, name)
 {
 	TextureAtlasTextureItem item = getTextureItem("leaves_opaque");
-	for (int i = 0; i < 12; ++i) {
-		tex[i] = (i < item.uvCount()) ? item[i] : TextureUVCoordinateSet();
+	const auto leaves = getTextureItem("leaves");
+	for (int i = 0; i < 4; ++i) {
+		tex[i] = item[i];
+		tex[4+i] = leaves[i+4];
+		tex[8+i] = leaves[i];
 	}
 }
 

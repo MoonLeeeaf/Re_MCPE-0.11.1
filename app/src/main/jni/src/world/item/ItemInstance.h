@@ -24,6 +24,7 @@ class Level;
 class Mob;
 class Entity;
 class CompoundTag;
+class TextureUVCoordinateSet;
 
 class ItemInstance
 {
@@ -52,6 +53,7 @@ public:
 	ItemInstance* remove(int amount);
 
 	int16_t getAuxValue() const { return auxValue; }
+	const TextureUVCoordinateSet* getIcon() const;
 	ItemInstance* setAuxValue(int16_t value);
 
 	int getMaxDamage() const;

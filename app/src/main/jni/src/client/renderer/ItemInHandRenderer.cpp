@@ -148,10 +148,12 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 		return Vec3(side * p.x, p.y, -p.z);
 	};
 	std::vector<WorldVertex> terrain, items;
-	const auto quad = [&](std::vector<WorldVertex>& batch, const Vec3 (&p)[4], const float (&u)[4], const float (&v)[4], float light) {
+	const auto quad = [&](std::vector<WorldVertex>& batch, const Vec3 (&p)[4], const float (&u)[4], const float (&v)[4], float light, unsigned tint = 0xffffffu) {
 		for (int i : {0,1,2,0,2,3}) {
 			const auto point = pose(p[i]);
-			batch.push_back({point.x, point.y, point.z, u[i], v[i], light, light, light});
+			batch.push_back({point.x, point.y, point.z, u[i], v[i],
+			                 ((tint >> 16) & 255) * light / 255.f, ((tint >> 8) & 255) * light / 255.f,
+			                 (tint & 255) * light / 255.f});
 		}
 	};
 	const auto rect = [&](std::vector<WorldVertex>& batch, const Vec3 (&p)[4], float u0, float v0, float u1, float v1, float light) {
@@ -167,14 +169,16 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 			for (int i = 0; i < 4; ++i) {
 				const auto q = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[face][i]);
 				p[i] = q - Vec3(.5f,.5f,.5f);
-				u[i] = uv->u0 + (uv->u1 - uv->u0) * BlockItemGeometry::textureU(q, face);
-				v[i] = uv->v0 + (uv->v1 - uv->v0) * BlockItemGeometry::textureV(q, face);
+				float texU = BlockItemGeometry::textureU(q, face), texV = BlockItemGeometry::textureV(q, face);
+				BlockItemGeometry::orientLogUV(held.tile, held.getAuxValue(), face, texU, texV);
+				u[i] = uv->u0 + (uv->u1 - uv->u0) * texU;
+				v[i] = uv->v0 + (uv->v1 - uv->v0) * texV;
 			}
-			quad(terrain, p, u, v, BlockItemGeometry::light[face]);
+			quad(terrain, p, u, v, BlockItemGeometry::light[face],
+			     BlockItemGeometry::tint(held.tile, held.getAuxValue(), face));
 		}
 	} else {
-		const auto* uv = held.item ? &held.item->icon : nullptr;
-		if ((!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) && held.tile) uv = held.tile->getCarriedTexture(3, held.getAuxValue());
+		const auto* uv = held.getIcon();
 		if (uv && uv->u1 > uv->u0 && uv->v1 > uv->v0) {
 			const bool itemTexture = uv->file == TextureUVCoordinateSet::ITEM;
 			const auto& image = itemTexture ? itemAtlas : terrainAtlas;
