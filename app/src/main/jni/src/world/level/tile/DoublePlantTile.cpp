@@ -10,10 +10,19 @@ DoublePlantTile::DoublePlantTile(int id)
 	  additionalTex(getTextureItem("sunflower_additional")),
 	  bottomTex(getTextureItem("double_plant_bottom")),
 	  topTex(getTextureItem("double_plant_top")),
-	  extraTex(getTextureItem("double_plant_grass"))
+	  extraTex(getTextureItem("double_plant_carried"))
 {
 	Tile::shouldTick[id] = true;
 	renderShape = 40; // double plant cross
+}
+
+TextureUVCoordinateSet* DoublePlantTile::getTexture(TileSource* level, int x, int y, int z, int face)
+{
+	const int data = level->getData(x, y, z);
+	if (!isTop(data)) return getTexture(face, data);
+	if (level->getTile(x, y - 1, z) != id) return &topTex[0];
+	const int type = getType(level->getData(x, y - 1, z));
+	return &topTex[type < topTex.uvCount() ? type : 0];
 }
 
 // _ZN15DoublePlantTile10getTextureEai @ 0x2fdd48
@@ -54,13 +63,13 @@ int DoublePlantTile::getSpawnResourcesAuxValue(int data)
 // _ZN15DoublePlantTile8mayPlaceEP10TileSourceiii @ 0x2df8c0
 bool DoublePlantTile::mayPlace(TileSource* level, int x, int y, int z)
 {
-	return BushTile::mayPlace(level, x, y, z);
+	return y < 127 && level->isEmptyTile(x, y + 1, z) && BushTile::mayPlace(level, x, y, z, 0);
 }
 
 // _ZN15DoublePlantTile8mayPlaceEP10TileSourceiiia @ 0x2df8ec
-bool DoublePlantTile::mayPlace(TileSource* level, int x, int y, int z, uint8_t face)
+bool DoublePlantTile::mayPlace(TileSource* level, int x, int y, int z, uint8_t)
 {
-	return BushTile::mayPlace(level, x, y, z, face);
+	return mayPlace(level, x, y, z);
 }
 
 // _ZN15DoublePlantTile7onPlaceEP10TileSourceiii @ 0x2fdda8
@@ -79,9 +88,10 @@ bool DoublePlantTile::canSurvive(TileSource* level, int x, int y, int z)
 {
 	int data = level->getData(x, y, z);
 	if (isTop(data)) {
-		return level->getTile(x, y - 1, z) == (int)id;
+		return level->getTile(x, y - 1, z) == id && !isTop(level->getData(x, y - 1, z));
 	}
-	return BushTile::canSurvive(level, x, y, z);
+	return level->getTile(x, y + 1, z) == id && isTop(level->getData(x, y + 1, z)) &&
+	       BushTile::canSurvive(level, x, y, z);
 }
 
 // _ZN15DoublePlantTile10checkAliveEP10TileSourceiii @ 0x2fde1c

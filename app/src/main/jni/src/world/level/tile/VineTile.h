@@ -26,6 +26,8 @@ public:
 	int getResource(int data, Random* random) override;
 	AABB* getShape(TileSource* level, int x, int y, int z, AABB& out, bool unknown) override;
 	bool mayPlace(TileSource* level, int x, int y, int z, uint8_t face) override;
+	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,
+	                          float clickX, float clickY, float clickZ, int itemValue) override;
 	bool canSurvive(TileSource* level, int x, int y, int z) override;
 	bool isAcceptableNeighbor(Tile* tile);
 	bool updateSurvival(TileSource* level, int x, int y, int z);

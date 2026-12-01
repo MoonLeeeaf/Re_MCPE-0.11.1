@@ -4,7 +4,7 @@
 //package net.minecraft.world.level.tile;
 //
 // Reconstructed from class_TrapDoorTile_part1.c (0.11.1). One texture at
-// +140, data: bits 0..1 direction, bit2 open. renderLayer=4.
+// +140, data: bits 0..1 direction, bit2 open, bit3 upper half (extension).
 
 #include "Tile.h"
 #include "../material/Material.h"
@@ -19,8 +19,6 @@ public:
 	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,
 	                          float clickX, float clickY, float clickZ,
 	                          int itemValue) override;
-	void neighborChanged(TileSource* level, int x, int y, int z,
-	                     int tileId, int unknown1, int unknown2) override;
 	bool use(Player* player, int x, int y, int z) override;
 	void attack(Player* player, int x, int y, int z) override;
 

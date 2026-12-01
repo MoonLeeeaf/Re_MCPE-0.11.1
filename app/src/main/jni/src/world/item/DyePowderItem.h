@@ -11,6 +11,7 @@ class DyePowderItem : public Item
 public:
 	DyePowderItem(int id);
 
+	const TextureUVCoordinateSet& getIconForData(int data) const override;
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;
 	void interactEnemy(ItemInstance* instance, Mob* mob, Player* player) override;

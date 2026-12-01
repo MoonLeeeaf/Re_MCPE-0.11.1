@@ -10,10 +10,12 @@ FarmTile::FarmTile(int id)
 	  dryTopTex()
 {
 	sideTex = getTextureUVCoordinateSet("dirt", 0);
-	wetTopTex = getTextureUVCoordinateSet("farmland", 1);
-	dryTopTex = getTextureUVCoordinateSet("farmland", 0);
+	// FarmTile constructor @ 0x2cd908: wet at +172 uses frame 0.
+	wetTopTex = getTextureUVCoordinateSet("farmland", 0);
+	dryTopTex = getTextureUVCoordinateSet("farmland", 1);
 	tex = sideTex;
 	faceRandomizeMask = 3;
+	setShape(0.f, 0.f, 0.f, 1.f, .9375f, 1.f);
 	Tile::shouldTick[id] = true;
 }
 
@@ -60,7 +62,9 @@ void FarmTile::fallOn(TileSource*, int, int, int, Entity*, float)
 bool FarmTile::isUnderCrops(TileSource* level, int x, int y, int z)
 {
 	int above = level->getTile(x, y + 1, z);
-	return Tile::crops && above == Tile::crops->id;
+	const auto* crop = above > 0 ? Tile::tiles[above] : nullptr;
+	return crop && (crop == Tile::crops || crop == Tile::carrots || crop == Tile::potatoes ||
+	                crop == Tile::beetroot || crop == Tile::pumpkinStem || crop == Tile::melonStem);
 }
 
 // _ZN8FarmTile11isNearWaterEP10TileSourceiii @ 0x2cdb08

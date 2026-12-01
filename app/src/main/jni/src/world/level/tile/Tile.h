@@ -128,6 +128,7 @@ public:
 	static const int SHAPE_DIODE = 15;
 	static const int SHAPE_IRON_FENCE = 18;
 	static const int SHAPE_STEM = 19;
+	static const int SHAPE_VINE = 20;
 	static const int SHAPE_FENCE_GATE = 21;
 	static const int SHAPE_ENTITYTILE_ANIMATED = 22;
 

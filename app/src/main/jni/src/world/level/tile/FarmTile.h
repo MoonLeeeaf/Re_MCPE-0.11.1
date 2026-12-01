@@ -17,6 +17,7 @@ public:
 	FarmTile(int id);
 
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
+	bool isCubeShaped() override { return false; }
 	int getResource(int data, Random* random) override;
 	AABB* getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	              int unknown1, bool unknown2, int unknown3) override;
@@ -26,6 +27,7 @@ public:
 	            float fallDistance) override;
 	bool isUnderCrops(TileSource* level, int x, int y, int z);
 	bool isNearWater(TileSource* level, int x, int y, int z);
+	int getTickDelay() override { return 200; } // Approximate the missing random-tick cadence.
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
 
 	TextureUVCoordinateSet sideTex;

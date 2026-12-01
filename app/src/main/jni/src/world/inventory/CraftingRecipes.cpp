@@ -38,6 +38,9 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Tile::workBench), {{Tile::wood->id, 4}}, "AA " "AA " "   "});
 		result.push_back({ItemInstance(Tile::torch, 4), {{Item::coal->id, 1}, {Item::stick->id, 1}}, "A  " "B  " "   "});
 		result.push_back({ItemInstance(Tile::stonecutterBench), {{Tile::stoneBrick->id, 4}}, "AA " "AA " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 3, 15), {{Item::bone->id, 1}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 1, 11), {{Tile::yellowFlower->id, 1, 0}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 1, 1), {{Tile::redFlower->id, 1, 0}}, "A  " "   " "   "});
 		return result;
 	}();
 	if (station == Station::Hand) return hand;
@@ -60,6 +63,25 @@ const std::vector<Recipe>& recipes(Station station)
 		}
 		result.push_back({ItemInstance(Tile::chest), {{Tile::wood->id, 8}}, "AAAA AAAA"});
 		result.push_back({ItemInstance(Tile::furnace), {{Tile::stoneBrick->id, 8}}, "AAAA AAAA"});
+		// ClothDyeRecipes @ 0x18dfe8: dye metadata is the inverse of wool metadata.
+		const int dye = Item::dye_powder->id;
+		for (int color = 0; color < 16; ++color)
+			result.push_back({ItemInstance(Tile::cloth, 1, 15 - color),
+			                  {{dye, 1, color}, {Tile::cloth->id, 1, 0}}, "AB " "   " "   "});
+		struct Mix { int output, first, second; };
+		constexpr Mix mixes[] = {{9,1,15},{14,1,11},{10,2,15},{8,0,15},
+		                         {7,8,15},{12,4,15},{6,4,2},{5,4,1},{13,5,9}};
+		for (const auto& mix : mixes)
+			result.push_back({ItemInstance(Item::dye_powder, 2, mix.output),
+			                  {{dye, 1, mix.first}, {dye, 1, mix.second}}, "AB " "   " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 2, 7),
+		                  {{dye, 1, 0}, {dye, 2, 15}}, "AB " " B " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 2, 3),
+		                  {{dye, 1, 0}, {dye, 1, 1}, {dye, 1, 11}}, "AB " " C " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 2, 13),
+		                  {{dye, 1, 4}, {dye, 1, 1}, {dye, 1, 9}}, "AB " " C " "   "});
+		result.push_back({ItemInstance(Item::dye_powder, 2, 13),
+		                  {{dye, 1, 4}, {dye, 1, 15}, {dye, 2, 1}}, "AB " "CC " "   "});
 		// Recipes registers each wood species separately, including input metadata.
 		const Tile* stairs[] = {Tile::stairs_wood, Tile::woodStairsDark, Tile::woodStairsBirch,
 		                       Tile::woodStairsJungle, Tile::woodStairsAcacia, Tile::woodStairsBigOak};

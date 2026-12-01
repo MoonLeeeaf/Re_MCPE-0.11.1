@@ -30,6 +30,7 @@ public:
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	int getResource(int data, Random* random) override;
+	int onFertilized(TileSource* level, int x, int y, int z) override;
 	int getGrassSide(int color) const;
 
 	TextureUVCoordinateSet bottomTex;

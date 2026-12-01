@@ -249,7 +249,7 @@ bool ItemInstance::isStackable(const ItemInstance* a, const ItemInstance* b)
 int ItemInstance::useOn(Player* player, int x, int y, int z, int face,
                         float clickX, float clickY, float clickZ)
 {
-	return item->useOn(this, player, x, y, z, face, clickX, clickY, clickZ);
+	return item ? item->useOn(this, player, x, y, z, face, clickX, clickY, clickZ) : 0;
 }
 
 // _ZN12ItemInstance15getDestroySpeedEP4Tile @ 0x26c844

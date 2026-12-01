@@ -23,6 +23,7 @@ public:
 	void neighborChanged(TileSource* level, int x, int y, int z,
 	                     int tileId, int unknown1, int unknown2) override;
 	bool mayPlace(TileSource* level, int x, int y, int z, uint8_t face) override;
+	AABB* getShape(uint8_t data, AABB& out, bool selection) override;
 	AABB* getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	              int unknown1, bool unknown2, int unknown3) override;
 };

@@ -1,7 +1,19 @@
 #include "BushTile.h"
-
+#include "../Level.h"
 #include "../TileSource.h"
 #include "../../phys/Vec3.h"
+#include <algorithm>
+
+// BushTile::growCrops @ 0x22fc64.
+bool BushTile::growCrops(TileSource* source, int x, int y, int z)
+{
+	auto* level = source ? source->getLevel() : nullptr;
+	if (!level) return false;
+	const int data = source->getData(x, y, z);
+	if (data >= 7) return false;
+	const int age = std::min(7, data + 2 + level->getRandom().nextInt(3));
+	return source->setTileAndData(x, y, z, static_cast<TileID>(id), age, 2);
+}
 
 // _ZN8BushTileC2EiRKSsPK8Material @ 0x22fa60
 BushTile::BushTile(int id, const std::string& name, const Material* material)

@@ -1,6 +1,7 @@
 #include "TileTickingQueue.h"
 
 #include "TileSource.h"
+#include "Level.h"
 #include "TilePos.h"
 #include "tile/Tile.h"
 #include "Tick.h"
@@ -42,6 +43,8 @@ int TileTickingQueue::tickPendingTicks(TileSource& source, const Tick& upTo,
 {
 	int processed = 0;
 	ticking = unknown;
+	if (upTo.value != Tick::MAX.value) currentTick = upTo;
+	auto* level = source.getLevel();
 
 	while (!ticks.empty() && processed < maxTicks) {
 		if (ticks.front().tick > upTo.value) {
@@ -54,12 +57,11 @@ int TileTickingQueue::tickPendingTicks(TileSource& source, const Tick& upTo,
 
 		Tile* tile = Tile::tiles[(int)data.tileId];
 		if (tile && source.getTile(data.pos) == (int)data.tileId) {
-			tile->tick(&source, data.pos.x, data.pos.y, data.pos.z, 0);
+			if (level) tile->tick(&source, data.pos.x, data.pos.y, data.pos.z, &level->getRandom());
 		}
 		++processed;
 	}
 
-	currentTick = upTo;
 	ticking = false;
 	return processed;
 }

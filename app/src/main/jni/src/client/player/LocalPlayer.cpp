@@ -83,7 +83,7 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 		for (int z = int(std::floor(area.z0)); z <= int(std::floor(area.z1)); ++z)
 			for (int x = int(std::floor(area.x0)); x <= int(std::floor(area.x1)); ++x) {
 				auto* block = region.getTilePtr(x, y, z);
-				if (block && block->material && block->material->blocksMotion())
+				if (block && ((block->material && block->material->blocksMotion()) || block == Tile::ladder))
 					block->addAABBs(&region, x, y, z, &area, obstacles);
 			}
 
@@ -135,6 +135,7 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 	}
 	if (moveX != dx) motionX = 0;
 	if (moveZ != dz) motionZ = 0;
+	horizontalCollision = moveX != dx || moveZ != dz;
 	// Recheck support at the resolved X/Z so walking off a ledge releases onGround.
 	AABB probe = box;
 	onGround = (stepped || dy <= 0) && vertical(probe, -0.001f) != -0.001f;
@@ -241,13 +242,57 @@ void LocalPlayer::tick(TileSource& region)
 	}
 	finishJumpInFlight = false;
 
-	if ((inputJump || jumpPressed) && onGround) {
+	// Mob::onLadder @ 0x253dbc samples the block at the feet. Include
+	// contact at the edge of the player's box for ladders with a collision AABB.
+	const float wishX = fx * inputForward + rx * inputStrafe;
+	const float wishZ = fz * inputForward + rz * inputStrafe;
+	const bool jumpClimb = inputJump || jumpPressed;
+	const auto onClimbable = [&](float dx, float dz, bool ascending) {
+		const auto feet = AABB(bb.x0 + std::min(0.f, dx) - .01f, bb.y0 + .01f,
+		                       bb.z0 + std::min(0.f, dz) - .01f,
+		                       bb.x1 + std::max(0.f, dx) + .01f, bb.y0 + .2f,
+		                       bb.z1 + std::max(0.f, dz) + .01f);
+		for (int y = int(std::floor(feet.y0)); y <= int(std::floor(feet.y1)); ++y)
+			for (int z = int(std::floor(feet.z0)); z <= int(std::floor(feet.z1)); ++z)
+				for (int x = int(std::floor(feet.x0)); x <= int(std::floor(feet.x1)); ++x) {
+					auto* block = region.getTilePtr(x, y, z);
+					if (!block || (block != Tile::ladder && block != Tile::vine)) continue;
+					if (block == Tile::ladder) {
+						const int face = region.getData(x, y, z);
+						if (face < 2 || face > 5) continue;
+						// Only the exposed face can be climbed; movement is
+						// measured in world space, independently of camera yaw.
+						const bool alongZ = face < 4;
+						const float across = alongZ ? posX - x : posZ - z;
+						const float axial = alongZ ? posZ - z : posX - x;
+						const bool supportPositive = (face & 1) == 0;
+						if (across < 0.f || across >= 1.f || (supportPositive ? axial > .875f : axial < .125f)) continue;
+						const float toward = (supportPositive ? 1.f : -1.f) * (alongZ ? wishZ : wishX);
+						if (ascending && toward <= .01f && !(jumpClimb && std::hypot(wishX, wishZ) <= .01f)) continue;
+					} else {
+						if (ascending && !jumpClimb && inputForward <= .01f) continue;
+						if (x == int(std::floor(posX)) && z == int(std::floor(posZ))) return true;
+					}
+					AABB shape;
+					if (const auto* bounds = block->getShape(&region, x, y, z, shape, false);
+					    bounds && !bounds->isEmpty() && feet.intersects(bounds->translated(x, y, z))) return true;
+				}
+		return false;
+	};
+	const bool climbing = onClimbable(motionX * sprint, motionZ * sprint, false);
+	const bool climbUp = !inputSneak && onClimbable(motionX * sprint, motionZ * sprint, true);
+	if (climbing) {
+		// Mob::travel limits ladder descent and stops it when sneaking.
+		fallDistance = 0.f;
+		motionY = climbUp ? .1176f : std::clamp(motionY, inputSneak ? 0.f : -.15f, 0.f);
+	} else if ((inputJump || jumpPressed) && onGround) {
 		motionY = JUMP_VELOCITY;
 		onGround = false;
 	}
 
 	const float oldX = posX, oldZ = posZ;
 	moveAndCheckWater(motionX * sprint, motionY, motionZ * sprint);
+	if (climbing) fallDistance = 0.f;
 	if (onGround && !inputSneak && !isInWater) {
 		stepDistance += std::hypot(posX - oldX, posZ - oldZ);
 		if (stepDistance >= 1.6f) {
@@ -268,7 +313,9 @@ void LocalPlayer::tick(TileSource& region)
 	if (std::abs(motionX) < 0.003f) motionX = 0.f;
 	if (std::abs(motionZ) < 0.003f) motionZ = 0.f;
 	// Mob::travel applies gravity and vertical drag after moving.
-	if (!onGround) motionY = std::max(TERMINAL_VELOCITY, (motionY - GRAVITY) * 0.98f);
+	if (!onGround) {
+		motionY = std::max(TERMINAL_VELOCITY, (motionY - GRAVITY) * 0.98f);
+	}
 }
 
 void LocalPlayer::outOfWorld()

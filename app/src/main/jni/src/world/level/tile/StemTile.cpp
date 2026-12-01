@@ -103,9 +103,9 @@ void StemTile::tick(TileSource* level, int x, int y, int z, Random* random)
 }
 
 // _ZN8StemTile12onFertilizedEP10TileSourceiii @ 0x22fcdc
-int StemTile::onFertilized(TileSource*, int, int, int)
+int StemTile::onFertilized(TileSource* level, int x, int y, int z)
 {
-	return 0;
+	return growCrops(level, x, y, z);
 }
 
 // _ZN8StemTile8getColorEP10TileSourceiii @ 0x20f16c

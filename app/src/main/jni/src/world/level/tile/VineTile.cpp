@@ -14,7 +14,7 @@ VineTile::VineTile(int id)
 	Tile::solid[id] = false;
 	Tile::lightBlock[id] = Brightness::MIN;
 	renderLayer = 4;
-	renderShape = 20;
+	renderShape = SHAPE_VINE;
 	carriedTex = getTextureUVCoordinateSet("vine", 1);
 	isReplaceable = true;
 }
@@ -62,6 +62,13 @@ bool VineTile::mayPlace(TileSource* level, int x, int y, int z, uint8_t face)
 	return isAcceptableNeighbor(level->getTilePtr(nx, ny, nz));
 }
 
+int VineTile::getPlacementDataValue(Mob*, int, int, int, int face, float, float, float, int itemValue)
+{
+	// Placement face points away from the block that supports the vine.
+	if (face >= Facing::NORTH && face <= Facing::EAST) return getFacingData(face ^ 1);
+	return itemValue;
+}
+
 // _ZN8VineTile10canSurviveEP10TileSourceiii
 bool VineTile::canSurvive(TileSource* level, int x, int y, int z)
 {
@@ -73,74 +80,21 @@ AABB* VineTile::getShape(TileSource* level, int x, int y, int z, AABB& out, bool
 {
 	int data = level->getData(x, y, z);
 
-	float v11, v12, v13, v14, v16, v17, v18;
-	bool v15;
-
-	if ((data & VINE_WEST) != 0) {
-		v14 = 1.0f;
-		v13 = 0.0f;
-		v16 = 0.0f;
-		v15 = true;
-		v11 = 0.0625f;
-		v12 = 1.0f;
-	} else {
-		v11 = 0.0f;
-		v12 = 0.0f;
-		v13 = 0.9375f;
-		v14 = 0.0625f;
-		v15 = data > 0;
-		v16 = 1.0f;
+	// A single attachment is a thin sheet on its supporting face. Use the
+	// enclosing box for multiple attachments; rendering draws separate sheets.
+	constexpr float thickness = 1.f / 16.f;
+	switch (data) {
+	case VINE_WEST:  out.set(0,0,0,thickness,1,1); break;
+	case VINE_EAST:  out.set(1-thickness,0,0,1,1,1); break;
+	case VINE_NORTH: out.set(0,0,0,1,1,thickness); break;
+	case VINE_SOUTH: out.set(0,0,1-thickness,1,1,1); break;
+	case 0:
+		if (auto* above = level->getTilePtr(x, y + 1, z); above == this || isAcceptableNeighbor(above))
+			out.set(0,1-thickness,0,1,1,1);
+		else out.set(0,0,0,0,0,0);
+		break;
+	default: out.set(0,0,0,1,1,1); break;
 	}
-
-	if ((data & VINE_EAST) != 0) {
-		v14 = 1.0f;
-		v17 = v13;
-		v11 = 1.0f;
-		v13 = 0.0f;
-		v15 = true;
-		v16 = 0.0f;
-		v12 = 1.0f;
-	} else {
-		v17 = v16;
-	}
-
-	if ((data & VINE_NORTH) != 0) {
-		if ((data & VINE_SOUTH) == 0) {
-			v11 = 1.0f;
-			v16 = 0.0f;
-			v12 = v14;
-			v13 = 0.0f;
-			v17 = 0.0f;
-			v18 = 1.0f;
-			goto SET;
-		}
-		v13 = 0.0f;
-		goto SOUTH;
-	}
-	if ((data & VINE_SOUTH) != 0) {
-SOUTH:
-		v12 = 1.0f;
-		v16 = v13;
-		v13 = 0.0f;
-		v17 = 0.0f;
-		v18 = 1.0f;
-		v11 = 1.0f;
-		goto SET;
-	}
-
-	if (v15 || !isAcceptableNeighbor(level->getTilePtr(x, y + 1, z))) {
-		v13 = v16;
-		v18 = v12;
-	} else {
-		v12 = 1.0f;
-		v16 = 0.0f;
-		v17 = 0.0f;
-		v11 = 1.0f;
-		v18 = 1.0f;
-	}
-
-SET:
-	out.set(v17, v13, v16, v11, v18, v12);
 	return &out;
 }
 
@@ -149,6 +103,9 @@ bool VineTile::updateSurvival(TileSource* level, int x, int y, int z)
 {
 	int data = level->getData(x, y, z);
 	int newData = data;
+	auto* above = level->getTilePtr(x, y + 1, z);
+	const bool hanging = above == this;
+	const int aboveData = hanging ? level->getData(x, y + 1, z) : 0;
 
 	for (int face = 2; face <= 5; ++face) {
 		int bit = getFacingData(face);
@@ -162,12 +119,13 @@ bool VineTile::updateSurvival(TileSource* level, int x, int y, int z)
 		case 5: ++nx; break;
 		}
 		Tile* neighbor = level->getTilePtr(nx, ny, nz);
-		if (!isAcceptableNeighbor(neighbor)) {
+		if (!isAcceptableNeighbor(neighbor) && !(aboveData & bit)) {
 			newData &= ~bit;
 		}
 	}
 
-	if (newData == 0 && !isAcceptableNeighbor(level->getTilePtr(x, y + 1, z))) {
+	if (newData == 0 && hanging) newData = aboveData ? aboveData : data;
+	if (newData == 0 && !hanging && !isAcceptableNeighbor(above)) {
 		spawnResources(level, x, y, z, data, 1.0f);
 		level->setTile(x, y, z, TileID::AIR, 3);
 		return false;

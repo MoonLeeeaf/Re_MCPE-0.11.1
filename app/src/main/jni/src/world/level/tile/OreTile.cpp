@@ -20,8 +20,5 @@ int OreTile::getSpawnResourcesAuxValue(int)
 // _ZN7OreTile16getResourceCountEP6Random @ 0x1d1c30
 int OreTile::getResourceCount(Random* random)
 {
-	if (Tile::lapisOre && Tile::lapisOre->id == id) {
-		return 1;
-	}
-	return random->nextInt(5) + 4;
+	return Tile::lapisOre && Tile::lapisOre->id == id ? random->nextInt(5) + 4 : 1;
 }

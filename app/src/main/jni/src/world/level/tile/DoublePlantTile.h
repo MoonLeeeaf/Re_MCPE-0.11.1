@@ -16,6 +16,7 @@ public:
 	DoublePlantTile(int id);
 
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
+	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	int getSecondPart(TileSource& level, const TilePos& pos, TilePos& out) override;
 	int getSpawnResourcesAuxValue(int data) override;

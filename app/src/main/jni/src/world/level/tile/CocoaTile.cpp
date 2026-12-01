@@ -22,6 +22,11 @@ TextureUVCoordinateSet* CocoaTile::getTexture(int)
 	return &textures[2];
 }
 
+TextureUVCoordinateSet* CocoaTile::getTexture(int, int data)
+{
+	return getTextureForAge(getAge(data));
+}
+
 // _ZN9CocoaTile16getTextureForAgeEi @ 0x1f00f0
 TextureUVCoordinateSet* CocoaTile::getTextureForAge(int age)
 {
@@ -83,6 +88,13 @@ int CocoaTile::getPlacementDataValue(Mob*, int, int, int, int face,
 {
 	int dir = (face <= 1) ? 2 : face;
 	return Direction::DIRECTION_OPPOSITE[Direction::FACING_DIRECTION[dir]];
+}
+
+// CocoaTile::onFertilized @ 0x204ebc: preserve direction, advance one stage.
+int CocoaTile::onFertilized(TileSource* level, int x, int y, int z)
+{
+	const int data = level->getData(x, y, z);
+	return getAge(data) < 2 && level->setTileAndData(x, y, z, static_cast<TileID>(id), data + 4, 2);
 }
 
 // _ZN9CocoaTile4tickEP10TileSourceiiiP6Random @ 0x205d94

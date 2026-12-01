@@ -29,6 +29,7 @@ public:
 	              int unknown1, bool unknown2, int unknown3) override;
 	float getGrowthSpeed(TileSource* level, int x, int y, int z);
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
+	int onFertilized(TileSource* level, int x, int y, int z) override;
 
 	TextureAtlasTextureItem textures; // +140
 };

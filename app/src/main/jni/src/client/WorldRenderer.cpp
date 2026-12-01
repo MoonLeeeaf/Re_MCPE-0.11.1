@@ -133,7 +133,7 @@ void WorldRenderer::updateSprintFov(bool sprinting)
 
 // GameRenderer::pick @ 0x23ac28; traverse the touched ray in voxel order,
 // then use each block's own clip shape rather than its entire voxel.
-HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range) const
+HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids) const
 {
 	if (width <= 0 || height <= 0 || range <= 0) return {};
 	const float focal = height * 0.5f / std::tan(fov * 0.5f * DEG2RAD);
@@ -159,17 +159,33 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	for (int n = 0; n < 128; ++n) {
 		const int bx = voxel[0], by = voxel[1], bz = voxel[2];
 		if (auto* tile = source.getTilePtr(bx, by, bz)) {
-			if (tile->mayPick(source.getData(bx, by, bz), false)) {
+			if (tile->mayPick(source.getData(bx, by, bz), liquids)) {
 				const auto hit = tile->clip(&source, bx, by, bz, start, end, false, 0);
-				if (hit.isHit()) return hit;
+				if (hit.isHit()) { result = hit; break; }
 			}
+	HitResult result;
+	result.pos = end;
 		}
 		const int axis = int(std::min_element(next, next + 3) - next);
 		if (next[axis] > 1.0f) break;
 		voxel[axis] += step[axis];
 		next[axis] += increment[axis];
 	}
-	return {};
+	float closest = result.isHit() ? start.distanceToSqr(result.pos) : range * range;
+	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
+		auto* animal = dynamic_cast<SpawnedAnimal*>(entity);
+		if (!animal || animal->removed || !animal->isAlive()) continue;
+		const auto hit = animal->bb.clip(start, end);
+		if (!hit.isHit()) continue;
+		const float distance = start.distanceToSqr(hit.pos);
+		if (distance >= closest) continue;
+		closest = distance;
+		result = HitResult();
+		result.type = ENTITY;
+		result.entity = animal;
+		result.pos = hit.pos;
+	}
+	return result;
 }
 
 void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Section& section)

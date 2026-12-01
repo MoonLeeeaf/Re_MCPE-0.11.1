@@ -17,6 +17,7 @@ public:
 	CocoaTile(int id);
 
 	TextureUVCoordinateSet* getTexture(int face) override;
+	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	TextureUVCoordinateSet* getTextureForAge(int age);
 	int getAge(int data);
 	AABB* getShape(uint8_t data, AABB& out, bool unknown) override;
@@ -25,6 +26,7 @@ public:
 	                          float clickX, float clickY, float clickZ,
 	                          int itemValue) override;
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
+	int onFertilized(TileSource* level, int x, int y, int z) override;
 	void neighborChanged(TileSource* level, int x, int y, int z,
 	                     int tileId, int unknown1, int unknown2) override;
 	void spawnResources(TileSource* level, int x, int y, int z, int data, float odds) override;

@@ -8,11 +8,12 @@ TallGrass::TallGrass(int id, const std::string& name)
 {
 	TextureAtlasTextureItem item = getTextureItem("tallgrass");
 	tex1 = item[0];
-	carried1 = item[1];
+	carried1 = item[3];
 	tex2 = item[2];
-	carried2 = item[3];
-	tex3 = item[4];
-	carried3 = item[5];
+	carried2 = item[4];
+	tex3 = item[2];
+	carried3 = item[4];
+	isReplaceable = true;
 }
 
 // _ZN9TallGrass10getTextureEai @ 0x2af514

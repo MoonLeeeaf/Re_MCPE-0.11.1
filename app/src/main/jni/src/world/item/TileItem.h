@@ -17,6 +17,9 @@ public:
 	          int face, float clickX, float clickY, float clickZ) override;
 
 	unsigned char tileId; // +72
+
+protected:
+	static bool placeBlock(ItemInstance& stack, Player& player, Tile& tile, int x, int y, int z, int data);
 };
 
 #endif /*NET_MINECRAFT_WORLD_ITEM__TILEITEM_H__*/

@@ -846,7 +846,28 @@ TextureUVCoordinateSet Tile::getTextureUVCoordinateSet(const std::string& name, 
 // _ZN4Tile14getTextureItemERKSs @ 0x1d4418
 TextureAtlasTextureItem Tile::getTextureItem(const std::string& name)
 {
-	return TextureAtlas::getTextureItem(_terrainTextureAtlas, name);
+	auto item = TextureAtlas::getTextureItem(_terrainTextureAtlas, name);
+	if (item.uvCount()) return item;
+	// Some reconstructed constructors pass the description key instead of
+	// the texture key read by the original Tile::initTiles.
+	static constexpr struct { const char* description; const char* texture; } aliases[] = {
+		{"oreGold", "gold_ore"}, {"oreIron", "iron_ore"}, {"oreCoal", "coal_ore"},
+		{"oreLapis", "lapis_ore"}, {"oreDiamond", "diamond_ore"}, {"oreRedstone", "redstone_ore"},
+		{"oreEmerald", "emerald_ore"}, {"blockLapis", "lapis_block"}, {"blockGold", "gold_block"},
+		{"blockIron", "iron_block"}, {"blockDiamond", "diamond_block"}, {"blockEmerald", "emerald_block"},
+		{"blockCoal", "coal_block"}, {"sponge.dry", "sponge"}, {"sandStone", "sandstone"},
+		{"stoneMoss", "cobblestone_mossy"}, {"torch", "torch_on"}, {"hellrock", "netherrack"},
+		{"lightgem", "glowstone"}, {"stonebricksmooth", "stonebrick"}, {"fenceIron", "iron_bars"},
+		{"thinGlass", "glass"}, {"netherBrick", "nether_brick"}, {"whiteStone", "end_stone"},
+		{"clayHardened", "hardened_clay"}, {"icePacked", "ice_packed"}, {"glowingobsidian", "glowing_obsidian"},
+		{"cake_inside", "cake_inner"}, {"end_portal_frame", "endframee"}, {"deadbush", "tallgrass"},
+		{"chest", "chest_inventory"}, {"netherreactor", "reactor_core"}, {"crops", "wheat"},
+		{"wood", "planks"}, {"fence", "planks"},
+		{"info_update", "missing_tile"}, {"info_reserved6", "missing_tile"}
+	};
+	for (const auto& alias : aliases)
+		if (name == alias.description) return TextureAtlas::getTextureItem(_terrainTextureAtlas, alias.texture);
+	return item;
 }
 
 // _ZN4Tile15setTextureAtlasESt10shared_ptrI12TextureAtlasE @ 0x1d3ad8
@@ -1182,14 +1203,14 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setNameId("flower2");
 
-	Tile::brownMushroom = (new Mushroom(39, "mushroom"))
+	Tile::brownMushroom = (new Mushroom(39, "mushroom_brown"))
 		->init()
 		->setDestroyTime(0.0f)
 		->setSoundType(SOUND_GRASS)
 		->setCategory(2)
 		->setNameId("mushroom");
 
-	Tile::redMushroom = (new Mushroom(40, "mushroom"))
+	Tile::redMushroom = (new Mushroom(40, "mushroom_red"))
 		->init()
 		->setDestroyTime(0.0f)
 		->setSoundType(SOUND_GRASS)

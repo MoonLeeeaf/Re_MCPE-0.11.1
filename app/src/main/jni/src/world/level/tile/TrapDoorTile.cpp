@@ -1,7 +1,10 @@
 #include "TrapDoorTile.h"
 
 #include "../TileSource.h"
-#include "../../phys/Vec3.h"
+#include "../Level.h"
+#include "../../entity/player/Player.h"
+#include "../../Facing.h"
+#include <cmath>
 
 // _ZN12TrapDoorTileC1EiPK8Material @ 0x2fed6c
 TrapDoorTile::TrapDoorTile(int id, const Material* material)
@@ -47,7 +50,8 @@ bool TrapDoorTile::attachesTo(int tileId)
 // _ZN12TrapDoorTile8getShapeEhR4AABBb @ 0x2fefec
 AABB* TrapDoorTile::getShape(uint8_t data, AABB& out, bool)
 {
-	out.set(0.0f, 0.0f, 0.0f, 1.0f, 0.0625f, 1.0f);
+	if (data & 8) out.set(0, .8125f, 0, 1, 1, 1);
+	else out.set(0, 0, 0, 1, .1875f, 1);
 	if (!isOpen(data)) return &out;
 
 	switch (data & 3) {
@@ -55,66 +59,47 @@ AABB* TrapDoorTile::getShape(uint8_t data, AABB& out, bool)
 		out.set(0.0f, 0.0f, 0.8125f, 1.0f, 1.0f, 1.0f);
 		break;
 	case 1:
-		out.set(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.8125f);
+		out.set(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.1875f);
 		break;
 	case 2:
 		out.set(0.8125f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
 		break;
 	default:
-		out.set(0.0f, 0.0f, 0.0f, 0.8125f, 1.0f, 1.0f);
+		out.set(0.0f, 0.0f, 0.0f, 0.1875f, 1.0f, 1.0f);
 		break;
 	}
 	return &out;
 }
 
-// _ZN12TrapDoorTile8mayPlaceEP10TileSourceiiia @ 0x2ff24c
+// Placement extension: any face is valid, and losing support does not break it.
 bool TrapDoorTile::mayPlace(TileSource* level, int x, int y, int z, uint8_t face)
 {
-	if (face <= 1) return false;
-	switch (face) {
-	case 2: ++z; break;
-	case 3: --z; break;
-	case 4: ++x; break;
-	case 5: --x; break;
-	}
-	return attachesTo(level->getTile(x, y, z));
+	return face < 6 && Tile::mayPlace(level, x, y, z);
 }
 
 // _ZN12TrapDoorTile21getPlacementDataValueEP3Mobiiiafffi @ 0x2de504
-int TrapDoorTile::getPlacementDataValue(Mob*, int, int, int, int face,
-                                        float, float, float, int)
+int TrapDoorTile::getPlacementDataValue(Mob* by, int, int, int, int face,
+                                        float, float clickY, float, int)
 {
-	switch (face) {
-	case 2: return 0;
-	case 3: return 1;
-	case 4: return 2;
-	case 5: return 3;
-	default: return 0;
-	}
+	if (face >= Facing::NORTH && face <= Facing::EAST)
+		return (face - Facing::NORTH) | (clickY > .5f ? 8 : 0);
+	// Player yaw zero looks south. Pick the hinge away from the player.
+	constexpr int hinges[] = {0, 2, 1, 3};
+	const int direction = by ? int(std::floor(by->yRot / 90.f + .5f)) & 3 : 0;
+	return hinges[direction] | (face == Facing::DOWN ? 8 : 0);
 }
 
-// _ZN12TrapDoorTile15neighborChangedEP10TileSourceiiiiii @ 0x2ff12c
-void TrapDoorTile::neighborChanged(TileSource* level, int x, int y, int z,
-                                   int, int, int)
+bool TrapDoorTile::use(Player* player, int x, int y, int z)
 {
-	int data = level->getData(x, y, z);
-	int dir = getDir(data);
-	int nx = x, ny = y, nz = z;
-	switch (dir) {
-	case 0: --nz; break;
-	case 1: ++nz; break;
-	case 2: --nx; break;
-	default: ++nx; break;
+	if (material != Material::metal && player && player->region) {
+		auto& source = *player->region;
+		const int data = source.getData(x, y, z) ^ 4;
+		if (source.getTile(x, y, z) == id && source.setTileAndData(x, y, z, static_cast<TileID>(id), data, 3)) {
+			if (auto* level = source.getLevel())
+				level->playSound(x + .5f, y + .5f, z + .5f, isOpen(data) ? "random.door_open" : "random.door_close", 1.f, 1.f);
+		}
 	}
-	if (!attachesTo(level->getTile(nx, ny, nz))) {
-		level->setTile(x, y, z, TileID::AIR, 3);
-	}
-}
-
-bool TrapDoorTile::use(Player*, int, int, int)
-{
-	// TODO(reconstruction): toggle open state and broadcast level event.
-	return false;
+	return true;
 }
 
 void TrapDoorTile::attack(Player* player, int x, int y, int z)

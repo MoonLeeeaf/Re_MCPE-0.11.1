@@ -13,10 +13,10 @@ PumpkinTile::PumpkinTile(int id, bool lit_)
 	  sideTex(),
 	  faceTex()
 {
-	TextureAtlasTextureItem item = getTextureItem(lit ? "lit_pumpkin" : "pumpkin");
+	TextureAtlasTextureItem item = getTextureItem("pumpkin");
 	topTex = item[0];
 	sideTex = item[1];
-	faceTex = item[2];
+	faceTex = item[lit ? 3 : 2];
 	tex = topTex;
 }
 
@@ -47,6 +47,8 @@ bool PumpkinTile::mayPlace(TileSource* level, int x, int y, int z)
 int PumpkinTile::getPlacementDataValue(Mob* by, int, int, int, int,
                                        float, float, float, int)
 {
-	float v = by->yRot * 0.011111f + 2.5f;
-	return ((int)floorf(v)) & 3;
+	// Map reconstructed camera yaw to the face toward the placer.
+	const float yaw = by ? by->yRot : 0.f;
+	constexpr int facingPlacer[] = {2, 1, 0, 3};
+	return facingPlacer[int(std::floor(yaw / 90.f + .5f)) & 3];
 }

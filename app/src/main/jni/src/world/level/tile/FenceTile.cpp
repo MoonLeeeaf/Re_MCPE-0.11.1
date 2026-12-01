@@ -1,4 +1,5 @@
 #include "FenceTile.h"
+#include "FenceGateTile.h"
 
 #include "../TileSource.h"
 #include "../TilePos.h"
@@ -32,9 +33,9 @@ bool FenceTile::connectsTo(TileSource* level, const TilePos& self, const TilePos
 	int id = level->getTile(other.x, other.y, other.z);
 	if (id == (int)this->id) return true;
 
-	if (Tile::isTileType(id, FullTile::TILE_TYPE_COBBLE_WALL)) {
-		// Fence gates: connect when the gate axis is perpendicular.
-		return true;
+	if (auto* gate = dynamic_cast<FenceGateTile*>(Tile::tiles[id])) {
+		const int axis = gate->getDirection(level->getData(other)) & 1;
+		return self.z == other.z ? axis == 0 : axis == 1;
 	}
 
 	Tile* tile = Tile::tiles[id];
@@ -45,7 +46,6 @@ bool FenceTile::connectsTo(TileSource* level, const TilePos& self, const TilePos
 	if (!Tile::solid[id]) return false;
 	if (material == Material::vegetable) return false;
 
-	(void)self;
 	return true;
 }
 

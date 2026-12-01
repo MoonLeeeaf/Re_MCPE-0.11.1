@@ -24,28 +24,33 @@ int LadderTile::getResourceCount(Random*)
 AABB* LadderTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
                           int unknown1, bool unknown2, int)
 {
-	int data = unknown1 ? unknown1 : level->getData(x, y, z);
-	float low = unknown2 ? 0.0625f : 0.125f;
-	float high = unknown2 ? 0.9375f : 0.875f;
+	getShape(unknown1 ? unknown1 : level->getData(x, y, z), out, unknown2);
+	out.move((float)x, (float)y, (float)z);
+	return &out;
+}
+
+AABB* LadderTile::getShape(uint8_t data, AABB& out, bool selection)
+{
+	const float thickness = selection ? .0625f : .125f;
+	const float inset = 1.f - thickness;
 
 	switch (data) {
 	case 2:
-		out.set(0.0f, 0.0f, low, 1.0f, 1.0f, 1.0f);
+		out.set(0, 0, inset, 1, 1, 1);
 		break;
 	case 3:
-		out.set(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, high);
+		out.set(0, 0, 0, 1, 1, thickness);
 		break;
 	case 4:
-		out.set(low, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+		out.set(inset, 0, 0, 1, 1, 1);
 		break;
 	case 5:
-		out.set(0.0f, 0.0f, 0.0f, high, 1.0f, 1.0f);
+		out.set(0, 0, 0, thickness, 1, 1);
 		break;
 	default:
 		out.set(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
 		break;
 	}
-	out.move((float)x, (float)y, (float)z);
 	return &out;
 }
 

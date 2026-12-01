@@ -3,6 +3,11 @@
 #include "../TileSource.h"
 #include "../../phys/Vec3.h"
 
+int CropTile::onFertilized(TileSource* level, int x, int y, int z)
+{
+	return growCrops(level, x, y, z);
+}
+
 // _ZN8CropTileC2EiRKSs @ 0x1ac6e4
 CropTile::CropTile(int id, const std::string& name)
 	: BushTile(id, name, Material::plant),

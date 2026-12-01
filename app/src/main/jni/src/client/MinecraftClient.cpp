@@ -770,10 +770,37 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	if (destroy && !creative && miningCooldown > 0) { --miningCooldown; return; }
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
-	const auto hit = worldRenderer->pick(source, width, height, x, y, creative ? 12.f : 5.f);
+	auto* item = player->inventory->getSelectedItem();
+	const bool pickWater = !destroy && item && !item->isNull() && item->tile == Tile::waterlily;
+	const float reach = creative ? 12.f : 5.f;
+	const auto hit = worldRenderer->pick(source, width, height, x, y, reach, pickWater);
+	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {
+		const Vec3 eye(worldRenderer->camX, worldRenderer->camY, worldRenderer->camZ);
+		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
+		ItemInstance copy;
+		if (creative) { copy = *item; item = &copy; }
+		const int bx = int(std::floor(target.x)), by = int(std::floor(target.y)), bz = int(std::floor(target.z));
+		if (source.isEmptyTile(bx, by, bz) && item->useOn(player, bx, by, bz, Facing::UP, .5f, 0.f, .5f)) {
+			handRenderer.itemPlaced();
+			handRenderer.swing();
+		}
+		return;
+	}
+	if (hit.type == ENTITY) {
+		cancelMining();
+		auto* mob = dynamic_cast<Mob*>(hit.entity);
+		if (!mob) return;
+		if (destroy) {
+			if (mob->hurtTime == 0) { player->attack(mob); handRenderer.swing(); }
+		} else if (item && !item->isNull() && item->item == Item::dye_powder) {
+			ItemInstance copy;
+			if (creative) { copy = *item; item = &copy; }
+			item->interactEnemy(mob, player);
+		}
+		return;
+	}
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); return; }
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
-	auto* item = player->inventory->getSelectedItem();
 	if (!block) { cancelMining(); return; }
 	if (destroy) {
 		// CreativeMode::startDestroyBlock checks the held bow, not block hardness.
@@ -857,38 +884,9 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
 	if (!item || item->isNull()) return;
-	if (!item->tile) {
-		int used;
-		if (creative) {
-			ItemInstance copy(*item);
-			used = copy.useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
-		} else used = item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz);
-		if (used) { handRenderer.itemPlaced(); handRenderer.swing(); }
-		return;
-	}
-	const bool replace = block->material->isReplaceable();
-	const int bx = hit.x + (replace ? 0 : Facing::STEP_X[hit.f]);
-	const int by = hit.y + (replace ? 0 : Facing::STEP_Y[hit.f]);
-	const int bz = hit.z + (replace ? 0 : Facing::STEP_Z[hit.f]);
-	auto* placed = item->tile;
-	if (by < 0 || by >= 128 || !placed->mayPlace(&source, bx, by, bz, hit.f)) return;
-	const int data = placed->getPlacementDataValue(player, bx, by, bz, hit.f, fx, fy, fz, item->getAuxValue());
-	if (placed->material->blocksMotion()) {
-		AABB scratch;
-		const auto* shape = placed->getShape(static_cast<uint8_t>(data), scratch, false);
-		if (shape && !shape->isEmpty()) {
-			AABB bounds(*shape);
-			bounds.move(bx, by, bz);
-			if (player->bb.intersects(bounds)) return;
-		}
-	}
-	if (source.setTileAndData(bx, by, bz, static_cast<TileID>(placed->id), data, 3)) {
-		if (placed->soundType && placed->soundType->getVolume() > 0.f) {
-			const auto& sound = *placed->soundType;
-			level->playSound(bx + .5f, by + .5f, bz + .5f, sound.getStepSound(),
-			                 (sound.getVolume() + 1.f) * .5f, sound.getPitch() * .8f);
-		}
-		if (!creative) item->remove(1);
+	ItemInstance copy;
+	if (creative) { copy = *item; item = &copy; }
+	if (item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz)) {
 		handRenderer.itemPlaced();
 		handRenderer.swing();
 	}

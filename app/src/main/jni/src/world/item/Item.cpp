@@ -449,6 +449,8 @@ void Item::addCreativeItem(Item* item)
 
 void Item::addCreativeItem(Tile* tile, int auxValue)
 {
+	if (!tile || Tile::tiles[tile->id] != tile || !Item::items[tile->id] ||
+	    tile == Tile::info_updateGame1 || tile == Tile::info_updateGame2 || tile == Tile::info_reserved6) return;
 	creativeList.push_back(new ItemInstance(tile, 1, auxValue));
 }
 
@@ -606,9 +608,9 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::minecart, 0);
 	addCreativeItem(Item::boat, 0);
 	addCreativeItem(Item::bone, 0);
+	addCreativeItem(Item::redStone, 0);
 	addCreativeItem(Item::beef_raw, 0);
 	addCreativeItem(Item::bowl, 0);
-	addCreativeItem(Item::redStone, 0);
 	for (int i = 0; i < 4; ++i) addCreativeItem(Item::fish_raw, i);
 	for (int i = 0; i < 2; ++i) addCreativeItem(Item::fish_cooked, i);
 	for (int type : MonsterPlacerItem::creativeTypes) addCreativeItem(Item::mobPlacer, type);
@@ -639,9 +641,11 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::hatchet_wood, 0);
 	addCreativeItem(Item::snowBall, 0);
 	addCreativeItem(Tile::mobSpawner, 0);
-	for (int i = 0; i < 16; ++i) addCreativeItem(Tile::cloth, i);
-	for (int i = 0; i < 16; ++i) addCreativeItem(Tile::woolCarpet, i);
-	for (int i = 0; i < 16; ++i) addCreativeItem(Item::dye_powder, i);
+	// Item::initCreativeItems reads the color order at 0x3ef920.
+	constexpr int colors[] = {0,8,7,15,12,14,1,4,5,13,9,3,11,10,2,6};
+	for (int color : colors) addCreativeItem(Tile::cloth, color);
+	for (int color : colors) addCreativeItem(Tile::woolCarpet, color);
+	for (int color : colors) addCreativeItem(Item::dye_powder, color);
 }
 
 // ---------------------------------------------------------------------------

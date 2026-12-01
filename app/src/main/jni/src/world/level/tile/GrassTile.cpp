@@ -1,5 +1,7 @@
 #include <cmath>
 #include "GrassTile.h"
+#include "../Level.h"
+#include "../TileSource.h"
 
 // The decompiler's v85[0..63] block is 64 floats = 16 Color entries. Each
 // entry is (r, g, b, 0); getGrassSide() compares only the first three floats.
@@ -71,6 +73,36 @@ TextureUVCoordinateSet* GrassTile::getCarriedTexture(int face, int data)
 int GrassTile::getResource(int, Random* random)
 {
 	return Tile::dirt ? Tile::dirt->getResource(0, random) : id;
+}
+
+// GrassTile::onFertilized @ 0x204a70 and _randomWalk @ 0x1eaaf0.
+int GrassTile::onFertilized(TileSource* source, int x, int y, int z)
+{
+	auto* level = source->getLevel();
+	if (!level || level->isClientSide || y >= 127) return 0;
+	auto& random = level->getRandom();
+	for (int attempt = 16; attempt < 64; ++attempt) {
+		int px = x, py = y + 1, pz = z;
+		bool valid = true;
+		for (int step = 0; step < attempt / 16; ++step) {
+			px += random.nextInt(3) - 1;
+			const int dy = random.nextInt(3) - 1;
+			py += dy * random.nextInt(3) / 2;
+			pz += random.nextInt(3) - 1;
+			if (py <= 0 || py >= 128 || source->getTile(px, py - 1, pz) != id ||
+			    source->isSolidBlockingTile(px, py, pz)) {
+				valid = false;
+				break;
+			}
+		}
+		if (!valid || !source->isEmptyTile(px, py, pz)) continue;
+		const int choice = random.nextInt(16);
+		auto* plant = choice == 0 ? Tile::yellowFlower : choice == 1 ? Tile::redFlower : Tile::tallgrass;
+		const int data = choice <= 1 ? 0 : choice == 2 ? 2 : 1;
+		if (plant && plant->canSurvive(source, px, py, pz))
+			source->setTileAndData(px, py, pz, static_cast<TileID>(plant->id), data, 3);
+	}
+	return 1;
 }
 
 // _ZN9GrassTile12getGrassSideEi @ 0x1df440

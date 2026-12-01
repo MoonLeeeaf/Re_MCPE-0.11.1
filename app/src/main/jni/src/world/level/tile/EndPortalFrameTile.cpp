@@ -11,11 +11,11 @@ EndPortalFrameTile::EndPortalFrameTile(int id)
 	  bottomTex(),
 	  eyeTex()
 {
-	TextureAtlasTextureItem item = getTextureItem("end_portal_frame");
-	topTex = item[0];
+	TextureAtlasTextureItem item = getTextureItem("endframee");
+	topTex = item[2];
 	sideTex = item[1];
-	bottomTex = item[2];
-	eyeTex = item[3];
+	eyeTex = item[0];
+	bottomTex = getTextureUVCoordinateSet("end_stone", 0);
 	tex = topTex;
 }
 

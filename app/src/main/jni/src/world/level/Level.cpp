@@ -254,7 +254,7 @@ void Level::tick()
 void Level::tickTiles()
 {
 	if (tickingQueue && tileSource) {
-		tickingQueue->tickAllPendingTicks(*tileSource);
+		tickingQueue->tickPendingTicks(*tileSource, Tick(tickingQueue->currentTick.value + 1), 1000, true);
 	}
 	if (chunkSource && tileSource) {
 		chunkSource->tickChunks(*tileSource);
