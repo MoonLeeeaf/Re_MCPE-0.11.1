@@ -106,7 +106,7 @@
 | 鞍/挂画/床 | `src/world/item/{SaddleItem,HangingEntityItem,BedItem}.{h,cpp}` | 鞍交互/攻击接口、挂画类型字段与实体创建桩、双格床放置桩 |
 | 方块变体物品 | `src/world/item/{ClothTileItem,LeafTileItem,SaplingTileItem,AuxDataTileItem}.{h,cpp}` | 羊毛/树叶（持久位）/树苗/父方块 aux 变体的按数据堆叠与等级数据映射 |
 | 放置类物品 | `src/world/item/{TilePlanterItem,StoneSlabTileItem,WaterLilyTileItem}.{h,cpp}` | 甘蔗/蛋糕放置字段、半砖合并 useOn、睡莲水面放置桩 |
-| 桶/船/染料/刷怪蛋物品 | `src/world/item/{BucketItem,BoatItem,DyePowderItem,MonsterPlacerItem}.{h,cpp}` | 桶四态贴图与堆叠规则、船/染料/刷怪蛋放置桩、染料按 aux 堆叠 |
+| 桶/船/染料/刷怪蛋物品 | `src/world/item/{BucketItem,BoatItem,DyePowderItem,MonsterPlacerItem}.{h,cpp}` | 桶四态贴图与堆叠规则、染料与刷怪蛋按 aux 选图和堆叠、猪牛羊召唤；船放置待接入 |
 | 弓/鱼竿/蛋/矿车物品 | `src/world/item/{BowItem,FishingRodItem,EggItem,MinecartItem}.{h,cpp}` | 弓三段拉弓贴图与 384 耐久、鱼竿两贴图、蛋/雪球投掷桩、矿车类型+放置桩 |
 | 剪刀/雪球/门/告示牌物品 | `src/world/item/{ShearsItem,SnowballItem,DoorItem,SignItem}.{h,cpp}` | 剪刀对蛛网/树叶/羊毛速度与耐久、雪球投掷桩、门材质字段+64 耐久、告示牌放置桩 |
 | 食物变种 | `src/world/item/{BowlFoodItem,FishItem,SeedFoodItem,CoalItem}.{h,cpp}` | 碗装食物返还碗、鱼随机中毒/饥饿、种子食物种植字段、煤炭物品 |
@@ -115,7 +115,7 @@
 | 种子 | `src/world/item/SeedItem.{h,cpp}` | `resultId`/`targetLand` 字节字段；种地逻辑待 Player/TileSource |
 | 物品基类 | `src/world/item/Item.{h,cpp}` | 0.11.1 布局（maxStackSize@4、iconFile@8、iconFrame@12、id@18、maxDamage@20、icon@24、category@56、handEquipped@60、stackedByData@61、descriptionId@68）；`Tier` 静态常量、`items[512]`、`random`、`creativeList`、117 个物品静态指针、`initItems()` 全量物品构造、`initCreativeItems()` 创造页、贴图/名称辅助函数 |
 | 物品实例 | `src/world/item/ItemInstance.{h,cpp}` | 16 字节布局（count/aux/item/tile/valid）；`_setItem` 的 tile/item 双表逻辑、堆叠/克隆/比较、`useOn` 等 Item 分派、`getMaxStackSize`、NBT `save/load/fromTag` |
-| 铁轨 | `src/world/level/tile/{BaseRailTile,RailTile}.{h,cpp}` | 0.11.1 基础层 + 内嵌 `Rail` 连接图：0..9 共 10 种轨道形状、连接坐标表、`hasConnection/connectsTo/canConnectTo/countPotentialConnections/hasNeighborRail/getRail/removeSoftConnections/place`；`onPlace/neighborChanged/updateDir` 已接入，普通铁轨 +144 `rail_normal_turned` 贴图 |
+| 铁轨 | `src/world/level/tile/{BaseRailTile,RailTile,PoweredRailTile}.cpp` | 按连接数据绘制轨面，支持直轨、坡轨和普通铁轨弯道；动力铁轨不生成弯道，供电位独立于方向位 |
 | 红石矿 | `src/world/level/tile/RedStoneOreTile.{h,cpp}` | +140 `lit`、30 tick、红石掉落、点亮/熄灭切换 |
 | 火把 | `src/world/level/tile/TorchTile.{h,cpp}` | renderShape=2、按 data 的贴墙形状、连接判定、放置朝向、失去附着移除 |
 | 液体子类 | `src/world/level/tile/{LiquidTileStatic,LiquidTileDynamic}.{h,cpp}` | 静态/动态液体类、静态→动态转换、动态流动接口骨架（完整流动算法仍 TODO） |
@@ -135,7 +135,7 @@
 | 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、方向感知 AABB、放置朝向、`use` 开关待 Level 事件 |
 | 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；短点打开各自的 3×3 配方页 |
 | 作物变种 | `src/world/level/tile/{CarrotTile,PotatoTile,BeetrootTile}.{h,cpp}` | 继承 CropTile，各自图集（carrots/potatoes/beetroot）与 4 阶段贴图、种子/果实 ID 虚函数 |
-| 刷怪笼 | `src/world/level/tile/MobSpawnerTile.{h,cpp}` | EntityTile + `tileEntityType=5`，无掉落 |
+| 刷怪笼 | `src/world/level/tile/MobSpawnerTile.cpp`、`src/world/level/tile/entity/MobSpawnerTileEntity.cpp` | 支持用猪、牛、羊、村民刷怪蛋配置，有笼内预览，按玩家距离、生成延迟与同类数量上限运作；本地保存配置，也可读取原版 `MobSpawner` 的基础字段 |
 | 银鱼蛋 | `src/world/level/tile/MonsterEggTile.{h,cpp}` | 伪装石/石砖/石砖变种贴图、宿主方块映射、银鱼生成待 Entity |
 | 末地传送门框架 | `src/world/level/tile/EndPortalFrameTile.{h,cpp}` | 四张贴图、眼睛 `addAABBs` 第二盒、无掉落 |
 | 圆石墙 | `src/world/level/tile/WallTile.{h,cpp}` | 继承基础方块材质/硬度，renderShape=32、tileType=9，四邻连接形状与 1.0/1.5 高选择盒，苔石/石砖贴图 |
@@ -144,17 +144,17 @@
 | 西瓜 | `src/world/level/tile/MelonTile.{h,cpp}` | 侧面/顶底贴图、3~7 个西瓜片掉落 |
 | 南瓜 | `src/world/level/tile/PumpkinTile.{h,cpp}` | 顶/侧/雕刻面贴图、朝向 data、点亮南瓜构造参数 |
 | 羊毛地毯 | `src/world/level/tile/WoolCarpetTile.{h,cpp}` | 1/16 薄片、tileType=10、透明度 0.89、贴图委托 `Tile::cloth`、失支撑掉落 |
-| 梯子 | `src/world/level/tile/LadderTile.{h,cpp}` | renderShape=8、四面附着判定、按 data 生成贴墙 AABB、失去附着掉落 |
+| 梯子 | `src/world/level/tile/LadderTile.{h,cpp}` | 按方向绘制贴墙单面，保留贴墙碰撞盒；从梯子正面朝支撑面移动或原地跳跃可攀爬，背对梯子后退也有效 |
 | 告示牌 | `src/world/level/tile/EntityTile.{h,cpp}` + `SignTile.{h,cpp}` | 实体方块基类；告示牌墙面/地面贴图、AABB、掉落、路径可通行、失去支撑移除 |
 | TNT | `src/world/level/tile/TntTile.{h,cpp}` | 三张贴图（侧/顶/底）、资源数量；点火/爆炸生成 PrimedTnt 留 TODO |
 | 耕地 | `src/world/level/tile/FarmTile.{h,cpp}` | 干/湿顶面与泥土侧面、近水保持湿润、远离水变干、上方固体回泥土、掉落泥土 |
 | 作物基类 | `src/world/level/tile/CropTile.{h,cpp}` | `wheat` 图集、8 个生长阶段、生长速度与随机刻、 farmland 放置、AABB 随阶段增高 |
 | 蛋糕 | `src/world/level/tile/CakeTile.{h,cpp}` | 四张贴图（顶/底/内部/侧）、按 data 缩进的 0.5 高形状、仅顶面放置、下方固体存活、无掉落；吃蛋糕逻辑待 Player 食物 API |
-| 活板门 | `src/world/level/tile/TrapDoorTile.{h,cpp}` | 木/铁贴图、方向位/开启位、`getShape` 开启后贴边、`attachesTo` 判定、`mayPlace/getPlacementDataValue`；开关与音效待 Level 事件 |
+| 活板门 | `src/world/level/tile/TrapDoorTile.{h,cpp}` | 3/16 格厚；木门可手动开关并播放音效；扩展放置允许点击任意面或向空处点按悬空放置，拆除支撑不会掉落 |
 | 栅栏 | `src/world/level/tile/FenceTile.{h,cpp}` | `planks` 图集、`connectsTo` 连接规则、按四邻生成 0.375/0.625 碰撞盒与 1.0/1.5 高选择盒 |
 | 高草 | `src/world/level/tile/TallGrass.{h,cpp}` | 三种草（+140/+204/+268 与携带贴图 +172/+236/+300）、种子掉落、图形模式切换、草颜色委托 |
 | 甘蔗 | `src/world/level/tile/ReedTile.{h,cpp}` | 水边沙/土/草可种、三格生长、掉落甘蔗、透明度渲染层切换 |
-| 藤蔓 | `src/world/level/tile/VineTile.{h,cpp}` | 方向位 SOUTH/WEST/NORTH/EAST、`getShape` 分面碰撞、`updateSurvival` 自动去面、附着侧判断 |
+| 藤蔓 | `src/world/level/tile/VineTile.{h,cpp}` | 方向位 SOUTH/WEST/NORTH/EAST、分面渲染；侧面失去支撑时可由上方藤蔓维持悬挂 |
 | 树叶基类 | `src/world/level/tile/LeafTile.{h,cpp}` | +140 fancy、+144 衰减计数、+148 fancy2、12 组纹理；掉落树苗/aux、图形模式、`isDeepLeafTile` 基础版，完整衰减扫描待补 |
 | 植物基类 | `src/world/level/tile/BushTile.{h,cpp}` | 0.11.1 花/枯木等基类：十字形状、0.3..0.7 碰撞盒、`mayPlaceOn`、光照/天空存活检查、`checkAlive` 自动移除 |
 | 睡莲 | `src/world/level/tile/WaterlilyTile.{h,cpp}` | 仅水面可放置、`renderShape=23`、扁平方块、船（Entity id 90）进入时减速并破坏睡莲 |
@@ -163,7 +163,7 @@
 | 门 | `src/world/level/tile/DoorTile.{h,cpp}` | 四张贴图（木/铁上下半），data 方向/开关/上下/铰链位；`mayPlace`、`getCompositeData`、`getShape`、`getSecondPart`、掉落已实现；`setOpen/neighborChanged/use` 依赖 Level 广播与 Player level，暂留 TODO |
 | 台阶 | `src/world/level/tile/{SlabTile,StoneSlabTile,WoodSlabTile}.{h,cpp}` | 0.11.1 新增 `SlabTile` 基类（+140 `isDoubleSlab`、放置半砖 data bit3、形状 0.5 盒）；石台阶 10 组变体贴图、木台阶 `planks` 图集 |
 | 楼梯 | `src/world/level/tile/StairTile.{h,cpp}` | +140 `baseTile`、+144 `baseData`；贴图/资源/刻/音效委托基方块；`addAABBs` 已包含基础盒、阶梯盒与内角盒（`setInnerPieceShape` 完整移植） |
-| 细栅栏/玻璃板 | `src/world/level/tile/ThinFenceTile.{h,cpp}` | 铁栏杆/玻璃板；+140 顶部贴图、+172 `isIronBars`；按四方向连接与 `tileType` 计算 `getShape()`；`addAABBs()` 已按 0x1f4470 完整移植，交叉连接时追加第二个碰撞盒 |
+| 细栅栏/玻璃板 | `src/world/level/tile/ThinFenceTile.{h,cpp}` | 玻璃板由居中 2/16 格薄柱和四向连接薄片组成，与碰撞和选取共用几何；普通方块与玻璃板相邻时保留接触面 |
 | 草方块 | `src/world/level/tile/GrassTile.{h,cpp}` | 0.11.1 贴图布局：泥土底、草顶、16 个侧面变体、手持侧面；已恢复 `v85[0..63]` 的 64 个 float（16 个 `Color`，RGB+alpha=0），`getGrassSide()` 使用精确位模式匹配 |
 | 方块子类（第四批） | `QuartzBlockTile`, `LogTile`, `OldLogTile`, `NewLogTile`, `PodzolTile`, `MyceliumTile`, `GrassPathTile` | 石英 7 组 UV、原木/新原木多贴图与 `log/log2` 掉落、灰化土/菌丝/草径顶底侧贴图（菌丝含雪覆盖侧面） |
 | 方块子类（第三批） | `ClayTile`, `ObsidianTile`, `LightGemTile`, `SandStoneTile`, `RotatedPillarTile`, `HayBlockTile` | 黏土/黑曜石/萤石掉落、砂岩多面贴图、旋转柱（轴位 data）与干草块 |
@@ -261,12 +261,16 @@
 - ~~`Item::initItems()` / `Item::initCreativeItems()` 目前为空~~：已按
   0.11.1 反汇编顺序重建全部 116 个物品构造（工具/武器/盔甲/食物/种子/
   桶/门/告示牌/矿车/船/钟表/指南针等），包含图标、堆叠、耐久、分类与
-  描述 ID；`initCreativeItems()` 也按原顺序填充创造模式物品页。刷怪蛋的
-  精确 aux 表（0x3EF91C）暂以 0..15 近似。`ItemInstance::hurtAndBreak`、
+  描述 ID；`initCreativeItems()` 填充创造模式物品页。刷怪蛋按原版的 19 个
+  实体 ID 注册并按 aux 选图、堆叠；已支持本地召唤猪、牛、羊、村民，含模型、落地碰撞、攻击和羊毛染色。村民生成时按原版随机选择五种职业外观。刷怪笼可以生成这些生物并显示旋转预览；粒子和加权配置仍待补。存活的本地生物保存至世界目录的 `reconstructed-animals.dat`，读回位置、朝向、生命值及羊毛颜色或职业。AI、交易、死亡掉落、其他生物及虫蚀方块的生成路径仍待接入。
   `IceTile::playerDestroy`、`WebTile::entityInside` 仍需 Mob/Entity/Level
   的字段与虚函数，已标 TODO。方块物品已由 `Tile::initTiles()` 尾部创建，
   `Item` 的注册表按完整物品 id（`items[256 + arg]`，方块物品为
   `items[tileId]`）填充。
+- 方块点击走 `TileItem::useOn` 与其子类，含石半砖合并及睡莲水源放置；染料按 aux 选图，已接入骨粉催熟作物、瓜茎和可可、草地长草开花，以及丛林原木侧面播种可可豆。狼项圈染色、树苗催熟及其他方块专用几何仍待补。
+- 玻璃方块使用单面透明裁切并省略相邻玻璃的共用面。原木按轴向区分年轮与树皮，树叶为世界、手持、掉落及物品栏共用着色。
+- 原版活动实体目前不导入。原版旧存档 `entities.dat` 的方块实体与原版 LevelDB 的区块方块实体仍走现有只读导入路径。后续导入活动实体时，应先按存档格式确认字段，仅迁移受支持的类型，并记录迁移结果以免每次进入重复生成或复活已死亡的实体。
+- 动力铁轨无邻轨时按玩家朝向摆放，有邻轨时优先连接。红石块直接供电后可再沿轨道传递至多八格，包括坡道单向连接；移除供电后重新计算电源可达性。红石粉传导和矿车加速待接入。
 - `Entity` 的物理（`move`）、tick、光照、骑乘、网络同步与 `SynchedEntityData`
   数据项仍是 TODO；`Mob` 只实现了基础 health 层，AI/GoalSelector/
   Navigation/Sensing/MobEffect 都在 tail 中占位，待对应类重建。

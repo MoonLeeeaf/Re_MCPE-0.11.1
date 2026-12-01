@@ -432,9 +432,13 @@ void GLGuiRenderContext::drawWorld(const std::string& name, const std::vector<Wo
 }
 
 void GLGuiRenderContext::drawWorldMesh(uint64_t id, const std::string& name,
-    const std::vector<WorldVertex>& vertices, const float* view, bool translucent)
+    const std::vector<WorldVertex>& vertices, const float* view, bool translucent, bool singleSided)
 {
 	if (!worldProgram || vertices.empty()) return;
+	if (singleSided) {
+		GuiRenderContext::drawWorldMesh(id, name, vertices, view, translucent, true);
+		return;
+	}
 	auto it = worldMeshes.find(id);
 	if (it == worldMeshes.end()) {
 		GLuint buffer = 0;
@@ -1157,13 +1161,13 @@ void GLGuiRenderContext::drawItem(const ItemInstance* item, float x, float y)
 				                      (unsigned(((color >> 8) & 255) * shade) << 8) | unsigned((color & 255) * shade);
 				drawTexturedQuad(uv->file == TextureUVCoordinateSet::ITEM ? "items-opaque.png" : "terrain-atlas.tga",
 				                 xs, ys, us, vs, tint);
+				drawn = true;
 			}
 		}
 		if (drawn) return;
 	}
 	{
 		const float xs[] = {float(x), x+16.f, x+16.f, float(x)};
-				drawn = true;
 		const float ys[] = {float(y), float(y), y+16.f, y+16.f};
 		const auto* uv = item->getIcon();
 		if (uv) draw(*uv, xs, ys, 0xFFFFFFFFu);

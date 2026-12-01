@@ -31,7 +31,7 @@ public:
 	void clearClip() override;
 	void beginWorld(float xScale, float yScale, float nearPlane, float farPlane) override;
 	void drawWorldMesh(uint64_t id, const std::string& texture, const std::vector<WorldVertex>& vertices,
-	                   const float* view, bool translucent) override;
+	                   const float* view, bool translucent, bool singleSided = false) override;
 	void releaseWorldMesh(uint64_t id) override;
 	void drawWorld(const std::string& texture, const std::vector<WorldVertex>& vertices,
 	               bool lines, bool translucent) override;

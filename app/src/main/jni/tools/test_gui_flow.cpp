@@ -1,4 +1,5 @@
 #include "client/MinecraftClient.h"
+#include "client/WorldRenderer.h"
 #include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
 #include "client/gui/ChatScreen.h"
@@ -24,12 +25,17 @@
 #include "world/inventory/CraftingRecipes.h"
 #include "world/item/ArmorItem.h"
 #include "world/level/tile/Tile.h"
+#include "world/level/tile/ThinFenceTile.h"
+#include "world/entity/EntityDamageSource.h"
+#include "world/level/tile/PoweredRailTile.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/SpawnedAnimal.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
 #include "world/level/storage/StorageNbt.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
+#include "world/level/tile/entity/MobSpawnerTileEntity.h"
 #include "nbt/CompoundTag.h"
 
 #include <algorithm>
@@ -240,9 +246,9 @@ struct Recorder : GuiRenderContext {
 		}
 	}
 	void drawWorldMesh(uint64_t id, const std::string& name, const std::vector<WorldVertex>& vertices,
-	                   const float* view, bool translucent) override {
+	                   const float* view, bool translucent, bool singleSided = false) override {
 		drawnMeshes.insert(id);
-		GuiRenderContext::drawWorldMesh(id, name, vertices, view, translucent);
+		GuiRenderContext::drawWorldMesh(id, name, vertices, view, translucent, singleSided);
 	}
 	void releaseWorldMesh(uint64_t id) override { releasedMeshes.insert(id); }
 	void drawSkybox(float, float) override { draws.push_back("panorama"); }
@@ -324,6 +330,474 @@ void click(MinecraftClient& client, const std::string& label)
 	assert(false && "button not found");
 }
 
+void verifyItemVariants()
+{
+	ItemInstance red(Item::dye_powder, 1, 1), blue(Item::dye_powder, 1, 4);
+	ItemInstance chicken(Item::mobPlacer, 1, 10), cow(Item::mobPlacer, 1, 11);
+	const auto differentIcons = [](const ItemInstance& a, const ItemInstance& b) {
+		const auto* first = a.getIcon();
+		const auto* second = b.getIcon();
+		return first && second && (first->u0 != second->u0 || first->v0 != second->v0);
+	};
+	assert(differentIcons(red, blue) && differentIcons(chicken, cow));
+	assert(!ItemInstance::isStackable(&chicken, &cow));
+
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world, false);
+	player.setPos(8.5f, 6.f, 8.5f);
+	assert(Tile::coalOre->getResourceCount(&world.getRandom()) == 1);
+	const int lapisCount = Tile::lapisOre->getResourceCount(&world.getRandom());
+	assert(lapisCount >= 4 && lapisCount <= 8);
+	ItemInstance slab(Tile::stoneSlabHalf, 2, 3);
+	assert(slab.useOn(&player, 0, 3, 0, 1, .5f, 1.f, .5f));
+	assert(source.getTile(0, 4, 0) == Tile::stoneSlabHalf->id && source.getData(0, 4, 0) == 3);
+	assert(slab.useOn(&player, 0, 4, 0, 1, .5f, .5f, .5f));
+	assert(source.getTile(0, 4, 0) == Tile::stoneSlab->id && source.getData(0, 4, 0) == 3 && slab.isNull());
+	assert(source.setTileAndData(2, 4, 0, static_cast<TileID>(Tile::calmWater->id), 0, 4));
+	ItemInstance lily(Tile::waterlily);
+	assert(lily.useOn(&player, 2, 4, 0, 1, .5f, 1.f, .5f));
+	assert(source.getTile(2, 5, 0) == Tile::waterlily->id && lily.isNull());
+	assert(source.setTileAndData(4, 3, 0, static_cast<TileID>(Tile::farmland->id), 0, 4));
+	assert(source.setTileAndData(4, 4, 0, static_cast<TileID>(Tile::crops->id), 0, 4));
+	ItemInstance meal(Item::dye_powder, 1, 15);
+	assert(meal.useOn(&player, 4, 4, 0, 1, .5f, .5f, .5f) && meal.isNull());
+	assert(source.getData(4, 4, 0) >= 2 && source.getData(4, 4, 0) <= 4);
+	assert(source.setTileAndData(6, 4, 0, static_cast<TileID>(Tile::log->id), 3, 4));
+	ItemInstance cocoa(Item::dye_powder, 1, 3);
+	assert(cocoa.useOn(&player, 6, 4, 0, 5, 1.f, .5f, .5f) && cocoa.isNull());
+	assert(source.getTile(7, 4, 0) == Tile::cocoa->id && Tile::cocoa->canSurvive(&source, 7, 4, 0));
+}
+
+void verifyAnimalSpawning()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world, false);
+	player.setPos(8.5f, 6.f, 8.5f);
+	ItemInstance egg(Item::mobPlacer, 2, 13);
+	assert(egg.useOn(&player, 0, 3, 0, 1, .5f, 1.f, .5f));
+	assert(egg.count == 1 && world.getEntities().size() == 1);
+	auto* sheep = dynamic_cast<SpawnedAnimal*>(world.getEntities().front());
+	assert(sheep && sheep->getEntityTypeId() == 13);
+	assert(!egg.useOn(&player, 0, 3, 0, 1, .5f, 1.f, .5f) && egg.count == 1);
+	ItemInstance dye(Item::dye_powder, 2, 1);
+	dye.interactEnemy(sheep, &player);
+	assert(sheep->getWoolColor() == 14 && dye.count == 1);
+	dye.interactEnemy(sheep, &player);
+	assert(dye.count == 1);
+	const auto id = sheep->uniqueID;
+	world.tickEntities();
+	assert(sheep->onGround && std::abs(sheep->bb.y0 - 4.f) < .001f);
+	sheep->remove();
+	world.tickEntities();
+	assert(world.getEntities().empty() && !world.getEntity(id, false));
+	for (int type : {11, 12, 15}) {
+		ItemInstance animalEgg(Item::mobPlacer, 1, type);
+		assert(animalEgg.useOn(&player, type - 9, 3, 0, 1, .5f, 1.f, .5f));
+		assert(animalEgg.isNull() && world.getEntities().back()->getEntityTypeId() == type);
+	}
+	assert(world.getEntities().size() == 3 &&
+	       world.getEntities().front()->uniqueID != world.getEntities().back()->uniqueID);
+	ItemInstance unsupported(Item::mobPlacer, 1, 10);
+	assert(!unsupported.useOn(&player, 5, 3, 0, 1, .5f, 1.f, .5f) && unsupported.count == 1);
+}
+
+void verifyReportedInteractions()
+{
+	assert(std::any_of(Item::creativeList.begin(), Item::creativeList.end(), [](const auto* stack) {
+		return stack && stack->getId() == Item::redStone->id;
+	}));
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world, false);
+	player.setPos(8.5f, 6.f, 8.5f);
+	ItemInstance hoe(Item::hoe_wood);
+	assert(hoe.useOn(&player, 2, 3, 2, 1, .5f, 1.f, .5f));
+	assert(source.getTile(2, 3, 2) == Tile::farmland->id && hoe.getAuxValue() == 1);
+	assert(source.getData(2, 3, 2) == 0);
+	const auto dry = Tile::getTextureUVCoordinateSet("farmland", 1);
+	const auto wet = Tile::getTextureUVCoordinateSet("farmland", 0);
+	assert(Tile::farmland->getTexture(1, 0)->u0 == dry.u0);
+	assert(Tile::farmland->getTexture(1, 7)->u0 == wet.u0 && dry.u0 != wet.u0);
+	for (auto* tile : {Tile::goldOre, Tile::lapisBlock, Tile::sandStone, Tile::netherBrick,
+	                  Tile::endPortalFrame, Tile::brownMushroom, Tile::redMushroom}) {
+		ItemInstance stack(tile);
+		const auto* uv = stack.getIcon();
+		assert(uv && uv->u1 > uv->u0 && uv->v1 > uv->v0);
+	}
+	ItemInstance ore(Tile::goldOre);
+	assert(ore.useOn(&player, 7, 3, 1, 1, .5f, 1.f, .5f));
+	assert(source.getTile(7, 4, 1) == Tile::goldOre->id);
+	ItemInstance placeholder(Tile::info_updateGame1);
+	assert(!placeholder.useOn(&player, 8, 3, 1, 1, .5f, 1.f, .5f));
+	assert(source.isEmptyTile(8, 4, 1));
+	world.tickTiles();
+	assert(source.getTile(2, 3, 2) == Tile::farmland->id);
+	assert(!Tile::farmland->isCubeShaped());
+
+	assert(source.setTileAndData(4, 4, 4, static_cast<TileID>(Tile::rock->id), 0, 3));
+	ItemInstance hatch(Tile::trapdoor);
+	assert(hatch.useOn(&player, 4, 4, 4, 2, .5f, .5f, 0.f));
+	AABB shape;
+	assert(Tile::trapdoor->getShape(uint8_t(0), shape, false)->y1 == .1875f);
+	assert(Tile::trapdoor->use(&player, 4, 4, 3) && (source.getData(4, 4, 3) & 4));
+	assert(source.setTileAndData(5, 4, 3, static_cast<TileID>(Tile::rock->id), 0, 3));
+	assert(source.getTile(4, 4, 3) == Tile::trapdoor->id);
+	assert(Tile::trapdoor->use(&player, 4, 4, 3) && !(source.getData(4, 4, 3) & 4));
+	assert(source.removeTile(4, 4, 4) && source.getTile(4, 4, 3) == Tile::trapdoor->id);
+	assert(source.removeTile(4, 4, 3));
+	assert(source.setTileAndData(4, 4, 4, static_cast<TileID>(Tile::rock->id), 0, 3));
+	assert(source.setTileAndData(3, 6, 4, static_cast<TileID>(Tile::rock->id), 0, 3));
+	ItemInstance verticalHatches(Tile::trapdoor, 2);
+	assert(verticalHatches.useOn(&player, 3, 6, 4, 1, .5f, 1.f, .5f));
+	assert(verticalHatches.useOn(&player, 3, 6, 4, 0, .5f, 0.f, .5f));
+	assert(!(source.getData(3, 7, 4) & 8) && (source.getData(3, 5, 4) & 8));
+	assert(Tile::trapdoor->getShape(uint8_t(source.getData(3, 5, 4)), shape, false)->y0 == .8125f);
+	ItemInstance floatingHatch(Tile::trapdoor);
+	assert(floatingHatch.useOn(&player, 2, 6, 2, 1, .5f, 0.f, .5f));
+	assert(source.getTile(2, 6, 2) == Tile::trapdoor->id && floatingHatch.isNull());
+	ItemInstance vine(Tile::vine);
+	assert(vine.useOn(&player, 4, 4, 4, 2, .5f, .5f, 0.f));
+	assert(source.setTileAndData(5, 4, 3, static_cast<TileID>(Tile::rock->id), 1, 3));
+	assert(source.getTile(4, 4, 3) == Tile::vine->id);
+	assert(source.setTileAndData(4, 6, 4, static_cast<TileID>(Tile::rock->id), 0, 3));
+	ItemInstance upperVine(Tile::vine);
+	assert(upperVine.useOn(&player, 4, 6, 4, 2, .5f, .5f, 0.f));
+	const int vineSide = source.getData(4, 6, 3);
+	assert(source.setTileAndData(4, 5, 3, static_cast<TileID>(Tile::vine->id), vineSide, 3));
+	assert(source.removeTile(4, 4, 4));
+	assert(source.getTile(4, 4, 3) == Tile::vine->id && source.getData(4, 4, 3) == vineSide);
+	assert(source.removeTile(4, 6, 4));
+	assert(source.isEmptyTile(4, 6, 3) && source.isEmptyTile(4, 5, 3) && source.isEmptyTile(4, 4, 3));
+	assert(source.setTileAndData(1, 4, 5, static_cast<TileID>(Tile::rock->id), 0, 3));
+	ItemInstance ladder(Tile::ladder);
+	assert(ladder.useOn(&player, 1, 4, 5, 2, .5f, .5f, 0.f));
+	assert(Tile::ladder->getShape(&source, 1, 4, 4, shape, false)->z0 == .875f && shape.z1 == 1.f);
+	assert(source.removeTile(1, 4, 5) && source.isEmptyTile(1, 4, 4));
+	ItemInstance flower(Tile::doublePlant, 1, 4);
+	assert(flower.useOn(&player, 6, 3, 2, 1, .5f, 1.f, .5f));
+	assert(source.getTile(6, 5, 2) == Tile::doublePlant->id);
+	const auto* upper = Tile::doublePlant->getTexture(&source, 6, 5, 2, 2);
+	const auto* lower = Tile::doublePlant->getTexture(&source, 6, 4, 2, 2);
+	assert(upper && lower && upper->u0 < upper->u1 && lower->u0 < lower->u1 &&
+	       (upper->u0 != lower->u0 || upper->v0 != lower->v0));
+
+	ItemInstance cod(Item::fish_raw, 1, 0), salmon(Item::fish_raw, 1, 1), clownfish(Item::fish_raw, 1, 2);
+	assert(cod.getIcon() != salmon.getIcon() && !ItemInstance::isStackable(&cod, &salmon));
+	assert(!FurnaceTileEntity::isIngredient(clownfish));
+	FurnaceTileEntity furnace(TilePos(0, 4, 0));
+	furnace.setItem(FurnaceTileEntity::SLOT_INGREDIENT, &salmon);
+	const auto cooked = furnace.getIngredientResult();
+	assert(cooked.getId() == Item::fish_cooked->id && cooked.getAuxValue() == 1);
+}
+
+void verifyClimbing()
+{
+	for (auto* tile : {Tile::ladder, Tile::vine}) {
+		for (bool jump : {false, true}) {
+			Level world(false);
+			auto& source = world.getTileSource();
+			for (int y = 4; y <= 6; ++y) {
+				assert(source.setTileAndData(8, y, 9, static_cast<TileID>(Tile::rock->id), 0, 4));
+				const int data = tile == Tile::ladder ? 2 : 1; // Attached on the south side.
+				assert(source.setTileAndData(8, y, 8, static_cast<TileID>(tile->id), data, 4));
+			}
+			LocalPlayer player(world, false);
+			player.setPos(8.5f, 4.f + player.yOffset - player.stepHeight, 8.575f);
+			player.setRot(0, 0);
+			player.setInput(jump ? 0.f : 1.f, 0.f, jump, false);
+			for (int i = 0; i < 10; ++i) player.tick(source);
+			assert(player.bb.y0 > 5.f && player.fallDistance == 0.f);
+			if (tile == Tile::ladder && !jump) assert(player.bb.z1 <= 8.876f);
+		}
+	}
+}
+
+void verifyLadderApproach()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	for (int y = 4; y <= 6; ++y) {
+		assert(source.setTileAndData(8,y,9,static_cast<TileID>(Tile::rock->id),0,4));
+		assert(source.setTileAndData(8,y,8,static_cast<TileID>(Tile::ladder->id),2,4));
+	}
+	const auto climb = [&](float x, float yaw, float forward, float strafe) {
+		LocalPlayer player(world, false);
+		player.setPos(x, 4.f + player.yOffset - player.stepHeight, 8.575f);
+		player.setRot(yaw, 0.f);
+		player.setInput(forward, strafe, false, false);
+		player.tick(source);
+		return player.bb.y0;
+	};
+	assert(climb(8.5f, 180.f, 1.f, 0.f) < 4.01f);
+	assert(climb(8.5f, 180.f, -1.f, 0.f) > 4.1f);
+	assert(climb(8.5f, 0.f, 0.f, 1.f) < 4.01f);
+	assert(climb(7.95f, 0.f, 1.f, 0.f) < 4.01f);
+}
+
+void verifyRailAndWoodVariants()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	for (auto* rail : {Tile::rail, Tile::goldenRail}) {
+		const int z = rail == Tile::rail ? 4 : 8;
+		assert(source.setTileAndData(4,4,z,static_cast<TileID>(rail->id),0,3));
+		assert(source.setTileAndData(5,4,z,static_cast<TileID>(rail->id),0,3));
+		assert((source.getData(4,4,z) & 7) == 1 && (source.getData(5,4,z) & 7) == 1);
+		assert(source.setTileAndData(4,4,z+1,static_cast<TileID>(rail->id),0,3));
+		assert((source.getData(4,4,z) & 7) == (rail == Tile::rail ? 6 : 1));
+		if (rail == Tile::goldenRail) {
+			assert(source.setTileAndData(5,4,z+1,static_cast<TileID>(Tile::redstoneBlock->id),0,3));
+			assert(source.getData(5,4,z) == 9 && source.getData(4,4,z) == 9);
+			assert(source.removeTile(5,4,z+1));
+			assert(source.getData(5,4,z) == 1);
+		}
+	}
+	const auto sameUV = [](const auto* a, const auto* b) { return a->u0 == b->u0 && a->v0 == b->v0; };
+	for (auto* log : {Tile::log, Tile::log2}) {
+		assert(!sameUV(log->getTexture(1,0), log->getTexture(3,0)));
+		assert(sameUV(log->getTexture(5,4), log->getTexture(1,0)));
+		assert(sameUV(log->getTexture(2,8), log->getTexture(1,0)));
+	}
+	for (auto* leaves : {Tile::leaves, Tile::leaves2}) {
+		for (int data : {0, 1}) {
+			const auto* uv = leaves->getCarriedTexture(3, data);
+			assert(uv && uv->u1 > uv->u0 && uv->v1 > uv->v0);
+		}
+	}
+	const auto* lit = Tile::litPumpkin->getTexture(3,0);
+	const auto expected = Tile::getTextureUVCoordinateSet("pumpkin",3);
+	assert(lit->u0 == expected.u0 && lit->v0 == expected.v0 && lit->u1 > lit->u0);
+	LocalPlayer player(world, false);
+	constexpr int towardPlayer[] = {2,4,3,5};
+	for (int i = 0; i < 4; ++i) {
+		player.setRot(i * 90.f, 0.f);
+		const int data = Tile::litPumpkin->getPlacementDataValue(&player, 0,4,0,1,.5f,1.f,.5f,0);
+		assert(sameUV(Tile::litPumpkin->getTexture(towardPlayer[i], data), lit));
+	}
+}
+
+void verifyPoweredRailPropagation()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world, false);
+	player.setPos(20.5f, 6.f, 20.5f);
+	player.setRot(90.f, 0.f);
+	ItemInstance rail(Tile::goldenRail);
+	assert(rail.useOn(&player, 4,3,8,1,.5f,1.f,.5f));
+	assert(source.getData(4,4,8) == 1);
+	player.setRot(0.f, 0.f);
+	ItemInstance northSouth(Tile::goldenRail);
+	assert(northSouth.useOn(&player, 4,3,4,1,.5f,1.f,.5f));
+	assert(source.getData(4,4,4) == 0);
+	const auto track = static_cast<TileID>(Tile::goldenRail->id);
+	const auto power = static_cast<TileID>(Tile::redstoneBlock->id);
+	const auto lit = [&](int x, int y, int z) { return (source.getData(x,y,z) & 8) != 0; };
+	for (int x = 5; x <= 14; ++x) assert(source.setTileAndData(x,4,8,track,1,4));
+	assert(source.setTileAndData(7,4,9,track,0,4)); // Perpendicular, not connected.
+	assert(source.setTileAndData(4,4,7,power,0,3));
+	for (int x = 4; x <= 14; ++x) assert(lit(x,4,8) == (x <= 12));
+	assert(!lit(7,4,9));
+	assert(source.removeTile(8,4,8));
+	for (int x = 9; x <= 14; ++x) assert(!lit(x,4,8));
+	assert(source.setTileAndData(8,4,8,track,1,3));
+	assert(lit(12,4,8) && !lit(13,4,8));
+	assert(source.removeTile(4,4,7));
+	for (int x = 4; x <= 14; ++x) assert(!lit(x,4,8) && source.getData(x,4,8) == 1);
+
+	// The high track points up to the east; the low track to its east
+	// nevertheless points back up west and may receive power from it.
+	assert(source.setTileAndData(4,6,12,track,2,4));
+	assert(source.setTileAndData(5,5,12,track,3,4));
+	assert(source.setTileAndData(6,5,12,track,1,4));
+	// Add the source without reshaping the synthetic slope layout.
+	assert(source.setTileAndData(3,6,12,track,1,4));
+	assert(source.setTileAndData(4,6,11,power,0,4));
+	PoweredRailTile::refreshAround(source, TilePos(4,6,11));
+	assert(lit(3,6,12) && lit(4,6,12) && lit(5,5,12) && lit(6,5,12));
+	assert(source.setTileAndData(4,6,11,TileID::AIR,0,4));
+	assert(source.setTileAndData(6,5,11,power,0,4));
+	PoweredRailTile::refreshAround(source, TilePos(6,5,11));
+	assert(!lit(3,6,12) && !lit(4,6,12) && lit(5,5,12) && lit(6,5,12));
+}
+
+void verifyGlassMesh()
+{
+	struct GlassRecorder : Recorder {
+		size_t glassVertices = 0;
+		size_t submittedGlassVertices = 0;
+		bool rockFace = false;
+		bool capturingGlass = false;
+		void drawWorld(const std::string& name, const std::vector<WorldVertex>& vertices,
+		               bool lines, bool translucent) override {
+			if (capturingGlass) {
+				assert(!lines && !translucent);
+				for (const auto& v : vertices) assert(std::abs(v.z - 3.f) < .001f);
+				submittedGlassVertices += vertices.size();
+			}
+			Recorder::drawWorld(name, vertices, lines, translucent);
+		}
+		void drawWorldMesh(uint64_t meshId, const std::string& name, const std::vector<WorldVertex>& vertices,
+		                   const float* view, bool translucent, bool singleSided) override {
+			for (size_t i = 0; i + 5 < vertices.size(); i += 6) {
+				const auto point = [&](int index) {
+					const auto& v = vertices[i + index];
+					return Vec3(v.x, v.y, v.z);
+				};
+				const Vec3 a = point(0), b = point(1), c = point(2);
+				const auto normal = (b - a).cross(c - a);
+				if (singleSided) {
+					assert(!translucent && normal.dot(a - Vec3(9.f,6.5f,8.5f)) > 0.f);
+					glassVertices += 6;
+				} else if (a.x == 10.f && b.x == 10.f && c.x == 10.f &&
+				           a.y >= 6.f && a.y <= 7.f && a.z >= 8.f && a.z <= 9.f && normal.x != 0.f) {
+					rockFace = true;
+				}
+			}
+			if (singleSided) {
+				capturingGlass = true;
+				GuiRenderContext::drawWorldMesh(meshId, name, vertices, view, translucent, true);
+				capturingGlass = false;
+			}
+		}
+	} render;
+	Level world(false);
+	auto& source = world.getTileSource();
+	assert(source.setTileAndData(8,6,8,static_cast<TileID>(Tile::glass->id),0,4));
+	assert(source.setTileAndData(9,6,8,static_cast<TileID>(Tile::glass->id),0,4));
+	assert(source.setTileAndData(10,6,8,static_cast<TileID>(Tile::rock->id),0,4));
+	WorldRenderer renderer;
+	renderer.camX = 8.5f;
+	renderer.camY = 6.5f;
+	renderer.camZ = 5.f;
+	renderer.pitch = 0.f;
+	for (int i = 0; i < 4 && !render.glassVertices; ++i) renderer.render(render, source, 320, 180);
+	assert(render.glassVertices == 54 && render.rockFace); // Keep the rock's face against glass.
+	assert(render.submittedGlassVertices == 12); // Only the two near faces reach the draw call.
+}
+
+void verifyGlassPane()
+{
+	struct PaneRecorder : Recorder {
+		bool paneDrawn = false, stoneFace = false;
+		bool armTop = false, centerSide = false;
+		TextureUVCoordinateSet top, side;
+		void drawWorldMesh(uint64_t, const std::string&, const std::vector<WorldVertex>& vertices,
+		                   const float*, bool, bool singleSided) override {
+			if (singleSided) {
+				paneDrawn = true;
+				for (const auto& v : vertices) assert(v.z >= 8.4375f && v.z <= 8.5625f);
+				for (size_t i = 0; i + 5 < vertices.size(); i += 6) {
+					const auto first = vertices.begin() + i, last = first + 6;
+					if (std::all_of(first, last, [](const auto& v) { return v.y == 7.f && v.x >= 8.5625f; })) {
+						armTop = true;
+						for (auto v = first; v != last; ++v) {
+							const float u = (v->u - top.u0) / (top.u1 - top.u0);
+							assert(u >= .4374f && u <= .5626f);
+						}
+					}
+					if (std::all_of(first, last, [](const auto& v) {
+						return v.z == 8.4375f && v.x >= 8.4375f && v.x <= 8.5625f;
+					}) && first->y != (first + 2)->y) {
+						centerSide = true;
+						for (auto v = first; v != last; ++v) assert(v->u > side.u0 && v->u < side.u1);
+					}
+				}
+			} else for (size_t i = 0; i + 5 < vertices.size(); i += 6) {
+				if (std::all_of(vertices.begin() + i, vertices.begin() + i + 6, [](const auto& v) {
+					return v.x == 9.f && v.y >= 6.f && v.y <= 7.f && v.z >= 8.f && v.z <= 9.f;
+				})) stoneFace = true;
+			}
+		}
+	} render;
+	Level world(false);
+	auto& source = world.getTileSource();
+	auto* pane = dynamic_cast<ThinFenceTile*>(Tile::thinGlass);
+	assert(pane && !pane->isSolidRender());
+	render.top = pane->topTex;
+	render.side = *pane->getTexture(2, 0);
+	assert(render.top.u1 > render.top.u0 && render.side.u1 > render.side.u0);
+	assert(source.setTileAndData(8,6,8,static_cast<TileID>(pane->id),0,4));
+	std::vector<AABB> boxes;
+	pane->appendModelBoxes(&source,8,6,8,boxes);
+	assert(boxes.size() == 1 && boxes[0].x0 == 8.4375f && boxes[0].x1 == 8.5625f);
+	assert(source.setTileAndData(9,6,8,static_cast<TileID>(Tile::rock->id),0,4));
+	WorldRenderer renderer;
+	renderer.camX = 8.5f; renderer.camY = 6.5f; renderer.camZ = 5.f; renderer.pitch = 0.f;
+	for (int i = 0; i < 4 && !render.paneDrawn; ++i) renderer.render(render, source, 320, 180);
+	assert(render.paneDrawn && render.stoneFace && render.armTop && render.centerSide);
+}
+
+void verifyAnimalPersistence(const std::string& path)
+{
+	int profession = -1;
+	{
+		Level world(false, path);
+		auto& source = world.getTileSource();
+		assert(SpawnedAnimal::spawn(source, 13, 8.5f, 4.f, 8.5f));
+		assert(SpawnedAnimal::spawn(source, 15, 10.5f, 4.f, 8.5f));
+		auto* sheep = dynamic_cast<SpawnedAnimal*>(world.getEntities()[0]);
+		auto* villager = dynamic_cast<SpawnedAnimal*>(world.getEntities()[1]);
+		assert(sheep && villager && sheep->dyeWool(14));
+		sheep->setRot(90.f, 15.f);
+		auto damage = EntityDamageSource::ofCause(12);
+		assert(sheep->hurt(damage, 2));
+		profession = villager->getProfession();
+		assert(world.saveLocalAnimals(path));
+	}
+	{
+		Level world(false, path);
+		assert(world.loadLocalAnimals(path) && world.getEntities().size() == 2);
+		assert(!world.loadLocalAnimals(path) && world.getEntities().size() == 2);
+		auto* sheep = dynamic_cast<SpawnedAnimal*>(world.getEntities()[0]);
+		auto* villager = dynamic_cast<SpawnedAnimal*>(world.getEntities()[1]);
+		assert(sheep && sheep->getEntityTypeId() == 13 && sheep->getWoolColor() == 14 && sheep->health == 6);
+		assert(sheep->posX == 8.5f && sheep->posY == 4.f && sheep->posZ == 8.5f &&
+		       sheep->yRot == 90.f && sheep->xRot == 15.f);
+		assert(villager && villager->getEntityTypeId() == 15 && villager->getProfession() == profession);
+		for (auto* animal : world.getEntities()) animal->remove();
+		assert(world.saveLocalAnimals(path));
+	}
+	Level empty(false, path);
+	assert(empty.loadLocalAnimals(path) && empty.getEntities().empty());
+}
+
+void verifyMobSpawner(const std::string& path)
+{
+	{
+		Level world(false, path);
+		auto& source = world.getTileSource();
+		LocalPlayer player(world, false);
+		assert(source.setTileAndData(8, 4, 8, static_cast<TileID>(Tile::mobSpawner->id), 0, 3));
+		auto* spawner = dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(8, 4, 8));
+		assert(spawner && spawner->getEntityId() == 0);
+		ItemInstance unsupported(Item::mobPlacer, 1, 10), sheep(Item::mobPlacer, 1, 13);
+		assert(!unsupported.useOn(&player, 8, 4, 8, 1, .5f, 1.f, .5f));
+		assert(sheep.useOn(&player, 8, 4, 8, 1, .5f, 1.f, .5f) && sheep.count == 1);
+		assert(spawner->getEntityId() == 13 && world.getEntities().empty());
+		assert(world.saveDirtyChunks());
+	}
+	Level restored(false, path);
+	auto& source = restored.getTileSource();
+	auto* spawner = dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(8, 4, 8));
+	assert(spawner && spawner->getEntityId() == 13);
+	LocalPlayer player(restored, false);
+	player.setPos(40.5f, 5.f, 40.5f);
+	restored.addEntity(&player);
+	for (int i = 0; i < 25; ++i) spawner->tick(source);
+	CompoundTag saved;
+	assert(spawner->save(saved) && saved.getShort("Delay") == 20);
+	assert(restored.getEntities().size() == 1);
+	player.setPos(12.5f, 5.f, 12.5f);
+	restored.getRandom().setSeed(123);
+	for (int i = 0; i < 1500; ++i) spawner->tick(source);
+	assert(restored.getEntities().size() > 1 && restored.getEntities().size() <= 7);
+	for (auto* entity : restored.getEntities()) assert(entity == &player || entity->getEntityTypeId() == 13);
+	restored.removeEntity(&player);
+}
+
 void verifyBuildingRecipes(const std::string& path)
 {
 	using namespace CraftingRecipes;
@@ -338,6 +812,21 @@ void verifyBuildingRecipes(const std::string& path)
 	assert(stairs && !find(Station::Hand, Tile::woodStairsBirch->id, 0));
 	const auto* slab = find(Station::Stonecutter, Tile::stoneSlabHalf->id, 3);
 	assert(slab && !find(Station::Workbench, Tile::stoneSlabHalf->id, 3));
+	const auto* dyedWool = find(Station::Workbench, Tile::cloth->id, 14);
+	assert(dyedWool);
+	{
+		Level world(false);
+		LocalPlayer player(world, false);
+		auto& inventory = *player.inventory;
+		ItemInstance white(Tile::cloth, 1, 0), red(Item::dye_powder, 1, 1), blue(Item::dye_powder, 1, 4);
+		inventory.setItem(0, &white);
+		inventory.setItem(1, &blue);
+		assert(!craft(inventory, *dyedWool, false));
+		inventory.setItem(1, &red);
+		assert(craft(inventory, *dyedWool, true));
+		assert(inventory.getItem(0) && inventory.getItem(0)->getId() == Tile::cloth->id &&
+		       inventory.getItem(0)->getAuxValue() == 14);
+	}
 	{
 		Level world(false, path);
 		auto& source = world.getTileSource();
@@ -392,6 +881,21 @@ int main()
 		client.setRenderer(&render);
 		client.init();
 		verifyEmptyHandPose();
+		verifyItemVariants();
+		verifyAnimalSpawning();
+		verifyReportedInteractions();
+		verifyClimbing();
+		verifyLadderApproach();
+		verifyRailAndWoodVariants();
+		verifyPoweredRailPropagation();
+		verifyGlassMesh();
+		verifyGlassPane();
+		const auto animalsFixture = std::filesystem::path(temp) / "animals";
+		std::filesystem::create_directory(animalsFixture);
+		verifyAnimalPersistence(animalsFixture.string());
+		const auto spawnerFixture = std::filesystem::path(temp) / "spawner";
+		std::filesystem::create_directory(spawnerFixture);
+		verifyMobSpawner(spawnerFixture.string());
 		verifyOriginalTerrain(fixture);
 		const auto recipeFixture = std::filesystem::path(temp) / "building-recipes";
 		std::filesystem::create_directory(recipeFixture);
@@ -658,7 +1162,12 @@ int main()
 			auto* station = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
 			assert(station && station->selectedTab == 1);
 			const int recipeColumns = std::max(1, columns / 2);
-			const int woodenPick = 10;
+			const auto& workbenchRecipes = CraftingRecipes::recipes(CraftingRecipes::Station::Workbench);
+			const auto pickRecipe = std::find_if(workbenchRecipes.begin(), workbenchRecipes.end(), [](const auto& recipe) {
+				return recipe.output.getId() == Item::pickAxe_wood->id;
+			});
+			assert(pickRecipe != workbenchRecipes.end());
+			const int woodenPick = int(pickRecipe - workbenchRecipes.begin());
 			touch(client, gridX + woodenPick % recipeColumns * 26 + 12, 22 + woodenPick / recipeColumns * 26);
 			click(client, language.get("reconstruction.craft"));
 			assert(inventory.hasResource(Item::pickAxe_wood->id) && !inventory.hasResource(Item::stick->id));

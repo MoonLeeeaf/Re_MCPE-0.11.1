@@ -9,14 +9,21 @@
 #include "renderer/BlockItemGeometry.h"
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
+#include "../world/level/tile/BaseRailTile.h"
 #include "../world/level/tile/SlabTile.h"
 #include "../world/level/tile/DoorTile.h"
+#include "../world/level/tile/FenceTile.h"
+#include "../world/level/tile/ThinFenceTile.h"
+#include "../world/level/tile/TrapDoorTile.h"
+#include "../world/level/tile/VineTile.h"
+#include "../world/level/tile/entity/MobSpawnerTileEntity.h"
 #include "../world/level/LevelConstants.h"
 #include "../world/level/LevelChunk.h"
 #include "../world/level/Level.h"
 #include "../world/level/ChunkSource.h"
 #include "../world/Facing.h"
 #include "../world/entity/item/ItemEntity.h"
+#include "../world/entity/SpawnedAnimal.h"
 #include "../world/item/Item.h"
 #include <atomic>
 #include <chrono>
@@ -156,6 +163,8 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		increment[i] = step[i] ? std::abs(1.0f / velocity[i]) : std::numeric_limits<float>::infinity();
 		next[i] = step[i] ? (voxel[i] + (step[i] > 0) - origin[i]) / velocity[i] : increment[i];
 	}
+	HitResult result;
+	result.pos = end;
 	for (int n = 0; n < 128; ++n) {
 		const int bx = voxel[0], by = voxel[1], bz = voxel[2];
 		if (auto* tile = source.getTilePtr(bx, by, bz)) {
@@ -163,8 +172,6 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 				const auto hit = tile->clip(&source, bx, by, bz, start, end, false, 0);
 				if (hit.isHit()) { result = hit; break; }
 			}
-	HitResult result;
-	result.pos = end;
 		}
 		const int axis = int(std::min_element(next, next + 3) - next);
 		if (next[axis] > 1.0f) break;
@@ -197,9 +204,10 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	constexpr float shades[] = {0.50f,1.0f,0.58f,0.58f,0.74f,0.74f};
 	constexpr int quad[] = {0,1,2,0,2,3};
 	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
-	                      bool hasTexture, bool blend, unsigned color, float shade) {
-		auto& vertices = section.layers[hasTexture ? (blend ? 2 : 1) : 0];
+	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false, bool reverse = false) {
+		auto& vertices = section.layers[hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
 		for (int i : quad) {
+			if (reverse) i = (4 - i) & 3;
 			const auto& p = points[i];
 			vertices.push_back({p.x-x0,p.y-y0,p.z-z0,us[i],vs[i],
 				((color>>16)&255)*shade/255.f, ((color>>8)&255)*shade/255.f, (color&255)*shade/255.f});
@@ -216,7 +224,12 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				if (renderShape == Tile::SHAPE_INVISIBLE) continue;
 				const auto* door = renderShape == Tile::SHAPE_DOOR ? dynamic_cast<DoorTile*>(block) : nullptr;
 				const int doorData = door ? door->getCompositeData(&source, TilePos(bx, by, bz)) : 0;
-				const bool blend = block->isLiquid || block == Tile::glass;
+				const int trapdoorData = block == Tile::trapdoor ? source.getData(bx, by, bz) : 0;
+				const bool glass = block == Tile::glass;
+				auto* pane = dynamic_cast<ThinFenceTile*>(block);
+				const bool glassPane = pane && !pane->isIronBars;
+				const bool blend = block->isLiquid;
+				const int data = source.getData(bx, by, bz);
 				const auto texture = [&](int side) {
 					TexUV uv{};
 					const auto* actual = block->getTexture(&source, bx, by, bz, side);
@@ -225,6 +238,103 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					tileUV(tile, side == Facing::UP ? FACE_TOP : FACE_POS_X, atlas, uv);
 					return uv;
 				};
+				if (renderShape == Tile::SHAPE_RAIL) {
+					const auto* rail = dynamic_cast<const BaseRailTile*>(block);
+					if (!rail) continue;
+					const int shape = rail->isUsesDataBit() ? data & 7 : data;
+					const auto uv = texture(Facing::UP);
+					constexpr int order[][4] = {{1,3,2,0},{3,2,0,1},{2,0,1,3},{0,1,3,2}};
+					const int turn = (shape >= 1 && shape <= 3) || shape == 7 ? 1 : shape == 8 ? 2 : shape == 9 ? 3 : 0;
+					Vec3 points[4];
+					for (int i = 0; i < 4; ++i) {
+						const int corner = order[turn][i], x = corner & 1, z = corner >> 1;
+						const bool raised = (shape == 2 && x) || (shape == 3 && !x) ||
+						                    (shape == 4 && !z) || (shape == 5 && z);
+						points[i] = Vec3(bx+x, by+.0625f+(raised ? 1.f : 0.f), bz+z);
+					}
+					const float u[] = {uv.u1,uv.u1,uv.u0,uv.u0}, v[] = {uv.v0,uv.v1,uv.v1,uv.v0};
+					if (uv.valid) emit(points,u,v,true,false,0xFFFFFFu,1.f);
+					continue;
+				}
+				if (renderShape == Tile::SHAPE_CROSS_TEXTURE || renderShape == 65 || renderShape == 40 ||
+				    renderShape == 66 || renderShape == Tile::SHAPE_ROWS || renderShape == Tile::SHAPE_STEM) {
+					// TileTessellator::tessellateCrossTexture @ 0x221f60.
+					const auto* sprite = block->getTexture(&source, bx, by, bz, Facing::NORTH);
+					if (!sprite || sprite->u0 >= sprite->u1 || sprite->v0 >= sprite->v1) continue;
+					const TexUV uv{sprite->u0, sprite->v0, sprite->u1, sprite->v1, true};
+					const int data = source.getData(bx, by, bz);
+					const bool stem = renderShape == Tile::SHAPE_STEM;
+					const float inset = stem ? .05f : .14f;
+					const float loX = bx + inset, hiX = bx + 1.f - inset;
+					const float loZ = bz + inset, hiZ = bz + 1.f - inset;
+					const float height = stem ? (std::min(data, 7) + 1) / 8.f : 1.f;
+					const float bottom = by - (renderShape == Tile::SHAPE_ROWS || stem ? .0625f : 0.f);
+					const float top = bottom + height;
+					const Vec3 first[] = {{loX,top,loZ},{loX,bottom,loZ},{hiX,bottom,hiZ},{hiX,top,hiZ}};
+					const Vec3 second[] = {{loX,top,hiZ},{loX,bottom,hiZ},{hiX,bottom,loZ},{hiX,top,loZ}};
+					const float vEnd = uv.v0 + (uv.v1 - uv.v0) * height;
+					const float u[] = {uv.u0,uv.u0,uv.u1,uv.u1}, v[] = {uv.v0,vEnd,vEnd,uv.v0};
+					const int plantType = data & 8 ? source.getData(bx, by - 1, bz) & 7 : data & 7;
+					const unsigned tint = stem || (block == Tile::tallgrass && data != 0) ||
+					                      ((renderShape == 40 || renderShape == 66) && (plantType == 2 || plantType == 3)) ? 0x80BC52u : 0xFFFFFFu;
+					if (renderShape == Tile::SHAPE_ROWS) {
+						for (float offset : {.25f, .75f}) {
+							const Vec3 rowX[] = {{bx+offset,top,float(bz)},{bx+offset,bottom,float(bz)},
+							                     {bx+offset,bottom,bz+1.f},{bx+offset,top,bz+1.f}};
+							const Vec3 rowZ[] = {{float(bx),top,bz+offset},{float(bx),bottom,bz+offset},
+							                     {bx+1.f,bottom,bz+offset},{bx+1.f,top,bz+offset}};
+							emit(rowX, u, v, true, false, tint, 1.f);
+							emit(rowZ, u, v, true, false, tint, 1.f);
+						}
+					} else {
+						emit(first, u, v, true, false, tint, 1.f);
+						emit(second, u, v, true, false, tint, 1.f);
+					}
+					continue;
+				}
+				if (renderShape == Tile::SHAPE_LADDER) {
+					const auto uv = texture(Facing::NORTH);
+					const float x = float(bx), y = float(by), z = float(bz), e = .05f;
+					const float u[] = {uv.u0,uv.u0,uv.u1,uv.u1}, v[] = {uv.v0,uv.v1,uv.v1,uv.v0};
+					const Vec3 planes[][4] = {
+						{{x+1,y+1,z+1-e},{x+1,y,z+1-e},{x,y,z+1-e},{x,y+1,z+1-e}},
+						{{x,y+1,z+e},{x,y,z+e},{x+1,y,z+e},{x+1,y+1,z+e}},
+						{{x+1-e,y+1,z},{x+1-e,y,z},{x+1-e,y,z+1},{x+1-e,y+1,z+1}},
+						{{x+e,y+1,z+1},{x+e,y,z+1},{x+e,y,z},{x+e,y+1,z}}
+					};
+					const int data = source.getData(bx, by, bz);
+					if (uv.valid && data >= 2 && data <= 5) emit(planes[data-2], u, v, true, false, 0xFFFFFFu, 1.f);
+					continue;
+				}
+				if (renderShape == Tile::SHAPE_VINE) {
+					const auto* uv = block->getTexture(&source, bx, by, bz, Facing::NORTH);
+					if (!uv || uv->u0 >= uv->u1 || uv->v0 >= uv->v1) continue;
+					const int data = source.getData(bx, by, bz);
+					const float x = float(bx), y = float(by), z = float(bz), e = .01f;
+					const float u[] = {uv->u0,uv->u0,uv->u1,uv->u1}, v[] = {uv->v0,uv->v1,uv->v1,uv->v0};
+					const Vec3 north[] = {{x,y+1,z+e},{x,y,z+e},{x+1,y,z+e},{x+1,y+1,z+e}};
+					const Vec3 south[] = {{x+1,y+1,z+1-e},{x+1,y,z+1-e},{x,y,z+1-e},{x,y+1,z+1-e}};
+					const Vec3 west[] = {{x+e,y+1,z+1},{x+e,y,z+1},{x+e,y,z},{x+e,y+1,z}};
+					const Vec3 east[] = {{x+1-e,y+1,z},{x+1-e,y,z},{x+1-e,y,z+1},{x+1-e,y+1,z+1}};
+					if (data & VineTile::VINE_NORTH) emit(north,u,v,true,false,0x80bc52u,1.f);
+					if (data & VineTile::VINE_SOUTH) emit(south,u,v,true,false,0x80bc52u,1.f);
+					if (data & VineTile::VINE_WEST) emit(west,u,v,true,false,0x80bc52u,1.f);
+					if (data & VineTile::VINE_EAST) emit(east,u,v,true,false,0x80bc52u,1.f);
+					if (data == 0 && (source.isSolidBlockingTile(bx, by + 1, bz) ||
+					                  source.getTilePtr(bx, by + 1, bz) == block)) {
+						const Vec3 ceiling[] = {{x,y+1-e,z},{x,y+1-e,z+1},{x+1,y+1-e,z+1},{x+1,y+1-e,z}};
+						emit(ceiling,u,v,true,false,0x80bc52u,1.f);
+					}
+					continue;
+				}
+				if (block == Tile::mobSpawner) {
+					// Keep the cage cutout on the walls, with a dark floor just inside it.
+					const float y = by + .01f;
+					const Vec3 floor[] = {{float(bx),y,float(bz)},{bx+1.f,y,float(bz)},
+					                      {bx+1.f,y,bz+1.f},{float(bx),y,bz+1.f}};
+					const float unused[] = {0,0,0,0};
+					emit(floor, unused, unused, false, false, 0x242b30u, 1.f);
+				}
 				AABB local;
 				const auto* shape = block->getShape(&source, bx, by, bz, local, false);
 				if (!shape || shape->isEmpty()) continue;
@@ -255,7 +365,27 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					continue;
 				}
 				pieces.clear();
-				if (renderShape == Tile::SHAPE_STAIRS) {
+				if (pane) {
+					// Build the model from connected strips, not the enclosing selection box.
+					pane->appendModelBoxes(&source, bx, by, bz, pieces);
+				} else if (auto* fence = dynamic_cast<FenceTile*>(block); fence && renderShape == Tile::SHAPE_FENCE) {
+					// The collision hull is not the model: original tessellation has a post and paired rails.
+					const TilePos self(bx, by, bz);
+					const bool west = fence->connectsTo(&source, self, TilePos(bx-1,by,bz));
+					const bool east = fence->connectsTo(&source, self, TilePos(bx+1,by,bz));
+					const bool north = fence->connectsTo(&source, self, TilePos(bx,by,bz-1));
+					const bool south = fence->connectsTo(&source, self, TilePos(bx,by,bz+1));
+					const auto part = [&](float x0, float y0, float z0, float x1, float y1, float z1) {
+						pieces.emplace_back(bx+x0,by+y0,bz+z0,bx+x1,by+y1,bz+z1);
+					};
+					part(.375f,0,.375f,.625f,1,.625f);
+					for (float y : {.375f, .75f}) {
+						if (west) part(0,y,.4375f,.375f,y+.1875f,.5625f);
+						if (east) part(.625f,y,.4375f,1,y+.1875f,.5625f);
+						if (north) part(.4375f,y,0,.5625f,y+.1875f,.375f);
+						if (south) part(.4375f,y,.625f,.5625f,y+.1875f,1);
+					}
+				} else if (renderShape == Tile::SHAPE_STAIRS) {
 					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
 					block->addAABBs(&source, bx, by, bz, &bounds, pieces);
 				} else pieces.push_back(shape->translated(bx, by, bz));
@@ -275,14 +405,23 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const int axis = dx ? 0 : dy ? 1 : 2;
 						const bool positive = dx+dy+dz > 0;
 						const float plane = positive ? high[axis] : low[axis];
+						if (pane) {
+							float sample[] = {(low[0]+high[0])*.5f, (low[1]+high[1])*.5f, (low[2]+high[2])*.5f};
+							sample[axis] = plane + (positive ? .001f : -.001f);
+							if (occupied(sample[0],sample[1],sample[2])) continue;
+						}
 						if (stairCell && occupied((low[0]+high[0])*0.5f + dx*0.375f,
 						                          (low[1]+high[1])*0.5f + dy*0.375f,
 						                          (low[2]+high[2])*0.5f + dz*0.375f)) continue;
 						if (plane == origin[axis] + (positive ? 1.f : 0.f)) {
 							auto* neighbor = source.getTilePtr(bx+dx, by+dy, bz+dz);
-							if (neighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
+							const bool transparentNeighbor = neighbor == Tile::glass || dynamic_cast<ThinFenceTile*>(neighbor);
+							if (neighbor && !transparentNeighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
+							    (renderShape == Tile::SHAPE_FENCE && side >= Facing::NORTH && neighbor->getRenderShape() == Tile::SHAPE_FENCE) ||
 							    (blend && neighbor == block))) continue;
-							if (neighbor && !blend) {
+							if (glass && neighbor == Tile::glass) continue;
+							if (pane && !dy && (neighbor == block || neighbor == Tile::glass)) continue;
+							if (neighbor && !transparentNeighbor && !blend) {
 								const int nx = bx+dx, ny = by+dy, nz = bz+dz;
 								const auto covers = [&](const AABB& other) {
 									const float lo[] = {other.x0, other.y0, other.z0};
@@ -297,25 +436,61 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 									const AABB bounds(nx-1.f, ny-1.f, nz-1.f, nx+2.f, ny+2.f, nz+2.f);
 									neighbor->addAABBs(&source, nx, ny, nz, &bounds, neighborPieces);
 									if (std::any_of(neighborPieces.begin(), neighborPieces.end(), covers)) continue;
-								} else if (neighbor->getRenderShape() == SlabTile::RENDER_SHAPE) {
+								} else if (neighbor->getRenderShape() == SlabTile::RENDER_SHAPE || neighbor == Tile::farmland) {
 									AABB scratch;
 									const auto* slab = neighbor->getShape(&source, nx, ny, nz, scratch, false);
 									if (slab && covers(slab->translated(nx,ny,nz))) continue;
 								}
 							}
 						}
-						const auto uv = texture(side);
+						bool paneEdge = pane && (dy || plane == origin[axis] || plane == origin[axis] + 1.f ||
+						    (axis == 0 ? high[2]-low[2] : high[0]-low[0]) <= .125f);
+						if (glassPane && !dy && high[0]-low[0] == .125f && high[2]-low[2] == .125f) {
+							// The center joins the broad face of any arm running along
+							// it. Continue the glass UVs instead of adding an edge stripe.
+							const int tangent = dx ? 2 : 0;
+							for (const auto& part : pieces) {
+								const float start = dx ? part.z0 : part.x0;
+								const float end = dx ? part.z1 : part.x1;
+								if (start < low[tangent] || end > high[tangent]) paneEdge = false;
+							}
+						}
+						const auto uv = paneEdge && pane->topTex.u0 < pane->topTex.u1
+						    ? TexUV{pane->topTex.u0,pane->topTex.v0,pane->topTex.u1,pane->topTex.v1,true} : texture(side);
 						Vec3 p[4]; float us[4], vs[4];
 						for (int i = 0; i < 4; ++i) {
 							const int c = corners[side][i];
 							p[i] = Vec3(c&1 ? high[0] : low[0], c&4 ? high[1] : low[1], c&2 ? high[2] : low[2]);
 							float u = dx ? p[i].z-bz : p[i].x-bx;
 							if (door && DoorTile::reversesTextureU(doorData, side)) u = 1.f - u;
-							const float v = dy ? p[i].z-bz : 1.f-(p[i].y-by);
-							us[i] = uv.u0 + (uv.u1-uv.u0)*std::clamp(u,0.f,1.f);
-							vs[i] = uv.v0 + (uv.v1-uv.v0)*std::clamp(v,0.f,1.f);
+							float v = dy ? p[i].z-bz : 1.f-(p[i].y-by);
+							if (glassPane && paneEdge && dy) {
+								// glass_pane_top is opaque only in columns 7 and 8.
+								// U runs across the strip, inset from the transparent columns.
+								if (high[0]-low[0] > high[2]-low[2]) {
+									u = p[i].z - bz;
+									v = p[i].x - bx;
+								}
+								u = std::clamp(u, 7.01f / 16.f, 8.99f / 16.f);
+							}
+							BlockItemGeometry::orientLogUV(block,data,side,u,v);
+							if (TrapDoorTile::isOpen(trapdoorData)) {
+								const int dir = trapdoorData & 3;
+								if ((dir < 2 && dz) || (dir >= 2 && dx)) {
+									const float edge = dir == 0 || dir == 2 ? p[i].y - by : 1.f - (p[i].y - by);
+									if (dir < 2) v = edge;
+									else { v = p[i].z - bz; u = edge; }
+								}
+							}
+							// Keep dirt sides inside their atlas cell at the outer edges.
+							const float inset = glass || glassPane || (block == Tile::farmland && !dy) ? 1.f / 32.f : 0.f;
+							us[i] = uv.u0 + (uv.u1-uv.u0)*std::clamp(u,inset,1.f-inset);
+							vs[i] = uv.v0 + (uv.v1-uv.v0)*std::clamp(v,inset,1.f-inset);
 						}
-						emit(p, us, vs, uv.valid, blend, uv.valid ? (tile == 2 && dy > 0 ? 0x80BC52u : 0xFFFFFFu) : colorForTile(tile), shades[side]);
+						const unsigned tint = BlockItemGeometry::tint(block,data,side);
+						const bool singleSided = glass || glassPane;
+						const bool reverse = singleSided && (p[1] - p[0]).cross(p[2] - p[0]).dot(Vec3(dx, dy, dz)) < 0.f;
+						emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shades[side], singleSided, reverse);
 					}
 				};
 				if (renderShape == Tile::SHAPE_STAIRS) {
@@ -402,7 +577,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		auto result = sections.try_emplace(p);
 		auto& section = result.first->second;
 		if (!result.second && section.revisions == readRevisions()) continue;
-		for (unsigned layer=0; layer<3; ++layer) {
+		for (unsigned layer=0; layer<section.layers.size(); ++layer) {
 			if (section.handles[layer]) context.releaseWorldMesh(section.handles[layer]);
 			section.handles[layer] = nextMesh.fetch_add(1, std::memory_order_relaxed);
 			section.layers[layer].clear();
@@ -416,9 +591,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		const auto it = sections.find(item.pos);
 		if (it == sections.end() || it->second.layers[layer].empty()) return;
 		const auto& s = it->second;
-		context.drawWorldMesh(s.handles[layer],layer ? "terrain-atlas.tga" : "",s.layers[layer],item.view.data(),layer == 2);
+		context.drawWorldMesh(s.handles[layer],layer ? "terrain-atlas.tga" : "",s.layers[layer],item.view.data(),layer == 2,layer == 3);
 	};
 	for (const auto& item : visible) { draw(item,0); draw(item,1); }
+	for (const auto& item : visible) draw(item,3);
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.depth > b.depth; });
 	for (const auto& item : visible) draw(item,2);
 	const auto quad = [](std::vector<WorldVertex>& vertices, const std::array<float,12>& view,
@@ -431,8 +607,99 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                    view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],u[i],v[i],1,1,1});
 		}
 	};
+	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
+	                              float scale, int woolColor, int profession, bool hurt) {
+			std::vector<WorldVertex> mesh;
+			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
+			const float angle = yawDegrees * DEG2RAD;
+			const float c = std::cos(angle), s = std::sin(angle);
+			const auto view = viewAt(x, y, z);
+			constexpr unsigned colors[] = {0xffffff,0xd87f33,0xb24cd8,0x6699d8,0xe5e533,0x7fcc19,0xf27fa5,0x4c4c4c,
+			                               0x999999,0x4c7f99,0x7f3fb2,0x334cb2,0x664c33,0x667f33,0x993333,0x191919};
+			// ModelPart cube UVs; quad vertices use the Cube constructor's face order.
+			const auto box = [&](float x, float y, float z, int w, int h, int d, int u, int v,
+			                     unsigned tint = 0xffffff, float inflate = 0.f, bool body = false, bool arms = false) {
+				const int indices[][4] = {{3,2,0,1},{5,4,6,7},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
+				const int rects[][4] = {{u+d,v,u+d+w,v+d},{u+d+w,v+d,u+d+2*w,v},
+				                         {u+d,v+d,u+d+w,v+d+h},{u+2*d+w,v+d,u+2*d+2*w,v+d+h},
+				                         {u,v+d,u+d,v+d+h},{u+d+w,v+d,u+2*d+w,v+d+h}};
+				for (int face = 0; face < 6; ++face) {
+					const auto* r = rects[face];
+					const float us[] = {float(r[2]),float(r[0]),float(r[0]),float(r[2])};
+					const float vs[] = {float(r[1]),float(r[1]),float(r[3]),float(r[3])};
+					for (int i : {0,1,2,0,2,3}) {
+						const int corner = indices[face][i];
+						float px = x + ((corner & 1) ? w + inflate : -inflate);
+						float py = y + ((corner & 4) ? h + inflate : -inflate);
+						float pz = z + ((corner & 2) ? d + inflate : -inflate);
+						if (body) { const float oldY = py; py = (pig ? 11.f : 5.f) - pz; pz = 2.f + oldY; }
+						if (arms) {
+							const float oldY = py;
+							py = 3.f + .877583f * py + .479426f * pz;
+							pz = -1.f - .479426f * oldY + .877583f * pz;
+						}
+						const float headingX = (c * px - s * pz) * scale / 16.f;
+						const float headingZ = (-s * px - c * pz) * scale / 16.f;
+						py = (24.f - py) * scale / 16.f;
+						const float light = hurt ? .8f : 1.f;
+						mesh.push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
+						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
+						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
+						                us[i]/64.f, vs[i]/(sheep || villager ? 64.f : 32.f),
+						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f});
+					}
+				}
+			};
+			const unsigned wool = colors[woolColor];
+			if (villager) {
+				// VillagerModel @ 0x2f37a4: head, nose, robe, folded arms and legs.
+				box(-4,-10,-4,8,10,8,0,0);
+				box(-1,-3,-6,2,4,2,24,0);
+				box(-4,0,-3,8,12,6,16,20);
+				box(-4,0,-3,8,18,6,0,38,0xffffff,.5f);
+				box(-4,2,-2,8,4,4,40,38,0xffffff,0.f,false,true);
+				for (int x : {-8,4}) box(x,-2,-2,4,8,4,44,22,0xffffff,0.f,false,true);
+				for (int x : {-4,0}) box(x,12,-2,4,12,4,0,22);
+			} else if (sheep) {
+				box(-4,-10,-7,8,16,6,28,40,wool,1.75f,true);
+				box(-3,2,-14,6,6,8,0,0);
+				box(-3,2,-12,6,6,6,0,32,wool,.6f);
+			} else if (pig) {
+				box(-5,-10,-7,10,16,8,28,8,0xffffff,0.f,true);
+				box(-4,8,-14,8,8,8,0,0);
+				box(-2,12,-15,4,3,1,16,16);
+			} else {
+				box(-6,-10,-7,12,18,10,18,4,0xffffff,0.f,true);
+				box(-4,0,-14,8,8,6,0,0);
+				box(-5,-1,-12,1,3,1,22,0);
+				box(4,-1,-12,1,3,1,22,0);
+			}
+			if (!villager) for (int x : {-5,1}) for (int z : {-7,5}) {
+				box(x,pig ? 18 : 12,z,4,pig ? 6 : 12,4,0,16);
+				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f);
+			}
+			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
+			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
+			context.drawWorld(villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" : "mob/cow.png", mesh);
+	};
+	if (auto* level = source.getLevel()) for (const auto& item : visible) {
+		const auto* chunk = level->getChunkSource()->getExistingChunk(ChunkPos(item.pos[0], item.pos[2]));
+		if (!chunk) continue;
+		for (const auto& entry : chunk->tileEntities) {
+			const auto* cage = dynamic_cast<const MobSpawnerTileEntity*>(entry.second);
+			if (!cage || cage->removed || sectionAt(float(cage->pos.y)) != item.pos[1] ||
+			    !SpawnedAnimal::supportsType(cage->getEntityId())) continue;
+			drawMobModel(cage->getEntityId(), cage->pos.x + .5f, cage->pos.y + .15f, cage->pos.z + .5f,
+			             float(level->getTime() % 72) * 5.f, .35f, 0, 0, false);
+		}
+	}
 	std::vector<WorldVertex> drops[2];
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
+		if (auto* animal = dynamic_cast<SpawnedAnimal*>(entity); animal && !animal->removed && animal->isAlive()) {
+			drawMobModel(animal->getEntityTypeId(), animal->posX, animal->bb.y0, animal->posZ,
+			             animal->yRot, 1.f, animal->getWoolColor(), animal->getProfession(), animal->hurtTime > 0);
+			continue;
+		}
 		if (!entity || entity->removed || entity->isRemoved || !entity->isItemEntity()) continue;
 		const auto& drop = static_cast<const ItemEntity&>(*entity);
 		if (drop.item.isNull()) continue;
@@ -458,20 +725,21 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					for (int i = 0; i < 6; ++i) {
 						auto& vertex = batch[first + i];
 						const auto p = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[side][order[i]]);
-						vertex.u = uv->u0 + (uv->u1 - uv->u0) * BlockItemGeometry::textureU(p, side);
-						vertex.v = uv->v0 + (uv->v1 - uv->v0) * BlockItemGeometry::textureV(p, side);
-						vertex.r = vertex.g = vertex.b = BlockItemGeometry::light[side];
-						if (tile == Tile::grass && side == Facing::UP) {
-							vertex.r *= .50f; vertex.g *= .74f; vertex.b *= .32f;
-						}
+						float u = BlockItemGeometry::textureU(p, side), v = BlockItemGeometry::textureV(p, side);
+						BlockItemGeometry::orientLogUV(tile,drop.item.getAuxValue(),side,u,v);
+						vertex.u = uv->u0 + (uv->u1 - uv->u0) * u;
+						vertex.v = uv->v0 + (uv->v1 - uv->v0) * v;
+						const unsigned tint = BlockItemGeometry::tint(tile,drop.item.getAuxValue(),side);
+						const float light = BlockItemGeometry::light[side] / 255.f;
+						vertex.r = ((tint >> 16) & 255) * light;
+						vertex.g = ((tint >> 8) & 255) * light;
+						vertex.b = (tint & 255) * light;
 					}
 				}
 			}
 			continue;
 		}
-		const auto* uv = drop.item.item ? &drop.item.item->icon : nullptr;
-		if ((!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) && drop.item.tile)
-			uv = drop.item.tile->getCarriedTexture(3, drop.item.getAuxValue());
+		const auto* uv = drop.item.getIcon();
 		if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
 		const Vec3 points[] = {{-r*cy,0,r*sy},{r*cy,0,-r*sy},{r*cy,2*r,-r*sy},{-r*cy,2*r,r*sy}};
 		quad(drops[uv->file == TextureUVCoordinateSet::ITEM], viewAt(drop.posX, drop.posY + bob, drop.posZ),
@@ -487,6 +755,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			if (tile->getRenderShape() == Tile::SHAPE_STAIRS) {
 				const AABB bounds(x-1.f,y-1.f,z-1.f,x+2.f,y+2.f,z+2.f);
 				tile->addAABBs(&source,x,y,z,&bounds,boxes);
+			} else if (auto* pane = dynamic_cast<ThinFenceTile*>(tile)) {
+				pane->appendModelBoxes(&source, x, y, z, boxes);
 			} else if (const auto* shape = tile->getShape(&source,x,y,z,scratch,false); shape && !shape->isEmpty())
 				boxes.push_back(shape->translated(x,y,z));
 			const auto view = viewAt(x,y,z);

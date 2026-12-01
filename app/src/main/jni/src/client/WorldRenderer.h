@@ -36,8 +36,8 @@ private:
 	using SectionPos = std::array<int, 3>;
 	struct Section {
 		std::array<uint64_t, 27> revisions{};
-		std::array<uint64_t, 3> handles{};
-		std::array<std::vector<WorldVertex>, 3> layers;
+		std::array<uint64_t, 4> handles{};
+		std::array<std::vector<WorldVertex>, 4> layers;
 	};
 	void buildSection(TileSource& source, int x, int y, int z, Section& section);
 	std::map<SectionPos, Section> sections;

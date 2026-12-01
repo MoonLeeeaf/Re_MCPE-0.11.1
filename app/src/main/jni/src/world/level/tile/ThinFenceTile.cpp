@@ -1,7 +1,9 @@
 #include "ThinFenceTile.h"
 
 #include "../TileSource.h"
+#include "../../phys/HitResult.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
+#include <algorithm>
 
 ThinFenceTile::ThinFenceTile(int id, const std::string& name, const Material* material,
                              const std::string& topTexture, bool ironBars)
@@ -9,6 +11,10 @@ ThinFenceTile::ThinFenceTile(int id, const std::string& name, const Material* ma
 	  topTex(),
 	  isIronBars(ironBars)
 {
+	Tile::solid[id] = false;
+	Tile::lightBlock[id] = Brightness::MIN;
+	renderShape = SHAPE_IRON_FENCE;
+	tileType = FullTile::TILE_TYPE_THIN_GLASS;
 	TextureAtlasTextureItem item = getTextureItem(topTexture);
 	if (item.uvCount() > 0) {
 		topTex = item[0];
@@ -36,8 +42,48 @@ bool ThinFenceTile::connectsTo(TileSource* level, int x, int y, int z) const
 	return other && other->tileType == tileType;
 }
 
+void ThinFenceTile::appendModelBoxes(TileSource* level, int x, int y, int z, std::vector<AABB>& boxes) const
+{
+	constexpr float lo = 7.f / 16.f, hi = 9.f / 16.f;
+	const auto piece = [&](float x0, float z0, float x1, float z1) {
+		boxes.emplace_back(x+x0, y, z+z0, x+x1, y+1, z+z1);
+	};
+	piece(lo,lo,hi,hi);
+	if (connectsTo(level,x-1,y,z)) piece(0,lo,lo,hi);
+	if (connectsTo(level,x+1,y,z)) piece(hi,lo,1,hi);
+	if (connectsTo(level,x,y,z-1)) piece(lo,0,hi,lo);
+	if (connectsTo(level,x,y,z+1)) piece(lo,hi,hi,1);
+}
+
+HitResult ThinFenceTile::clip(TileSource* level, int x, int y, int z, const Vec3& from, const Vec3& to,
+                             bool unknown, int extra)
+{
+	if (isIronBars) return Tile::clip(level, x, y, z, from, to, unknown, extra);
+	std::vector<AABB> boxes;
+	appendModelBoxes(level, x, y, z, boxes);
+	HitResult closest;
+	for (const auto& box : boxes) {
+		auto hit = box.clip(from, to);
+		if (!hit.isHit() || (closest.isHit() && from.distanceToSqr(hit.pos) >= from.distanceToSqr(closest.pos))) continue;
+		hit.x = x; hit.y = y; hit.z = z;
+		closest = hit;
+	}
+	return closest;
+}
+
 AABB* ThinFenceTile::getShape(TileSource* level, int x, int y, int z, AABB& out, bool)
 {
+	if (!isIronBars) {
+		std::vector<AABB> boxes;
+		appendModelBoxes(level, x, y, z, boxes);
+		out = boxes.front();
+		for (const auto& box : boxes) {
+			out.x0 = std::min(out.x0, box.x0); out.x1 = std::max(out.x1, box.x1);
+			out.z0 = std::min(out.z0, box.z0); out.z1 = std::max(out.z1, box.z1);
+		}
+		out.move(-x, -y, -z);
+		return &out;
+	}
 	const bool n = connectsTo(level, x, y, z - 1);
 	const bool s = connectsTo(level, x, y, z + 1);
 	const bool w = connectsTo(level, x - 1, y, z);
@@ -97,6 +143,12 @@ SET:
 void ThinFenceTile::addAABBs(TileSource* level, int x, int y, int z,
                              const AABB* clip, std::vector<AABB>& boxes)
 {
+	if (!isIronBars) {
+		std::vector<AABB> model;
+		appendModelBoxes(level, x, y, z, model);
+		for (const auto& box : model) Tile::addAABB(box, clip, boxes);
+		return;
+	}
 	// Same connection mask as getShape(): n/s/w/e plus the "effective"
 	// variants used by the original's two-box collision logic.
 	const bool n = connectsTo(level, x, y, z - 1);

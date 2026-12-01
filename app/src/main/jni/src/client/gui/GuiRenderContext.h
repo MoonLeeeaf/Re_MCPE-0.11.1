@@ -37,7 +37,7 @@ public:
 	virtual void beginWorld(float, float, float, float) {}
 	// Three row-major rotation rows, each with its camera-relative translation.
 	virtual void drawWorldMesh(uint64_t, const std::string& texture, const std::vector<WorldVertex>& vertices,
-	                           const float* view, bool translucent) {
+	                           const float* view, bool translucent, bool singleSided = false) {
 		auto transformed = vertices;
 		for (auto& p : transformed) {
 			const float x = p.x, y = p.y, z = p.z;
@@ -45,7 +45,22 @@ public:
 			p.y = view[4]*x + view[5]*y + view[6]*z + view[7];
 			p.z = view[8]*x + view[9]*y + view[10]*z + view[11];
 		}
-		drawWorld(texture, transformed, false, translucent);
+		if (singleSided) {
+			// Select camera-facing triangles explicitly for cutout meshes. A
+			// transparent texel on the near face must not reveal a back face.
+			size_t count = 0;
+			for (size_t i = 0; i + 2 < transformed.size(); i += 3) {
+				const auto& a = transformed[i];
+				const auto& b = transformed[i + 1];
+				const auto& c = transformed[i + 2];
+				const float ux = b.x-a.x, uy = b.y-a.y, uz = b.z-a.z;
+				const float vx = c.x-a.x, vy = c.y-a.y, vz = c.z-a.z;
+				if (a.x*(uy*vz-uz*vy) + a.y*(uz*vx-ux*vz) + a.z*(ux*vy-uy*vx) >= 0.f) continue;
+				for (size_t j = 0; j < 3; ++j) transformed[count++] = transformed[i+j];
+			}
+			transformed.resize(count);
+		}
+		if (!transformed.empty()) drawWorld(texture, transformed, false, translucent);
 	}
 	virtual void releaseWorldMesh(uint64_t) {}
 	virtual void drawWorld(const std::string&, const std::vector<WorldVertex>&, bool = false, bool = false) {}
