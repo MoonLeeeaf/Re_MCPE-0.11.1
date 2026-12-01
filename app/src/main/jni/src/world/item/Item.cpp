@@ -610,9 +610,7 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::bowl, 0);
 	for (int i = 0; i < 4; ++i) addCreativeItem(Item::fish_raw, i);
 	for (int i = 0; i < 2; ++i) addCreativeItem(Item::fish_cooked, i);
-	// TODO(reconstruction): the exact spawn-egg aux list comes from a table
-	// at 0x3EF91C; the first 16 entries are used here.
-	for (int i = 0; i < 16; ++i) addCreativeItem(Item::mobPlacer, i);
+	for (int type : MonsterPlacerItem::creativeTypes) addCreativeItem(Item::mobPlacer, type);
 	addCreativeItem(Item::sword_iron, 0);
 	addCreativeItem(Item::hoe_iron, 0);
 	addCreativeItem(Item::shovel_iron, 0);

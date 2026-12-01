@@ -388,6 +388,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	const TilePos savedSpawn = data.getSpawn();
 	if (savedSpawn.x < -30000000 || savedSpawn.x > 30000000 || savedSpawn.z < -30000000 || savedSpawn.z > 30000000) return false;
 	if (const auto* chunk = next->getChunkAt(savedSpawn); !chunk || chunk->terrainReadFailed) return false;
+	if (!next->loadLocalAnimals(worldPath)) return false;
 	const auto* location = inventoryTag ? inventoryTag->getCompound("Location") : nullptr;
 	float savedX = 0.f, savedFeetY = 0.f, savedZ = 0.f;
 	if (location) {
@@ -441,6 +442,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	player = new LocalPlayer(*level, data.getGameType() == GameType::Creative);
 	player->setRespawnPosition(spawn);
 	localInventoryPath = inventoryPath;
+	localWorldPath = worldPath;
 	savedInventory = std::move(inventoryBytes);
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
@@ -491,6 +493,7 @@ bool MinecraftClient::stopLocalGame()
 	    dynamic_cast<SurvivalInventoryScreen*>(screen)) setScreen(nullptr);
 	chatMessages.clear();
 	localInventoryPath.clear();
+	localWorldPath.clear();
 	savedInventory.clear();
 	inGame.reset();
 	if (worldRenderer && renderer) worldRenderer->clearMeshes(*renderer);
@@ -511,6 +514,7 @@ bool MinecraftClient::saveLocalGame()
 {
 	if (!level) return true;
 	if (!level->saveDirtyChunks()) return false;
+	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath)) return false;
 	if (localInventoryPath.empty() || !player || !player->inventory) return true;
 	CompoundTag tag;
 	ContainerNbt::save(*player->inventory, tag);

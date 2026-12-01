@@ -336,7 +336,7 @@ bool OriginalChunkStorage::readRegionContainers()
 			const auto* tag = dynamic_cast<const CompoundTag*>(list->get(i));
 			if (!tag) continue;
 			const auto id = tag->getString("id");
-			if (id == "Chest" || id == "Furnace")
+			if (id == "Chest" || id == "Furnace" || id == "MobSpawner")
 				regionContainers[chunkKey(tag->getInt("x") >> 4, tag->getInt("z") >> 4)] += StorageNbt::write(*tag);
 		}
 	}

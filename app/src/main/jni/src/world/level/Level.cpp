@@ -8,12 +8,19 @@
 #include "tile/Tile.h"
 #include "../entity/Entity.h"
 #include "../entity/Mob.h"
+#include "../entity/SpawnedAnimal.h"
+#include "storage/StorageNbt.h"
+#include "../../nbt/CompoundTag.h"
 #include "../entity/player/Player.h"
 #include "../phys/Vec3.h"
 #include "../../util/Mth.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
+#include <limits>
+#include <utility>
+#include <unistd.h>
 
 // _ZN5LevelC2ER11SoundPlayerSt10unique_ptrI12LevelStorage... @ 0x2848c0
 Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* savedData)
@@ -53,6 +60,8 @@ Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* 
 
 Level::~Level()
 {
+	for (const auto& owned : ownedEntities) forceRemoveEntity(owned.get());
+	ownedEntities.clear();
 	for (auto* entity : entities) if (entity && entity->isItemEntity()) delete entity;
 	delete tileSource;
 	delete tickingQueue;
@@ -72,6 +81,49 @@ void Level::initializeSources(const std::string& worldPath)
 bool Level::saveDirtyChunks()
 {
 	return !chunkSource || chunkSource->saveDirtyChunks();
+}
+
+bool Level::loadLocalAnimals(const std::string& worldPath)
+{
+	const auto path = worldPath + "/reconstructed-animals.dat";
+	if (::access(path.c_str(), F_OK) != 0) return errno == ENOENT;
+	std::string bytes;
+	if (!StorageNbt::readFile(path, bytes)) return false;
+	std::string_view payload(bytes);
+	const auto root = StorageNbt::read(payload);
+	const auto* list = root && root->getInt("Version") == 1 ? root->getList("Animals") : nullptr;
+	if (!list || !payload.empty() || !entities.empty()) return false;
+	std::vector<std::unique_ptr<SpawnedAnimal>> animals;
+	for (int i = 0; i < list->size(); ++i) {
+		const auto* tag = dynamic_cast<const CompoundTag*>(list->get(i));
+		if (!tag) return false;
+		auto animal = SpawnedAnimal::loadLocal(*tileSource, *tag);
+		if (!animal) return false;
+		animals.push_back(std::move(animal));
+	}
+	for (auto& animal : animals) addOwnedEntity(std::move(animal));
+	return true;
+}
+
+bool Level::saveLocalAnimals(const std::string& worldPath) const
+{
+	const auto path = worldPath + "/reconstructed-animals.dat";
+	auto list = std::make_unique<ListTag>();
+	for (auto* entity : entities) {
+		auto* animal = dynamic_cast<SpawnedAnimal*>(entity);
+		if (!animal || animal->removed || !animal->isAlive()) continue;
+		auto tag = std::make_unique<CompoundTag>();
+		animal->saveLocal(*tag);
+		list->add(std::move(tag));
+	}
+	if (list->size() == 0 && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
+	CompoundTag root;
+	root.putInt("Version", 1);
+	root.putList("Animals", std::move(list));
+	const auto bytes = StorageNbt::write(root);
+	std::string previous;
+	if (StorageNbt::readFile(path, previous) && previous == bytes) return true;
+	return StorageNbt::replaceFile(path, bytes);
 }
 
 LevelChunk* Level::getChunkAt(int x, int z)
@@ -105,7 +157,7 @@ void Level::addEntity(Entity* entity)
 		entity->region = tileSource;
 		entity->setRegion(*tileSource);
 	}
-	if (!entity->uniqueID) {
+	if (entity->uniqueID <= 0) {
 		entity->uniqueID = getNewUniqueID();
 	}
 
@@ -114,6 +166,13 @@ void Level::addEntity(Entity* entity)
 	if (entity->isPlayer()) {
 		players.push_back((Player*)entity);
 	}
+}
+
+void Level::addOwnedEntity(std::unique_ptr<Entity> entity)
+{
+	if (!entity) return;
+	ownedEntities.push_back(std::move(entity));
+	addEntity(ownedEntities.back().get());
 }
 
 // _ZN5Level12removeEntityER6Entity @ 0x259648
@@ -128,22 +187,30 @@ void Level::removeEntity(Entity* entity)
 void Level::forceRemoveEntity(Entity* entity)
 {
 	if (!entity) return;
+	entity->isRemoved = true;
 
 	std::vector<Entity*>::iterator it = std::find(entities.begin(), entities.end(), entity);
 	if (it != entities.end()) entities.erase(it);
 	entityMap.erase(entity->uniqueID);
 
-	std::vector<Player*>::iterator pit = std::find(players.begin(), players.end(), (Player*)entity);
-	if (pit != players.end()) players.erase(pit);
+	if (entity->isPlayer()) {
+		const auto pit = std::find(players.begin(), players.end(), static_cast<Player*>(entity));
+		if (pit != players.end()) players.erase(pit);
+	}
 }
 
 // _ZN5Level16getNearestPlayerEffff @ 0x264c1c
 Player* Level::getNearestPlayer(float x, float y, float z, float distance)
 {
-	// TODO(reconstruction): Player currently has no position fields; once
-	// Player derives from Mob/Entity the squared distance test below works.
-	(void)x; (void)y; (void)z; (void)distance;
-	return players.empty() ? 0 : players[0];
+	Player* nearest = nullptr;
+	float best = distance < 0.f ? std::numeric_limits<float>::infinity() : distance * distance;
+	for (auto* player : players) {
+		if (!player || player->removed || !player->isAlive()) continue;
+		const float dx = player->posX - x, dy = player->posY - y, dz = player->posZ - z;
+		const float squared = dx*dx + dy*dy + dz*dz;
+		if (squared < best || (squared == best && !nearest)) { nearest = player; best = squared; }
+	}
+	return nearest;
 }
 
 // _ZN5Level16getNearestPlayerEP6Entityf @ 0x264cc0
@@ -208,10 +275,14 @@ void Level::tickEntities()
 		if (!e->isRemoved && !e->removed) return false;
 		entityMap.erase(e->uniqueID);
 		if (e->isPlayer()) players.erase(std::remove(players.begin(), players.end(), static_cast<Player*>(e)), players.end());
-		if (e->isItemEntity()) delete e;
+		if (e->isItemEntity() && std::none_of(ownedEntities.begin(), ownedEntities.end(),
+		                                    [e](const auto& owned) { return owned.get() == e; })) delete e;
 		return true;
 	}),
 	               entities.end());
+	ownedEntities.erase(std::remove_if(ownedEntities.begin(), ownedEntities.end(), [](const auto& entity) {
+		return entity->removed || entity->isRemoved;
+	}), ownedEntities.end());
 }
 
 void Level::animateTick(Entity* entity)

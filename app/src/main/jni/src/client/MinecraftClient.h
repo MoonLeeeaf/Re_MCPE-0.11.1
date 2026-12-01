@@ -125,6 +125,7 @@ private:
 	std::deque<ChatMessage> chatMessages;
 	bool saveLocalGame();
 	std::string localInventoryPath;
+	std::string localWorldPath;
 	std::string savedInventory;
 	void syncScreenLayout();
 	using TouchTime = std::chrono::steady_clock::time_point;

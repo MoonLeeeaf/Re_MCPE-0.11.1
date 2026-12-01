@@ -375,7 +375,7 @@ void Player::attack(Entity* entity)
 	entity->hurt(source, damage);
 	if (inventory) {
 		ItemInstance* item = inventory->getSelectedItem();
-		if (item) item->hurtEnemy((Mob*)entity, this);
+		if (item && !item->isNull() && item->item && entity->isMob()) item->hurtEnemy(static_cast<Mob*>(entity), this);
 	}
 }
 

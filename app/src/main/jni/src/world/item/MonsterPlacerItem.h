@@ -4,21 +4,23 @@
 //package net.minecraft.world.item;
 
 #include "Item.h"
+#include "../../client/renderer/TextureAtlasTextureItem.h"
 
 class TileSource;
 
 class MonsterPlacerItem : public Item
 {
 public:
-	MonsterPlacerItem(int id)
-		: Item(id)
-	{
-		maxStackSize = 64;
-	}
+	explicit MonsterPlacerItem(int id);
+	inline static constexpr int creativeTypes[] = {15,10,11,12,13,14,16,19,33,38,39,34,37,35,32,36,17,40,42};
+	const TextureUVCoordinateSet& getIconForData(int data) const override;
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;
-	void spawnMobAt(TileSource& level, int id, float x, float y, float z);
+	bool spawnMobAt(TileSource& level, int id, float x, float y, float z);
+
+private:
+	TextureAtlasTextureItem textures;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ITEM__MONSTERPLACERITEM_H__*/

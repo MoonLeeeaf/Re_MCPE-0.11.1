@@ -40,7 +40,7 @@ ItemInstance* Inventory::getSelectedItem()
 int Inventory::getAttackDamage(Entity* entity)
 {
 	ItemInstance* item = getSelectedItem();
-	return item ? item->getAttackDamage(entity) : 1;
+	return item && !item->isNull() && item->item ? item->getAttackDamage(entity) : 1;
 }
 
 // _ZN9Inventory10canDestroyEP4Tile @ 0x2c3acc

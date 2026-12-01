@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,8 @@ class Level
 	// Creates the default in-memory ChunkSource and the primary TileSource.
 	void initializeSources(const std::string& worldPath = "");
 	bool saveDirtyChunks();
+	bool loadLocalAnimals(const std::string& worldPath);
+	bool saveLocalAnimals(const std::string& worldPath) const;
 
 	TileSource& getTileSource() { return *tileSource; }
 	TileSource* getLevelSource() { return tileSource; }
@@ -49,6 +52,7 @@ class Level
 
 	// ---- entities ---------------------------------------------------------
 	void addEntity(Entity* entity);
+	void addOwnedEntity(std::unique_ptr<Entity> entity);
 	void removeEntity(Entity* entity);
 	void forceRemoveEntity(Entity* entity);
 	Entity* getEntity(EntityUniqueID id, bool unknown);
@@ -135,6 +139,7 @@ class Level
 
 private:
 	SoundListener soundListener;
+	std::vector<std::unique_ptr<Entity>> ownedEntities;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LEVEL_H__*/
