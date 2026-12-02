@@ -17,6 +17,7 @@
 #include "../../../util/Mth.h"
 
 #include <cstring>
+#include <cmath>
 #include <memory>
 
 // _ZN6PlayerC1ER5LevelR12PacketSenderbRKN6RakNet10RakNetGUIDE @ 0x30c0bc (core subset)
@@ -158,6 +159,8 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 
 	health -= damage;
 	hurtTime = 10;
+	hurtCameraDirection = source.source && source.source != this
+		? std::atan2(source.source->posZ-posZ,source.source->posX-posX)*57.2957795f-yRot : 0.f;
 	animateHurt();
 	playSound("random.hurt", 1.f, 1.f);
 	if (health <= 0) {

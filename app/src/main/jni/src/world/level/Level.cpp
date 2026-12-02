@@ -246,10 +246,7 @@ void Level::tick()
 	tickTiles();
 	tickEntities();
 
-	float day = getTimeOfDay(0.0f);
-	skyDarken = (int)((1.0f - std::cos(day * Mth::TWO_PI)) * 0.5f * Brightness::MAX);
-	if (skyDarken < 0) skyDarken = 0;
-	if (skyDarken > Brightness::MAX) skyDarken = Brightness::MAX;
+	skyDarken = Brightness::MAX-getSkyDarken();
 }
 
 void Level::tickTiles()
@@ -301,22 +298,17 @@ bool Level::isDay() const
 // _ZN5Level12getTimeOfDayEf @ 0x2679f4
 float Level::getTimeOfDay(float partialTick) const
 {
-	float t = (float)(time % 24000) + partialTick;
-	t /= 24000.0f;
-	return t - 0.25f;
+	const auto clock = levelData.getStopTime() >= 0 ? levelData.getStopTime() : time;
+	float t = (float(clock % 19200) + partialTick) / 19200.f - .25f;
+	t -= std::floor(t);
+	return t + (1.f-(std::cos(t*Mth::PI)*.5f+.5f)-t)/3.f;
 }
 
 // _ZN5Level12getSkyDarkenEf @ 0x267ae8
 float Level::getSkyDarken(float partialTick) const
 {
-	float day = getTimeOfDay(partialTick);
-	float value = 1.0f - (std::cos(day * Mth::TWO_PI) * 2.0f + 0.5f);
-	if (value < 0.0f) value = 0.0f;
-	if (value > 1.0f) value = 1.0f;
-	value = 1.0f - value;
-	value *= 1.0f - rainLevel * 5.0f / 16.0f;
-	value *= 1.0f - thunderLevel * 5.0f / 16.0f;
-	return value;
+	const float darkness = std::clamp(.8f-2.f*std::cos(getTimeOfDay(partialTick)*Mth::TWO_PI),0.f,1.f);
+	return .2f+.8f*(1.f-darkness);
 }
 
 int Level::getSkyDarken() const

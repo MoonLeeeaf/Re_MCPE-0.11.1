@@ -254,7 +254,7 @@ int TileSource::getRawBrightness(int x, int y, int z, bool unknown) const
 	if (y > 127) return Brightness::MAX;
 	if (y < 0) return Brightness::MIN;
 
-	int skySubtract = unknown ? (Brightness::MAX - (level ? level->skyDarken : 0)) : 0;
+	int skySubtract = unknown && level ? level->skyDarken : 0;
 	LevelChunk* chunk = const_cast<TileSource*>(this)->getChunk(ChunkPos(x >> 4, z >> 4));
 	if (!chunk) return Brightness::MAX;
 	return chunk->getRawBrightness(x & 15, y, z & 15, skySubtract);

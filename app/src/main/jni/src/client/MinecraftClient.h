@@ -86,6 +86,8 @@ public:
 	bool getHideGui() const { return hideGui.load(); }
 	float getDpadSize() const { return dpadSize; }
 	void setDpadSize(float value);
+	int getRenderDistance() const { return renderDistance; }
+	void setRenderDistance(int value);
 	float getSensitivity() const { return sensitivity; }
 	void setSensitivity(float value);
 	float getLookGain() const;
@@ -143,6 +145,7 @@ private:
 	std::unique_ptr<WorldRenderer> worldRenderer;
 	std::atomic<bool> hideGui{false};
 	float dpadSize = 0.5f;
+	int renderDistance = 6;
 	float sensitivity = 0.5f;
 	bool leftHanded = false;
 	bool gameOptionsDirty = false;

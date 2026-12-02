@@ -72,6 +72,9 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 						if (!tile) continue;
 						auto& source = level->getTileSource();
 						const TilePos pos(chunk->pos.x+x,y,chunk->pos.z+z);
+						if (tile == Tile::farmland || tile == Tile::crops || tile == Tile::carrots || tile == Tile::potatoes ||
+						    tile == Tile::beetroot || tile == Tile::pumpkinStem || tile == Tile::melonStem)
+							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),20);
 						if (tile == Tile::water)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),5);
 						if (tile->isSignalSource() || tile == Tile::redstoneLamp || tile == Tile::litRedstoneLamp ||

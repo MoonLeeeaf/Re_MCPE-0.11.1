@@ -53,6 +53,9 @@ bool BaseContainerScreen::closeOnPlayerHurt()
 TouchContainerScreen::TouchContainerScreen(Player* player_, Container* container_)
 	: BaseContainerScreen(new ContainerMenu(player_, container_, 0)), player(player_), container(container_) {}
 
+TouchContainerScreen::TouchContainerScreen(Player* player, std::unique_ptr<Container> owned)
+	: TouchContainerScreen(player,owned.get()) { ownedContainer = std::move(owned); }
+
 TouchContainerScreen::~TouchContainerScreen() { delete menu; }
 
 void TouchContainerScreen::init()

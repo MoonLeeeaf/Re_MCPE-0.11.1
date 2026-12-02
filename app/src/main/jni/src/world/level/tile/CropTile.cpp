@@ -83,28 +83,25 @@ float CropTile::getGrowthSpeed(TileSource* level, int x, int y, int z)
 {
 	float speed = 1.0f;
 
-	if (Tile::farmland && level->getTile(x, y - 1, z) == Tile::farmland->id) {
-		// Farmland moisture raises growth speed.
-		int moisture = level->getData(x, y - 1, z);
-		if (moisture > 0) speed += 3.0f;
-	}
-
-	// Simplified neighbour bonus (the decompile counts same-crop rows).
-	int same = 0;
+	bool diagonal = false, rowX = false, rowZ = false;
 	for (int dx = -1; dx <= 1; ++dx) {
 		for (int dz = -1; dz <= 1; ++dz) {
-			if (dx == 0 && dz == 0) continue;
-			if (level->getTile(x + dx, y, z + dz) == (int)id) ++same;
+			if (level->getTilePtr(x+dx,y-1,z+dz) == Tile::farmland)
+				speed += (level->getData(x+dx,y-1,z+dz) ? 3.f : 1.f) * (dx || dz ? .25f : 1.f);
+			if (level->getTile(x+dx,y,z+dz) != id) continue;
+			if (dx && dz) diagonal = true;
+			else if (dx) rowX = true;
+			else if (dz) rowZ = true;
 		}
 	}
-	speed += (float)same * 0.5f;
-	return speed;
+	return diagonal || (rowX && rowZ) ? speed*.5f : speed;
 }
 
 // _ZN8CropTile4tickEP10TileSourceiiiP6Random @ 0x1a0eb0
 void CropTile::tick(TileSource* level, int x, int y, int z, Random* random)
 {
 	BushTile::tick(level, x, y, z, random);
+	if (level->getTile(x,y,z) != id) return;
 
 	int light = level->getRawBrightness(x, y, z, true);
 	if (light < Brightness::MAX - 6) return;

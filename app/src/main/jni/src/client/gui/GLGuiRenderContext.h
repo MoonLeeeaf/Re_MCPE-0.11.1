@@ -32,6 +32,8 @@ public:
 	void clearClip() override;
 	void beginWorld(float xScale, float yScale, float nearPlane, float farPlane) override;
 	void setWorldFog(float red, float green, float blue, float distance) override;
+	void setWorldDistanceFade(float start, float end) override;
+	void setWorldLight(float light) override;
 	void updateWaterTextures(unsigned tick) override;
 	void setWorldDecalOffset(bool enabled) override;
 	void drawWorldMesh(uint64_t id, const std::string& texture, const std::vector<WorldVertex>& vertices,
@@ -106,6 +108,7 @@ private:
 	GLint worldProjection = -1, worldSampler = -1, worldTextured = -1, worldTranslucent = -1;
 	GLint worldView = -1;
 	GLint worldFog = -1;
+	GLint worldDistanceFade = -1, worldLight = -1;
 	GLint worldWater = -1;
 	WaterTextureAnimation waterAnimation;
 	unsigned waterTick = 0;

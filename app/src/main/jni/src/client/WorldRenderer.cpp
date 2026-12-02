@@ -36,7 +36,6 @@
 namespace {
 const float DEG2RAD = 0.017453292519943295f;
 const float NEAR_PLANE = 0.05f;
-const int VIEW_DISTANCE = 12;
 constexpr int SECTION_SIZE = 16;
 std::atomic<uint64_t> nextMesh{1};
 
@@ -666,7 +665,12 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	// LevelRenderer::_setupFog @ 0x1a89c4; use the default Biome fog RGB in flat worlds.
 	const float fogLight = underwater ? .35f+.65f*source.getBrightness(int(std::floor(camX)),int(std::floor(camY)),int(std::floor(camZ))) : 1.f;
 	const unsigned fogColor = 0xff000000u | (unsigned(5*fogLight)<<16) | (unsigned(5*fogLight)<<8) | unsigned(50*fogLight);
-	context.fill(0, 0, width, height, underwater ? fogColor : 0xFF8FB8E8u);
+	auto* level = source.getLevel();
+	const float angle = level ? level->getTimeOfDay(0.f)*6.2831853f : 0.f;
+	const float daylight = std::clamp(2.f*std::cos(angle)+.5f,0.f,1.f);
+	const float skyR=(12.f+131.f*daylight)/255.f, skyG=(18.f+166.f*daylight)/255.f, skyB=(39.f+193.f*daylight)/255.f;
+	const unsigned sky = 0xff000000u | (unsigned(skyR*255)<<16) | (unsigned(skyG*255)<<8) | unsigned(skyB*255);
+	context.fill(0, 0, width, height, underwater ? fogColor : sky);
 	const float cy = std::cos(yaw * DEG2RAD), sy = std::sin(yaw * DEG2RAD);
 	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
 	// GameRenderer::getFov @ 0x23104c uses 60 degrees underwater.
@@ -675,15 +679,22 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	const auto viewAt = [&](float x, float y, float z) {
 		x -= camX; y -= camY; z -= camZ;
 		const float forward = x*sy + z*cy;
-		return std::array<float,12>{cy,0,-sy,x*cy-z*sy, sy*sp,cp,cy*sp,y*cp+forward*sp,
-		                            sy*cp,-sp,cy*cp,forward*cp-y*sp};
+		std::array<float,12> view{cy,0,-sy,x*cy-z*sy, sy*sp,cp,cy*sp,y*cp+forward*sp,
+		                          sy*cp,-sp,cy*cp,forward*cp-y*sp};
+		const auto rotate = [&](int a,int b,float degrees) {
+			const float c=std::cos(degrees*DEG2RAD), s=std::sin(degrees*DEG2RAD);
+			for (int i=0;i<4;++i) { const float p=view[a+i],q=view[b+i]; view[a+i]=c*p-s*q; view[b+i]=s*p+c*q; }
+		};
+		if (hurtRoll != 0.f) { rotate(0,8,hurtDirection); rotate(0,4,hurtRoll); rotate(0,8,-hurtDirection); }
+		return view;
 	};
 	struct Visible { SectionPos pos; std::array<float,12> view; float distance, depth; };
 	std::vector<Visible> visible;
-	const int minX = sectionAt(camX - VIEW_DISTANCE), maxX = sectionAt(camX + VIEW_DISTANCE);
-	const int minZ = sectionAt(camZ - VIEW_DISTANCE), maxZ = sectionAt(camZ + VIEW_DISTANCE);
-	const int minY = std::max(0, sectionAt(camY - VIEW_DISTANCE - 1));
-	const int maxY = std::min(LEVEL_HEIGHT / SECTION_SIZE - 1, sectionAt(camY + VIEW_DISTANCE));
+	const float distance = std::clamp(renderChunks,2,16)*16.f;
+	const float farPlane = 640.f; // Clouds are drawn on a separate, more distant plane.
+	const int minX = sectionAt(camX-distance), maxX = sectionAt(camX+distance);
+	const int minZ = sectionAt(camZ-distance), maxZ = sectionAt(camZ+distance);
+	const int minY = 0, maxY = LEVEL_HEIGHT / SECTION_SIZE - 1;
 	for (auto it = sections.begin(); it != sections.end();) {
 		const auto& p = it->first;
 		if (p[0] < minX-1 || p[0] > maxX+1 || p[1] < minY-1 || p[1] > maxY+1 || p[2] < minZ-1 || p[2] > maxZ+1) {
@@ -692,6 +703,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		} else ++it;
 	}
 	for (int x = minX; x <= maxX; ++x) for (int y = minY; y <= maxY; ++y) for (int z = minZ; z <= maxZ; ++z) {
+		const float dx = camX-std::clamp(camX,x*16.f,x*16.f+16.f), dz = camZ-std::clamp(camZ,z*16.f,z*16.f+16.f);
+		if (dx*dx+dz*dz >= distance*distance) continue;
+		if (const auto* chunk = level ? level->getChunkSource()->getExistingChunk(ChunkPos(x,z)) : nullptr; chunk && !chunk->hasSectionTiles(y)) continue;
 		const auto view = viewAt(x*16.f,y*16.f,z*16.f);
 		// Reject only when all corners are outside the same plane. Torch and
 		// special geometry can extend slightly beyond the nominal section.
@@ -702,7 +716,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float py = (view[4]*a+view[5]*b+view[6]*c+view[7])*ys;
 			const float pz = view[8]*a+view[9]*b+view[10]*c+view[11];
 			outside &= (px < -pz ? 1u : 0u) | (px > pz ? 2u : 0u) | (py < -pz ? 4u : 0u) |
-			           (py > pz ? 8u : 0u) | (pz < NEAR_PLANE ? 16u : 0u) | (pz > 64.f ? 32u : 0u);
+			           (py > pz ? 8u : 0u) | (pz < NEAR_PLANE ? 16u : 0u) | (pz > farPlane ? 32u : 0u);
 		}
 		if (!outside) {
 			const float dx = x*16.f+8-camX, dy = y*16.f+8-camY, dz = z*16.f+8-camZ;
@@ -758,7 +772,51 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		section.revisions = readRevisions();
 		++rebuilt;
 	}
-	context.beginWorld(xs,ys,NEAR_PLANE,64.f);
+	context.beginWorld(xs,ys,NEAR_PLANE,farPlane);
+	if (!underwater) {
+		// LevelRenderer::_renderSunOrMoon @ 0x1b3910: orbit the camera at the current celestial angle.
+		for (bool moon : {false,true}) {
+			const float a = angle+(moon ? 3.14159265f : 0.f);
+			const Vec3 center(camX-100.f*std::sin(a),camY+100.f*std::cos(a),camZ);
+			const float size = moon ? 20.f : 30.f;
+			const Vec3 right(0,0,size), up(std::cos(a)*size,std::sin(a)*size,0);
+			const int phase = level ? int((level->getTime()/19200+8)%8) : 0;
+			std::vector<WorldVertex> disc;
+			for (int i : {0,1,2,0,2,3}) {
+				const bool east=i==1 || i==2, top=i<2;
+				const Vec3 p=center+right*(east ? 1.f : -1.f)+up*(top ? 1.f : -1.f);
+				const auto view=viewAt(p.x,p.y,p.z);
+				const float u = moon ? (phase%4+int(east))/4.f : float(east);
+				const float v = moon ? (phase/4+int(!top))/2.f : float(!top);
+				disc.push_back({view[3],view[7],view[11],u,v,1,1,1});
+			}
+			context.drawWorld(moon ? "environment/moon_phases.png" : "environment/sun.png",disc,false,true);
+		}
+		// LevelRenderer::renderClouds: plane at 128.33, default cloud color from Level::getCloudColor.
+		std::vector<WorldVertex> clouds;
+		const float drift = level ? float(level->getTime()%136533)*.03f : 0.f;
+		constexpr float period = 4096.f, span = 480.f;
+		const float x0=camX-span,z0=camZ-span,x1=camX+span,z1=camZ+span;
+		for (float x=x0;x<x1;) {
+			const float u=(x+drift)/period-std::floor((x+drift)/period);
+			const float xe=std::min(x1,x+std::max(4.f,(1.f-u)*period));
+			for (float z=z0;z<z1;) {
+				const float v=z/period-std::floor(z/period);
+				const float ze=std::min(z1,z+std::max(4.f,(1.f-v)*period));
+				const float px[]={x,x,xe,xe}, pz[]={z,ze,ze,z};
+				for (int i : {0,1,2,0,2,3}) {
+					const auto p=viewAt(px[i],128.33f,pz[i]);
+					clouds.push_back({p[3],p[7],p[11],u+(px[i]-x)/period,v+(pz[i]-z)/period,.1f+.9f*daylight,.1f+.9f*daylight,.15f+.85f*daylight});
+				}
+				z=ze;
+			}
+			x=xe;
+		}
+		context.drawWorld("environment/clouds.png",clouds,false,true);
+		context.setWorldFog(skyR,skyG,skyB,0.f);
+		context.setWorldDistanceFade(distance*.7f,distance);
+		context.setWorldLight(.25f+.75f*daylight);
+	}
 	if (underwater) context.setWorldFog(5.f*fogLight/255.f,5.f*fogLight/255.f,50.f*fogLight/255.f,10.f);
 	const auto draw = [&](const Visible& item, unsigned layer) {
 		const auto it = sections.find(item.pos);

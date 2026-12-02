@@ -27,7 +27,7 @@ public:
 	            float fallDistance) override;
 	bool isUnderCrops(TileSource* level, int x, int y, int z);
 	bool isNearWater(TileSource* level, int x, int y, int z);
-	int getTickDelay() override { return 200; } // Approximate the missing random-tick cadence.
+	int getTickDelay() override { return 100; } // Scheduled substitute for the original random ticks.
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
 
 	TextureUVCoordinateSet sideTex;

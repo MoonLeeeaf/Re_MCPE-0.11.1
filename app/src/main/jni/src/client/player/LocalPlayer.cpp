@@ -233,8 +233,14 @@ void LocalPlayer::tick(TileSource& region)
 		}
 		if (wet) fallDistance = 0.f;
 		const float landed = falling + std::max(0.f,oldFeet-bb.y0);
-		if (!wasGrounded && onGround && !wet && !swimming && !abilities.flying && landed >= 1.f)
-			playSound(landed >= 7.f ? "random.fallbig" : "random.fallsmall",.6f,1.f);
+		const int damage = int(std::ceil(landed-3.f)); // Mob::causeFallDamage @ 0x262600
+		if (!wasGrounded && onGround && !wet && !swimming && !abilities.flying && damage > 0) {
+			playSound(damage > 4 ? "damage.fallbig" : "damage.fallsmall",.75f,1.f);
+			auto cause = EntityDamageSource::ofCause(5);
+			hurt(cause,damage);
+			const auto* tile = region.getTilePtr(int(std::floor(posX)),int(std::floor(bb.y0-.2f)),int(std::floor(posZ)));
+			if (tile && tile->soundType) playSound(tile->soundType->getStepSound(),tile->soundType->getVolume()*.5f,tile->soundType->getPitch()*.75f);
+		}
 		isInWater = wet;
 	};
 

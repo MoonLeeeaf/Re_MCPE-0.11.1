@@ -10,10 +10,11 @@
 #include "../MinecraftClient.h"
 #include "../../util/Language.h"
 #include <algorithm>
+#include <cmath>
 
 namespace {
 constexpr int Game = 10, Skins = 11, Controls = 12, Graphics = 13;
-constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22;
+constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22, RenderDistance = 23;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 }
@@ -42,6 +43,9 @@ void MenuSettingsScreen::init()
 			// Graphics: TODO fancy graphics, third person, clouds and animated water.
 			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
 				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
+			buttons.push_back(new OptionSlider(RenderDistance, strings.get("options.renderDistance"),
+				[this] { return (minecraft->getRenderDistance()-2)/14.f; },
+				[this](float v) { minecraft->setRenderDistance(2+int(std::round(v*14))); }));
 			// TODO sound volume once the audio engine is connected.
 		}
 	}
@@ -65,7 +69,7 @@ void MenuSettingsScreen::updateCategory()
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
 			(pane == Game && id == 4) ||
 			(pane == Controls && (id == Sensitivity || id == Dpad || id == LeftHanded)) ||
-			(pane == Graphics && id == 5);
+			(pane == Graphics && (id == 5 || id == RenderDistance));
 		button->selected = id == pane;
 	}
 }
@@ -85,9 +89,9 @@ void MenuSettingsScreen::setupPositions()
 				button->x = 56;
 				const int controlsTop = std::clamp(height - 84, 45, 54);
 				button->y = id == LeftHanded ? controlsTop + 62 : id == Dpad ? controlsTop + 31 :
-				            id == Sensitivity ? controlsTop : 54;
+				            id == Sensitivity ? controlsTop : id == RenderDistance ? 78 : 48;
 				button->width = std::max(1, width - button->x - 15);
-				button->height = id == Dpad || id == Sensitivity ? 30 : 22;
+				button->height = id == Dpad || id == Sensitivity || id == RenderDistance ? 30 : 22;
 			}
 			continue;
 		}
@@ -101,6 +105,8 @@ void MenuSettingsScreen::setupPositions()
 
 void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 {
+	for (auto* button : buttons) if (button->id == RenderDistance)
+		button->msg = Language::instance().get("options.renderDistance") + ": " + std::to_string(minecraft->getRenderDistance());
 	if (!inGame) renderMenuPanorama(context);
 	else renderBackground(context);
 	drawGuiTitleBar(context, width, 0);

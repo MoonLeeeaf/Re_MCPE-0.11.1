@@ -33,6 +33,7 @@ class TouchContainerScreen : public BaseContainerScreen
 {
 public:
 	TouchContainerScreen(Player* player, Container* container);
+	TouchContainerScreen(Player* player, std::unique_ptr<Container> container);
 	~TouchContainerScreen() override;
 	void init() override;
 	void removed() override;
@@ -65,6 +66,7 @@ protected:
 	Pane inventoryPane{}, containerPane{};
 
 private:
+	std::unique_ptr<Container> ownedContainer;
 	static int slotAt(const Pane& pane, int x, int y);
 	const ItemInstance* itemAt(int slot) const;
 	int heldMilliseconds() const;

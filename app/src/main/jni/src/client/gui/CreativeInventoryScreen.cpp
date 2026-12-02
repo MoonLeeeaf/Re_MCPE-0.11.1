@@ -53,7 +53,7 @@ void CreativeInventoryScreen::setupPositions()
 		button->x = 5;
 		button->y = button->id == 4 ? 2 : height - 25 - tabSize - 3 - button->id * (tabSize + 2);
 		button->width = tabSize;
-		button->height = tabSize - (button->id == 4 ? 1 : 0);
+		button->height = tabSize;
 	}
 }
 
@@ -71,8 +71,6 @@ int CreativeInventoryScreen::indexAt(int x, int y) const
 
 void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
 {
-	context.drawTextureTiled("gui/background.png", 0, 0, width, height, 32, 32);
-	context.fill(0, 0, width, height, 0x99000000u);
 	if (minecraft) minecraft->renderInventoryHotbar(context);
 	for (auto* button : buttons) {
 		button->selected = button->id == category;
@@ -88,7 +86,7 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 	if (panel) {
 		panel->setSize(std::max(1, width - tabSize - 4), std::max(1, height - 25));
 		panel->draw(context, tabSize + 2, 2);
-	}
+	} else context.fill(tabSize+2,2,std::max(1,width-tabSize-4),std::max(1,height-25),0xff958681u);
 	if (!gridHeight) return;
 	context.setClip(gridX, gridY, columns * cell, gridHeight);
 	const auto& group = items[category];

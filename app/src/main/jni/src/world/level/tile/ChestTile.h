@@ -13,6 +13,7 @@ class ChestTile : public EntityTile
 public:
 	ChestTile(int id);
 	bool isCubeShaped() override { return false; }
+	AABB* getShape(TileSource*, int, int, int, AABB&, bool) override;
 
 	TextureUVCoordinateSet* getTexture(int face) override;
 	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;

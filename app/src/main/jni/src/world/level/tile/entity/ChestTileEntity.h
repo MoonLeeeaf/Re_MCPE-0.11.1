@@ -36,6 +36,7 @@ public:
 	void openBy(Player& player);
 	bool _canOpenThis(Player& player);
 	bool _canPairWith(TileEntity* entity, TileSource& source);
+	ChestTileEntity* findPartner(TileSource& source);
 	void pairWith(ChestTileEntity* other, bool unknown);
 	void unpair();
 	void _unpair();

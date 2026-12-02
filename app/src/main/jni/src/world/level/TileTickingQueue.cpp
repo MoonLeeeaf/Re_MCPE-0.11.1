@@ -71,6 +71,10 @@ int TileTickingQueue::tickPendingTicks(TileSource& source, const Tick& upTo,
 		Tile* tile = Tile::tiles[(int)data.tileId];
 		if (tile && source.getTile(data.pos) == (int)data.tileId) {
 			if (level) tile->tick(&source, data.pos.x, data.pos.y, data.pos.z, &level->getRandom());
+			if ((tile == Tile::farmland || tile == Tile::crops || tile == Tile::carrots || tile == Tile::potatoes ||
+			     tile == Tile::beetroot || tile == Tile::pumpkinStem || tile == Tile::melonStem) &&
+			    source.getTile(data.pos) == data.tileId && !contains(data.pos,static_cast<TileID>(data.tileId)))
+				add(source,data.pos,static_cast<TileID>(data.tileId),tile == Tile::farmland ? tile->getTickDelay() : 20);
 		}
 		++processed;
 	}

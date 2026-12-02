@@ -5,6 +5,7 @@
 #include "client/gui/Button.h"
 #include "client/gui/ChatScreen.h"
 #include "client/gui/ChestScreen.h"
+#include "client/gui/CreativeInventoryScreen.h"
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/CreateWorldScreen.h"
 #include "client/gui/GuiRenderContext.h"
@@ -828,6 +829,57 @@ void verifyDirectionalRedstone()
 	assert(source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
 }
 
+void verifyRestoredWorldDetails()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,6.f,8.5f);
+	const auto put=[&](int x,int y,int z,Tile* tile,int data=0) {
+		assert(source.setTileAndData(x,y,z,static_cast<TileID>(tile->id),data,3));
+	};
+	put(4,3,4,Tile::farmland);
+	ItemInstance seeds(Item::seeds_wheat,2);
+	assert(!seeds.useOn(&player,4,3,4,2,.5f,.5f,.5f));
+	assert(seeds.useOn(&player,4,3,4,1,.5f,1.f,.5f));
+	assert(seeds.count==1 && source.getTilePtr(4,4,4)==Tile::crops);
+	for (int i=0;i<110;++i) world.tick();
+	put(8,3,4,Tile::calmWater);
+	for (int i=0;i<100;++i) world.tick();
+	assert(source.getData(4,3,4)==7);
+	put(8,4,7,Tile::chest,2);
+	put(9,4,7,Tile::chest,2);
+	auto* left=dynamic_cast<ChestTileEntity*>(source.getTileEntity(8,4,7));
+	auto* right=dynamic_cast<ChestTileEntity*>(source.getTileEntity(9,4,7));
+	assert(left && right && left->findPartner(source)==right && right->findPartner(source)==left);
+	struct InspectChest : ChestScreen {
+		using ChestScreen::ChestScreen;
+		Container& slots() { return *container; }
+	} screen(&player,right);
+	ItemInstance stack(Item::stick,3);
+	assert(screen.slots().getContainerSize()==54);
+	screen.slots().setItem(27,&stack);
+	assert(right->getItem(0)->count==3 && !left->getItem(0));
+	assert(source.removeTile(8,4,7) && !screen.slots().stillValid(&player));
+	assert(!right->findPartner(source));
+	CreativeInventoryScreen creative;
+	assert(creative.isPauseScreen() && creative.renderGameBehind());
+	struct SkyRecorder : Recorder {
+		float fade=0.f, light=1.f;
+		void setWorldDistanceFade(float,float end) override { fade=end; }
+		void setWorldLight(float value) override { light=value; }
+	} render;
+	WorldRenderer renderer;
+	renderer.renderChunks=16;
+	world.setTime(4800);
+	renderer.render(render,source,320,180);
+	const float day=render.light;
+	assert(render.fade==256.f && render.drew("environment/clouds.png"));
+	world.setTime(14400);
+	renderer.render(render,source,320,180);
+	assert(render.light<day);
+}
+
 void verifyWaterFlow()
 {
 	WaterTextureAnimation animation;
@@ -909,7 +961,12 @@ void verifyWaterFlow()
 	player.motionX = player.motionY = player.motionZ = 0.f;
 	for (int t=0;t<24;++t) player.tick(source);
 	assert(player.air == player.airCapacity);
-	assert(std::count(sounds.begin(),sounds.end(),"random.fallsmall") == 1);
+	assert(std::count(sounds.begin(),sounds.end(),"damage.fallsmall") == 0);
+	player.setPos(28.5f,8.f+player.yOffset-player.stepHeight,28.5f);
+	player.motionY = 0.f;
+	player.onGround = false;
+	for (int t=0;t<24;++t) player.tick(source);
+	assert(std::count(sounds.begin(),sounds.end(),"damage.fallsmall") == 1);
 }
 
 void verifyPistons()
@@ -1330,6 +1387,7 @@ int main()
 		verifyItemVariants();
 		verifyAnimalSpawning();
 		verifyReportedInteractions();
+		verifyRestoredWorldDetails();
 		verifyClimbing();
 		verifyLadderApproach();
 		verifyRailAndWoodVariants();

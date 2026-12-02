@@ -25,6 +25,7 @@ ChestTileEntity::ChestTileEntity(const TilePos& pos)
 
 ChestTileEntity::~ChestTileEntity()
 {
+	unpair();
 }
 
 bool ChestTileEntity::stillValid(Player* player)
@@ -90,13 +91,23 @@ bool ChestTileEntity::_canPairWith(TileEntity* entity, TileSource& source)
 	int dx = other->pos.x - pos.x;
 	int dy = other->pos.y - pos.y;
 	int dz = other->pos.z - pos.z;
-	if (dy != 0) return false;
-	if (dx == -1 && dz == 0) return true;
-	if (dx == 1 && dz == 0) return true;
-	if (dx == 0 && dz == -1) return true;
-	if (dx == 0 && dz == 1) return true;
-	(void)source;
-	return false;
+	if (dy || other->removed || std::abs(dx)+std::abs(dz)!=1) return false;
+	const int face = source.getData(pos);
+	return face == source.getData(other->pos) && (dx ? face==2 || face==3 : face==4 || face==5);
+}
+
+ChestTileEntity* ChestTileEntity::findPartner(TileSource& source)
+{
+	ChestTileEntity* current = north ? north : south ? south : west ? west : east;
+	if (current && _canPairWith(current,source)) return current;
+	if (current) unpair();
+	for (const auto& delta : {TilePos(-1,0,0),TilePos(0,0,-1),TilePos(1,0,0),TilePos(0,0,1)}) {
+		auto* other = dynamic_cast<ChestTileEntity*>(source.getTileEntity(pos.x+delta.x,pos.y,pos.z+delta.z));
+		if (!_canPairWith(other,source) || other->north || other->south || other->east || other->west) continue;
+		pairWith(other,false);
+		return other;
+	}
+	return nullptr;
 }
 
 // _ZN15ChestTileEntity8pairWithEPS_b @ 0x298d34
@@ -108,10 +119,10 @@ void ChestTileEntity::pairWith(ChestTileEntity* other, bool)
 	north = east = west = south = 0;
 	int dx = other->pos.x - pos.x;
 	int dz = other->pos.z - pos.z;
-	if (dx == -1) west = other;
-	else if (dx == 1) east = other;
-	else if (dz == -1) north = other;
-	else if (dz == 1) south = other;
+	if (dx == -1) { west = other; other->east = this; }
+	else if (dx == 1) { east = other; other->west = this; }
+	else if (dz == -1) { north = other; other->south = this; }
+	else if (dz == 1) { south = other; other->north = this; }
 }
 
 // _ZN15ChestTileEntity6unpairEv @ 0x298dec

@@ -182,6 +182,7 @@ public:
 	int spawnX, spawnY, spawnZ;
 	bool sleeping, sleepTimerValid, destroying;
 	Inventory* inventory;
+	float hurtCameraDirection = 0.f;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ENTITY_PLAYER__PLAYER_H__*/

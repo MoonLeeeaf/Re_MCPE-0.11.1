@@ -16,7 +16,8 @@ public:
 	void init() override;
 	void setupPositions() override;
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override;
-	bool renderGameBehind() override { return false; }
+	bool renderGameBehind() override { return true; }
+	bool isPauseScreen() override { return true; }
 	bool handleBackEvent(bool down) override;
 	void lostFocus() override;
 	void mouseClicked(int x, int y, int button) override;

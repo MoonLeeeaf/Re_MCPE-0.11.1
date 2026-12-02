@@ -12,6 +12,7 @@ class SeedItem : public Item
 {
 public:
 	SeedItem(int id, int resultId, int targetLand);
+	static int plant(ItemInstance*, Player*, int x, int y, int z, int face, int crop, int soil);
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;

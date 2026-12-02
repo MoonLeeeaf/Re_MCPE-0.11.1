@@ -433,6 +433,9 @@
 - [ ] 真机复测入水溅水声、游泳声、落地声和活塞伸缩声。落地声来自 0.11.0 音效，活塞与游泳声来自 Java 1.12.2 音效。
 - 水按 0.11.1 `LiquidTileDynamic::tick @ 0x262d0c`、`LiquidTileStatic::_setDynamic @ 0x1a09bc` 和 `LiquidTile::getFlow @ 0x2c2f24` 重建。实体合力参考 `Level::checkAndHandleWater @ 0x264a5c`，游泳阻力和溺水分别参考 `Mob::travel @ 0x2616d0` 和 `Mob::baseTick @ 0x265e20`。水面高度参考 `TileTessellator::getWaterHeight @ 0x222a84`；水下视角 60°、雾距 10 格，平坦世界使用默认生物群系雾色。碰水探测箱采用当前重建版的实体包围盒，渲染仍未移植原版的生物群系逐顶点颜色和光照、气泡／溅水粒子。
 - 静态与流动水贴图按 `WaterTexture::tick @ 0x2f361c` 和 `WaterSideTexture::tick @ 0x254638` 更新。水面的混合采用原版 `NEAR_WATER` 的基础透明度规则；触屏前进按 `TouchInputMove::tick @ 0x1bf9a8` 在水中同时上浮。
+- 落地音效参考 `Mob::causeFallDamage @ 0x262600`：落地伤害为 1–4 点时播放 `damage.fallsmall`，超过 4 点时播放 `damage.fallbig`。受伤视角采用 `GameRenderer::bobHurt @ 0x231578` 的方向和四次方振幅曲线。
+- 播种和耕地湿度规则分别参考 `SeedItem::useOn @ 0x2552e8`、`SeedFoodItem::useOn @ 0x255368` 与 `FarmTile::tick @ 0x2cdb88`。重建版以周期性计划刻替代原版随机刻调度。大箱子按同朝向、横向相接规则配对，每半仍各自保存 27 格。
+- 昼夜使用 `Level::getTimeOfDay @ 0x2679f4` 的 19200 刻周期及插值。云层参考 `LevelRenderer::renderClouds @ 0x1b3cd4` 的高度和昼夜颜色；图形设置可调 2–16 区块，地形边缘采用圆形距离淡入雾色。
 
 ## 下一步（按依赖顺序）
 

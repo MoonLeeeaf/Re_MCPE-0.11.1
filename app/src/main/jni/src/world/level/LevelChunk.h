@@ -46,6 +46,7 @@ public:
 	~LevelChunk();
 
 	bool isAt(int x, int z) const;
+	bool hasSectionTiles(int section) const;
 	bool contains(int x, int y, int z) const {
 		return y >= 0 && y < HEIGHT &&
 		       (x >> 4) == chunkX && (z >> 4) == chunkZ;
@@ -92,6 +93,8 @@ public:
 
 	// Block storage.
 	uint8_t tileData[BLOCK_COUNT];
+	mutable bool sectionTilesKnown[HEIGHT/16]{};
+	mutable bool sectionTiles[HEIGHT/16]{};
 	uint8_t dataArray[NIBBLE_COUNT];
 	uint8_t skyLight[NIBBLE_COUNT];
 	uint8_t blockLight[NIBBLE_COUNT];

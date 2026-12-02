@@ -420,7 +420,8 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 		const float pan = (dx * std::cos(yaw) - dz * std::sin(yaw)) / std::max(4.f, distance);
 		playSound(name, volume * (1.f - distance / range), pitch, pan);
 	});
-	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() : data.getTime());
+	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() :
+		inventoryTag && inventoryTag->contains("WorldTime",Tag::TAG_Long) ? std::max(0LL,inventoryTag->getInt64("WorldTime")) : data.getTime());
 
 	TilePos spawn = data.getSpawn();
 	// The stored spawn Y (often 64) may be far above the actual terrain; find
@@ -520,6 +521,7 @@ bool MinecraftClient::saveLocalGame()
 	if (localInventoryPath.empty() || !player || !player->inventory) return true;
 	CompoundTag tag;
 	ContainerNbt::save(*player->inventory, tag);
+	tag.putInt64("WorldTime",level->getTime());
 	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
 	for (int slot = 0; slot < 4; ++slot)
 		if (const auto* armor = player->getArmor(slot))
@@ -557,6 +559,10 @@ void MinecraftClient::updateLocalPlayer(float partialTick)
 	worldRenderer->camZ = previousCameraZ + (player->posZ - previousCameraZ) * partialTick;
 	worldRenderer->yaw = player->yRot;
 	worldRenderer->pitch = player->xRot;
+	const float hurt = player->hurtTime > 0 ? std::clamp((player->hurtTime-partialTick)/10.f,0.f,1.f) : 0.f;
+	worldRenderer->hurtRoll = -14.f*std::sin(3.14159265f*hurt*hurt*hurt*hurt);
+	worldRenderer->hurtDirection = player->hurtCameraDirection;
+	worldRenderer->renderChunks = renderDistance;
 }
 
 // _ZN15MinecraftClient9setScreenEP6Screen @ 0x1ee568
@@ -643,6 +649,12 @@ void MinecraftClient::setLeftHanded(bool value)
 	if (inGame) inGame->cancelInput();
 }
 
+void MinecraftClient::setRenderDistance(int value)
+{
+	value = std::clamp(value,2,16);
+	if (renderDistance != value) { renderDistance = value; gameOptionsDirty = true; }
+}
+
 void MinecraftClient::setSensitivity(float value)
 {
 	if (!std::isfinite(value)) return;
@@ -690,6 +702,10 @@ void MinecraftClient::loadGameOptions()
 			float size;
 			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
 				(key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
+		} else if (key == "render_distance") {
+			std::istringstream input(value);
+			int chunks;
+			if (input >> chunks && (input >> std::ws).eof()) renderDistance = std::clamp(chunks,2,16);
 		} else if (key == "left_handed" && (value == "0" || value == "1")) {
 			leftHanded = value == "1";
 		} else if (key == "hide_gui" && (value == "0" || value == "1")) {
@@ -713,6 +729,7 @@ void MinecraftClient::saveGameOptions()
 	file.precision(std::numeric_limits<float>::max_digits10);
 	file << "dpad_size:" << dpadSize << '\n'
 	     << "sensitivity:" << sensitivity << '\n'
+	     << "render_distance:" << renderDistance << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
@@ -723,6 +740,10 @@ void MinecraftClient::saveGameOptions()
 
 void MinecraftClient::playSound(const std::string& name, float volume, float pitch, float pan)
 {
+	if (name == "damage.fallsmall" || name == "damage.fallbig") {
+		playSound("random."+name.substr(7),volume,pitch,pan);
+		return;
+	}
 	if (!platform || suspended || volume <= 0.f) return;
 	// SoundEngine's event families use numbered variations from the bundled bank.
 	int variants = 0;

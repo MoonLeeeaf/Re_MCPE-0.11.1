@@ -3,9 +3,44 @@
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/entity/player/Player.h"
 #include "../../world/level/tile/entity/ChestTileEntity.h"
+#include "../../world/level/TileSource.h"
 #include <algorithm>
 
-ChestScreen::ChestScreen(Player* player, ChestTileEntity* chest) : ChestScreen(player,chest,"chestScreen.header.small") {}
+namespace {
+class ChestView final : public Container {
+public:
+	ChestView(Player& player, ChestTileEntity& chest) : source(*player.region) {
+		auto* pair = chest.findPartner(source);
+		ChestTileEntity* ordered[] = {&chest,pair};
+		if (pair && (pair->pos.x < chest.pos.x || pair->pos.z < chest.pos.z)) std::swap(ordered[0],ordered[1]);
+		for (const auto* tile : ordered) if (tile) halves.push_back({tile->pos,tile->runningId});
+	}
+	int getContainerSize() const override { return int(halves.size())*27; }
+	ItemInstance* getItem(int slot) override { auto* c = lookup(slot/27); return slot >= 0 && c ? c->getItem(slot%27) : nullptr; }
+	void setItem(int slot,ItemInstance* stack) override { if (slot >= 0) if (auto* c=lookup(slot/27)) c->setItem(slot%27,stack); }
+	bool stillValid(Player* player) override {
+		for (unsigned i=0;i<halves.size();++i) {
+			auto* c=lookup(i);
+			if (!c || source.isSolidBlockingTile(c->pos.x,c->pos.y+1,c->pos.z)) return false;
+		}
+		return lookup(0)->stillValid(player) || (lookup(1) && lookup(1)->stillValid(player));
+	}
+	void startOpen(Player& p) override { if (auto* c=lookup(0)) c->startOpen(p); }
+	void stopOpen(Player& p) override { if (auto* c=lookup(0)) c->stopOpen(p); }
+private:
+	ChestTileEntity* lookup(unsigned i) const {
+		if (i >= halves.size()) return nullptr;
+		auto* c=dynamic_cast<ChestTileEntity*>(source.getTileEntity(halves[i].first));
+		return c && c->runningId == halves[i].second ? c : nullptr;
+	}
+	TileSource& source;
+	std::vector<std::pair<TilePos,int>> halves;
+};
+}
+
+ChestScreen::ChestScreen(Player* player, ChestTileEntity* chest)
+	: TouchContainerScreen(player,std::make_unique<ChestView>(*player,*chest)),
+	  titleKey(container->getContainerSize()==54 ? "chestScreen.header.large" : "chestScreen.header.small") {}
 
 ChestScreen::ChestScreen(Player* player, Container* container, const char* titleKey_)
 	: TouchContainerScreen(player,container), titleKey(titleKey_) {}

@@ -119,6 +119,7 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 	}
 
 	if (outTile != tile) {
+		sectionTilesKnown[y/16] = false;
 		Tile* oldTile = outTile > 0 ? Tile::tiles[outTile] : nullptr;
 		Tile* newTile = tile > 0 && tile < 256 ? Tile::tiles[tile] : nullptr;
 		TileEntity* oldEntity = getTileEntity(x, y, z);
@@ -182,7 +183,7 @@ int LevelChunk::getRawBrightness(int x, int y, int z, int skySubtract) const
 	if (y < 0 || y >= HEIGHT) return 0;
 	int idx = index(x, y, z);
 	int sky = getNibble(skyLight, idx);
-	int skyValue = (sky >= skySubtract) ? Brightness::MIN : (sky - skySubtract);
+	int skyValue = std::max(0,sky-skySubtract);
 	int block = getNibble(blockLight, idx);
 	return block < skyValue ? skyValue : block;
 }
@@ -339,4 +340,17 @@ void LevelChunk::markLocalSaved()
 {
 	setSaved();
 	for (const auto& entry : tileEntities) if (entry.second) entry.second->storageDirty = false;
+}
+
+bool LevelChunk::hasSectionTiles(int section) const
+{
+	if (section < 0 || section >= HEIGHT/16) return false;
+	if (!sectionTilesKnown[section]) {
+		bool occupied = false;
+		for (int column=0; column<WIDTH*DEPTH && !occupied; ++column)
+			for (int y=0;y<16;++y) if (tileData[column*HEIGHT+section*16+y]) { occupied=true; break; }
+		sectionTiles[section] = occupied;
+		sectionTilesKnown[section] = true;
+	}
+	return sectionTiles[section];
 }

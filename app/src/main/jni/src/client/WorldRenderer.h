@@ -25,6 +25,9 @@ public:
 	float yaw;
 	float pitch;
 	float fov;
+	float hurtRoll = 0.f;
+	float hurtDirection = 0.f;
+	int renderChunks = 6;
 	void updateSprintFov(bool sprinting);
 
 	void render(GuiRenderContext& context, TileSource& source, int width,

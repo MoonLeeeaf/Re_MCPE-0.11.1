@@ -2,6 +2,7 @@
 
 #include "../TileSource.h"
 #include "../tile/entity/TileEntity.h"
+#include "entity/ChestTileEntity.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 #include "../../entity/Mob.h"
 
@@ -70,9 +71,22 @@ bool ChestTile::use(Player*, int, int, int)
 }
 
 // _ZN9ChestTile13getSecondPartER10TileSourceRK7TilePosRS2_ @ 0x1a3d7c
-int ChestTile::getSecondPart(TileSource&, const TilePos&, TilePos&)
+int ChestTile::getSecondPart(TileSource& source, const TilePos& pos, TilePos& out)
 {
-	// Large chest pairing is handled by ChestTileEntity; single chest has no
-	// second part.
+	if (auto* chest = dynamic_cast<ChestTileEntity*>(source.getTileEntity(pos)))
+		if (auto* partner = chest->findPartner(source)) { out = partner->pos; return 1; }
 	return 0;
+}
+
+AABB* ChestTile::getShape(TileSource* source,int x,int y,int z,AABB& out,bool)
+{
+	Tile::getShape(uint8_t(0),out,false);
+	TilePos partner;
+	if (source && getSecondPart(*source,TilePos(x,y,z),partner)) {
+		if (partner.x < x) out.x0 = 0.f;
+		if (partner.x > x) out.x1 = 1.f;
+		if (partner.z < z) out.z0 = 0.f;
+		if (partner.z > z) out.z1 = 1.f;
+	}
+	return &out;
 }
