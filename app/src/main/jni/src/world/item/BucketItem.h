@@ -14,6 +14,7 @@ public:
 	BucketItem(int id);
 
 	int getMaxStackSize(const ItemInstance* instance) override;
+	const TextureUVCoordinateSet& getIconForData(int data) const override;
 	int use(ItemInstance& instance, Player& player) override;
 	ItemInstance* useTimeDepleted(ItemInstance* instance, Level* level, Player* player) override;
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,

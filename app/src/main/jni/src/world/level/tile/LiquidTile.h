@@ -28,6 +28,14 @@ public:
 	TextureUVCoordinateSet* getTexture(int face) override;
 	TextureUVCoordinateSet* getTextureNum(int index) override;
 	float getHeightFromData(int data);
+	static float surfaceHeight(const TileSource& source, int x, int y, int z);
+	static bool isWaterAt(const TileSource& source, float x, float y, float z);
+	static float cornerHeight(const TileSource& source, const Material* material, int x, int y, int z);
+	Vec3 getFlow(const TileSource& source, int x, int y, int z) const;
+	static bool getWaterContact(const TileSource& source, const AABB& box, Vec3* flow = nullptr);
+	bool solidifyLava(TileSource& source, int x, int y, int z) const;
+	AABB* getShape(TileSource*, int, int, int, AABB&, bool) override;
+	bool isCubeShaped() override { return false; }
 	int getDepth(TileSource* level, int x, int y, int z);
 	int getRenderedDepth(TileSource* level, int x, int y, int z);
 	AABB* getAABB(TileSource* level, int x, int y, int z, AABB& out,

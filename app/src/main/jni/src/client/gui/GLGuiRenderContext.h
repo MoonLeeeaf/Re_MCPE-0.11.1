@@ -4,6 +4,7 @@
 // Android GLES2 implementation of GuiRenderContext.
 
 #include "GuiRenderContext.h"
+#include "../renderer/WaterTextureAnimation.h"
 
 #if defined(__ANDROID__)
 
@@ -30,6 +31,8 @@ public:
 	void setClip(int x, int y, int w, int h) override;
 	void clearClip() override;
 	void beginWorld(float xScale, float yScale, float nearPlane, float farPlane) override;
+	void setWorldFog(float red, float green, float blue, float distance) override;
+	void updateWaterTextures(unsigned tick) override;
 	void setWorldDecalOffset(bool enabled) override;
 	void drawWorldMesh(uint64_t id, const std::string& texture, const std::vector<WorldVertex>& vertices,
 	                   const float* view, bool translucent, bool singleSided = false) override;
@@ -102,6 +105,11 @@ private:
 	GLint worldPosition = -1, worldUV = -1, worldColor = -1;
 	GLint worldProjection = -1, worldSampler = -1, worldTextured = -1, worldTranslucent = -1;
 	GLint worldView = -1;
+	GLint worldFog = -1;
+	GLint worldWater = -1;
+	WaterTextureAnimation waterAnimation;
+	unsigned waterTick = 0;
+	GLuint waterAtlas = 0;
 	std::map<uint64_t, GLuint> worldMeshes;
 	std::vector<GLuint> retiredWorldMeshes;
 

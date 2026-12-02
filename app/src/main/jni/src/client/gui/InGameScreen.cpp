@@ -9,6 +9,7 @@
 #include "../../world/level/Level.h"
 #include "../../world/level/TileSource.h"
 #include "../../world/level/material/Material.h"
+#include "../../world/level/tile/LiquidTile.h"
 #include "../../world/entity/player/Player.h"
 #include "../player/LocalPlayer.h"
 #include "../../world/entity/player/Inventory.h"
@@ -82,8 +83,7 @@ void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 	}
 	renderHearts(context);
 	if (player && level && level->getLevelData()->getGameType() == GameType::Survival &&
-	    level->getTileSource().getMaterial(int(std::floor(player->posX)),
-	        int(std::floor(player->bb.y0 + 1.62f)), int(std::floor(player->posZ))) == Material::water) {
+	    LiquidTile::isWaterAt(level->getTileSource(),player->posX,player->bb.y0+1.62f,player->posZ)) {
 		// Gui::renderBubbles @ 0x17f404.
 		constexpr float s = 1.0f / 256.0f;
 		const int full = int(std::ceil((player->air - 2) / 30.0f));
@@ -309,7 +309,7 @@ void InGameScreen::updateMovement()
 	// Sliding the same finger from forward to jump keeps forward input
 	// for a sprint jump. Releasing that pointer clears the sprint as usual.
 	const float forward = (keyUp || (sprintHeld && centerHeld) ? 1.0f : 0.0f) - (keyDown ? 1.0f : 0.0f);
-	local->setInput(vertical ? 0.f : forward, strafe, jumpHeld, local->isSneaking(), vertical ? forward : 0.f, sprintHeld);
+	local->setInput(vertical ? 0.f : forward, strafe, jumpHeld, local->isSneaking(), vertical ? forward : 0.f, sprintHeld, !vertical && keyUp);
 }
 
 void InGameScreen::cancelInput()

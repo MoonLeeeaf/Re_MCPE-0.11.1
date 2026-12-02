@@ -55,20 +55,23 @@ const char* WORLD_VERTEX_SHADER =
 	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor;\n"
 	"uniform vec4 uProjection; varying mediump vec2 vTex; varying mediump vec3 vColor;\n"
 	"uniform vec4 uView[3];\n"
+	"varying mediump float vDepth;\n"
 	"void main() {\n"
 	"  vec4 p = vec4(aPos, 1.0);\n"
 	"  vec3 v = vec3(dot(uView[0],p),dot(uView[1],p),dot(uView[2],p));\n"
 	"  gl_Position = vec4(v.xy * uProjection.xy, v.z * uProjection.z + uProjection.w, v.z);\n"
-	"  vTex = aTex; vColor = aColor;\n"
+	"  vTex = aTex; vColor = aColor; vDepth = v.z;\n"
 	"}\n";
 
 const char* WORLD_FRAGMENT_SHADER =
 	"precision mediump float; varying vec2 vTex; varying vec3 vColor;\n"
 	"uniform sampler2D uTex; uniform bool uTextured; uniform bool uTranslucent;\n"
+	"uniform vec4 uFog; uniform bool uWater; varying mediump float vDepth;\n"
 	"void main() {\n"
 	"  vec4 c = uTextured ? texture2D(uTex, vTex) : vec4(1.0);\n"
 	"  if (c.a < (uTranslucent ? 0.01 : 0.5)) discard;\n"
-	"  gl_FragColor = vec4(c.rgb * vColor, c.a);\n"
+	"  float alpha = uWater ? c.a * clamp(0.5 + vDepth / 64.0, 0.5, 1.0) : c.a;\n"
+	"  gl_FragColor = vec4(mix(c.rgb * vColor, uFog.rgb, clamp(vDepth * uFog.a, 0.0, 1.0)), alpha);\n"
 	"}\n";
 
 const char* SKY_VERTEX_SHADER =
@@ -283,6 +286,8 @@ void GLGuiRenderContext::initGL()
 		worldColor = glGetAttribLocation(worldProgram, "aColor");
 		worldProjection = glGetUniformLocation(worldProgram, "uProjection");
 		worldView = glGetUniformLocation(worldProgram, "uView[0]");
+		worldFog = glGetUniformLocation(worldProgram, "uFog");
+		worldWater = glGetUniformLocation(worldProgram, "uWater");
 		worldSampler = glGetUniformLocation(worldProgram, "uTex");
 		worldTextured = glGetUniformLocation(worldProgram, "uTextured");
 		worldTranslucent = glGetUniformLocation(worldProgram, "uTranslucent");
@@ -329,6 +334,9 @@ void GLGuiRenderContext::onContextReset()
 	worldProgram = worldVbo = 0;
 	worldPosition = worldUV = worldColor = -1;
 	worldView = -1;
+	worldFog = -1;
+	worldWater = -1;
+	waterAtlas = 0;
 	worldMeshes.clear();
 	retiredWorldMeshes.clear();
 	worldProjection = worldSampler = worldTextured = worldTranslucent = -1;
@@ -419,6 +427,29 @@ void GLGuiRenderContext::beginWorld(float xScale, float yScale, float nearPlane,
 	glClear(GL_DEPTH_BUFFER_BIT);
 	glEnable(GL_DEPTH_TEST);
 	glDepthFunc(GL_LEQUAL);
+	setWorldFog(0.f,0.f,0.f,0.f);
+}
+
+void GLGuiRenderContext::setWorldFog(float red,float green,float blue,float distance)
+{
+	if (worldProgram) glUniform4f(worldFog,red,green,blue,distance > 0.f ? 1.f/distance : 0.f);
+}
+
+void GLGuiRenderContext::updateWaterTextures(unsigned tick)
+{
+	if (waterAtlas && waterTick == tick) return;
+	glActiveTexture(GL_TEXTURE0);
+	const GLuint atlas = loadTexture("terrain-atlas.tga");
+	if (!atlas) return;
+	const unsigned steps = atlas == waterAtlas ? std::min(tick-waterTick,20u) : 20u;
+	for (unsigned i=0;i<steps;++i) waterAnimation.tick();
+	waterTick = tick;
+	waterAtlas = atlas;
+	glBindTexture(GL_TEXTURE_2D,atlas);
+	// The terrain atlas decodes top-down. Update only the two 16×16 water cells.
+	const auto still = waterAnimation.pixels(false), flow = waterAnimation.pixels(true);
+	glTexSubImage2D(GL_TEXTURE_2D,0,448,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,still.data());
+	glTexSubImage2D(GL_TEXTURE_2D,0,0,176,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
 }
 
 void GLGuiRenderContext::setWorldDecalOffset(bool enabled)
@@ -481,6 +512,7 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 	glUniform1i(worldSampler, 0);
 	glUniform1i(worldTextured, texture != 0);
 	glUniform1i(worldTranslucent, translucent);
+	glUniform1i(worldWater, translucent && name == "terrain-atlas.tga");
 	glDepthMask(translucent || lines ? GL_FALSE : GL_TRUE);
 	if (translucent) glEnable(GL_BLEND); else glDisable(GL_BLEND);
 	glBindBuffer(GL_ARRAY_BUFFER, buffer);

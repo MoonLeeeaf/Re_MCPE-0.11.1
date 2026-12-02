@@ -13,6 +13,7 @@ public:
 	                 const std::string& stillName, const std::string& flowName);
 
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
+	void onPlace(TileSource*, int, int, int) override;
 	void neighborChanged(TileSource* level, int x, int y, int z,
 	                     int tileId, int unknown1, int unknown2) override;
 	bool _isFlammable(TileSource* level, int x, int y, int z);

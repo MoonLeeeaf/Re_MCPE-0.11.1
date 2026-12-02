@@ -1,4 +1,5 @@
 #include "ItemEntity.h"
+#include "../../level/tile/LiquidTile.h"
 
 #include "../../item/ItemInstance.h"
 #include "../player/Player.h"
@@ -116,6 +117,13 @@ void ItemEntity::normalTick()
 	prevPosZ = posZ;
 
 	motionY -= 0.04f;
+	if (region) {
+		Vec3 flow;
+		isInWater = LiquidTile::getWaterContact(*region,bb,&flow);
+		motionX += flow.x*.014f;
+		motionY += flow.y*.014f;
+		motionZ += flow.z*.014f;
+	}
 
 	int xTile = Mth::floor(posX);
 	int yTile = Mth::floor(posY);

@@ -13,6 +13,7 @@
 #include "../world/level/tile/RedStoneWireTile.h"
 #include "../world/level/tile/RedstoneDeviceTile.h"
 #include "../world/level/tile/RedstoneMachineTile.h"
+#include "../world/level/tile/LiquidTile.h"
 #include "../world/level/tile/SlabTile.h"
 #include "../world/level/tile/DoorTile.h"
 #include "../world/level/tile/FenceTile.h"
@@ -146,7 +147,8 @@ void WorldRenderer::updateSprintFov(bool sprinting)
 HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids) const
 {
 	if (width <= 0 || height <= 0 || range <= 0) return {};
-	const float focal = height * 0.5f / std::tan(fov * 0.5f * DEG2RAD);
+	const float viewFov = LiquidTile::isWaterAt(source,camX,camY,camZ) ? 60.f : fov;
+	const float focal = height * 0.5f / std::tan(viewFov * 0.5f * DEG2RAD);
 	const float rx = (x - width * 0.5f) / focal;
 	const float ry = (height * 0.5f - y) / focal;
 	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
@@ -243,6 +245,39 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					tileUV(tile, side == Facing::UP ? FACE_TOP : FACE_POS_X, atlas, uv);
 					return uv;
 				};
+				if (renderShape == Tile::SHAPE_WATER) {
+					auto* liquid = static_cast<LiquidTile*>(block);
+					const auto flow = liquid->getFlow(source,bx,by,bz);
+					const bool flowingTop = flow.x != 0.f || flow.z != 0.f;
+					const float angle = std::atan2(flow.z,flow.x) - 1.57079633f;
+					const float sn = std::sin(angle), cs = std::cos(angle);
+					float h[4];
+					for (int i=0;i<4;++i)
+						h[i] = LiquidTile::cornerHeight(source,block->material,bx+(i&1),by,bz+(i>>1));
+					for (int face=0;face<6;++face) {
+						const int nx=bx+Facing::STEP_X[face], ny=by+Facing::STEP_Y[face], nz=bz+Facing::STEP_Z[face];
+						if (source.getMaterial(nx,ny,nz)==block->material || source.isSolidBlockingTile(nx,ny,nz)) continue;
+						const auto uv = texture(face == Facing::UP && flowingTop ? Facing::NORTH : face);
+						if (!uv.valid) continue;
+						Vec3 points[4]; float u[4],v[4];
+						for (int i=0;i<4;++i) {
+							const int c=corners[face][i], x=c&1, z=(c>>1)&1;
+							const float y=c&4 ? h[c&3] : 0.f;
+							const float edge = face >= Facing::NORTH ? .001f : 0.f;
+							points[i]=Vec3(bx+x-edge*Facing::STEP_X[face],by+y-(face == Facing::UP ? .001f : 0.f),bz+z-edge*Facing::STEP_Z[face]);
+							float su = face>=Facing::WEST ? z : x, sv = face<=Facing::UP ? float(z) : 1.f-y;
+							if (face == Facing::UP && flowingTop) {
+								su = .5f+((x-.5f)*cs-(z-.5f)*sn)*.5f;
+								sv = .5f+((x-.5f)*sn+(z-.5f)*cs)*.5f;
+							}
+							u[i]=uv.u0+(uv.u1-uv.u0)*su;
+							v[i]=uv.v0+(uv.v1-uv.v0)*sv;
+						}
+						const float shade = face == Facing::UP ? 1.f : face == Facing::DOWN ? .5f : face < Facing::WEST ? .8f : .6f;
+						emit(points,u,v,true,block->material==Material::water,0xffffffu,shade);
+					}
+					continue;
+				}
 				if (renderShape == Tile::SHAPE_RED_DUST) {
 					const TilePos pos(bx,by,bz);
 					bool links[6] = {};
@@ -627,10 +662,16 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
                            int width, int height, const HitResult& selection, int crackStage)
 {
 	if (width <= 0 || height <= 0) return;
-	context.fill(0, 0, width, height, 0xFF8FB8E8u);
+	const bool underwater = LiquidTile::isWaterAt(source,camX,camY,camZ);
+	// LevelRenderer::_setupFog @ 0x1a89c4; use the default Biome fog RGB in flat worlds.
+	const float fogLight = underwater ? .35f+.65f*source.getBrightness(int(std::floor(camX)),int(std::floor(camY)),int(std::floor(camZ))) : 1.f;
+	const unsigned fogColor = 0xff000000u | (unsigned(5*fogLight)<<16) | (unsigned(5*fogLight)<<8) | unsigned(50*fogLight);
+	context.fill(0, 0, width, height, underwater ? fogColor : 0xFF8FB8E8u);
 	const float cy = std::cos(yaw * DEG2RAD), sy = std::sin(yaw * DEG2RAD);
 	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
-	const float ys = 1.f / std::tan(fov * 0.5f * DEG2RAD), xs = ys * height / width;
+	// GameRenderer::getFov @ 0x23104c uses 60 degrees underwater.
+	const float viewFov = underwater ? 60.f : fov;
+	const float ys = 1.f / std::tan(viewFov * 0.5f * DEG2RAD), xs = ys * height / width;
 	const auto viewAt = [&](float x, float y, float z) {
 		x -= camX; y -= camY; z -= camZ;
 		const float forward = x*sy + z*cy;
@@ -718,6 +759,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		++rebuilt;
 	}
 	context.beginWorld(xs,ys,NEAR_PLANE,64.f);
+	if (underwater) context.setWorldFog(5.f*fogLight/255.f,5.f*fogLight/255.f,50.f*fogLight/255.f,10.f);
 	const auto draw = [&](const Visible& item, unsigned layer) {
 		const auto it = sections.find(item.pos);
 		if (it == sections.end() || it->second.layers[layer].empty()) return;

@@ -1,4 +1,5 @@
 #include "LocalPlayer.h"
+#include "../../world/level/tile/LiquidTile.h"
 
 #include <cmath>
 #include <algorithm>
@@ -48,9 +49,10 @@ LocalPlayer::~LocalPlayer()
 {
 }
 
-void LocalPlayer::setInput(float forward, float strafe, bool jump, bool sneak, float vertical, bool sprint)
+void LocalPlayer::setInput(float forward, float strafe, bool jump, bool sneak, float vertical, bool sprint, bool touchForward)
 {
 	inputForward = forward;
+	inputTouchForward = touchForward;
 	inputStrafe = strafe;
 	inputVertical = vertical;
 	if (jump && !inputJump) jumpQueued = true;
@@ -167,6 +169,9 @@ void LocalPlayer::tick(TileSource& region)
 	// LocalPlayer::aiStep @ 0x20c3e4: seven-tick double jump window.
 	if (jumpTriggerTime > 0) --jumpTriggerTime;
 	const bool jumpPressed = jumpQueued;
+	const auto touchesWater = [&] {
+		return LiquidTile::getWaterContact(region,bb.grow(-.001f,-.001f,-.001f));
+	};
 	jumpQueued = false;
 	if (jumpPressed && abilities.mayfly) {
 		if (jumpTriggerTime > 0) {
@@ -178,6 +183,17 @@ void LocalPlayer::tick(TileSource& region)
 		}
 	}
 
+	const bool swimming = !abilities.flying && touchesWater();
+	// Mob::baseTick @ 0x265e20: replenish air at the surface and apply
+	// two points of drowning damage every twenty ticks after air runs out.
+	const float eye = bb.y0 + 1.62f;
+	if (!abilities.invulnerable && LiquidTile::isWaterAt(region,posX,eye,posZ)) {
+		if (air == -19) {
+			air = 0;
+			auto damage = EntityDamageSource::ofCause(9);
+			hurt(damage,2);
+		} else --air;
+	} else air = airCapacity;
 	// Entity::moveRelative normalizes diagonal input but preserves sub-unit
 	// input. Mob::aiStep damps it before applying the travel acceleration.
 	float inputScale = 0.98f * (inputSneak ? 0.3f : 1.f);
@@ -190,7 +206,7 @@ void LocalPlayer::tick(TileSource& region)
 		return block ? AIR_FRICTION * block->friction : 0.546f;
 	};
 	const float friction = !abilities.flying && onGround ? groundFriction() : AIR_FRICTION;
-	const float acceleration = abilities.flying ? FLY_ACCELERATION : onGround ?
+	const float acceleration = abilities.flying ? FLY_ACCELERATION : swimming ? .02f : onGround ?
 		BASE_SPEED * 0.16277f / (friction*friction*friction) : AIR_ACCELERATION;
 	const float amount = length >= 0.01f ? acceleration / std::max(1.f, length) : 0.f;
 	float yawRad = yRot * DEG2RAD;
@@ -203,21 +219,22 @@ void LocalPlayer::tick(TileSource& region)
 	motionZ += (fz * forward + rz * strafe) * amount;
 	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
 	const auto moveAndCheckWater = [&](float dx, float dy, float dz) {
+		const float falling = fallDistance;
+		const float oldFeet = bb.y0;
+		const bool wasGrounded = onGround;
 		moveWithCollision(region, dx, dy, dz);
-		// Sample the water surface at the player's feet. This is audio only;
-		// water movement still uses the existing collision and travel code.
-		const int x = int(std::floor(posX)), y = int(std::floor(bb.y0)), z = int(std::floor(posZ));
-		bool wet = false;
-		if (region.getMaterial(x, y, z) == Material::water) {
-			const int data = region.getData(x, y, z);
-			const bool full = data >= 8 || region.getMaterial(x, y + 1, z) == Material::water;
-			wet = bb.y0 < y + (full ? 1.f : 1.f - (data + 1) / 9.f);
-		}
+		const bool wet = touchesWater();
 		if (wet && !isInWater) {
 			const float volume = .2f * std::sqrt(dy*dy + .2f * (dx*dx + dz*dz));
-			playSound("random.splash", std::min(1.f, volume), 1.f);
+			auto& random = region.getLevel()->getRandom();
+			const float pitch = 1.f + .4f*(random.nextFloat()-random.nextFloat());
+			playSound("random.splash", std::min(1.f, volume), pitch);
 			stepDistance = 0.f;
 		}
+		if (wet) fallDistance = 0.f;
+		const float landed = falling + std::max(0.f,oldFeet-bb.y0);
+		if (!wasGrounded && onGround && !wet && !swimming && !abilities.flying && landed >= 1.f)
+			playSound(landed >= 7.f ? "random.fallbig" : "random.fallsmall",.6f,1.f);
 		isInWater = wet;
 	};
 
@@ -241,6 +258,39 @@ void LocalPlayer::tick(TileSource& region)
 		return;
 	}
 	finishJumpInFlight = false;
+	if (swimming) {
+		Vec3 current;
+		LiquidTile::getWaterContact(region,bb.grow(-.001f,-.001f,-.001f),&current);
+		motionX += current.x*.014f;
+		motionY += current.y*.014f;
+		motionZ += current.z*.014f;
+		// TouchInputMove::tick @ 0x1bf9a8 also sets the jump flag on the forward button in water.
+		if (inputJump || jumpPressed || inputVertical > 0.f || inputTouchForward) motionY += .04f;
+		if (inputSneak || inputVertical < 0.f) motionY -= .04f;
+		const float x = posX, z = posZ, oldFeet = bb.y0;
+		moveAndCheckWater(motionX,motionY,motionZ);
+		motionX *= .8f; motionZ *= .8f;
+		motionY = motionY*.8f-.02f;
+		if (horizontalCollision) {
+			const auto clearance = bb.translated(motionX,oldFeet+.6f-bb.y0+motionY,motionZ);
+			bool free = !LiquidTile::getWaterContact(region,clearance);
+			for (int bx=int(std::floor(clearance.x0));free && bx<int(std::ceil(clearance.x1));++bx)
+				for (int by=int(std::floor(clearance.y0));free && by<int(std::ceil(clearance.y1));++by)
+					for (int bz=int(std::floor(clearance.z0));free && bz<int(std::ceil(clearance.z1));++bz) {
+						auto* tile = region.getTilePtr(bx,by,bz);
+						if (!tile || !tile->material->blocksMotion()) continue;
+						std::vector<AABB> boxes;
+						tile->addAABBs(&region,bx,by,bz,&clearance,boxes);
+						free = boxes.empty();
+					}
+			if (free) motionY = .3f;
+		}
+		if (isInWater) {
+			stepDistance += std::hypot(posX-x,posZ-z);
+			if (stepDistance >= 1.6f) { stepDistance = 0.f; playSound("liquid.swim",.25f,1.f); }
+		}
+		return;
+	}
 
 	// Mob::onLadder @ 0x253dbc samples the block at the feet. Include
 	// contact at the edge of the player's box for ladders with a collision AABB.

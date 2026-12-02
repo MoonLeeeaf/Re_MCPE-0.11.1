@@ -35,6 +35,8 @@ public:
 	virtual void setClip(int, int, int, int) {}
 	virtual void clearClip() {}
 	virtual void beginWorld(float, float, float, float) {}
+	virtual void setWorldFog(float, float, float, float) {}
+	virtual void updateWaterTextures(unsigned) {}
 	virtual void setWorldDecalOffset(bool) {}
 	// Three row-major rotation rows, each with its camera-relative translation.
 	virtual void drawWorldMesh(uint64_t, const std::string& texture, const std::vector<WorldVertex>& vertices,

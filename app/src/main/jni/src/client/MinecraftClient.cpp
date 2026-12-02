@@ -299,6 +299,7 @@ void MinecraftClient::renderFrame(float partialTick)
 		const int stage = miningTile && selection.type == TILE && selection.x == miningX &&
 		                  selection.y == miningY && selection.z == miningZ
 			? std::clamp(int(miningProgress * 10), 0, 9) : -1;
+		renderer->updateWaterTextures(unsigned(tickCounter));
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
@@ -776,7 +777,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
 	auto* item = player->inventory->getSelectedItem();
-	const bool pickWater = !destroy && item && !item->isNull() && item->tile == Tile::waterlily;
+	const bool pickWater = !destroy && item && !item->isNull() &&
+	                       (item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
 	const auto hit = worldRenderer->pick(source, width, height, x, y, reach, pickWater);
 	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {

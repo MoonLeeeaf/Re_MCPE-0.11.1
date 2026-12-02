@@ -72,6 +72,8 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 						if (!tile) continue;
 						auto& source = level->getTileSource();
 						const TilePos pos(chunk->pos.x+x,y,chunk->pos.z+z);
+						if (tile == Tile::water)
+							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),5);
 						if (tile->isSignalSource() || tile == Tile::redstoneLamp || tile == Tile::litRedstoneLamp ||
 						    tile == Tile::piston || tile == Tile::stickyPiston || tile == Tile::dropper ||
 						    tile == Tile::door_iron || tile == Tile::door_wood || tile == Tile::trapdoor ||

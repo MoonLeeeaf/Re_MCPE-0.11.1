@@ -118,9 +118,9 @@
 | 铁轨 | `src/world/level/tile/{BaseRailTile,RailTile,PoweredRailTile}.cpp` | 按连接数据绘制轨面，支持直轨、坡轨和普通铁轨弯道；动力铁轨不生成弯道，供电位独立于方向位 |
 | 红石矿 | `src/world/level/tile/RedStoneOreTile.{h,cpp}` | +140 `lit`、30 tick、红石掉落、点亮/熄灭切换 |
 | 火把 | `src/world/level/tile/TorchTile.{h,cpp}` | renderShape=2、按 data 的贴墙形状、连接判定、放置朝向、失去附着移除 |
-| 液体子类 | `src/world/level/tile/{LiquidTileStatic,LiquidTileDynamic}.{h,cpp}` | 静态/动态液体类、静态→动态转换、动态流动接口骨架（完整流动算法仍 TODO） |
+| 液体子类 | `src/world/level/tile/{LiquidTileStatic,LiquidTileDynamic}.{h,cpp}` | 水按 5 刻更新，向下流、按落差向侧面扩散，撤水源后消退；岩浆流动待补 |
 | 火 | `src/world/level/tile/FireTile.{h,cpp}` | 基础层：火焰形状/不可拾取/30 tick、可燃表数组、`mayPlace`/`isValidFireLocation`/`ignite`/`tryIgnite`；完整蔓延与燃烧表待补 |
-| 液体基类 | `src/world/level/tile/LiquidTile.{h,cpp}` | 静止/流动贴图 + 图集、水面高度、tick 延迟（水 5/岩浆 30）、AABB、水/岩浆渲染层；Dynamic/Static 子类待补 |
+| 液体基类 | `src/world/level/tile/LiquidTile.{h,cpp}` | 按液深加权绘制水面，水无实体碰撞但可整格选取水源；玩家和掉落物会受水流推动 |
 | 双格植物 | `src/world/level/tile/DoublePlantTile.{h,cpp}` | 上下半 data、四组图集、AABB/掉落/放置/存活核心；完整 TessellatedUVs 待补 |
 | 可可果 | `src/world/level/tile/CocoaTile.{h,cpp}` | `cocoa` 图集、方向位 + 年龄位、按年龄的挂墙形状、需要丛林原木侧面、生长 tick、失支撑移除 |
 | 床 | `src/world/level/tile/BedTile.{h,cpp}` | 六张贴图（床头/床尾 × 方向）、头/尾 data、占用位、第二段坐标、失去配对时移除；睡眠逻辑待 Player |
@@ -430,7 +430,9 @@
 
 - 已从本地 0.11.0 提取素材选取 Ogg 音效，按 0.11.1 事件分组放入 `app/src/main/assets/sounds/random/` 和 `step/`。已接入菜单点击、脚步、挖掘/破坏、方块放置、拾取、物品遇熔岩、木门/箱子开关、玩家受伤、装备耐久耗尽及入水。Android 使用 `SoundPool` 预加载短音效；世界音效按玩家距离衰减并做左右声道定位。
 - 合成列表选配方和生存背包选物品使用 `random.pop2`，世界列表点选使用 `random.click`。草方块继续用 `step.grass`，挖掘按原版的音量公式和四刻节奏播放，速度与原版 Android 后端一样使用素材原速。
-- [ ] 明天（2026-12-01）：排查并修复入水溅水声，核对入水判定、水面高度及实际播放音量。
+- [ ] 真机复测入水溅水声、游泳声、落地声和活塞伸缩声。落地声来自 0.11.0 音效，活塞与游泳声来自 Java 1.12.2 音效。
+- 水按 0.11.1 `LiquidTileDynamic::tick @ 0x262d0c`、`LiquidTileStatic::_setDynamic @ 0x1a09bc` 和 `LiquidTile::getFlow @ 0x2c2f24` 重建。实体合力参考 `Level::checkAndHandleWater @ 0x264a5c`，游泳阻力和溺水分别参考 `Mob::travel @ 0x2616d0` 和 `Mob::baseTick @ 0x265e20`。水面高度参考 `TileTessellator::getWaterHeight @ 0x222a84`；水下视角 60°、雾距 10 格，平坦世界使用默认生物群系雾色。碰水探测箱采用当前重建版的实体包围盒，渲染仍未移植原版的生物群系逐顶点颜色和光照、气泡／溅水粒子。
+- 静态与流动水贴图按 `WaterTexture::tick @ 0x2f361c` 和 `WaterSideTexture::tick @ 0x254638` 更新。水面的混合采用原版 `NEAR_WATER` 的基础透明度规则；触屏前进按 `TouchInputMove::tick @ 0x1bf9a8` 在水中同时上浮。
 
 ## 下一步（按依赖顺序）
 

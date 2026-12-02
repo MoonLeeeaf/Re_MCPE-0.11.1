@@ -1,5 +1,6 @@
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
+#include "client/renderer/WaterTextureAnimation.h"
 #include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
 #include "client/gui/ChatScreen.h"
@@ -25,6 +26,7 @@
 #include "world/inventory/CraftingRecipes.h"
 #include "world/item/ArmorItem.h"
 #include "world/level/tile/Tile.h"
+#include "world/level/tile/LiquidTile.h"
 #include "world/level/tile/ThinFenceTile.h"
 #include "world/entity/EntityDamageSource.h"
 #include "world/level/tile/PoweredRailTile.h"
@@ -826,10 +828,96 @@ void verifyDirectionalRedstone()
 	assert(source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
 }
 
+void verifyWaterFlow()
+{
+	WaterTextureAnimation animation;
+	for (int t = 0; t < 20; ++t) animation.tick();
+	const auto still = animation.pixels(false), flowing = animation.pixels(true);
+	for (int t = 0; t < 8; ++t) animation.tick();
+	assert(animation.pixels(false) != still && animation.pixels(true) != flowing);
+	for (const auto* frame : {&still,&flowing}) for (size_t i = 0; i < frame->size(); i += 4) {
+		assert((*frame)[i] >= 112 && (*frame)[i] <= 144);
+		assert((*frame)[i+1] >= 130 && (*frame)[i+1] <= 194);
+		assert((*frame)[i+2] == 255 && (*frame)[i+3] == 255);
+	}
+	Level world(false);
+	auto& source = world.getTileSource();
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
+	LocalPlayer player(world,false);
+	player.setPos(10.5f,6.f,10.5f);
+	ItemInstance bucket(Item::bucket,1,8);
+	assert(bucket.useOn(&player,4,3,4,1,.5f,1.f,.5f) && bucket.getAuxValue() == 0);
+	assert(source.getMaterial(4,4,4) == Material::water);
+	for (int t=0;t<10;++t) world.tick();
+	assert(source.getMaterial(5,4,4) == Material::water && source.getData(5,4,4) == 1);
+	assert(LiquidTile::surfaceHeight(source,4,4,4) > LiquidTile::surfaceHeight(source,5,4,4));
+	assert(LiquidTile::isWaterAt(source,4.5f,4.5f,4.5f) && !LiquidTile::isWaterAt(source,4.5f,4.95f,4.5f));
+	Vec3 current;
+	assert(LiquidTile::getWaterContact(source,AABB(5.15f,4.1f,4.25f,5.85f,4.6f,4.75f),&current) && current.x > .9f);
+	AABB box;
+	auto* tile = source.getTilePtr(5,4,4);
+	assert(tile->getAABB(&source,5,4,4,box,0,false,0)->isEmpty());
+	assert(tile->getAABB(&source,5,4,4,box,0,true,0)->y1 == 5.f);
+	player.setPos(4.5f,4.f+player.yOffset-player.stepHeight,4.5f);
+	player.setInput(0,0,true,false,0,false);
+	const float feet = player.bb.y0;
+	for (int t=0;t<4;++t) player.tick(source);
+	assert(player.isInWater && player.bb.y0 > feet);
+	assert(std::count(sounds.begin(),sounds.end(),"random.splash") == 1);
+	const auto forwardRise = [&](bool touch) {
+		player.setPos(4.5f,4.f+player.yOffset-player.stepHeight,4.5f);
+		player.motionX = player.motionY = player.motionZ = 0.f;
+		player.setInput(1.f,0.f,false,false,0.f,false,touch);
+		const float start = player.bb.y0;
+		player.tick(source);
+		return player.bb.y0-start;
+	};
+	assert(std::abs(forwardRise(false)) < .001f);
+	assert(forwardRise(true) > .03f);
+	assert(bucket.useOn(&player,4,4,4,1,.5f,1.f,.5f) && bucket.getAuxValue() == 8);
+	for (int t=0;t<90;++t) world.tick();
+	assert(source.isEmptyTile(4,4,4) && source.isEmptyTile(5,4,4));
+	assert(source.setTile(12,6,4,static_cast<TileID>(Tile::water->id),3));
+	for (int t=0;t<15;++t) world.tick();
+	assert(source.getMaterial(12,4,4) == Material::water && (source.getData(12,4,4) & 8));
+	assert(source.setTile(22,4,4,static_cast<TileID>(Tile::calmLava->id),3));
+	assert(source.setTile(21,4,4,static_cast<TileID>(Tile::water->id),3));
+	assert(source.getTilePtr(22,4,4) == Tile::obsidian);
+	assert(source.setTile(21,4,9,static_cast<TileID>(Tile::water->id),3));
+	assert(source.setTile(23,4,9,static_cast<TileID>(Tile::water->id),3));
+	for (int t=0;t<10;++t) world.tick();
+	assert(source.getMaterial(22,4,9) == Material::water && source.getData(22,4,9) == 0);
+	struct WaterRecorder : Recorder {
+		float projectionY = 0.f, fogDistance = 0.f;
+		void beginWorld(float,float y,float,float) override { projectionY = y; }
+		void setWorldFog(float,float,float,float distance) override { fogDistance = distance; }
+	} render;
+	WorldRenderer worldRenderer;
+	worldRenderer.camX = 12.5f; worldRenderer.camY = 5.5f; worldRenderer.camZ = 4.5f;
+	worldRenderer.render(render,source,320,180);
+	assert(std::abs(render.projectionY-std::sqrt(3.f)) < .001f && render.fogDistance == 10.f);
+	player.setInput(0,0,false,false,0,false);
+	player.setPos(12.5f,4.f+player.yOffset-player.stepHeight,4.5f);
+	player.motionX = player.motionY = player.motionZ = 0.f;
+	player.air = -19;
+	const auto health = player.health;
+	player.tick(source);
+	assert(player.air == 0 && player.health == health-2);
+	player.setInput(0,0,false,false,0,false);
+	player.setPos(28.5f,7.f+player.yOffset-player.stepHeight,28.5f);
+	player.motionX = player.motionY = player.motionZ = 0.f;
+	for (int t=0;t<24;++t) player.tick(source);
+	assert(player.air == player.airCapacity);
+	assert(std::count(sounds.begin(),sounds.end(),"random.fallsmall") == 1);
+}
+
 void verifyPistons()
 {
 	Level world(false);
 	auto& source = world.getTileSource();
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
 	LocalPlayer player(world,false);
 	const struct { float x,y,z; int face; } placements[] = {
 		{3.5f,4.f,8.5f,4}, {10.5f,4.f,8.5f,5}, {7.5f,4.f,5.5f,2}, {7.5f,4.f,11.5f,3},
@@ -856,6 +944,7 @@ void verifyPistons()
 	world.tick();
 	assert(source.getData(14,4,3) == 5 && source.isEmptyTile(15,4,3));
 	assert(source.getTilePtr(16,4,3) == Tile::log);
+	assert((sounds == std::vector<std::string>{"tile.piston.out","tile.piston.in"}));
 
 	put(4,4,6,Tile::stickyPiston,1);
 	put(4,5,6,Tile::rock);
@@ -883,6 +972,31 @@ void verifyPistons()
 	put(2,4,12,Tile::redstoneBlock);
 	world.tick();
 	assert(source.getData(3,4,12) == 5 && source.getTilePtr(4,4,12) == Tile::chest);
+	put(3,4,15,Tile::piston,5);
+	put(4,4,15,Tile::redStoneDust);
+	put(2,4,15,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(4,4,15) == Tile::pistonHead);
+	assert(std::any_of(world.getEntities().begin(),world.getEntities().end(),[](auto* entity) {
+		const auto* item = dynamic_cast<ItemEntity*>(entity);
+		return item && item->item.getId() == Item::redStone->id;
+	}));
+	put(3,4,18,Tile::piston,5);
+	put(4,4,18,Tile::rail,1);
+	put(2,4,18,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(5,4,18) == Tile::rail);
+	put(3,4,21,Tile::piston,5);
+	put(4,4,21,Tile::calmWater);
+	put(2,4,21,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(4,4,21) == Tile::pistonHead && source.isEmptyTile(5,4,21));
+	put(6,4,24,Tile::piston,5);
+	put(5,4,24,Tile::redStoneDust);
+	put(4,4,24,Tile::redStoneDust);
+	put(3,4,24,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(7,4,24) == Tile::pistonHead);
 }
 
 void verifyRedstoneDoors()
@@ -895,8 +1009,6 @@ void verifyRedstoneDoors()
 	assert(door.useOn(&player,5,3,5,1,.5f,1.f,.5f));
 	world.addEntity(&player);
 	const auto put = [&](int x,int y,int z,Tile* tile) {
-	std::vector<std::string> sounds;
-	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
 		assert(source.setTile(x,y,z,static_cast<TileID>(tile->id),3));
 	};
 	put(4,4,5,Tile::stonePressurePlate);
@@ -923,7 +1035,6 @@ void verifyDropper(const std::string& path)
 {
 	const auto power = static_cast<TileID>(Tile::redstoneBlock->id);
 	{
-	assert((sounds == std::vector<std::string>{"tile.piston.out","tile.piston.in"}));
 		Level world(false,path);
 		auto& source = world.getTileSource();
 		assert(source.setTileAndData(5,4,5,static_cast<TileID>(Tile::dropper->id),5,3));
@@ -951,31 +1062,6 @@ void verifyDropper(const std::string& path)
 		world.tick();
 		assert(source.setTile(4,4,5,power,3));
 		for (int t = 0; t < 5; ++t) world.tick();
-	put(3,4,15,Tile::piston,5);
-	put(4,4,15,Tile::redStoneDust);
-	put(2,4,15,Tile::redstoneBlock);
-	world.tick();
-	assert(source.getTilePtr(4,4,15) == Tile::pistonHead);
-	assert(std::any_of(world.getEntities().begin(),world.getEntities().end(),[](auto* entity) {
-		const auto* item = dynamic_cast<ItemEntity*>(entity);
-		return item && item->item.getId() == Item::redStone->id;
-	}));
-	put(3,4,18,Tile::piston,5);
-	put(4,4,18,Tile::rail,1);
-	put(2,4,18,Tile::redstoneBlock);
-	world.tick();
-	assert(source.getTilePtr(5,4,18) == Tile::rail);
-	put(3,4,21,Tile::piston,5);
-	put(4,4,21,Tile::calmWater);
-	put(2,4,21,Tile::redstoneBlock);
-	world.tick();
-	assert(source.getTilePtr(4,4,21) == Tile::pistonHead && source.isEmptyTile(5,4,21));
-	put(6,4,24,Tile::piston,5);
-	put(5,4,24,Tile::redStoneDust);
-	put(4,4,24,Tile::redStoneDust);
-	put(3,4,24,Tile::redstoneBlock);
-	world.tick();
-	assert(source.getTilePtr(7,4,24) == Tile::pistonHead);
 		assert(dropper->getItem(8)->count == 1);
 		assert(world.getEntities().size() == 1);
 		const auto* drop = dynamic_cast<ItemEntity*>(world.getEntities().front());
@@ -1254,6 +1340,7 @@ int main()
 		verifyRedstoneDevices(redstoneFixture.string());
 		verifyDirectionalRedstone();
 		verifyPistons();
+		verifyWaterFlow();
 		verifyRedstoneDoors();
 		const auto dropperFixture = std::filesystem::path(temp) / "dropper";
 		std::filesystem::create_directory(dropperFixture);
