@@ -421,6 +421,16 @@ void GLGuiRenderContext::beginWorld(float xScale, float yScale, float nearPlane,
 	glDepthFunc(GL_LEQUAL);
 }
 
+void GLGuiRenderContext::setWorldDecalOffset(bool enabled)
+{
+	// The Android depth buffer is 16-bit; a small world-space gap alone
+	// cannot reliably separate a vertical wire from the supporting face.
+	if (enabled) {
+		glPolygonOffset(-1.f, -2.f);
+		glEnable(GL_POLYGON_OFFSET_FILL);
+	} else glDisable(GL_POLYGON_OFFSET_FILL);
+}
+
 void GLGuiRenderContext::drawWorld(const std::string& name, const std::vector<WorldVertex>& vertices,
                                     bool lines, bool translucent)
 {

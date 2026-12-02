@@ -34,10 +34,12 @@ public:
 private:
 	std::chrono::steady_clock::time_point lastFovUpdate{};
 	using SectionPos = std::array<int, 3>;
+	static constexpr unsigned DustSideLayer = 4;
 	struct Section {
 		std::array<uint64_t, 27> revisions{};
-		std::array<uint64_t, 4> handles{};
-		std::array<std::vector<WorldVertex>, 4> layers;
+		std::array<uint64_t, DustSideLayer + 1> handles{};
+		std::array<std::vector<WorldVertex>, DustSideLayer + 1> layers;
+		std::vector<SectionPos> hidden;
 	};
 	void buildSection(TileSource& source, int x, int y, int z, Section& section);
 	std::map<SectionPos, Section> sections;

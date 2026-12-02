@@ -22,6 +22,7 @@ public:
 	AABB* getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	              int unknown1, bool unknown2, int unknown3) override;
 	bool use(Player* player, int x, int y, int z) override;
+	AABB* getShape(uint8_t data, AABB& out, bool) override;
 
 	static bool isOpen(int data) { return ((data >> 2) & 1) != 0; }
 	static int getDirection(int data) { return data & 3; }

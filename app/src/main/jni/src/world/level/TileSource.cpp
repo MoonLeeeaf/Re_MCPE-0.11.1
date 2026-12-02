@@ -11,6 +11,8 @@
 #include "tile/Tile.h"
 #include "tile/PoweredRailTile.h"
 #include "tile/RedStoneWireTile.h"
+#include "tile/RedstoneDeviceTile.h"
+#include "../Facing.h"
 #include "../../util/Mth.h"
 
 #include <algorithm>
@@ -344,16 +346,41 @@ bool TileSource::tileEvent(int x, int y, int z, int a, int b)
 // _ZN10TileSource17hasNeighborSignalEiii @ 0x1e8ae0
 bool TileSource::hasNeighborSignal(int x, int y, int z) const
 {
-	static const int dx[6] = { 0, 0, 0, 0, -1, 1 };
-	static const int dy[6] = { -1, 1, 0, 0, 0, 0 };
-	static const int dz[6] = { 0, 0, -1, 1, 0, 0 };
-	for (int i = 0; i < 6; ++i) {
-		Tile* tile = getTilePtr(x + dx[i], y + dy[i], z + dz[i]);
-		if (!tile) continue;
-		if (tile->isSignalSource() &&
-		    tile->getSignal(const_cast<TileSource*>(this),
-		                    x + dx[i], y + dy[i], z + dz[i], i)) {
-			return true;
+	return hasNeighborSignal(TilePos(x,y,z),true);
+}
+
+bool TileSource::hasStrongNeighborSignal(const TilePos& pos, bool includeWire) const
+{
+	for (int face = 0; face < 6; ++face) {
+		const TilePos from(pos.x+Facing::STEP_X[face],pos.y+Facing::STEP_Y[face],pos.z+Facing::STEP_Z[face]);
+		auto* tile = getTilePtr(from);
+		if (tile && (includeWire || tile != Tile::redStoneDust) &&
+		    tile->getDirectSignal(const_cast<TileSource*>(this),from.x,from.y,from.z,face)) return true;
+	}
+	return false;
+}
+
+bool TileSource::hasNeighborSignal(const TilePos& pos, bool includeWire, int ignoreFace) const
+{
+	auto* region = const_cast<TileSource*>(this);
+	const auto offset = [](const TilePos& p, int face) {
+		return TilePos(p.x+Facing::STEP_X[face],p.y+Facing::STEP_Y[face],p.z+Facing::STEP_Z[face]);
+	};
+	for (int face = 0; face < 6; ++face) {
+		if (face == ignoreFace) continue;
+		const auto next = offset(pos,face);
+		auto* tile = getTilePtr(next);
+		if (!tile || (!includeWire && tile == Tile::redStoneDust)) continue;
+		if (tile->isSignalSource() && tile->getSignal(region,next.x,next.y,next.z,face)) return true;
+		if (isSolidBlockingTile(next)) {
+			// Only strong input is relayed by a solid cube. Do not recurse through another cube.
+			for (int input = 0; input < 6; ++input) {
+				const auto producer = offset(next,input);
+				if (producer == pos) continue;
+				auto* source = getTilePtr(producer);
+				if (source && (includeWire || source != Tile::redStoneDust) &&
+				    source->getDirectSignal(region,producer.x,producer.y,producer.z,input)) return true;
+			}
 		}
 	}
 	return false;
@@ -364,13 +391,52 @@ void TileSource::queueRedstoneUpdate(const TilePos& pos)
 	if (!level->isClientSide) redstoneChanges.push_back(pos);
 }
 
+bool TileSource::trackRedstoneOpen(const TilePos& pos, bool power)
+{
+	const auto key = std::make_tuple(pos.x,pos.y,pos.z);
+	return power ? poweredOpenables.insert(key).second : poweredOpenables.erase(key) != 0;
+}
+
 void TileSource::tickRedstone()
 {
-	while (!redstoneChanges.empty()) {
+	const auto now = std::chrono::steady_clock::now();
+	pistonMotions.erase(std::remove_if(pistonMotions.begin(),pistonMotions.end(),[&](const auto& m) {
+		return now-m.start >= pistonMotionDuration;
+	}),pistonMotions.end());
+	for (int pass = 0; pass < 8 && !redstoneChanges.empty(); ++pass) {
 		std::vector<TilePos> changes;
 		changes.swap(redstoneChanges);
 		RedStoneWireTile::evaluate(*this, changes);
 	}
+	const auto ready = std::chrono::steady_clock::now();
+	for (auto& motion : pistonMotions) if (motion.start >= now) motion.start = ready;
+}
+
+void TileSource::addPistonMotion(const TilePos& to, const TilePos& from, TileID tile, int data, bool replacesCell)
+{
+	pistonMotions.erase(std::remove_if(pistonMotions.begin(),pistonMotions.end(),[&](const auto& m) {
+		return m.to == to || (!replacesCell && m.to == from && m.tile == tile);
+	}),pistonMotions.end());
+	pistonMotions.push_back({to,from,tile,data,replacesCell,std::chrono::steady_clock::now()});
+}
+
+bool TileSource::canWritePistonCell(const TilePos& pos)
+{
+	return pos.y >= 0 && pos.y < 128 && getWritableChunk(ChunkPos(pos.x >> 4,pos.z >> 4));
+}
+
+void TileSource::notifyPistonChange(const TilePos& pos)
+{
+	queueRedstoneUpdate(pos);
+	const int id = getTile(pos);
+	for (int face = 0; face < 6; ++face) {
+		const int x = pos.x+Facing::STEP_X[face], y = pos.y+Facing::STEP_Y[face], z = pos.z+Facing::STEP_Z[face];
+		if (auto* tile = getTilePtr(x,y,z)) tile->neighborChanged(this,x,y,z,id,0,0);
+	}
+	if (tickingQueue && id && Tile::tiles[id] && Tile::shouldTick[id])
+		tickingQueue->add(*this,pos,static_cast<TileID>(id),Tile::tiles[id]->getTickDelay());
+	runLightUpdates(LightLayer::Sky,TilePos(pos.x-1,0,pos.z-1),TilePos(pos.x+1,127,pos.z+1));
+	runLightUpdates(LightLayer::Block,TilePos(pos.x-15,pos.y-15,pos.z-15),TilePos(pos.x+15,pos.y+15,pos.z+15));
 }
 
 // _ZN10TileSource7setTileEiii6TileIDi @ 0x203d48
@@ -412,6 +478,7 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 	                      fire ? this : 0, oldTile, oldData);
 
 	if (oldTile == (int)id && oldData == data) return false;
+	if (oldTile != id) poweredOpenables.erase({x,y,z});
 
 	if (fire) {
 		static const int dx[6] = { 0, 0, 0, 0, -1, 1 };
@@ -433,11 +500,24 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 		if (Tile::redStoneDust && !level->isClientSide) {
 			// A change to the ceiling, step, or support can break a diagonal link.
 			const int dust = Tile::redStoneDust->id;
-			bool affected = id == dust || oldTile == dust;
+			const auto isDevice = [](int tileId) {
+				auto* block = Tile::tiles[tileId];
+				return block && (block == Tile::redstoneBlock || block == Tile::lever || block == Tile::stoneButton || block == Tile::woodButton ||
+			                 block == Tile::redstoneLamp || block == Tile::litRedstoneLamp ||
+			                 block == Tile::redstoneTorch || block == Tile::unlitRedstoneTorch ||
+				                 block == Tile::piston || block == Tile::stickyPiston || block == Tile::pistonHead || block == Tile::dropper ||
+				                 block->isSignalSource() || isRedstoneDoor(block));
+			};
+			bool affected = id == dust || oldTile == dust || isDevice(id) || isDevice(oldTile) || id == TileID::AIR;
 			for (int ay = -1; ay <= 1 && !affected; ++ay) {
 				affected = getTile(x,y+ay,z) == dust;
 				for (int face = 2; face < 6 && !affected; ++face)
 					affected = getTile(x+dx[face],y+ay,z+dz[face]) == dust;
+			}
+			// An ordinary block can open or break a path between an input and a consumer.
+			for (int face = 0; face < 6 && !affected; ++face) {
+				const int neighbor = getTile(x+dx[face],y+dy[face],z+dz[face]);
+				affected = isDevice(neighbor) || BaseRailTile::isRail(neighbor);
 			}
 			if (affected) queueRedstoneUpdate(TilePos(x,y,z));
 		}

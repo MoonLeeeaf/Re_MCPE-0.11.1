@@ -11,7 +11,9 @@ TrapDoorTile::TrapDoorTile(int id, const Material* material)
 	: Tile(id, material),
 	  doorTex()
 {
-	doorTex = getTextureUVCoordinateSet(material == Material::wood ? "trapdoor" : "iron_bars", 0);
+	doorTex = material == Material::wood ? getTextureUVCoordinateSet("trapdoor",0) :
+		TextureUVCoordinateSet(464.0625f/512.f,224.0625f/256.f,479.9375f/512.f,239.9375f/256.f,
+		                       512,256,477,TextureUVCoordinateSet::TERRAIN);
 	tex = doorTex;
 	Tile::solid[id] = false;
 	Tile::lightBlock[id] = Brightness::MIN;

@@ -3,6 +3,7 @@
 #include "Level.h"
 #include "LevelChunk.h"
 #include "TileSource.h"
+#include "TileTickingQueue.h"
 #include "tile/Tile.h"
 #include <cstdio>
 
@@ -66,9 +67,21 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 		if (!level->isClientSide && Tile::redStoneDust) {
 			for (int x = 0; x < LevelChunk::WIDTH; ++x)
 				for (int z = 0; z < LevelChunk::DEPTH; ++z)
-					for (int y = 0; y < LevelChunk::HEIGHT; ++y)
-						if (chunk->getTile(x,y,z) == Tile::redStoneDust->id)
-							level->getTileSource().queueRedstoneUpdate(TilePos(chunk->pos.x+x,y,chunk->pos.z+z));
+					for (int y = 0; y < LevelChunk::HEIGHT; ++y) {
+						auto* tile = Tile::tiles[chunk->getTile(x,y,z)];
+						if (!tile) continue;
+						auto& source = level->getTileSource();
+						const TilePos pos(chunk->pos.x+x,y,chunk->pos.z+z);
+						if (tile->isSignalSource() || tile == Tile::redstoneLamp || tile == Tile::litRedstoneLamp ||
+						    tile == Tile::piston || tile == Tile::stickyPiston || tile == Tile::dropper ||
+						    tile == Tile::door_iron || tile == Tile::door_wood || tile == Tile::trapdoor ||
+						    tile == Tile::ironTrapdoor || tile->getRenderShape() == Tile::SHAPE_FENCE_GATE)
+							source.queueRedstoneUpdate(pos);
+						if ((tile == Tile::stoneButton || tile == Tile::woodButton) && (chunk->getData(x,y,z) & 8))
+							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
+						if (tile == Tile::stonePressurePlate || tile == Tile::woodPressurePlate)
+							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
+					}
 		}
 		return;
 	}

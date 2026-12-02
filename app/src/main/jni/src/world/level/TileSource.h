@@ -19,6 +19,9 @@
 // ChunkSource and TileEntity.
 
 #include <vector>
+#include <chrono>
+#include <set>
+#include <tuple>
 
 #include "Brightness.h"
 #include "ChunkPos.h"
@@ -144,8 +147,23 @@ public:
 
 	// _ZN10TileSource17hasNeighborSignalEiii @ 0x1e8ae0
 	virtual bool hasNeighborSignal(int x, int y, int z) const;
+	bool hasNeighborSignal(const TilePos& pos, bool includeWire, int ignoreFace = -1) const;
+	bool canWritePistonCell(const TilePos& pos);
+	void notifyPistonChange(const TilePos& pos);
+	struct PistonMotion {
+		TilePos to, from;
+		TileID tile;
+		int data;
+		bool replacesCell;
+		std::chrono::steady_clock::time_point start;
+	};
+	void addPistonMotion(const TilePos& to, const TilePos& from, TileID tile, int data, bool replacesCell);
+	const std::vector<PistonMotion>& getPistonMotions() const { return pistonMotions; }
+	static constexpr auto pistonMotionDuration = std::chrono::milliseconds(100);
+	bool hasStrongNeighborSignal(const TilePos& pos, bool includeWire = true) const;
 	void queueRedstoneUpdate(const TilePos& pos);
 	void tickRedstone();
+	bool trackRedstoneOpen(const TilePos& pos, bool power);
 
 protected:
 	unsigned int threadId;          // 4
@@ -159,6 +177,8 @@ protected:
 	std::vector<Entity*> entities;  // 40
 	std::vector<AABB*> cubes;       // 52
 	std::vector<TilePos> redstoneChanges;
+	std::vector<PistonMotion> pistonMotions;
+	std::set<std::tuple<int,int,int>> poweredOpenables;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILESOURCE_H__*/

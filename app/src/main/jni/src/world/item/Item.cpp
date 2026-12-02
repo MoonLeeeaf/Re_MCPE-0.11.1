@@ -531,6 +531,14 @@ void Item::initCreativeItems()
 	addCreativeItem(Tile::coalBlock, 0);
 	addCreativeItem(Tile::emeraldBlock, 0);
 	addCreativeItem(Tile::redstoneBlock, 0);
+	addCreativeItem(Tile::lever, 0);
+	addCreativeItem(Tile::stoneButton, 0);
+	addCreativeItem(Tile::woodButton, 0);
+	addCreativeItem(Tile::redstoneLamp, 0);
+	addCreativeItem(Tile::redstoneTorch, 0);
+	addCreativeItem(Tile::piston, 0);
+	addCreativeItem(Tile::stickyPiston, 0);
+	addCreativeItem(Tile::dropper, 0);
 	addCreativeItem(Tile::obsidian, 0);
 	addCreativeItem(Tile::ice, 0);
 	addCreativeItem(Tile::snow, 0);
@@ -548,6 +556,10 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::bucket, Tile::water->id);
 	addCreativeItem(Item::bucket, Tile::lava->id);
 	addCreativeItem(Item::door_wood, 0);
+	addCreativeItem(Item::door_iron, 0);
+	addCreativeItem(Tile::ironTrapdoor, 0);
+	addCreativeItem(Tile::stonePressurePlate, 0);
+	addCreativeItem(Tile::woodPressurePlate, 0);
 	addCreativeItem(Tile::trapdoor, 0);
 	for (int i = 0; i < 6; ++i) addCreativeItem(Tile::fence, i);
 	addCreativeItem(Tile::fenceGateOak, 0);

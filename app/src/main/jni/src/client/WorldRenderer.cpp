@@ -11,6 +11,8 @@
 #include "../world/level/tile/Tile.h"
 #include "../world/level/tile/BaseRailTile.h"
 #include "../world/level/tile/RedStoneWireTile.h"
+#include "../world/level/tile/RedstoneDeviceTile.h"
+#include "../world/level/tile/RedstoneMachineTile.h"
 #include "../world/level/tile/SlabTile.h"
 #include "../world/level/tile/DoorTile.h"
 #include "../world/level/tile/FenceTile.h"
@@ -205,8 +207,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	constexpr float shades[] = {0.50f,1.0f,0.58f,0.58f,0.74f,0.74f};
 	constexpr int quad[] = {0,1,2,0,2,3};
 	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
-	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false, bool reverse = false) {
-		auto& vertices = section.layers[hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
+	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false,
+	                      bool reverse = false, bool dustSide = false) {
+		auto& vertices = section.layers[dustSide ? DustSideLayer : hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
 		for (int i : quad) {
 			if (reverse) i = (4 - i) & 3;
 			const auto& p = points[i];
@@ -218,6 +221,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	for (int bx = x0; bx < x0 + SECTION_SIZE; ++bx) {
 		for (int bz = z0; bz < z0 + SECTION_SIZE; ++bz) {
 			for (int by = y0; by < y0 + SECTION_SIZE; ++by) {
+				if (std::find(section.hidden.begin(),section.hidden.end(),SectionPos{bx,by,bz}) != section.hidden.end()) continue;
 				auto* block = source.getTilePtr(bx, by, bz);
 				if (!block) continue;
 				const int tile = block->id;
@@ -225,7 +229,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				if (renderShape == Tile::SHAPE_INVISIBLE) continue;
 				const auto* door = renderShape == Tile::SHAPE_DOOR ? dynamic_cast<DoorTile*>(block) : nullptr;
 				const int doorData = door ? door->getCompositeData(&source, TilePos(bx, by, bz)) : 0;
-				const int trapdoorData = block == Tile::trapdoor ? source.getData(bx, by, bz) : 0;
+				const int trapdoorData = block == Tile::trapdoor || block == Tile::ironTrapdoor ? source.getData(bx, by, bz) : 0;
 				const bool glass = block == Tile::glass;
 				auto* pane = dynamic_cast<ThinFenceTile*>(block);
 				const bool glassPane = pane && !pane->isIronBars;
@@ -245,9 +249,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					bool rises[6] = {};
 					for (int face = Facing::NORTH; face <= Facing::EAST; ++face) {
 						const TilePos next = RedStoneWireTile::connection(source,pos,face);
-						const int nx = bx + Facing::STEP_X[face], nz = bz + Facing::STEP_Z[face];
-						auto* neighbor = source.getTilePtr(nx,by,nz);
-						links[face] = next != pos || (neighbor && (neighbor == Tile::redstoneBlock || neighbor == Tile::goldenRail));
+						const auto* neighbor = source.getTilePtr(bx+Facing::STEP_X[face],by,bz+Facing::STEP_Z[face]);
+						links[face] = next != pos || (neighbor && neighbor == Tile::goldenRail) ||
+						              RedStoneWireTile::connectsHorizontally(source,pos,face);
 						rises[face] = next.y > by;
 					}
 					const bool ns = links[Facing::NORTH] || links[Facing::SOUTH];
@@ -280,7 +284,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const float u0 = sample(line.u0,line.u1,0), u1 = sample(line.u0,line.u1,1);
 						const float v0 = sample(line.v0,line.v1,.3125f), v1 = sample(line.v0,line.v1,.6875f);
 						const float su[] = {u0,u1,u1,u0}, sv[] = {v0,v0,v1,v1};
-						emit(side,su,sv,true,false,tint,1.f);
+						emit(side,su,sv,true,false,tint,1.f,false,false,true);
 					}
 					continue;
 				}
@@ -384,6 +388,49 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				AABB local;
 				const auto* shape = block->getShape(&source, bx, by, bz, local, false);
 				if (!shape || shape->isEmpty()) continue;
+				if (block == Tile::lever || block == Tile::stoneButton || block == Tile::woodButton) {
+					const bool lever = block == Tile::lever;
+					const int face = RedstoneSwitchTile::facing(data,lever);
+					if (face < 0) continue;
+					const Vec3 normal(Facing::STEP_X[face],Facing::STEP_Y[face],Facing::STEP_Z[face]);
+					const int orientation = data & 7;
+					const Vec3 along = lever ? (face <= Facing::UP ? (orientation >= 6 ? Vec3(1,0,0) : Vec3(0,0,1)) : Vec3(0,1,0))
+					                         : (face <= Facing::UP ? Vec3(0,0,1) : Vec3(0,1,0));
+					const Vec3 across = normal.cross(along);
+					const Vec3 center = Vec3(bx+.5f,by+.5f,bz+.5f) - normal*.5f;
+					const auto base = Tile::getTextureUVCoordinateSet("cobblestone",0);
+					const auto handle = texture(0);
+					// Java 1.12.2 lever/button model dimensions and per-face atlas crops.
+					const auto prism = [&](float width, float length, float height, float pivot, float angle,
+					                       const TexUV& uv, int model) {
+						if (!uv.valid) return;
+						const float sinA = std::sin(angle), cosA = std::cos(angle);
+						for (int side = 0; side < 6; ++side) {
+							if (side == Facing::DOWN && model != 1) continue;
+							const bool cap = side <= Facing::UP;
+							const float halfU = side >= Facing::WEST ? length : width;
+							const float loV = model == 1 ? 6.f : cap ? 8.f-length : model == 0 ? 0.f : 16.f-height;
+							const float hiV = model == 1 ? (cap ? 8.f : 16.f) : cap ? 8.f+length : model == 0 ? height : 16.f;
+							Vec3 p[4]; float u[4], v[4];
+							for (int i = 0; i < 4; ++i) {
+								const int c = corners[side][i];
+								const float h = c&4 ? height : 0.f, l = c&2 ? length : -length;
+								p[i] = center + across*((c&1 ? width : -width)/16.f) +
+								       normal*((pivot+h*cosA-l*sinA)/16.f) + along*((l*cosA+h*sinA)/16.f);
+								const float su = 8.f + ((c & (side >= Facing::WEST ? 2 : 1)) ? halfU : -halfU);
+								const bool highV = cap ? (bool(c&2) != (model == 2)) : !(c&4);
+								u[i] = uv.u0 + (uv.u1-uv.u0)*su/16.f;
+								v[i] = uv.v0 + (uv.v1-uv.v0)*(highV ? hiV : loV)/16.f;
+							}
+							emit(p,u,v,true,false,0xffffffu,shades[side]);
+						}
+					};
+					if (lever) {
+						prism(3,4,3,0,0,TexUV{base.u0,base.v0,base.u1,base.v1,base.u1>base.u0},0);
+						prism(1,1,10,1,(data & 8) ? -.7853982f : .7853982f,handle,1);
+					} else prism(3,2,(data & 8) ? 1.f : 2.f,0,0,handle,2);
+					continue;
+				}
 				if (renderShape == Tile::SHAPE_TORCH) {
 					// TileTessellator::tessellateTorch / tessellateTorchInWorld.
 					const auto uv = texture(0);
@@ -411,7 +458,24 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					continue;
 				}
 				pieces.clear();
-				if (pane) {
+				if (block == Tile::pistonHead) {
+					PistonTile::headBoxes(data,pieces);
+					for (auto& piece : pieces) piece.move(bx,by,bz);
+				} else if (renderShape == Tile::SHAPE_FENCE_GATE) {
+					const auto part = [&](float x0,float y0,float z0,float x1,float y1,float z1) {
+						if (data & 1) pieces.emplace_back(bx+z0,by+y0,bz+x0,bx+z1,by+y1,bz+x1);
+						else pieces.emplace_back(bx+x0,by+y0,bz+z0,bx+x1,by+y1,bz+z1);
+					};
+					part(0,.3125f,.4375f,.125f,1,.5625f);
+					part(.875f,.3125f,.4375f,1,1,.5625f);
+					for (float y : {.375f,.75f}) {
+						if (data & 4) {
+							const float z = (data & 2) ? .0625f : .5625f;
+							part(.0625f,y,z,.1875f,y+.125f,z+.375f);
+							part(.8125f,y,z,.9375f,y+.125f,z+.375f);
+						} else part(.125f,y,.4375f,.875f,y+.125f,.5625f);
+					}
+				} else if (pane) {
 					// Build the model from connected strips, not the enclosing selection box.
 					pane->appendModelBoxes(&source, bx, by, bz, pieces);
 				} else if (auto* fence = dynamic_cast<FenceTile*>(block); fence && renderShape == Tile::SHAPE_FENCE) {
@@ -460,7 +524,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						                          (low[1]+high[1])*0.5f + dy*0.375f,
 						                          (low[2]+high[2])*0.5f + dz*0.375f)) continue;
 						if (plane == origin[axis] + (positive ? 1.f : 0.f)) {
-							auto* neighbor = source.getTilePtr(bx+dx, by+dy, bz+dz);
+							const SectionPos adjacent{bx+dx,by+dy,bz+dz};
+							auto* neighbor = std::find(section.hidden.begin(),section.hidden.end(),adjacent) != section.hidden.end()
+							               ? nullptr : source.getTilePtr(bx+dx, by+dy, bz+dz);
 							const bool transparentNeighbor = neighbor == Tile::glass || dynamic_cast<ThinFenceTile*>(neighbor);
 							if (neighbor && !transparentNeighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
 							    (renderShape == Tile::SHAPE_FENCE && side >= Facing::NORTH && neighbor->getRenderShape() == Tile::SHAPE_FENCE) ||
@@ -520,6 +586,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 								u = std::clamp(u, 7.01f / 16.f, 8.99f / 16.f);
 							}
 							BlockItemGeometry::orientLogUV(block,data,side,u,v);
+							PistonTile::orientUV(block,data,side,p[i]-Vec3(bx,by,bz),u,v);
 							if (TrapDoorTile::isOpen(trapdoorData)) {
 								const int dir = trapdoorData & 3;
 								if ((dir < 2 && dz) || (dir >= 2 && dx)) {
@@ -536,7 +603,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const unsigned tint = BlockItemGeometry::tint(block,data,side);
 						const bool singleSided = glass || glassPane;
 						const bool reverse = singleSided && (p[1] - p[0]).cross(p[2] - p[0]).dot(Vec3(dx, dy, dz)) < 0.f;
-						emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shades[side], singleSided, reverse);
+						const float shade = block == Tile::litRedstoneLamp ? 1.f : shades[side];
+						emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shade, singleSided, reverse);
 					}
 				};
 				if (renderShape == Tile::SHAPE_STAIRS) {
@@ -602,11 +670,27 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.distance < b.distance; });
 	using Clock = std::chrono::steady_clock;
+	const auto frameTime = Clock::now();
+	std::vector<const TileSource::PistonMotion*> movingBlocks;
+	for (const auto& m : source.getPistonMotions()) {
+		if (frameTime-m.start >= TileSource::pistonMotionDuration) continue;
+		if (m.replacesCell && (source.getTile(m.to) != m.tile || source.getData(m.to) != m.data)) continue;
+		movingBlocks.push_back(&m);
+	}
 	const auto deadline = Clock::now() + std::chrono::milliseconds(4);
 	int rebuilt = 0;
 	for (const auto& item : visible) {
-		if (rebuilt >= 2 || (rebuilt && Clock::now() >= deadline)) break;
 		const auto& p = item.pos;
+		std::vector<SectionPos> hidden;
+		// Include a one-cell halo so neighboring cached faces are restored at the end of motion.
+		for (const auto* m : movingBlocks) if (m->replacesCell &&
+		    m->to.x >= p[0]*16-1 && m->to.x <= p[0]*16+16 &&
+		    m->to.y >= p[1]*16-1 && m->to.y <= p[1]*16+16 &&
+		    m->to.z >= p[2]*16-1 && m->to.z <= p[2]*16+16)
+			hidden.push_back({m->to.x,m->to.y,m->to.z});
+		const auto previous = sections.find(p);
+		const bool transition = previous == sections.end() ? !hidden.empty() : previous->second.hidden != hidden;
+		if (!transition && (rebuilt >= 2 || (rebuilt && Clock::now() >= deadline))) continue;
 		const auto readRevisions = [&] {
 			std::array<uint64_t,27> revisions{};
 			// Poll the halo without generating terrain or reading a save. The
@@ -622,12 +706,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		};
 		auto result = sections.try_emplace(p);
 		auto& section = result.first->second;
-		if (!result.second && section.revisions == readRevisions()) continue;
+		if (!result.second && !transition && section.revisions == readRevisions()) continue;
 		for (unsigned layer=0; layer<section.layers.size(); ++layer) {
 			if (section.handles[layer]) context.releaseWorldMesh(section.handles[layer]);
 			section.handles[layer] = nextMesh.fetch_add(1, std::memory_order_relaxed);
 			section.layers[layer].clear();
 		}
+		section.hidden = hidden;
 		buildSection(source,p[0],p[1],p[2],section);
 		section.revisions = readRevisions();
 		++rebuilt;
@@ -641,6 +726,39 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	};
 	for (const auto& item : visible) { draw(item,0); draw(item,1); }
 	for (const auto& item : visible) draw(item,3);
+	context.setWorldDecalOffset(true);
+	for (const auto& item : visible) draw(item,DustSideLayer);
+	context.setWorldDecalOffset(false);
+	std::vector<WorldVertex> movingMesh;
+	for (const auto* motion : movingBlocks) {
+		const auto& m = *motion;
+		auto* tile = Tile::tiles[m.tile];
+		if (!tile) continue;
+		const float t = std::clamp(std::chrono::duration<float>(frameTime-m.start).count() /
+		                           std::chrono::duration<float>(TileSource::pistonMotionDuration).count(),0.f,1.f);
+		const auto view = viewAt(m.from.x+(m.to.x-m.from.x)*t,m.from.y+(m.to.y-m.from.y)*t,m.from.z+(m.to.z-m.from.z)*t);
+		std::vector<AABB> boxes;
+		if (tile == Tile::pistonHead) PistonTile::headBoxes(m.data,boxes);
+		else boxes = BlockItemGeometry::boxes(*tile,m.data);
+		for (const auto& box : boxes) for (int side = 0; side < 6; ++side) {
+			const auto* uv = tile->getTexture(side,m.data);
+			if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
+			const unsigned tint = BlockItemGeometry::tint(tile,m.data,side);
+			const float light = BlockItemGeometry::light[side]/255.f;
+			for (int i : {0,1,2,0,2,3}) {
+				const auto p = BlockItemGeometry::vertex(box,BlockItemGeometry::corners[side][i]);
+				float u = BlockItemGeometry::textureU(p,side), v = BlockItemGeometry::textureV(p,side);
+				BlockItemGeometry::orientLogUV(tile,m.data,side,u,v);
+				PistonTile::orientUV(tile,m.data,side,p,u,v);
+				movingMesh.push_back({view[0]*p.x+view[1]*p.y+view[2]*p.z+view[3],
+				                      view[4]*p.x+view[5]*p.y+view[6]*p.z+view[7],
+				                      view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],
+				                      uv->u0+(uv->u1-uv->u0)*std::clamp(u,0.f,1.f), uv->v0+(uv->v1-uv->v0)*std::clamp(v,0.f,1.f),
+				                      ((tint>>16)&255)*light,((tint>>8)&255)*light,(tint&255)*light});
+			}
+		}
+	}
+	if (!movingMesh.empty()) context.drawWorld("terrain-atlas.tga",movingMesh);
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.depth > b.depth; });
 	for (const auto& item : visible) draw(item,2);
 	const auto quad = [](std::vector<WorldVertex>& vertices, const std::array<float,12>& view,

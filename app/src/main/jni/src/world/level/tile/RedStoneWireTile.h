@@ -14,9 +14,12 @@ public:
 	int getResource(int, Random*) override;
 	bool isSignalSource() override { return true; }
 	bool getSignal(TileSource* source, int x, int y, int z) override;
+	bool getSignal(TileSource*, int, int, int, int dir) override;
+	bool getDirectSignal(TileSource*, int, int, int, int dir) override;
 
 	// Shared by the graph and the mesh. Returning pos means no wire link.
 	static TilePos connection(const TileSource& source, const TilePos& pos, int face);
+	static bool connectsHorizontally(const TileSource& source, const TilePos& pos, int face);
 	static bool hasSupport(const TileSource& source, const TilePos& pos);
 	static void evaluate(TileSource& source, const std::vector<TilePos>& changes);
 };

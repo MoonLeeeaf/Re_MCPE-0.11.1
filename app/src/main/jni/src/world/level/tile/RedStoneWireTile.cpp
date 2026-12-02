@@ -1,6 +1,8 @@
 #include "RedStoneWireTile.h"
 
 #include "PoweredRailTile.h"
+#include "RedstoneDeviceTile.h"
+#include "RedstoneMachineTile.h"
 #include "../Level.h"
 #include "../TileSource.h"
 #include "../material/Material.h"
@@ -9,6 +11,7 @@
 
 #include <array>
 #include <map>
+#include <set>
 #include <tuple>
 
 RedStoneWireTile::RedStoneWireTile(int id)
@@ -23,8 +26,10 @@ RedStoneWireTile::RedStoneWireTile(int id)
 
 bool RedStoneWireTile::hasSupport(const TileSource& source, const TilePos& pos)
 {
-	return pos.y > 0 && (source.isTopSolidBlocking(pos.x, pos.y - 1, pos.z) ||
-	                     (Tile::lightGem && source.getTilePtr(pos.x, pos.y - 1, pos.z) == Tile::lightGem));
+	if (pos.y <= 0) return false;
+	if (source.isTopSolidBlocking(pos.x,pos.y-1,pos.z)) return true;
+	const auto* below = source.getTilePtr(pos.x,pos.y-1,pos.z);
+	return below && (below == Tile::lightGem || below == Tile::redstoneLamp || below == Tile::litRedstoneLamp);
 }
 
 bool RedStoneWireTile::mayPlace(TileSource* source, int x, int y, int z)
@@ -51,6 +56,26 @@ int RedStoneWireTile::getResource(int, Random*)
 bool RedStoneWireTile::getSignal(TileSource* source, int x, int y, int z)
 {
 	return source->getData(x,y,z) > 0 && hasSupport(*source, TilePos(x,y,z));
+}
+
+bool RedStoneWireTile::getSignal(TileSource* source, int x, int y, int z, int dir)
+{
+	if (!getSignal(source,x,y,z)) return false;
+	// The queried direction goes from receiver to wire. Dust powers its support, never above.
+	if (dir < Facing::NORTH) return dir == Facing::UP;
+	if (dir > Facing::EAST) return false;
+	const TilePos pos(x,y,z);
+	bool links[6] = {};
+	for (int face = Facing::NORTH; face <= Facing::EAST; ++face)
+		links[face] = connectsHorizontally(*source,pos,face);
+	const bool ns = links[Facing::NORTH] || links[Facing::SOUTH];
+	const bool ew = links[Facing::EAST] || links[Facing::WEST];
+	return (!ns && !ew) || (links[dir] && (dir < Facing::WEST ? !ew : !ns));
+}
+
+bool RedStoneWireTile::getDirectSignal(TileSource* source, int x, int y, int z, int dir)
+{
+	return getSignal(source,x,y,z,dir);
 }
 
 namespace {
@@ -83,6 +108,13 @@ TilePos RedStoneWireTile::connection(const TileSource& source, const TilePos& po
 	return pos;
 }
 
+bool RedStoneWireTile::connectsHorizontally(const TileSource& source, const TilePos& pos, int face)
+{
+	if (connection(source,pos,face) != pos) return true;
+	auto* tile = source.getTilePtr(neighbor(pos,face));
+	return tile && tile != Tile::redStoneDust && tile->isSignalSource();
+}
+
 void RedStoneWireTile::evaluate(TileSource& source, const std::vector<TilePos>& changes)
 {
 	if (changes.empty() || !Tile::redStoneDust) return;
@@ -98,22 +130,26 @@ void RedStoneWireTile::evaluate(TileSource& source, const std::vector<TilePos>& 
 	};
 	// Include both sides of broken links (including stepped links), then walk
 	// each affected component once. Old metadata is never a power source.
-	for (const auto& p : changes)
+	std::set<std::tuple<int,int,int>> anchors;
+	for (const auto& p : changes) {
+		anchors.insert(key(p));
+		for (int face = 0; face < 6; ++face) anchors.insert(key(neighbor(p,face)));
+	}
+	for (const auto& [x,y,z] : anchors) {
+		const TilePos p(x,y,z);
 		for (int dy = -1; dy <= 1; ++dy) {
 			const TilePos at(p.x,p.y+dy,p.z);
 			add(at);
 			for (int face = Facing::NORTH; face <= Facing::EAST; ++face) add(neighbor(at,face));
 		}
+	}
 	for (size_t i = 0; i < wires.size(); ++i) {
 		const auto p = wires[i].pos;
 		if (!hasSupport(source,p)) continue;
 		for (int face = Facing::NORTH; face <= Facing::EAST; ++face) add(connection(source,p,face));
-		for (int face = Facing::DOWN; face <= Facing::EAST; ++face) {
-			if (Tile::redstoneBlock && source.getTilePtr(neighbor(p,face)) == Tile::redstoneBlock) {
-				wires[i].strength = 15;
-				levels[15].push_back(i);
-				break;
-			}
+		if (source.hasNeighborSignal(p,false)) {
+			wires[i].strength = 15;
+			levels[15].push_back(i);
 		}
 	}
 	for (int strength = 15; strength >= 2; --strength) {
@@ -130,8 +166,20 @@ void RedStoneWireTile::evaluate(TileSource& source, const std::vector<TilePos>& 
 	}
 	for (const auto& wire : wires) {
 		const auto& p = wire.pos;
-		if (source.setTileAndDataNoUpdate(p.x,p.y,p.z,static_cast<TileID>(Tile::redStoneDust->id),wire.strength))
-			railChanges.push_back(p);
+		source.setTileAndDataNoUpdate(p.x,p.y,p.z,static_cast<TileID>(Tile::redStoneDust->id),wire.strength);
+		railChanges.push_back(p); // Output direction can change even when strength does not.
+	}
+	const size_t count = railChanges.size();
+	for (size_t i = 0; i < count; ++i) {
+		const auto p = railChanges[i];
+		for (int face = 0; face < 6; ++face) {
+			const auto next = neighbor(p,face);
+			if (source.isSolidBlockingTile(next)) railChanges.push_back(next);
+		}
 	}
 	PoweredRailTile::refreshAround(source, railChanges);
+	RedstoneLampTile::refreshAround(source, railChanges);
+	RedstoneTorchTile::refreshAround(source, railChanges);
+	refreshRedstoneDoors(source, railChanges);
+	refreshRedstoneMachines(source, railChanges);
 }

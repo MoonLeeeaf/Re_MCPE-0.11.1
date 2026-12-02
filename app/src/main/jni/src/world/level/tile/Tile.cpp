@@ -69,6 +69,8 @@
 #include "PotatoTile.h"
 #include "PoweredRailTile.h"
 #include "RedStoneWireTile.h"
+#include "RedstoneDeviceTile.h"
+#include "RedstoneMachineTile.h"
 #include "PumpkinTile.h"
 #include "QuartzBlockTile.h"
 #include "RailTile.h"
@@ -167,6 +169,12 @@ Tile* Tile::podzol = 0; Tile* Tile::potatoes = 0; Tile* Tile::pumpkin = 0;
 Tile* Tile::pumpkinStem = 0; Tile* Tile::quartzBlock = 0; Tile* Tile::rail = 0;
 Tile* Tile::redBrick = 0; Tile* Tile::redFlower = 0; Tile* Tile::redMushroom = 0;
 Tile* Tile::redMushroomBlock = 0; Tile* Tile::redstoneBlock = 0; Tile* Tile::redStoneDust = 0;
+Tile* Tile::lever = nullptr; Tile* Tile::stoneButton = nullptr; Tile* Tile::woodButton = nullptr;
+Tile* Tile::redstoneLamp = nullptr; Tile* Tile::litRedstoneLamp = nullptr;
+Tile* Tile::redstoneTorch = nullptr; Tile* Tile::unlitRedstoneTorch = nullptr;
+Tile* Tile::piston = nullptr; Tile* Tile::stickyPiston = nullptr;
+Tile* Tile::pistonHead = nullptr; Tile* Tile::dropper = nullptr;
+Tile* Tile::stonePressurePlate = nullptr; Tile* Tile::woodPressurePlate = nullptr; Tile* Tile::ironTrapdoor = nullptr;
 Tile* Tile::redStoneOre = 0; Tile* Tile::redStoneOre_lit = 0; Tile* Tile::reeds = 0;
 Tile* Tile::rock = 0; Tile* Tile::sand = 0; Tile* Tile::sandStone = 0;
 Tile* Tile::sapling = 0; Tile* Tile::sign = 0; Tile* Tile::snow = 0;
@@ -725,7 +733,7 @@ bool Tile::getSignal(TileSource* level, int x, int y, int z, int)
 
 bool Tile::getDirectSignal(TileSource*, int, int, int, int)
 {
-	return this == Tile::redstoneBlock;
+	return false;
 }
 
 void Tile::entityInside(TileSource*, int, int, int, Entity*)
@@ -2070,9 +2078,27 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setDescriptionId("endPortalFrame");
 
-	// Every tile without a specialised item gets a plain TileItem.
+	using Switch = RedstoneSwitchTile;
+	Tile::lever = (new Switch(69, Switch::Kind::Lever))->init()->setDestroyTime(.5f)->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("lever");
+	Tile::stoneButton = (new Switch(77, Switch::Kind::StoneButton))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("button");
+	Tile::woodButton = (new Switch(143, Switch::Kind::WoodButton))->init()->setDestroyTime(.5f)->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("wooden_button");
+	Tile::redstoneLamp = (new RedstoneLampTile(123,false))->init()->setDestroyTime(.3f)->setSoundType(SOUND_GLASS)->setCategory(3)->setNameId("redstoneLight");
+	Tile::litRedstoneLamp = (new RedstoneLampTile(124,true))->init()->setDestroyTime(.3f)->setSoundType(SOUND_GLASS)->setNameId("redstoneLight");
+	Tile::unlitRedstoneTorch = (new RedstoneTorchTile(75,false))->init()->setSoundType(SOUND_WOOD)->setNameId("notGate");
+	Tile::redstoneTorch = (new RedstoneTorchTile(76,true))->init()->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("notGate");
+	Tile::piston = (new PistonTile(33,PistonTile::Part::Normal))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pistonBase");
+	Tile::stickyPiston = (new PistonTile(29,PistonTile::Part::Sticky))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pistonStickyBase");
+	Tile::pistonHead = (new PistonTile(34,PistonTile::Part::Head))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setNameId("pistonBase");
+	Tile::dropper = (new DropperTile(125))->init()->setDestroyTime(3.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("dropper");
+	Tile::stonePressurePlate = (new PressurePlateTile(70,false))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pressurePlateStone");
+	Tile::woodPressurePlate = (new PressurePlateTile(72,true))->init()->setDestroyTime(.5f)->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("pressurePlateWood");
+	Tile::ironTrapdoor = (new TrapDoorTile(167,Material::metal))->init()->setDestroyTime(5.f)->setSoundType(SOUND_METAL)->setCategory(3)->setNameId("ironTrapdoor");
+
+	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
-		if (Tile::tiles[i] && Tile::tiles[i] != Tile::redStoneDust && !Item::items[i]) {
+		if (Tile::tiles[i] && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&
+		    Tile::tiles[i] != Tile::unlitRedstoneTorch && Tile::tiles[i] != Tile::pistonHead &&
+		    Tile::tiles[i] != Tile::door_iron && !Item::items[i]) {
 			TileItem* item = new TileItem(i - 256);
 			item->category = Tile::tiles[i]->category;
 			Item::items[i] = item;

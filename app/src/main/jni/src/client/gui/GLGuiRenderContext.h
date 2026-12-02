@@ -30,6 +30,7 @@ public:
 	void setClip(int x, int y, int w, int h) override;
 	void clearClip() override;
 	void beginWorld(float xScale, float yScale, float nearPlane, float farPlane) override;
+	void setWorldDecalOffset(bool enabled) override;
 	void drawWorldMesh(uint64_t id, const std::string& texture, const std::vector<WorldVertex>& vertices,
 	                   const float* view, bool translucent, bool singleSided = false) override;
 	void releaseWorldMesh(uint64_t id) override;

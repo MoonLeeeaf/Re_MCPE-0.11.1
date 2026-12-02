@@ -1,6 +1,8 @@
 #include "FenceGateTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../../entity/player/Player.h"
 #include "../../entity/Mob.h"
 #include "../../phys/Vec3.h"
 
@@ -46,7 +48,7 @@ AABB* FenceGateTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	int data = level->getData(x, y, z);
 	if (isOpen(data)) return const_cast<AABB*>(&AABB::EMPTY);
 
-	if ((data & 0xFD) != 0) {
+	if (data & 1) {
 		out.set((float)x + 0.375f, (float)y, (float)z,
 		        (float)x + 0.625f, (float)y + 1.5f, (float)z + 1.0f);
 	} else {
@@ -57,8 +59,19 @@ AABB* FenceGateTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
 }
 
 // _ZN13FenceGateTile3useEP6Playeriii @ 0x29b3a0
-bool FenceGateTile::use(Player*, int, int, int)
+AABB* FenceGateTile::getShape(uint8_t data, AABB& out, bool)
 {
-	// TODO(reconstruction): toggle bit2 and broadcast level event 1003.
+	if (data & 1) out.set(.375f,0,0,.625f,1,1);
+	else out.set(0,0,.375f,1,1,.625f);
+	return &out;
+}
+
+bool FenceGateTile::use(Player* player, int x, int y, int z)
+{
+	if (!player || !player->region) return true;
+	auto& source = *player->region;
+	const int data = source.getData(x,y,z) ^ 4;
+	if (source.getTile(x,y,z) == id && source.setTileAndData(x,y,z,static_cast<TileID>(id),data,3))
+		source.getLevel()->playSound(x+.5f,y+.5f,z+.5f,isOpen(data) ? "random.door_open" : "random.door_close",1.f,1.f);
 	return true;
 }

@@ -11,8 +11,8 @@ DoorItem::DoorItem(int id, const Material* material_)
 	: Item(id),
 	  material(material_)
 {
-	maxStackSize = 1;
-	maxDamage = 64;
+	maxStackSize = material_ == Material::metal ? 64 : 1;
+	maxDamage = material_ == Material::metal ? 0 : 64;
 }
 
 // _ZN8DoorItem5useOnEP12ItemInstanceP6Playeriiiafff @ 0x1a9dcc

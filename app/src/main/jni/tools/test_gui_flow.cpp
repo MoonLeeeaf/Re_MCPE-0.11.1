@@ -34,6 +34,7 @@
 #include "world/level/storage/OriginalChunkStorage.h"
 #include "world/level/storage/StorageNbt.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
+#include "world/level/tile/entity/DropperTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/tile/entity/MobSpawnerTileEntity.h"
 #include "nbt/CompoundTag.h"
@@ -640,17 +641,21 @@ void verifyRedstoneWire()
 		assert(source.getTile(x,4,8) == wire);
 	}
 	assert(dust.count == 2 && !dust.useOn(&player, 2,3,8,1,.5f,1.f,.5f));
-	assert(source.setTileAndData(16,4,9,rail,0,3));
+	assert(source.setTileAndData(16,3,9,rail,0,3)); // Fed through the solid support below the wire.
+	assert(source.setTileAndData(16,4,9,rail,1,4)); // Side branch off a powered east-west wire.
+	assert(source.setTileAndData(17,4,9,rail,1,4)); // Must accept power relayed from the first rail.
 	assert(source.setTileAndData(17,4,7,rail,0,3));
 	assert(source.setTileAndData(1,4,8,power,0,3));
 	assert(source.getData(2,4,8) == 0); // Batched until the next game tick.
 	world.tick();
 	for (int x = 2; x <= 17; ++x) assert(source.getData(x,4,8) == 17-x);
-	assert((source.getData(16,4,9) & 8) && !(source.getData(17,4,7) & 8));
+	assert((source.getData(16,3,9) & 8) && !(source.getData(17,4,7) & 8));
+	assert((source.getData(16,4,9) & 8) && (source.getData(17,4,9) & 8));
 	assert(source.removeTile(8,4,8));
 	world.tick();
 	assert(source.getData(7,4,8) == 10 && source.getData(9,4,8) == 0);
-	assert(!(source.getData(16,4,9) & 8));
+	assert(!(source.getData(16,3,9) & 8));
+	assert(!(source.getData(16,4,9) & 8) && !(source.getData(17,4,9) & 8));
 
 	assert(source.setTileAndData(3,4,4,stone,0,3));
 	assert(dust.useOn(&player,2,3,4,1,.5f,1.f,.5f));
@@ -684,6 +689,270 @@ void verifyRedstoneWire()
 	world.tick();
 	for (int x : {4, 5}) for (int z : {12, 13})
 		assert(source.getData(x,4,z) == 0);
+}
+
+void verifyRedstoneDevices(const std::string& path)
+{
+	const auto lever = static_cast<TileID>(Tile::lever->id);
+	const auto stoneButton = static_cast<TileID>(Tile::stoneButton->id);
+	const auto woodButton = static_cast<TileID>(Tile::woodButton->id);
+	const auto lamp = static_cast<TileID>(Tile::redstoneLamp->id);
+	const auto litLamp = static_cast<TileID>(Tile::litRedstoneLamp->id);
+	const auto wire = static_cast<TileID>(Tile::redStoneDust->id);
+	const auto track = static_cast<TileID>(Tile::goldenRail->id);
+	const auto stone = static_cast<TileID>(Tile::rock->id);
+	const auto power = static_cast<TileID>(Tile::redstoneBlock->id);
+	{
+		Level world(false,path);
+		auto& source = world.getTileSource();
+		LocalPlayer player(world,false);
+		player.setPos(12.5f,6.f,12.5f);
+		ItemInstance item(Tile::lever);
+		assert(item.useOn(&player,3,3,8,1,.5f,1.f,.5f) && item.isNull());
+		assert(source.getTile(3,4,8) == lever);
+		assert(source.setTile(4,4,8,wire,3));
+		assert(source.setTile(5,4,8,track,3));
+		assert(source.setTile(4,3,8,lamp,3));
+		assert(Tile::lever->use(&player,3,4,8));
+		world.tick();
+		assert(source.getData(4,4,8) == 15 && (source.getData(5,4,8) & 8));
+		assert(source.getTile(4,3,8) == litLamp);
+		assert(Tile::lightEmission[litLamp] == 15 && Tile::lightEmission[lamp] == 0);
+		assert(Tile::litRedstoneLamp->getResource(0,&world.getRandom()) == lamp);
+
+		// Removing direct power starts a delayed shutoff; restoring it cancels that timer.
+		assert(source.setTile(8,4,8,lamp,3));
+		assert(source.setTile(9,4,8,power,3));
+		world.tick();
+		assert(source.getTile(8,4,8) == litLamp);
+		assert(source.removeTile(9,4,8));
+		world.tick();
+		for (int t = 0; t < 3; ++t) world.tick();
+		assert(source.getTile(8,4,8) == litLamp);
+		assert(source.setTile(9,4,8,power,3));
+		world.tick();
+		assert(source.getTile(8,4,8) == litLamp);
+		assert(source.removeTile(9,4,8));
+		world.tick();
+		for (int t = 0; t < 4; ++t) world.tick();
+		assert(source.getTile(8,4,8) == lamp);
+
+		assert(source.setTile(7,4,4,stone,3));
+		ItemInstance wallButton(Tile::stoneButton);
+		assert(wallButton.useOn(&player,7,4,4,5,1.f,.5f,.5f));
+		assert(source.getTile(8,4,4) == stoneButton && source.getData(8,4,4) == 4);
+		ItemInstance floorButton(Tile::woodButton);
+		assert(floorButton.useOn(&player,9,3,4,1,.5f,1.f,.5f));
+		assert(source.getTile(9,4,4) == woodButton && source.getData(9,4,4) == 0);
+		assert(source.setTile(8,4,5,track,3));
+		assert(Tile::stoneButton->use(&player,8,4,4));
+		assert(Tile::woodButton->use(&player,9,4,4));
+		for (int t = 0; t < 19; ++t) world.tick();
+		assert((source.getData(8,4,4) & 8) && (source.getData(8,4,5) & 8));
+		world.tick();
+		assert(source.getData(8,4,4) == 4 && !(source.getData(8,4,5) & 8));
+		assert(source.removeTile(7,4,4) && source.isEmptyTile(8,4,4));
+		for (int t = 0; t < 9; ++t) world.tick();
+		assert(source.getData(9,4,4) & 8);
+		world.tick();
+		assert(source.getData(9,4,4) == 0);
+		assert(Tile::woodButton->use(&player,9,4,4));
+		assert(world.saveDirtyChunks());
+	}
+	{
+		Level world(false,path);
+		auto& source = world.getTileSource();
+		assert(source.getTile(3,4,8) == lever && (source.getData(3,4,8) & 8));
+		assert(source.getTile(4,3,8) == litLamp && (source.getData(9,4,4) & 8));
+		assert(source.removeTile(3,3,8) && source.isEmptyTile(3,4,8));
+		for (int t = 0; t < 30; ++t) world.tick();
+		assert(source.getData(4,4,8) == 0 && !(source.getData(5,4,8) & 8));
+		assert(source.getTile(4,3,8) == lamp && source.getData(9,4,4) == 0);
+	}
+}
+
+void verifyDirectionalRedstone()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(12.5f,6.f,12.5f);
+	const auto place = [&](int x, int y, int z, const Tile* tile) {
+		assert(source.setTile(x,y,z,static_cast<TileID>(tile->id),3));
+	};
+	place(2,4,5,Tile::redstoneBlock);
+	for (int x = 3; x <= 6; ++x) place(x,4,5,Tile::redStoneDust);
+	place(4,4,6,Tile::redstoneLamp);
+	place(7,4,5,Tile::redstoneLamp);
+	world.tick();
+	// A side lamp stays dark, and the step lamp only lights once dust climbs it.
+	assert(source.getTilePtr(4,4,6) == Tile::redstoneLamp);
+	assert(source.getTilePtr(7,4,5) == Tile::redstoneLamp);
+	place(7,5,5,Tile::redStoneDust);
+	world.tick();
+	assert(source.getData(7,5,5) == 11);
+	assert(source.getTilePtr(7,4,5) == Tile::litRedstoneLamp);
+	assert(source.removeTile(2,4,5));
+	for (int t = 0; t < 5; ++t) world.tick();
+	assert(source.getData(7,5,5) == 0 && source.getTilePtr(7,4,5) == Tile::redstoneLamp);
+	ItemInstance button(Tile::stoneButton);
+	assert(button.useOn(&player,4,4,6,1,.5f,1.f,.5f));
+	assert(Tile::stoneButton->use(&player,4,5,6));
+	world.tick();
+	assert(source.getTilePtr(4,4,6) == Tile::litRedstoneLamp);
+
+	place(5,4,10,Tile::rock);
+	ItemInstance lever(Tile::lever), torch(Tile::redstoneTorch);
+	assert(lever.useOn(&player,5,4,10,4,0.f,.5f,.5f));
+	assert(torch.useOn(&player,5,4,10,1,.5f,1.f,.5f));
+	place(6,4,10,Tile::redStoneDust);
+	place(5,5,11,Tile::redstoneLamp);
+	place(5,4,11,Tile::rock);
+	place(5,4,12,Tile::redstoneLamp);
+	world.tick();
+	assert(source.getData(6,4,10) == 0 && source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
+	assert(Tile::lever->use(&player,4,4,10));
+	world.tick();
+	assert(source.getData(6,4,10) == 15 && source.getTilePtr(5,5,10) == Tile::redstoneTorch);
+	assert(source.getTilePtr(5,4,12) == Tile::redstoneLamp); // A second solid block does not relay the signal.
+	world.tick();
+	world.tick();
+	assert(source.getTilePtr(5,5,10) == Tile::unlitRedstoneTorch);
+	for (int t = 0; t < 4; ++t) world.tick();
+	assert(source.getTilePtr(5,5,11) == Tile::redstoneLamp);
+	assert(Tile::lever->use(&player,4,4,10));
+	for (int t = 0; t < 3; ++t) world.tick();
+	assert(source.getData(6,4,10) == 0 && source.getTilePtr(5,5,10) == Tile::redstoneTorch);
+	assert(source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
+}
+
+void verifyPistons()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world,false);
+	const struct { float x,y,z; int face; } placements[] = {
+		{3.5f,4.f,8.5f,4}, {10.5f,4.f,8.5f,5}, {7.5f,4.f,5.5f,2}, {7.5f,4.f,11.5f,3},
+		{7.5f,8.f,7.5f,1}, {7.5f,4.f,7.5f,0}
+	};
+	for (const auto& p : placements) {
+		player.setPos(p.x,p.y,p.z);
+		assert(Tile::piston->getPlacementDataValue(&player,7,p.face == 0 ? 8 : 4,8,1,.5f,1.f,.5f,0) == p.face);
+	}
+	const auto put = [&](int x, int y, int z, const Tile* tile, int data = 0) {
+		assert(source.setTileAndData(x,y,z,static_cast<TileID>(tile->id),data,3));
+	};
+	put(14,4,3,Tile::piston,5);
+	put(15,4,3,Tile::log,2);
+	put(16,4,3,Tile::rock);
+	put(13,4,3,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getData(14,4,3) == 13 && source.getTilePtr(15,4,3) == Tile::pistonHead);
+	assert(source.getTilePtr(16,4,3) == Tile::log && source.getData(16,4,3) == 2);
+	assert(source.getTilePtr(17,4,3) == Tile::rock);
+	const auto& motion = source.getPistonMotions();
+	assert(motion.size() == 3 && motion.back().from == TilePos(14,4,3) && motion.back().to == TilePos(15,4,3));
+	assert(source.removeTile(13,4,3));
+	world.tick();
+	assert(source.getData(14,4,3) == 5 && source.isEmptyTile(15,4,3));
+	assert(source.getTilePtr(16,4,3) == Tile::log);
+
+	put(4,4,6,Tile::stickyPiston,1);
+	put(4,5,6,Tile::rock);
+	put(3,4,6,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(4,5,6) == Tile::pistonHead && source.getTilePtr(4,6,6) == Tile::rock);
+	assert(source.removeTile(3,4,6));
+	world.tick();
+	assert(source.getTilePtr(4,5,6) == Tile::rock && source.isEmptyTile(4,6,6));
+	assert(std::any_of(source.getPistonMotions().begin(),source.getPistonMotions().end(),[](const auto& m) {
+		return m.from == TilePos(4,6,6) && m.to == TilePos(4,5,6) && m.replacesCell;
+	}));
+
+	put(3,4,9,Tile::piston,5);
+	for (int x = 4; x <= 16; ++x) put(x,4,9,Tile::rock);
+	put(2,4,9,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getData(3,4,9) == 5 && source.isEmptyTile(17,4,9));
+	assert(source.removeTile(16,4,9));
+	world.tick();
+	assert(source.getTilePtr(4,4,9) == Tile::pistonHead && source.getTilePtr(16,4,9) == Tile::rock);
+	assert(source.removeTile(3,4,9) && source.isEmptyTile(4,4,9));
+	put(3,4,12,Tile::piston,5);
+	put(4,4,12,Tile::chest);
+	put(2,4,12,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getData(3,4,12) == 5 && source.getTilePtr(4,4,12) == Tile::chest);
+}
+
+void verifyRedstoneDoors()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,4.f,10.5f);
+	ItemInstance door(Item::door_iron);
+	assert(door.useOn(&player,5,3,5,1,.5f,1.f,.5f));
+	world.addEntity(&player);
+	const auto put = [&](int x,int y,int z,Tile* tile) {
+		assert(source.setTile(x,y,z,static_cast<TileID>(tile->id),3));
+	};
+	put(4,4,5,Tile::stonePressurePlate);
+	player.setPos(4.5f,4.f+player.yOffset-player.stepHeight,5.5f);
+	for (int t=0;t<4;++t) world.tick();
+	assert((source.getData(4,4,5)&1) && (source.getData(5,4,5)&4) && (source.getData(5,5,5)&2));
+	player.setPos(8.5f,4.f,10.5f);
+	for (int t=0;t<4;++t) world.tick();
+	assert(!(source.getData(4,4,5)&1) && !(source.getData(5,4,5)&4));
+	assert(Tile::door_iron->use(&player,5,4,5) && !(source.getData(5,4,5)&4));
+	put(7,4,5,Tile::ironTrapdoor);
+	put(7,4,6,Tile::trapdoor);
+	put(7,4,7,Tile::fenceGateOak);
+	for (int z=5;z<=7;++z) put(8,4,z,Tile::redstoneBlock);
+	world.tick();
+	for (int z=5;z<=7;++z) assert(source.getData(7,4,z)&4);
+	for (int z=5;z<=7;++z) assert(source.removeTile(8,4,z));
+	world.tick();
+	for (int z=5;z<=7;++z) assert(!(source.getData(7,4,z)&4));
+	world.forceRemoveEntity(&player);
+}
+
+void verifyDropper(const std::string& path)
+{
+	const auto power = static_cast<TileID>(Tile::redstoneBlock->id);
+	{
+		Level world(false,path);
+		auto& source = world.getTileSource();
+		assert(source.setTileAndData(5,4,5,static_cast<TileID>(Tile::dropper->id),5,3));
+		assert(source.setTile(6,4,5,static_cast<TileID>(Tile::chest->id),3));
+		auto* dropper = dynamic_cast<DropperTileEntity*>(source.getTileEntity(5,4,5));
+		assert(dropper && dropper->getContainerSize() == 9);
+		ItemInstance stack(Item::stick,3);
+		dropper->setItem(8,&stack);
+		assert(source.setTile(4,4,5,power,3));
+		world.tick();
+		assert(dropper->getItem(8)->count == 3);
+		assert(world.saveDirtyChunks());
+	}
+	{
+		Level world(false,path);
+		auto& source = world.getTileSource();
+		auto* dropper = dynamic_cast<DropperTileEntity*>(source.getTileEntity(5,4,5));
+		auto* chest = dynamic_cast<ChestTileEntity*>(source.getTileEntity(6,4,5));
+		assert(dropper && chest && dropper->getItem(8)->count == 3);
+		for (int t = 0; t < 8; ++t) world.tick();
+		assert(chest->getItem(0)->getId() == Item::stick->id && chest->getItem(0)->count == 1);
+		assert(dropper->getItem(8)->count == 2);
+		assert(source.removeTile(6,4,5));
+		assert(source.removeTile(4,4,5));
+		world.tick();
+		assert(source.setTile(4,4,5,power,3));
+		for (int t = 0; t < 5; ++t) world.tick();
+		assert(dropper->getItem(8)->count == 1);
+		assert(world.getEntities().size() == 1);
+		const auto* drop = dynamic_cast<ItemEntity*>(world.getEntities().front());
+		assert(drop && drop->item.getId() == Item::stick->id && drop->item.count == 1);
+	}
 }
 
 void verifyGlassMesh()
@@ -952,6 +1221,15 @@ int main()
 		verifyRailAndWoodVariants();
 		verifyPoweredRailPropagation();
 		verifyRedstoneWire();
+		const auto redstoneFixture = std::filesystem::path(temp) / "redstone";
+		std::filesystem::create_directory(redstoneFixture);
+		verifyRedstoneDevices(redstoneFixture.string());
+		verifyDirectionalRedstone();
+		verifyPistons();
+		verifyRedstoneDoors();
+		const auto dropperFixture = std::filesystem::path(temp) / "dropper";
+		std::filesystem::create_directory(dropperFixture);
+		verifyDropper(dropperFixture.string());
 		verifyGlassMesh();
 		verifyGlassPane();
 		const auto animalsFixture = std::filesystem::path(temp) / "animals";

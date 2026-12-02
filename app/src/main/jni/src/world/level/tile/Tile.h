@@ -368,6 +368,11 @@ public:
 	static Tile* pumpkinStem; static Tile* quartzBlock; static Tile* rail;
 	static Tile* redBrick; static Tile* redFlower; static Tile* redMushroom;
 	static Tile* redMushroomBlock; static Tile* redstoneBlock; static Tile* redStoneDust;
+	static Tile* lever; static Tile* stoneButton; static Tile* woodButton;
+	static Tile* redstoneLamp; static Tile* litRedstoneLamp;
+	static Tile* redstoneTorch; static Tile* unlitRedstoneTorch;
+	static Tile* piston; static Tile* stickyPiston; static Tile* pistonHead; static Tile* dropper;
+	static Tile* stonePressurePlate; static Tile* woodPressurePlate; static Tile* ironTrapdoor;
 	static Tile* redStoneOre; static Tile* redStoneOre_lit; static Tile* reeds;
 	static Tile* rock; static Tile* sand; static Tile* sandStone;
 	static Tile* sapling; static Tile* sign; static Tile* snow;

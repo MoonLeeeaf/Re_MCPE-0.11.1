@@ -132,7 +132,7 @@
 | 熔炉 | `src/world/level/tile/FurnaceTile.{h,cpp}` | EntityTile + `lit` 标志与四张贴图、朝向 data、`setLit` 切换普通/燃烧熔炉 |
 | 动力铁轨 | `src/world/level/tile/PoweredRailTile.{h,cpp}` | 继承 BaseRailTile（usesDataBit），金轨/充能金轨贴图，供电状态更新 |
 | 作物茎 | `src/world/level/tile/StemTile.{h,cpp}` | 西瓜/南瓜茎、连接纹理、7 阶段生长、耕地放置、面连接方向 |
-| 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、方向感知 AABB、放置朝向、`use` 开关待 Level 事件 |
+| 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、开关模型和碰撞；可手动或用红石开关 |
 | 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；短点打开各自的 3×3 配方页 |
 | 作物变种 | `src/world/level/tile/{CarrotTile,PotatoTile,BeetrootTile}.{h,cpp}` | 继承 CropTile，各自图集（carrots/potatoes/beetroot）与 4 阶段贴图、种子/果实 ID 虚函数 |
 | 刷怪笼 | `src/world/level/tile/MobSpawnerTile.cpp`、`src/world/level/tile/entity/MobSpawnerTileEntity.cpp` | 支持用猪、牛、羊、村民刷怪蛋配置，有笼内预览，按玩家距离、生成延迟与同类数量上限运作；本地保存配置，也可读取原版 `MobSpawner` 的基础字段 |
@@ -160,7 +160,7 @@
 | 睡莲 | `src/world/level/tile/WaterlilyTile.{h,cpp}` | 仅水面可放置、`renderShape=23`、扁平方块、船（Entity id 90）进入时减速并破坏睡莲 |
 | 仙人掌 | `src/world/level/tile/CactusTile.{h,cpp}` | 三张贴图、侧面需空、下方沙/仙人掌、`getAABB` 缩进 1/16、生长 tick、不可存活时自动移除 |
 | 花 / 枯木 | `src/world/level/tile/{FlowerTile,DeadBush}.{h,cpp}` | 花两种 `flower1/flower2` 图集与 aux 数据；枯木沙/硬化黏土/染色黏土存活、无掉落（剪刀逻辑待补） |
-| 门 | `src/world/level/tile/DoorTile.{h,cpp}` | 四张贴图（木/铁上下半），data 方向/开关/上下/铰链位；`mayPlace`、`getCompositeData`、`getShape`、`getSecondPart`、掉落已实现；`setOpen/neighborChanged/use` 依赖 Level 广播与 Player level，暂留 TODO |
+| 门 | `src/world/level/tile/DoorTile.{h,cpp}` | 木/铁上下半贴图及朝向、开启、铰链和供电数据；木门可手动开关，两种材料均可由红石控制 |
 | 台阶 | `src/world/level/tile/{SlabTile,StoneSlabTile,WoodSlabTile}.{h,cpp}` | 0.11.1 新增 `SlabTile` 基类（+140 `isDoubleSlab`、放置半砖 data bit3、形状 0.5 盒）；石台阶 10 组变体贴图、木台阶 `planks` 图集 |
 | 楼梯 | `src/world/level/tile/StairTile.{h,cpp}` | +140 `baseTile`、+144 `baseData`；贴图/资源/刻/音效委托基方块；`addAABBs` 已包含基础盒、阶梯盒与内角盒（`setInnerPieceShape` 完整移植） |
 | 细栅栏/玻璃板 | `src/world/level/tile/ThinFenceTile.{h,cpp}` | 玻璃板由居中 2/16 格薄柱和四向连接薄片组成，与碰撞和选取共用几何；普通方块与玻璃板相邻时保留接触面 |
@@ -271,8 +271,12 @@
 - 玻璃方块使用单面透明裁切并省略相邻玻璃的共用面。原木按轴向区分年轮与树皮，树叶为世界、手持、掉落及物品栏共用着色。
 - 原版活动实体目前不导入。原版旧存档 `entities.dat` 的方块实体与原版 LevelDB 的区块方块实体仍走现有只读导入路径。后续导入活动实体时，应先按存档格式确认字段，仅迁移受支持的类型，并记录迁移结果以免每次进入重复生成或复活已死亡的实体。
 - 动力铁轨无邻轨时按玩家朝向摆放，有邻轨时优先连接。红石块或相邻有电红石粉供电后，可再沿轨道传递至多八格，包括坡道单向连接；移除供电后重新计算电源可达性。矿车加速待接入。
-- 红石粉可在有支撑的方块顶面放置，支持平面和实心台阶连接。游戏刻合并拓扑变化，以红石块为真实电源重算受影响的线网（首格 15，每格减 1），写回强度后刷新动力铁轨；红石粉不会从铁轨反向取电。区域读入时排队重算，存档前处理待更新网络。
-- 参考 0.15.10 的 `TransporterComponent::cacheValues`（取扣除路径衰减后的最大值）、`RedStoneWireBlock::onRedstoneUpdate`（写回强度）及 `PoweredRailBlock::onRedstoneUpdate`（供电位 `0x8`）。放置和实心台阶行为对照 Java 1.12.2 的 `ItemRedstone`、`BlockRedstoneWire`；按刻合并是本重建版的选择，未从 0.15.10 的 `Dimension::tickRedstone` 确认调用顺序。拉杆、按钮、经普通方块传电和其他接收器待接入。
+- 红石粉可在有支撑的方块顶面放置，支持平面和实心台阶连接（包括红石灯）。游戏刻合并拓扑变化，按实际电源重算线网（首格 15，每格减 1），写回强度后刷新接收器。直线红石粉不会给侧旁的灯供电；强信号可经一格实心方块转发。区域读入时排队重算，存档前处理待更新网络。
+- 动力铁轨可接收同层相邻红石粉的信号，包括转角和分支。台阶侧面的红石粉单独绘制并使用深度偏移，避免与方块侧面争用深度。
+- 参考 0.15.10 的 `TransporterComponent::cacheValues`、`RedStoneWireBlock::onRedstoneUpdate`、`PoweredRailBlock::onRedstoneUpdate` 和 `RedstoneLampBlock::onRedstoneUpdate`。放置、实心台阶及装置延时对照 Java 1.12.2；按刻合并是本重建版的选择，未确认 0.15.10 的确切调用顺序。
+- 拉杆、石按钮、木按钮、红石灯和红石火把可合成，也可在创造栏获取。拉杆和按钮的几何与贴图裁切参考 Java 1.12.2 模型。按钮分别在 20、30 游戏刻后弹起；红石灯断电 4 刻后熄灭；红石火把对附着方块的输入做反相，切换延迟 2 刻。拉杆状态随区块保存，重载时已按下的按钮重新计时。箭触发木按钮、红石火把烧毁机制待接入。
+- 普通活塞、黏性活塞、活塞头和投掷器使用 0.15.10 的方块 ID `33`、`29`、`34`、`125`。活塞可朝六个方向摆放，最多推 12 个可移动方块，黏性活塞缩回时可拉回一格；活塞头和移动的方块使用约 100 毫秒的视觉插值，碰撞和存档立即采用最终位置。黏液块联动待接入。投掷器有 9 格容器，每次通电后延迟 4 刻送出一件物品，前方容器满时保留原物品。库存和待执行的投掷随存档保存。投掷器与铁活板门使用 Java 1.12.2 的补充图集纹理。
+- 石质压力板由生物触发，木质压力板也能由掉落物触发。木门、铁门、木／铁活板门和栅栏门支持红石控制；铁门和铁活板门只能由红石开关。
 - `Entity` 的物理（`move`）、tick、光照、骑乘、网络同步与 `SynchedEntityData`
   数据项仍是 TODO；`Mob` 只实现了基础 health 层，AI/GoalSelector/
   Navigation/Sensing/MobEffect 都在 tail 中占位，待对应类重建。

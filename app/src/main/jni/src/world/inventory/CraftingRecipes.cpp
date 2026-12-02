@@ -37,6 +37,12 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Item::stick, 4), {{Tile::wood->id, 2}}, "A  " "A  " "   "});
 		result.push_back({ItemInstance(Tile::workBench), {{Tile::wood->id, 4}}, "AA " "AA " "   "});
 		result.push_back({ItemInstance(Tile::torch, 4), {{Item::coal->id, 1}, {Item::stick->id, 1}}, "A  " "B  " "   "});
+		result.push_back({ItemInstance(Tile::lever), {{Item::stick->id, 1}, {Tile::stoneBrick->id, 1}}, "A  " "B  " "   "});
+		result.push_back({ItemInstance(Tile::redstoneTorch), {{Item::redStone->id, 1}, {Item::stick->id, 1}}, "A  " "B  " "   "});
+		result.push_back({ItemInstance(Tile::stoneButton), {{Tile::rock->id, 1, 0}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Tile::woodButton), {{Tile::wood->id, 1}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Tile::stonePressurePlate), {{Tile::rock->id,2,0}}, "AA " "   " "   "});
+		result.push_back({ItemInstance(Tile::woodPressurePlate), {{Tile::wood->id,2}}, "AA " "   " "   "});
 		result.push_back({ItemInstance(Tile::stonecutterBench), {{Tile::stoneBrick->id, 4}}, "AA " "AA " "   "});
 		result.push_back({ItemInstance(Item::dye_powder, 3, 15), {{Item::bone->id, 1}}, "A  " "   " "   "});
 		result.push_back({ItemInstance(Item::dye_powder, 1, 11), {{Tile::yellowFlower->id, 1, 0}}, "A  " "   " "   "});
@@ -46,6 +52,12 @@ const std::vector<Recipe>& recipes(Station station)
 	if (station == Station::Hand) return hand;
 	static const auto table = [] {
 		auto result = hand;
+		result.push_back({ItemInstance(Item::door_iron,3), {{Item::ironIngot->id,6}}, "AA " "AA " "AA "});
+		result.push_back({ItemInstance(Tile::ironTrapdoor), {{Item::ironIngot->id,4}}, "AA " "AA " "   "});
+		result.push_back({ItemInstance(Tile::piston), {{Tile::wood->id,3},{Tile::stoneBrick->id,4},{Item::ironIngot->id,1},{Item::redStone->id,1}}, "AAA" "BCB" "BDB"});
+		result.push_back({ItemInstance(Tile::stickyPiston), {{Item::slimeBall->id,1},{Tile::piston->id,1}}, "A  " "B  " "   "});
+		result.push_back({ItemInstance(Tile::dropper), {{Tile::stoneBrick->id,7},{Item::redStone->id,1}}, "AAA" "A A" "ABA"});
+		result.push_back({ItemInstance(Tile::redstoneLamp), {{Item::redStone->id, 4}, {Tile::lightGem->id, 1}}, " A " "ABA" " A "});
 		const int materials[] = {Tile::wood->id, Tile::stoneBrick->id, Item::ironIngot->id, Item::diamond->id, Item::goldIngot->id};
 		const Item* tools[][5] = {
 			{Item::pickAxe_wood, Item::pickAxe_stone, Item::pickAxe_iron, Item::pickAxe_diamond, Item::pickAxe_gold},
