@@ -30,6 +30,7 @@
 #include "../world/level/storage/LevelStorageSource.h"
 #include "../world/level/storage/StorageNbt.h"
 #include "../world/level/tile/entity/ChestTileEntity.h"
+#include "../world/level/tile/entity/DropperTileEntity.h"
 #include "../world/level/tile/entity/FurnaceTileEntity.h"
 #include "../world/ContainerNbt.h"
 #include "../world/level/TileSource.h"
@@ -838,7 +839,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		}
 		const bool harvest = !creative && player->canDestroy(block);
 		std::vector<ItemInstance> contents;
-		if (!creative && (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit)) {
+		if (!creative && (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit || block == Tile::dropper)) {
 			if (auto* container = dynamic_cast<Container*>(source.getTileEntity(hit.x, hit.y, hit.z))) {
 				for (int slot = 0; slot < container->getContainerSize(); ++slot)
 					if (const auto* stack = container->getItem(slot); stack && !stack->isNull()) contents.push_back(*stack);
@@ -865,13 +866,15 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		return;
 	}
 	const float fx = hit.pos.x - hit.x, fy = hit.pos.y - hit.y, fz = hit.pos.z - hit.z;
-	if (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit) {
+	if (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit || block == Tile::dropper) {
 		auto* entity = source.getTileEntity(hit.x, hit.y, hit.z);
 		if (auto* chest = dynamic_cast<ChestTileEntity*>(entity)) {
 			if (!source.isSolidBlockingTile(hit.x, hit.y + 1, hit.z) && chest->stillValid(player))
 				setScreen(new ChestScreen(player, chest));
 		} else if (auto* furnace = dynamic_cast<FurnaceTileEntity*>(entity)) {
 			if (furnace->stillValid(player)) setScreen(new FurnaceScreen(player, furnace));
+		} else if (auto* dropper = dynamic_cast<DropperTileEntity*>(entity)) {
+			if (dropper->stillValid(player)) setScreen(new ChestScreen(player, dropper,"container.dropper"));
 		}
 		return;
 	}

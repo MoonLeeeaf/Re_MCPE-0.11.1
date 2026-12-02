@@ -4,6 +4,7 @@
 #include "ChestTileEntity.h"
 #include "FurnaceTileEntity.h"
 #include "MobSpawnerTileEntity.h"
+#include "DropperTileEntity.h"
 #include "../../TilePos.h"
 
 // _ZN17TileEntityFactory16createTileEntityE14TileEntityTypeRK7TilePos @ 0x17bf10
@@ -16,6 +17,8 @@ TileEntity* TileEntityFactory::createTileEntity(int type, const TilePos& pos)
 		return new ChestTileEntity(pos);
 	case TILE_ENTITY_MOB_SPAWNER:
 		return new MobSpawnerTileEntity(pos);
+	case TILE_ENTITY_DROPPER:
+		return new DropperTileEntity(pos);
 	default:
 		// TODO: NetherReactorTileEntity / SignTileEntity.
 		return 0;
