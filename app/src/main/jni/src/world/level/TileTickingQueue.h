@@ -36,6 +36,8 @@ public:
 
 	// _ZN16TileTickingQueue3addEP10TileSourceRK7TilePos6TileIDi @ 0x310d10
 	bool add(TileSource& source, const TilePos& pos, TileID tileId, int delay);
+	bool contains(const TilePos& pos, TileID tileId) const;
+	void remove(const TilePos& pos, TileID tileId);
 
 	// _ZN16TileTickingQueue4loadERK11CompoundTag @ 0x310f84
 	bool load(const CompoundTag& tag);

@@ -2,6 +2,7 @@
 
 #include "../TileSource.h"
 #include "../Level.h"
+#include "../../Facing.h"
 #include <set>
 #include <tuple>
 #include <vector>
@@ -38,6 +39,18 @@ bool isPoweredRail(TileSource& source, const TilePos& pos)
 
 int axis(int shape) { return shape >= 1 && shape <= 3 ? 1 : 0; }
 
+bool hasPowerInput(TileSource& source, const TilePos& pos)
+{
+	if (source.hasNeighborSignal(pos.x,pos.y,pos.z)) return true;
+	// A powered rail accepts dust that visibly joins it, even at a bend or branch.
+	for (int face = Facing::NORTH; face <= Facing::EAST; ++face) {
+		const TilePos wire(pos.x+Facing::STEP_X[face],pos.y,pos.z+Facing::STEP_Z[face]);
+		auto* tile = source.getTilePtr(wire);
+		if (tile && tile == Tile::redStoneDust && tile->getSignal(&source,wire.x,wire.y,wire.z)) return true;
+	}
+	return false;
+}
+
 // Trace from the receiver toward the source. The receiver's slope chooses
 // the height; the next rail only needs the same axis, not a return link.
 bool reachesSource(TileSource& source, TilePos pos, int step, int direction)
@@ -59,7 +72,7 @@ bool reachesSource(TileSource& source, TilePos pos, int step, int direction)
 			--next.y;
 			if (!matches(next)) return false;
 		}
-		if (source.hasNeighborSignal(next.x, next.y, next.z)) return true;
+		if (hasPowerInput(source,next)) return true;
 		pos = next;
 	}
 	return false;
@@ -97,7 +110,7 @@ void PoweredRailTile::refreshAround(TileSource& source, const std::vector<TilePo
 	for (const auto& candidate : pending) {
 		const auto& pos = candidate.pos;
 		const int data = source.getData(pos), shape = data & 7;
-		const bool powered = source.hasNeighborSignal(pos.x, pos.y, pos.z) ||
+		const bool powered = hasPowerInput(source,pos) ||
 		                     reachesSource(source, pos, -1, axis(shape)) || reachesSource(source, pos, 1, axis(shape));
 		const int next = shape | (powered ? 8 : 0);
 		if (next != data)

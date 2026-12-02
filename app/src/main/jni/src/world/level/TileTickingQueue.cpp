@@ -27,6 +27,19 @@ bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId
 	return true;
 }
 
+bool TileTickingQueue::contains(const TilePos& pos, TileID tileId) const
+{
+	return std::any_of(ticks.begin(), ticks.end(), [&](const auto& entry) { return entry.pos == pos && entry.tileId == tileId; });
+}
+
+void TileTickingQueue::remove(const TilePos& pos, TileID tileId)
+{
+	const auto end = std::remove_if(ticks.begin(), ticks.end(), [&](const auto& entry) { return entry.pos == pos && entry.tileId == tileId; });
+	if (end == ticks.end()) return;
+	ticks.erase(end, ticks.end());
+	std::make_heap(ticks.begin(), ticks.end(), std::greater<TickNextTickData>());
+}
+
 // _ZN16TileTickingQueue4loadERK11CompoundTag @ 0x310f84
 bool TileTickingQueue::load(const CompoundTag& tag)
 {
