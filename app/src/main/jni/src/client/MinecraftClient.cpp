@@ -728,12 +728,16 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	if (name == "step.cloth" || name == "step.grass" || name == "step.gravel" ||
 	    name == "step.sand" || name == "step.stone" || name == "step.wood") variants = 4;
 	else if (name == "random.glass") variants = 3;
+	else if (name == "random.fallbig") variants = 2;
+	else if (name == "liquid.swim") variants = 4;
 	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&
 	         name != "random.door_open" && name != "random.door_close" &&
 	         name != "random.chestopen" && name != "random.chestclosed" &&
-	         name != "random.hurt" && name != "random.break" && name != "random.splash") return;
+	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
+	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
+	std::replace(path.begin(),path.end(),'.','/');
 	if (variants) path += std::to_string(1 + soundVariant++ % variants);
 	volume = std::min(1.f, volume);
 	pan = std::clamp(pan, -1.f, 1.f);

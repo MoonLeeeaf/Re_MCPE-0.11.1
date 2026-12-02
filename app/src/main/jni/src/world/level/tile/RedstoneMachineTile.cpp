@@ -5,6 +5,7 @@
 #include "../TileSource.h"
 #include "../material/Material.h"
 #include "../../Facing.h"
+#include "BaseRailTile.h"
 #include "../../entity/player/Player.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 
@@ -34,14 +35,24 @@ bool pistonBase(const Tile* tile)
 	return tile && (tile == Tile::piston || tile == Tile::stickyPiston);
 }
 
-bool movable(Tile* tile, int data)
+enum class PushReaction { Move, Break, Displace, Block };
+
+PushReaction reaction(Tile* tile, int data)
 {
-	return tile && tile->destroyTime >= 0.f && !tile->tileEntityType && !tile->isLiquid &&
-	       tile != Tile::unbreakable && tile != Tile::invisible_bedrock &&
-	       tile != Tile::obsidian && tile != Tile::glowingObsidian && tile != Tile::pistonHead &&
-	       tile != Tile::info_updateGame1 && tile != Tile::info_updateGame2 && tile != Tile::info_reserved6 &&
-	       ((pistonBase(tile) && !(data & 8)) || (tile->isCubeShaped() && tile->isSolidRender()));
+	if (!tile || tile->destroyTime < 0.f || tile->tileEntityType || tile == Tile::unbreakable ||
+	    tile == Tile::invisible_bedrock || tile == Tile::obsidian || tile == Tile::glowingObsidian ||
+	    tile == Tile::pistonHead || tile == Tile::endPortalFrame || tile == Tile::door_wood || tile == Tile::door_iron || tile == Tile::bed ||
+	    tile == Tile::doublePlant || tile == Tile::info_updateGame1 ||
+	    tile == Tile::info_updateGame2 || tile == Tile::info_reserved6 || (pistonBase(tile) && (data & 8)))
+		return PushReaction::Block;
+	if (tile->isLiquid) return PushReaction::Displace;
+	if (tile == Tile::fire || tile == Tile::topSnow || tile == Tile::stonePressurePlate || tile == Tile::woodPressurePlate ||
+	    tile == Tile::ladder || tile == Tile::vine || tile == Tile::waterlily || tile->isReplaceable ||
+	    (!BaseRailTile::isRail(tile->id) && !tile->material->blocksMotion())) return PushReaction::Break;
+	return PushReaction::Move;
 }
+
+bool movable(Tile* tile, int data) { return reaction(tile,data) == PushReaction::Move; }
 
 AABB orientedBox(int face, float lo, float hi, float radius)
 {
@@ -197,13 +208,21 @@ void PistonTile::updatePower(TileSource& source, const TilePos& pos)
 		struct Moved { TilePos pos; TileID id; int data; };
 		std::vector<Moved> line;
 		TilePos end = front;
+		Tile* displaced = nullptr;
+		int displacedData = 0;
 		while (true) {
 			if (!source.canWritePistonCell(end)) return;
 			const int tileId = source.getTile(end);
 			if (!tileId) break;
 			auto* tile = source.getTilePtr(end);
 			const int value = source.getData(end);
-			if (line.size() == 12 || !movable(tile,value)) return;
+			const auto response = reaction(tile,value);
+			if (response == PushReaction::Block) return;
+			if (response != PushReaction::Move) {
+				if (response == PushReaction::Break) { displaced = tile; displacedData = value; }
+				break;
+			}
+			if (line.size() == 12) return;
 			line.push_back({end,idFor(tile),value});
 			end = offset(end,face);
 		}
@@ -215,6 +234,7 @@ void PistonTile::updatePower(TileSource& source, const TilePos& pos)
 		write(front,idFor(Tile::pistonHead),face | (part == Part::Sticky ? 8 : 0));
 		source.addPistonMotion(front,pos,idFor(Tile::pistonHead),face | (part == Part::Sticky ? 8 : 0),true);
 		write(pos,idFor(this),face | 8);
+		if (displaced && displaced != Tile::fire) displaced->spawnResources(&source,end.x,end.y,end.z,displacedData);
 		// Push intersecting entities just outside the newly occupied cells.
 		const int dx = Facing::STEP_X[face], dy = Facing::STEP_Y[face], dz = Facing::STEP_Z[face];
 		const AABB occupied(std::min(front.x,end.x),std::min(front.y,end.y),std::min(front.z,end.z),
@@ -228,6 +248,8 @@ void PistonTile::updatePower(TileSource& source, const TilePos& pos)
 			e->setPos(e->posX+dx*(shift+.001f),e->posY+dy*(shift+.001f),e->posZ+dz*(shift+.001f));
 		}
 	}
+	if (!changed.empty() && (hasHead || !extended))
+		source.getLevel()->playSound(pos.x+.5f,pos.y+.5f,pos.z+.5f,extended ? "tile.piston.in" : "tile.piston.out",.5f,1.f);
 	for (const auto& p : changed) source.notifyPistonChange(p);
 }
 

@@ -111,7 +111,10 @@ TilePos RedStoneWireTile::connection(const TileSource& source, const TilePos& po
 bool RedStoneWireTile::connectsHorizontally(const TileSource& source, const TilePos& pos, int face)
 {
 	if (connection(source,pos,face) != pos) return true;
-	auto* tile = source.getTilePtr(neighbor(pos,face));
+	const auto next = neighbor(pos,face);
+	auto* tile = source.getTilePtr(next);
+	if (tile && (tile == Tile::piston || tile == Tile::stickyPiston))
+		return (source.getData(next) & 7) != Facing::OPPOSITE_FACING[face];
 	return tile && tile != Tile::redStoneDust && tile->isSignalSource();
 }
 

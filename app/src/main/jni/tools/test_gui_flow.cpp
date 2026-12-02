@@ -895,6 +895,8 @@ void verifyRedstoneDoors()
 	assert(door.useOn(&player,5,3,5,1,.5f,1.f,.5f));
 	world.addEntity(&player);
 	const auto put = [&](int x,int y,int z,Tile* tile) {
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
 		assert(source.setTile(x,y,z,static_cast<TileID>(tile->id),3));
 	};
 	put(4,4,5,Tile::stonePressurePlate);
@@ -921,6 +923,7 @@ void verifyDropper(const std::string& path)
 {
 	const auto power = static_cast<TileID>(Tile::redstoneBlock->id);
 	{
+	assert((sounds == std::vector<std::string>{"tile.piston.out","tile.piston.in"}));
 		Level world(false,path);
 		auto& source = world.getTileSource();
 		assert(source.setTileAndData(5,4,5,static_cast<TileID>(Tile::dropper->id),5,3));
@@ -948,6 +951,31 @@ void verifyDropper(const std::string& path)
 		world.tick();
 		assert(source.setTile(4,4,5,power,3));
 		for (int t = 0; t < 5; ++t) world.tick();
+	put(3,4,15,Tile::piston,5);
+	put(4,4,15,Tile::redStoneDust);
+	put(2,4,15,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(4,4,15) == Tile::pistonHead);
+	assert(std::any_of(world.getEntities().begin(),world.getEntities().end(),[](auto* entity) {
+		const auto* item = dynamic_cast<ItemEntity*>(entity);
+		return item && item->item.getId() == Item::redStone->id;
+	}));
+	put(3,4,18,Tile::piston,5);
+	put(4,4,18,Tile::rail,1);
+	put(2,4,18,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(5,4,18) == Tile::rail);
+	put(3,4,21,Tile::piston,5);
+	put(4,4,21,Tile::calmWater);
+	put(2,4,21,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(4,4,21) == Tile::pistonHead && source.isEmptyTile(5,4,21));
+	put(6,4,24,Tile::piston,5);
+	put(5,4,24,Tile::redStoneDust);
+	put(4,4,24,Tile::redStoneDust);
+	put(3,4,24,Tile::redstoneBlock);
+	world.tick();
+	assert(source.getTilePtr(7,4,24) == Tile::pistonHead);
 		assert(dropper->getItem(8)->count == 1);
 		assert(world.getEntities().size() == 1);
 		const auto* drop = dynamic_cast<ItemEntity*>(world.getEntities().front());
