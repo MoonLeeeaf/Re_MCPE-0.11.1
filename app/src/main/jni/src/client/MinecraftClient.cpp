@@ -479,6 +479,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 
 	if (platform) TerrainAtlas::instance().load(platform);
 	worldRenderer = std::make_unique<WorldRenderer>();
+	worldRenderer->loadCloudMask(platform);
 	inGame = std::make_unique<InGameScreen>();
 	inGame->init(*this, width, height);
 	captureCameraPosition();
@@ -563,6 +564,7 @@ void MinecraftClient::updateLocalPlayer(float partialTick)
 	worldRenderer->hurtRoll = -14.f*std::sin(3.14159265f*hurt*hurt*hurt*hurt);
 	worldRenderer->hurtDirection = player->hurtCameraDirection;
 	worldRenderer->renderChunks = renderDistance;
+	worldRenderer->skyPartialTick = level && level->getLevelData()->getStopTime() < 0 ? partialTick : 0.f;
 }
 
 // _ZN15MinecraftClient9setScreenEP6Screen @ 0x1ee568

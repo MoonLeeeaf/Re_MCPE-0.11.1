@@ -866,18 +866,38 @@ void verifyRestoredWorldDetails()
 	assert(creative.isPauseScreen() && creative.renderGameBehind());
 	struct SkyRecorder : Recorder {
 		float fade=0.f, light=1.f;
+		bool cloudSides = false;
+		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
+			if (name == "environment/clouds.png") {
+				assert(worldNear == 2.f && !translucent);
+				for (size_t i=0;i+2<vertices.size();i+=3)
+					cloudSides |= std::abs(vertices[i].y-vertices[i+1].y) == 4.f || std::abs(vertices[i].y-vertices[i+2].y) == 4.f;
+			}
+			if (name == "environment/moon_phases.png") for (const auto& v : vertices) {
+				assert(v.u > 0.f && v.u < .25f && v.v > 0.f && v.v < .5f);
+			}
+			Recorder::drawWorld(name,vertices,lines,translucent);
+		}
 		void setWorldDistanceFade(float,float end) override { fade=end; }
 		void setWorldLight(float value) override { light=value; }
 	} render;
 	WorldRenderer renderer;
+	Platform platform;
+	renderer.loadCloudMask(&platform);
+	renderer.pitch=0.f;
 	renderer.renderChunks=16;
 	world.setTime(4800);
 	renderer.render(render,source,320,180);
 	const float day=render.light;
-	assert(render.fade==256.f && render.drew("environment/clouds.png"));
+	assert(render.fade==256.f && render.drew("environment/clouds.png") && render.cloudSides);
+	assert(render.drew("environment/sun.png") && !render.drew("environment/moon_phases.png"));
 	world.setTime(14400);
+	render.draws.clear();
 	renderer.render(render,source,320,180);
-	assert(render.light<day);
+	assert(render.light<day && render.drew("environment/moon_phases.png") && !render.drew("environment/sun.png"));
+	const auto wooden=std::find_if(Item::creativeList.begin(),Item::creativeList.end(),[](auto* item){ return item->tile==Tile::trapdoor; });
+	assert(wooden!=Item::creativeList.end() && wooden+1!=Item::creativeList.end() && (*(wooden+1))->tile==Tile::ironTrapdoor);
+	assert(Tile::ironTrapdoor->category==Tile::trapdoor->category);
 }
 
 void verifyWaterFlow()

@@ -436,6 +436,7 @@
 - 落地音效参考 `Mob::causeFallDamage @ 0x262600`：落地伤害为 1–4 点时播放 `damage.fallsmall`，超过 4 点时播放 `damage.fallbig`。受伤视角采用 `GameRenderer::bobHurt @ 0x231578` 的方向和四次方振幅曲线。
 - 播种和耕地湿度规则分别参考 `SeedItem::useOn @ 0x2552e8`、`SeedFoodItem::useOn @ 0x255368` 与 `FarmTile::tick @ 0x2cdb88`。重建版以周期性计划刻替代原版随机刻调度。大箱子按同朝向、横向相接规则配对，每半仍各自保存 27 格。
 - 昼夜使用 `Level::getTimeOfDay @ 0x2679f4` 的 19200 刻周期及插值。云层参考 `LevelRenderer::renderClouds @ 0x1b3cd4` 的高度和昼夜颜色；图形设置可调 2–16 区块，地形边缘采用圆形距离淡入雾色。
+- [ ] 2026-12-03：重建亮度系统，核对天空光与方块光的传播，以及地形和实体如何采样光照；目前的全局昼夜调光只是临时实现。
 
 ## 下一步（按依赖顺序）
 

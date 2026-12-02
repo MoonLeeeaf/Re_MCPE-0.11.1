@@ -6,6 +6,8 @@
 
 #include "gui/GuiRenderContext.h"
 #include "renderer/TerrainAtlas.h"
+#include "renderer/PNG.h"
+#include "../platform/AppPlatform.h"
 #include "renderer/BlockItemGeometry.h"
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
@@ -657,6 +659,17 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 
 }
 
+void WorldRenderer::loadCloudMask(AppPlatform* platform)
+{
+	cloudMask.clear();
+	if (!platform) return;
+	const auto bytes = platform->readAssetFile("images/environment/clouds.png");
+	PNGImage image;
+	if (!decodePNG(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),image) || image.width != 256 || image.height != 256) return;
+	cloudMask.resize(256*256);
+	for (size_t i=0;i<cloudMask.size();++i) cloudMask[i] = image.pixels[i*4+3] >= 128;
+}
+
 void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
                            int width, int height, const HitResult& selection, int crackStage)
 {
@@ -666,7 +679,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	const float fogLight = underwater ? .35f+.65f*source.getBrightness(int(std::floor(camX)),int(std::floor(camY)),int(std::floor(camZ))) : 1.f;
 	const unsigned fogColor = 0xff000000u | (unsigned(5*fogLight)<<16) | (unsigned(5*fogLight)<<8) | unsigned(50*fogLight);
 	auto* level = source.getLevel();
-	const float angle = level ? level->getTimeOfDay(0.f)*6.2831853f : 0.f;
+	const float angle = level ? level->getTimeOfDay(skyPartialTick)*6.2831853f : 0.f;
 	const float daylight = std::clamp(2.f*std::cos(angle)+.5f,0.f,1.f);
 	const float skyR=(12.f+131.f*daylight)/255.f, skyG=(18.f+166.f*daylight)/255.f, skyB=(39.f+193.f*daylight)/255.f;
 	const unsigned sky = 0xff000000u | (unsigned(skyR*255)<<16) | (unsigned(skyG*255)<<8) | unsigned(skyB*255);
@@ -772,47 +785,55 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		section.revisions = readRevisions();
 		++rebuilt;
 	}
-	context.beginWorld(xs,ys,NEAR_PLANE,farPlane);
 	if (!underwater) {
+		// Sky geometry has its own depth range so it cannot fight with terrain depth.
+		context.beginWorld(xs,ys,2.f,1024.f);
 		// LevelRenderer::_renderSunOrMoon @ 0x1b3910: orbit the camera at the current celestial angle.
 		for (bool moon : {false,true}) {
 			const float a = angle+(moon ? 3.14159265f : 0.f);
-			const Vec3 center(camX-100.f*std::sin(a),camY+100.f*std::cos(a),camZ);
+			if (std::cos(a) < -.25881905f) continue; // Original visible range: ±105 degrees.
+			const Vec3 center(camX,camY+100.f*std::cos(a),camZ+100.f*std::sin(a));
 			const float size = moon ? 20.f : 30.f;
-			const Vec3 right(0,0,size), up(std::cos(a)*size,std::sin(a)*size,0);
-			const int phase = level ? int((level->getTime()/19200+8)%8) : 0;
+			const Vec3 right(size,0,0), up(0,std::sin(a)*size,-std::cos(a)*size);
+			const int phase = level ? int((level->getTime()/19200%8+8)%8) : 0;
 			std::vector<WorldVertex> disc;
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, top=i<2;
 				const Vec3 p=center+right*(east ? 1.f : -1.f)+up*(top ? 1.f : -1.f);
 				const auto view=viewAt(p.x,p.y,p.z);
-				const float u = moon ? (phase%4+int(east))/4.f : float(east);
-				const float v = moon ? (phase/4+int(!top))/2.f : float(!top);
+				const float u = moon ? (phase%4*32+(east ? 31.5f : .5f))/128.f : float(east);
+				const float v = moon ? (phase/4*32+(top ? .5f : 31.5f))/64.f : float(!top);
 				disc.push_back({view[3],view[7],view[11],u,v,1,1,1});
 			}
 			context.drawWorld(moon ? "environment/moon_phases.png" : "environment/sun.png",disc,false,true);
 		}
-		// LevelRenderer::renderClouds: plane at 128.33, default cloud color from Level::getCloudColor.
-		std::vector<WorldVertex> clouds;
-		const float drift = level ? float(level->getTime()%136533)*.03f : 0.f;
-		constexpr float period = 4096.f, span = 480.f;
-		const float x0=camX-span,z0=camZ-span,x1=camX+span,z1=camZ+span;
-		for (float x=x0;x<x1;) {
-			const float u=(x+drift)/period-std::floor((x+drift)/period);
-			const float xe=std::min(x1,x+std::max(4.f,(1.f-u)*period));
-			for (float z=z0;z<z1;) {
-				const float v=z/period-std::floor(z/period);
-				const float ze=std::min(z1,z+std::max(4.f,(1.f-v)*period));
-				const float px[]={x,x,xe,xe}, pz[]={z,ze,ze,z};
-				for (int i : {0,1,2,0,2,3}) {
-					const auto p=viewAt(px[i],128.33f,pz[i]);
-					clouds.push_back({p[3],p[7],p[11],u+(px[i]-x)/period,v+(pz[i]-z)/period,.1f+.9f*daylight,.1f+.9f*daylight,.15f+.85f*daylight});
+		// Original cloud mesh scale: 16 horizontally and 4 vertically, at y=128.33.
+		if (!cloudMask.empty()) {
+			std::vector<WorldVertex> clouds;
+			const float drift = level ? float(std::fmod((double(level->getTime())+skyPartialTick)*.03,4096.0)) : 0.f;
+			const int cx=int(std::floor((camX+drift)/16)),cz=int(std::floor(camZ/16));
+			const auto occupied = [&](int x,int z) { return cloudMask[(unsigned(z)&255u)*256+(unsigned(x)&255u)] != 0; };
+			const float rg=.1f+.9f*daylight,b=.15f+.85f*daylight;
+			for (int z=cz-32;z<cz+32;++z) for (int x=cx-32;x<cx+32;++x) {
+				if (!occupied(x,z)) continue;
+				const auto view=viewAt(float(x)*16.f-drift,128.33f,float(z)*16.f);
+				for (int face=0;face<6;++face) {
+					if (face>=Facing::NORTH && occupied(x+Facing::STEP_X[face],z+Facing::STEP_Z[face])) continue;
+					const float shade=face==Facing::UP ? 1.f : face==Facing::DOWN ? .7f : face<Facing::WEST ? .8f : .9f;
+					const float u=(float(unsigned(x)&255u)+.5f)/256.f,v=(float(unsigned(z)&255u)+.5f)/256.f;
+					for (int i : {0,1,2,0,2,3}) {
+						const int c=BlockItemGeometry::corners[face][i];
+						const float a=c&1 ? 16.f : 0.f,h=c&4 ? 4.f : 0.f,d=c&2 ? 16.f : 0.f;
+						clouds.push_back({view[0]*a+view[1]*h+view[2]*d+view[3],view[4]*a+view[5]*h+view[6]*d+view[7],
+						                  view[8]*a+view[9]*h+view[10]*d+view[11],u,v,rg*shade,rg*shade,b*shade});
+					}
 				}
-				z=ze;
 			}
-			x=xe;
+			context.drawWorld("environment/clouds.png",clouds);
 		}
-		context.drawWorld("environment/clouds.png",clouds,false,true);
+	}
+	context.beginWorld(xs,ys,NEAR_PLANE,farPlane);
+	if (!underwater) {
 		context.setWorldFog(skyR,skyG,skyB,0.f);
 		context.setWorldDistanceFade(distance*.7f,distance);
 		context.setWorldLight(.25f+.75f*daylight);

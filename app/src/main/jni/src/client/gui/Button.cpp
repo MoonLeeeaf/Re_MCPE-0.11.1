@@ -18,7 +18,8 @@ void InventoryCloseButton::render(GuiRenderContext& context, int mouseX, int mou
 	if (!visible) return;
 	Button::render(context, mouseX, mouseY);
 	const int u = currentlyDown && pointInside(mouseX, mouseY) ? 78 : 60;
-	const int size = width < height ? width : height;
+	const int edge = width < height ? width : height;
+	const int size = edge > 4 ? edge - 4 : edge;
 	context.drawTexturePart("gui/spritesheet.png", x + (width - size) / 2, y + (height - size) / 2,
 	                        size, size, float(u) / atlasWidth, 0.f,
 	                        float(u + 18) / atlasWidth, 18.f / atlasHeight);

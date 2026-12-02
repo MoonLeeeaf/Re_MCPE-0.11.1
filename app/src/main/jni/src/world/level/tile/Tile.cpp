@@ -2092,7 +2092,7 @@ void Tile::initTiles()
 	Tile::dropper = (new DropperTile(125))->init()->setDestroyTime(3.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("dropper");
 	Tile::stonePressurePlate = (new PressurePlateTile(70,false))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pressurePlateStone");
 	Tile::woodPressurePlate = (new PressurePlateTile(72,true))->init()->setDestroyTime(.5f)->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("pressurePlateWood");
-	Tile::ironTrapdoor = (new TrapDoorTile(167,Material::metal))->init()->setDestroyTime(5.f)->setSoundType(SOUND_METAL)->setCategory(3)->setNameId("ironTrapdoor");
+	Tile::ironTrapdoor = (new TrapDoorTile(167,Material::metal))->init()->setDestroyTime(5.f)->setSoundType(SOUND_METAL)->setCategory(Tile::trapdoor->category)->setNameId("ironTrapdoor");
 
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {

@@ -11,12 +11,14 @@
 
 class GuiRenderContext;
 class TileSource;
+class AppPlatform;
 
 class WorldRenderer
 {
 public:
 	WorldRenderer();
 	void clearMeshes(GuiRenderContext& context);
+	void loadCloudMask(AppPlatform* platform);
 
 	// Camera position in block coordinates and view angles in degrees.
 	float camX;
@@ -28,6 +30,7 @@ public:
 	float hurtRoll = 0.f;
 	float hurtDirection = 0.f;
 	int renderChunks = 6;
+	float skyPartialTick = 0.f;
 	void updateSprintFov(bool sprinting);
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
@@ -46,6 +49,7 @@ private:
 	};
 	void buildSection(TileSource& source, int x, int y, int z, Section& section);
 	std::map<SectionPos, Section> sections;
+	std::vector<unsigned char> cloudMask;
 };
 
 #endif /*NET_MINECRAFT_CLIENT__WORLDRENDERER_H__*/
