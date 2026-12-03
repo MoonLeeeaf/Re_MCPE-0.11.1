@@ -1,20 +1,57 @@
 #include "FireTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../TileTickingQueue.h"
+#include <algorithm>
+
+namespace {
+constexpr int neighbors[6][3] = {{1,0,0},{-1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}};
+}
 
 // _ZN8FireTileC1EiRKSs @ 0x22a3b8
 FireTile::FireTile(int id, const std::string& name)
 	: Tile(id, name, Material::fire),
-	  fireAABB(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f)
+	  fireAABB(), secondTexture(getTextureUVCoordinateSet(name,1))
 {
 	for (int i = 0; i < 256; ++i) {
 		flammability[i] = 0;
 		burnOdds[i] = 0;
 	}
+	// 0x22a3b8: IDs are fixed in this registry. Some fuels are registered after fire.
+	const auto fuel = [&](std::initializer_list<int> ids, int spread, int burn) {
+		for (int tile : ids) { flammability[tile] = spread; burnOdds[tile] = burn; }
+	};
+	fuel({5,157,158,85,107,183,184,185,186,187,63,68,53,134,135,136,163,164},5,20);
+	fuel({17,162,173},5,5);
+	fuel({18,161,35,171,19},30,60);
+	fuel({47},30,20);
+	fuel({46},15,100);
+	fuel({170},60,20);
 	isReplaceable = true;
 	Tile::solid[id] = false;
 	Tile::lightBlock[id] = Brightness::MIN;
 	renderShape = SHAPE_FIRE;
+}
+
+TextureUVCoordinateSet* FireTile::getTexture(int face) { return face == 1 ? &secondTexture : &tex; }
+
+void FireTile::onPlace(TileSource* source, int x, int y, int z)
+{
+	if (!mayPlace(source,x,y,z)) { source->removeTile(x,y,z); return; }
+	const TilePos pos(x,y,z);
+	if (auto* queue = source->getTickQueue(pos)) queue->add(*source,pos,static_cast<TileID>(id),getTickDelay());
+}
+
+void FireTile::onRemove(TileSource* source, int x, int y, int z)
+{
+	const TilePos pos(x,y,z);
+	if (auto* queue = source->getTickQueue(pos)) queue->remove(pos,static_cast<TileID>(id));
+}
+
+void FireTile::neighborChanged(TileSource* source, int x, int y, int z, int, int, int)
+{
+	if (!mayPlace(source,x,y,z)) source->removeTile(x,y,z);
 }
 
 // _ZN8FireTile7getAABBEP10TileSourceiiiR4AABBibi @ 0x20da20
@@ -56,10 +93,10 @@ bool FireTile::canBurn(TileSource* level, int x, int y, int z)
 }
 
 // _ZN8FireTile15getFlammabilityEP10TileSourceiiii @ 0x22c158
-int FireTile::getFlammability(TileSource* level, int x, int y, int z, int)
+int FireTile::getFlammability(TileSource* level, int x, int y, int z, int previous)
 {
 	int tileId = level->getTile(x, y, z);
-	return flammability[tileId];
+	return std::max(previous,flammability[tileId]);
 }
 
 // _ZN8FireTile19isValidFireLocationEP10TileSourceiii @ 0x22c39c
@@ -71,25 +108,52 @@ bool FireTile::isValidFireLocation(TileSource* level, int x, int y, int z)
 }
 
 // _ZN8FireTile9checkBurnEP10TileSourceiiiiP6Random @ 0x22c180
-void FireTile::checkBurn(TileSource* level, int x, int y, int z, int, Random* random)
+void FireTile::checkBurn(TileSource* level, int x, int y, int z, int chance, Random* random)
 {
 	int tileId = level->getTile(x, y, z);
-	if (tileId > 0 && burnOdds[tileId] > 0) {
-		if (random->nextInt(burnOdds[tileId]) == 0) {
-			// TODO: replace the burned tile with fire/air.
-		}
-	}
+	if (random->nextInt(chance) >= burnOdds[tileId]) return;
+	const auto replacement = random->nextInt(2) ? TileID::AIR : static_cast<TileID>(id);
+	if (level->setTile(x,y,z,replacement,3) && Tile::tiles[tileId] == Tile::tnt)
+		Tile::tnt->destroy(level,x,y,z,1);
 }
 
 // _ZN8FireTile4tickEP10TileSourceiiiP6Random @ 0x22c5ec
 void FireTile::tick(TileSource* level, int x, int y, int z, Random* random)
 {
-	if (!mayPlace(level, x, y, z)) {
-		level->setTile(x, y, z, TileID::AIR, 3);
-		return;
+	if (level->getLevel()->isClientSide || level->getTile(x,y,z) != id) return;
+	if (!mayPlace(level,x,y,z)) { level->removeTile(x,y,z); return; }
+	const TilePos pos(x,y,z);
+	const auto fireId = static_cast<TileID>(id);
+	int age = level->getData(pos);
+	if (age < 15) {
+		age += random->nextInt(3) >> 1;
+		level->setTileAndDataNoUpdate(x,y,z,fireId,age);
 	}
-	// TODO(reconstruction): fire spread and burn-out counters.
-	(void)random;
+	if (auto* queue = level->getTickQueue(pos)) queue->add(*level,pos,fireId,getTickDelay()+random->nextInt(10));
+	if (level->getTilePtr(x,y-1,z) != Tile::netherrack) {
+		if (!isValidFireLocation(level,x,y,z)) {
+			if (age > 3) level->removeTile(x,y,z);
+			return;
+		}
+		if (age == 15 && !canBurn(level,x,y-1,z) && random->nextInt(4) == 0) {
+			level->removeTile(x,y,z);
+			return;
+		}
+	}
+	if (age == 15) {
+		for (const auto& d : neighbors) checkBurn(level,x+d[0],y+d[1],z+d[2],1,random);
+	} else if (age > 2 && !(age & 1)) {
+		// The current world source has no biome humidity. Use the original dry branch.
+		for (const auto& d : neighbors) checkBurn(level,x+d[0],y+d[1],z+d[2],d[1] ? 250 : 300,random);
+		for (int tx=x-1; tx<=x+1; ++tx) for (int tz=z-1; tz<=z+1; ++tz)
+			for (int ty=std::max(0,y-1); ty<=std::min(127,y+4); ++ty) {
+				if ((tx==x && ty==y && tz==z) || !level->isEmptyTile(tx,ty,tz)) continue;
+				int odds = 0;
+				for (const auto& d : neighbors) odds = getFlammability(level,tx+d[0],ty+d[1],tz+d[2],odds);
+				const int chance = ty <= y+1 ? 100 : (ty-y-2)*100;
+				if (odds && (!chance || random->nextInt(chance) <= odds)) level->setTile(tx,ty,tz,fireId,3);
+			}
+	}
 }
 
 // _ZN8FireTile11animateTickEP10TileSourceiiiP6Random @ 0x22bbb8
@@ -101,17 +165,20 @@ void FireTile::animateTick(TileSource*, int, int, int, Random*)
 // _ZN8FireTile9tryIgniteEP10TileSourceiii @ 0x22cc3c
 bool FireTile::tryIgnite(TileSource* level, int x, int y, int z)
 {
-	if (level->getTile(x, y, z) == 0) {
-		ignite(level, x, y, z);
-		return true;
-	}
-	return false;
+	const auto fireId = static_cast<TileID>(Tile::fire->id);
+	if (level->getTile(x,y,z) == fireId) return true;
+	if (y < 0 || y >= 128 || !level->isEmptyTile(x,y,z)) return false;
+	level->setTile(x,y,z,fireId,3);
+	return true;
 }
 
 // _ZN8FireTile6igniteEP10TileSourceiii @ 0x22cca0
 void FireTile::ignite(TileSource* level, int x, int y, int z)
 {
-	if (Tile::fire) {
-		level->setTile(x, y, z, (TileID)Tile::fire->id, 3);
+	constexpr int order[] = {3,1,0,4,5,2};
+	for (int side : order) {
+		const auto& d = neighbors[side];
+		if (tryIgnite(level,x+d[0],y+d[1],z+d[2])) return;
 	}
+	level->setTile(x,y,z,static_cast<TileID>(Tile::fire->id),3);
 }

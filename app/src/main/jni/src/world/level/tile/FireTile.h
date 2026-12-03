@@ -1,12 +1,6 @@
 #ifndef NET_MINECRAFT_WORLD_LEVEL_TILE__FIRETILE_H__
 #define NET_MINECRAFT_WORLD_LEVEL_TILE__FIRETILE_H__
 
-//package net.minecraft.world.level.tile;
-//
-// Reconstructed from class_FireTile_part1.c (0.11.1), core layer. The giant
-// flammability/burn-odds tables are kept as arrays; the spread algorithm is
-// deferred.
-
 #include <string>
 
 #include "Tile.h"
@@ -24,6 +18,11 @@ public:
 	int getTickDelay() override;
 	bool mayPick() override;
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
+	TextureUVCoordinateSet* getTexture(int face) override;
+	void addAABBs(TileSource*, int, int, int, const AABB*, std::vector<AABB>&) override {}
+	void onPlace(TileSource*, int, int, int) override;
+	void onRemove(TileSource*, int, int, int) override;
+	void neighborChanged(TileSource*, int, int, int, int, int, int) override;
 	bool canBurn(TileSource* level, int x, int y, int z);
 	int getFlammability(TileSource* level, int x, int y, int z, int face);
 	bool isValidFireLocation(TileSource* level, int x, int y, int z);
@@ -36,6 +35,7 @@ public:
 	int flammability[256];
 	int burnOdds[256];
 	AABB fireAABB;
+	TextureUVCoordinateSet secondTexture;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_TILE__FIRETILE_H__*/

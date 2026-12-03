@@ -15,6 +15,7 @@
 #include "../world/level/tile/RedStoneWireTile.h"
 #include "../world/level/tile/RedstoneDeviceTile.h"
 #include "../world/level/tile/DiodeTile.h"
+#include "../world/level/tile/FireTile.h"
 #include "../world/level/tile/RedstoneMachineTile.h"
 #include "../world/level/tile/LiquidTile.h"
 #include "../world/level/tile/SlabTile.h"
@@ -382,7 +383,49 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					if (uv.valid) emit(points,u,v,true,false,0xFFFFFFu,1.f);
 					continue;
 				}
-				if (renderShape == Tile::SHAPE_FIRE || renderShape == Tile::SHAPE_CROSS_TEXTURE || renderShape == 65 || renderShape == 40 ||
+				if (renderShape == Tile::SHAPE_FIRE) {
+					// TileTessellator::tessellateFireInWorld @ 0x22a7d8.
+					auto* fire=static_cast<FireTile*>(block);
+					const auto sheet = [&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,int frame,bool flip=false) {
+						const auto uv=texture(frame);
+						if (!uv.valid) return;
+						const Vec3 origin(bx,by,bz);
+						const Vec3 p[]{origin+a,origin+b,origin+c,origin+d};
+						const float l=flip?uv.u1:uv.u0, r=flip?uv.u0:uv.u1;
+						const float u[]{l,l,r,r},v[]{uv.v0,uv.v1,uv.v1,uv.v0};
+						emit(p,u,v,true,false,0xffffffu,1.f);
+					};
+					const auto xSheet=[&](float top,float bottom,float low,float high,int frame,bool flip) {
+						sheet({top,high,0},{bottom,low,0},{bottom,low,1},{top,high,1},frame,flip);
+					};
+					const auto zSheet=[&](float top,float bottom,float low,float high,int frame,bool flip) {
+						sheet({0,high,top},{0,low,bottom},{1,low,bottom},{1,high,top},frame,flip);
+					};
+					if (source.isSolidBlockingTile(bx,by-1,bz) || fire->canBurn(&source,bx,by-1,bz)) {
+						xSheet(.2f,.7f,0,1.4f,0,false); xSheet(.8f,.3f,0,1.4f,0,true);
+						zSheet(.8f,.3f,0,1.4f,1,false); zSheet(.2f,.7f,0,1.4f,1,true);
+						xSheet(.1f,0,0,1.4f,1,false); xSheet(.9f,1,0,1.4f,1,true);
+						zSheet(.1f,0,0,1.4f,0,true); zSheet(.9f,1,0,1.4f,0,false);
+					} else {
+						const int frame=(bx+by+bz)&1;
+						const bool flip=((bx/2+by/2+bz/2)&1)==0;
+						if (fire->canBurn(&source,bx-1,by,bz)) xSheet(.2f,0,.0625f,1.4625f,frame,!flip);
+						if (fire->canBurn(&source,bx+1,by,bz)) xSheet(.8f,1,.0625f,1.4625f,frame,!flip);
+						if (fire->canBurn(&source,bx,by,bz-1)) zSheet(.2f,0,.0625f,1.4625f,frame,flip);
+						if (fire->canBurn(&source,bx,by,bz+1)) zSheet(.8f,1,.0625f,1.4625f,frame,flip);
+						if (fire->canBurn(&source,bx,by+1,bz)) {
+							if (!frame) {
+								sheet({0,.8f,1},{0,1,0},{1,1,0},{1,.8f,1},0,true);
+								sheet({1,.8f,0},{1,1,1},{0,1,1},{0,.8f,0},1,true);
+							} else {
+								sheet({0,.8f,0},{1,1,0},{1,1,1},{0,.8f,1},0,true);
+								sheet({1,.8f,1},{0,1,1},{0,1,0},{1,.8f,0},1,true);
+							}
+						}
+					}
+					continue;
+				}
+				if (renderShape == Tile::SHAPE_CROSS_TEXTURE || renderShape == 65 || renderShape == 40 ||
 				    renderShape == 66 || renderShape == Tile::SHAPE_ROWS || renderShape == Tile::SHAPE_STEM) {
 					// TileTessellator::tessellateCrossTexture @ 0x221f60.
 					const auto* sprite = block->getTexture(&source, bx, by, bz, Facing::NORTH);

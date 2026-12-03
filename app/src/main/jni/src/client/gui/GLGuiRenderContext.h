@@ -5,6 +5,7 @@
 
 #include "GuiRenderContext.h"
 #include "../renderer/WaterTextureAnimation.h"
+#include "../renderer/FireTextureAnimation.h"
 
 #if defined(__ANDROID__)
 
@@ -111,6 +112,7 @@ private:
 	GLint worldDistanceFade = -1, worldLight = -1;
 	GLint worldWater = -1;
 	WaterTextureAnimation waterAnimation;
+	FireTextureAnimation fireAnimation;
 	unsigned waterTick = 0;
 	GLuint waterAtlas = 0;
 	std::map<uint64_t, GLuint> worldMeshes;

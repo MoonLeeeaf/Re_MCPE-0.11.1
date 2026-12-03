@@ -479,14 +479,16 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 	const GLuint atlas = loadTexture("terrain-atlas.tga");
 	if (!atlas) return;
 	const unsigned steps = atlas == waterAtlas ? std::min(tick-waterTick,20u) : 20u;
-	for (unsigned i=0;i<steps;++i) waterAnimation.tick();
+	for (unsigned i=0;i<steps;++i) { waterAnimation.tick(); fireAnimation.tick(); }
 	waterTick = tick;
 	waterAtlas = atlas;
 	glBindTexture(GL_TEXTURE_2D,atlas);
-	// The terrain atlas decodes top-down. Update only the two 16×16 water cells.
+	// The terrain atlas decodes top-down. FireTexture animates the first fire UV.
 	const auto still = waterAnimation.pixels(false), flow = waterAnimation.pixels(true);
 	glTexSubImage2D(GL_TEXTURE_2D,0,448,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,still.data());
 	glTexSubImage2D(GL_TEXTURE_2D,0,0,176,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
+	const auto fire = fireAnimation.pixels();
+	glTexSubImage2D(GL_TEXTURE_2D,0,416,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,fire.data());
 }
 
 void GLGuiRenderContext::setWorldDecalOffset(bool enabled)

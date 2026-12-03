@@ -758,7 +758,8 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	         name != "random.door_open" && name != "random.door_close" &&
 	         name != "random.chestopen" && name != "random.chestclosed" &&
 	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
-	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite") return;
+	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite" &&
+	         name != "random.fizz") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
 	std::replace(path.begin(),path.end(),'.','/');
@@ -838,6 +839,16 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 	if (destroy) {
 		// CreativeMode::startDestroyBlock checks the held bow, not block hardness.
 		if (creative && item && item->item == Item::bow) return;
+		// Level::extinguishFire @ 0x2671f0: hit the supporting face to put out fire.
+		const int fx=hit.x+Facing::STEP_X[hit.f], fy=hit.y+Facing::STEP_Y[hit.f], fz=hit.z+Facing::STEP_Z[hit.f];
+		if (source.getTilePtr(fx,fy,fz)==Tile::fire && source.removeTile(fx,fy,fz)) {
+			auto& rng=level->getRandom();
+			const float a=rng.nextFloat(), b=rng.nextFloat();
+			level->playSound(fx+.5f,fy+.5f,fz+.5f,"random.fizz",.5f,2.6f+.8f*(a-b));
+			cancelMining();
+			handRenderer.swing();
+			return;
+		}
 		const int data = source.getData(hit.x, hit.y, hit.z);
 		const int id = block->id;
 		if (!creative) {
