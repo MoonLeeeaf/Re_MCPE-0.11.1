@@ -12,6 +12,7 @@
 #include "tile/PoweredRailTile.h"
 #include "tile/RedStoneWireTile.h"
 #include "tile/RedstoneDeviceTile.h"
+#include "tile/DiodeTile.h"
 #include "../Facing.h"
 #include "../../util/Mth.h"
 
@@ -362,28 +363,49 @@ bool TileSource::hasStrongNeighborSignal(const TilePos& pos, bool includeWire) c
 
 bool TileSource::hasNeighborSignal(const TilePos& pos, bool includeWire, int ignoreFace) const
 {
+	for (int face=0;face<6;++face)
+		if (face!=ignoreFace && getRedstoneInput(pos,face,includeWire)>0) return true;
+	return false;
+}
+
+int TileSource::getComparatorOutput(const TilePos& p) const
+{
+	const auto it=comparatorOutputs.find({p.x,p.y,p.z});
+	return it==comparatorOutputs.end() ? 0 : it->second;
+}
+
+void TileSource::setComparatorOutput(const TilePos& p,int value)
+{
+	const auto key=std::make_tuple(p.x,p.y,p.z);
+	if (value) comparatorOutputs[key]=value;
+	else comparatorOutputs.erase(key);
+}
+
+int TileSource::getRedstoneInput(const TilePos& pos,int face,bool includeWire,bool readDust,bool relay) const
+{
 	auto* region = const_cast<TileSource*>(this);
 	const auto offset = [](const TilePos& p, int face) {
 		return TilePos(p.x+Facing::STEP_X[face],p.y+Facing::STEP_Y[face],p.z+Facing::STEP_Z[face]);
 	};
-	for (int face = 0; face < 6; ++face) {
-		if (face == ignoreFace) continue;
-		const auto next = offset(pos,face);
-		auto* tile = getTilePtr(next);
-		if (!tile || (!includeWire && tile == Tile::redStoneDust)) continue;
-		if (tile->isSignalSource() && tile->getSignal(region,next.x,next.y,next.z,face)) return true;
-		if (isSolidBlockingTile(next)) {
-			// Only strong input is relayed by a solid cube. Do not recurse through another cube.
-			for (int input = 0; input < 6; ++input) {
-				const auto producer = offset(next,input);
-				if (producer == pos) continue;
-				auto* source = getTilePtr(producer);
-				if (source && (includeWire || source != Tile::redStoneDust) &&
-				    source->getDirectSignal(region,producer.x,producer.y,producer.z,input)) return true;
-			}
+	const auto next=offset(pos,face);
+	const auto strength=[&](const TilePos& p,int dir,bool strong) {
+		auto* tile=getTilePtr(p);
+		if (!tile || (!includeWire && tile==Tile::redStoneDust)) return 0;
+		if (auto* diode=dynamic_cast<DiodeTile*>(tile)) return diode->output(*this,p,dir);
+		const bool on=strong ? tile->getDirectSignal(region,p.x,p.y,p.z,dir) :
+		              tile->isSignalSource() && tile->getSignal(region,p.x,p.y,p.z,dir);
+		if (tile==Tile::redStoneDust) return on || (!strong && readDust) ? getData(p) : 0;
+		return on ? 15 : 0;
+	};
+	int result=strength(next,face,false);
+	if (relay && result<15 && isSolidBlockingTile(next)) {
+		for (int input=0;input<6;++input) {
+			const auto producer=offset(next,input);
+			if (producer!=pos) result=std::max(result,strength(producer,input,true));
+			if (result==15) break;
 		}
 	}
-	return false;
+	return result;
 }
 
 void TileSource::queueRedstoneUpdate(const TilePos& pos)
@@ -478,7 +500,11 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 	                      fire ? this : 0, oldTile, oldData);
 
 	if (oldTile == (int)id && oldData == data) return false;
-	if (oldTile != id) poweredOpenables.erase({x,y,z});
+	if (oldTile != id) {
+		poweredOpenables.erase({x,y,z});
+		if (Tile::tiles[oldTile] == Tile::comparatorOn || Tile::tiles[oldTile] == Tile::comparatorOff)
+			setComparatorOutput(TilePos(x,y,z),0);
+	}
 
 	if (fire) {
 		static const int dx[6] = { 0, 0, 0, 0, -1, 1 };

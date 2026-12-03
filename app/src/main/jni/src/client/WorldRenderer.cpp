@@ -14,6 +14,7 @@
 #include "../world/level/tile/BaseRailTile.h"
 #include "../world/level/tile/RedStoneWireTile.h"
 #include "../world/level/tile/RedstoneDeviceTile.h"
+#include "../world/level/tile/DiodeTile.h"
 #include "../world/level/tile/RedstoneMachineTile.h"
 #include "../world/level/tile/LiquidTile.h"
 #include "../world/level/tile/SlabTile.h"
@@ -277,6 +278,45 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const float shade = face == Facing::UP ? 1.f : face == Facing::DOWN ? .5f : face < Facing::WEST ? .8f : .6f;
 						emit(points,u,v,true,block->material==Material::water,0xffffffu,shade);
 					}
+					continue;
+				}
+				if (renderShape == Tile::SHAPE_DIODE) {
+					const bool comparator = block == Tile::comparatorOff || block == Tile::comparatorOn;
+					const bool powered = block == Tile::comparatorOn || block == Tile::repeaterOn;
+					const int face = DiodeTile::direction(data);
+					const Vec3 forward(Facing::STEP_X[face],0,Facing::STEP_Z[face]);
+					const Vec3 side(forward.z,0,-forward.x), center(bx+.5f,by,bz+.5f);
+					const auto box = [&](Vec3 origin,float w,float d,float height,const TextureUVCoordinateSet& top,const TextureUVCoordinateSet& wall) {
+						for (int f=0;f<6;++f) {
+							const auto& uv=f==Facing::UP ? top : wall;
+							if (uv.u0>=uv.u1 || uv.v0>=uv.v1) continue;
+							Vec3 p[4]; float u[4],v[4];
+							for (int i=0;i<4;++i) {
+								const int c=corners[f][i];
+								p[i]=origin+side*(c&1 ? w:-w)+forward*(c&2 ? d:-d)+Vec3(0,c&4 ? height:0.f,0);
+								u[i]=(c&(f>=Facing::WEST ? 2:1)) ? uv.u1:uv.u0;
+								v[i]=(f<=Facing::UP ? bool(c&2) : bool(c&4)) ? uv.v0:uv.v1;
+							}
+							emit(p,u,v,true,false,0xffffffu,shades[f]);
+						}
+					};
+					const auto crop=[](TextureUVCoordinateSet uv,int x,int y,int w,int h) {
+						const float du=(uv.u1-uv.u0)/16.f,dv=(uv.v1-uv.v0)/16.f;
+						uv.u0+=x*du; uv.u1=uv.u0+w*du; uv.v0+=y*dv; uv.v1=uv.v0+h*dv;
+						return uv;
+					};
+					const auto stone=Tile::getTextureUVCoordinateSet("stone_slab",0);
+					const int atlasX=powered ? 448 : 432;
+					const auto top=comparator ? TextureUVCoordinateSet((atlasX+.0625f)/512.f,224.0625f/256.f,
+						(atlasX+15.9375f)/512.f,239.9375f/256.f,512,256,448+atlasX/16,TextureUVCoordinateSet::TERRAIN)
+						: Tile::getTextureUVCoordinateSet(powered ? "repeater_on":"repeater_off",0);
+					box(center,.5f,.5f,.125f,top,crop(stone,0,14,16,2));
+					const auto torch=[&](float x,float z,bool lit,float height) {
+						const auto uv=Tile::getTextureUVCoordinateSet(lit ? "redstone_torch_on":"redstone_torch_off",0);
+						box(center+side*x+forward*z+Vec3(0,.125f,0),.0625f,.0625f,height,crop(uv,7,6,2,2),crop(uv,7,6,2,int(height*16)));
+					};
+					if (comparator) { torch(-.1875f,-.25f,powered,.3125f); torch(.1875f,-.25f,powered,.3125f); torch(0,.3125f,data&4,data&4 ? .3125f:.125f); }
+					else { torch(0,.3125f,powered,.3125f); torch(0,.0625f-(data>>2)*.125f,powered,.3125f); }
 					continue;
 				}
 				if (renderShape == Tile::SHAPE_RED_DUST) {

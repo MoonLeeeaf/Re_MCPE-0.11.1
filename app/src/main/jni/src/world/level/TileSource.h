@@ -20,6 +20,7 @@
 
 #include <vector>
 #include <chrono>
+#include <map>
 #include <set>
 #include <tuple>
 
@@ -148,6 +149,9 @@ public:
 	// _ZN10TileSource17hasNeighborSignalEiii @ 0x1e8ae0
 	virtual bool hasNeighborSignal(int x, int y, int z) const;
 	bool hasNeighborSignal(const TilePos& pos, bool includeWire, int ignoreFace = -1) const;
+	int getRedstoneInput(const TilePos&,int face,bool includeWire,bool readDust = false,bool relay = true) const;
+	int getComparatorOutput(const TilePos&) const;
+	void setComparatorOutput(const TilePos&,int);
 	bool canWritePistonCell(const TilePos& pos);
 	void notifyPistonChange(const TilePos& pos);
 	struct PistonMotion {
@@ -179,6 +183,7 @@ protected:
 	std::vector<TilePos> redstoneChanges;
 	std::vector<PistonMotion> pistonMotions;
 	std::set<std::tuple<int,int,int>> poweredOpenables;
+	std::map<std::tuple<int,int,int>,int> comparatorOutputs;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILESOURCE_H__*/

@@ -2,6 +2,7 @@
 
 #include "PoweredRailTile.h"
 #include "RedstoneDeviceTile.h"
+#include "DiodeTile.h"
 #include "RedstoneMachineTile.h"
 #include "../Level.h"
 #include "../TileSource.h"
@@ -113,6 +114,10 @@ bool RedStoneWireTile::connectsHorizontally(const TileSource& source, const Tile
 	if (connection(source,pos,face) != pos) return true;
 	const auto next = neighbor(pos,face);
 	auto* tile = source.getTilePtr(next);
+	if (dynamic_cast<DiodeTile*>(tile)) {
+		const int front=DiodeTile::direction(source.getData(next));
+		return face==front || face==Facing::OPPOSITE_FACING[front];
+	}
 	if (tile && (tile == Tile::piston || tile == Tile::stickyPiston))
 		return (source.getData(next) & 7) != Facing::OPPOSITE_FACING[face];
 	return tile && tile != Tile::redStoneDust && tile->isSignalSource();
@@ -150,9 +155,11 @@ void RedStoneWireTile::evaluate(TileSource& source, const std::vector<TilePos>& 
 		const auto p = wires[i].pos;
 		if (!hasSupport(source,p)) continue;
 		for (int face = Facing::NORTH; face <= Facing::EAST; ++face) add(connection(source,p,face));
-		if (source.hasNeighborSignal(p,false)) {
-			wires[i].strength = 15;
-			levels[15].push_back(i);
+		int strength=0;
+		for (int face=0;face<6 && strength<15;++face) strength=std::max(strength,source.getRedstoneInput(p,face,false));
+		if (strength) {
+			wires[i].strength = strength;
+			levels[strength].push_back(i);
 		}
 	}
 	for (int strength = 15; strength >= 2; --strength) {
@@ -185,4 +192,5 @@ void RedStoneWireTile::evaluate(TileSource& source, const std::vector<TilePos>& 
 	RedstoneTorchTile::refreshAround(source, railChanges);
 	refreshRedstoneDoors(source, railChanges);
 	refreshRedstoneMachines(source, railChanges);
+	DiodeTile::refresh(source,railChanges);
 }

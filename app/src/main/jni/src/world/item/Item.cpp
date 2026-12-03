@@ -22,6 +22,7 @@
 #include "MonsterPlacerItem.h"
 #include "PickaxeItem.h"
 #include "RedStoneDustItem.h"
+#include "../level/tile/DiodeTile.h"
 #include "SaddleItem.h"
 #include "SeedFoodItem.h"
 #include "SeedItem.h"
@@ -148,6 +149,8 @@ Item* Item::potato = 0;
 Item* Item::potatoBaked = 0;
 Item* Item::pumpkinPie = 0;
 Item* Item::redStone = 0;
+Item* Item::repeater = nullptr;
+Item* Item::comparator = nullptr;
 Item* Item::reeds = 0;
 Item* Item::rotten_flesh = 0;
 Item* Item::saddle = 0;
@@ -536,6 +539,8 @@ void Item::initCreativeItems()
 	addCreativeItem(Tile::woodButton, 0);
 	addCreativeItem(Tile::redstoneLamp, 0);
 	addCreativeItem(Tile::redstoneTorch, 0);
+	addCreativeItem(Item::repeater, 0);
+	addCreativeItem(Item::comparator, 0);
 	addCreativeItem(Tile::piston, 0);
 	addCreativeItem(Tile::stickyPiston, 0);
 	addCreativeItem(Tile::dropper, 0);
@@ -830,6 +835,7 @@ void Item::initItems()
 		->setIcon("door_iron", 0)->setCategory(2)->setDescriptionId("doorIron");
 	Item::redStone = (new RedStoneDustItem(75))
 		->setIcon("redstone_dust", 0)->setCategory(3)->setDescriptionId("redstone");
+	initDiodeItems();
 	Item::snowBall = (new SnowballItem(76))
 		->setIcon("snowball", 0)->setCategory(3)->setDescriptionId("snowball");
 	Item::boat = (new BoatItem(77))

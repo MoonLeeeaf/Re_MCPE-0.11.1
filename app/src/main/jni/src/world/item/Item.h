@@ -236,6 +236,7 @@ public:
 	static Item* porkChop_cooked; static Item* porkChop_raw; static Item* potato;
 	static Item* potatoBaked; static Item* pumpkinPie; static Item* redStone;
 	static Item* reeds; static Item* rotten_flesh; static Item* saddle;
+	static Item* repeater; static Item* comparator;
 	static Item* seeds_beetroot; static Item* seeds_melon; static Item* seeds_pumpkin;
 	static Item* seeds_wheat; static Item* shears; static Item* shovel_diamond;
 	static Item* shovel_gold; static Item* shovel_iron; static Item* shovel_stone;

@@ -70,6 +70,7 @@
 #include "PoweredRailTile.h"
 #include "RedStoneWireTile.h"
 #include "RedstoneDeviceTile.h"
+#include "DiodeTile.h"
 #include "RedstoneMachineTile.h"
 #include "PumpkinTile.h"
 #include "QuartzBlockTile.h"
@@ -172,6 +173,8 @@ Tile* Tile::redMushroomBlock = 0; Tile* Tile::redstoneBlock = 0; Tile* Tile::red
 Tile* Tile::lever = nullptr; Tile* Tile::stoneButton = nullptr; Tile* Tile::woodButton = nullptr;
 Tile* Tile::redstoneLamp = nullptr; Tile* Tile::litRedstoneLamp = nullptr;
 Tile* Tile::redstoneTorch = nullptr; Tile* Tile::unlitRedstoneTorch = nullptr;
+Tile* Tile::repeaterOff = nullptr; Tile* Tile::repeaterOn = nullptr;
+Tile* Tile::comparatorOff = nullptr; Tile* Tile::comparatorOn = nullptr;
 Tile* Tile::piston = nullptr; Tile* Tile::stickyPiston = nullptr;
 Tile* Tile::pistonHead = nullptr; Tile* Tile::dropper = nullptr;
 Tile* Tile::stonePressurePlate = nullptr; Tile* Tile::woodPressurePlate = nullptr; Tile* Tile::ironTrapdoor = nullptr;
@@ -2086,6 +2089,10 @@ void Tile::initTiles()
 	Tile::litRedstoneLamp = (new RedstoneLampTile(124,true))->init()->setDestroyTime(.3f)->setSoundType(SOUND_GLASS)->setNameId("redstoneLight");
 	Tile::unlitRedstoneTorch = (new RedstoneTorchTile(75,false))->init()->setSoundType(SOUND_WOOD)->setNameId("notGate");
 	Tile::redstoneTorch = (new RedstoneTorchTile(76,true))->init()->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("notGate");
+	Tile::repeaterOff = (new DiodeTile(93,false,false))->init()->setSoundType(SOUND_WOOD)->setNameId("diode");
+	Tile::repeaterOn = (new DiodeTile(94,false,true))->init()->setSoundType(SOUND_WOOD)->setNameId("diode");
+	Tile::comparatorOff = (new DiodeTile(149,true,false))->init()->setSoundType(SOUND_WOOD)->setNameId("comparator");
+	Tile::comparatorOn = (new DiodeTile(150,true,true))->init()->setSoundType(SOUND_WOOD)->setNameId("comparator");
 	Tile::piston = (new PistonTile(33,PistonTile::Part::Normal))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pistonBase");
 	Tile::stickyPiston = (new PistonTile(29,PistonTile::Part::Sticky))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pistonStickyBase");
 	Tile::pistonHead = (new PistonTile(34,PistonTile::Part::Head))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setNameId("pistonBase");
@@ -2096,7 +2103,7 @@ void Tile::initTiles()
 
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
-		if (Tile::tiles[i] && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&
+		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&
 		    Tile::tiles[i] != Tile::unlitRedstoneTorch && Tile::tiles[i] != Tile::pistonHead &&
 		    Tile::tiles[i] != Tile::door_iron && !Item::items[i]) {
 			TileItem* item = new TileItem(i - 256);

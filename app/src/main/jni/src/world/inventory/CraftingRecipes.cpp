@@ -52,6 +52,8 @@ const std::vector<Recipe>& recipes(Station station)
 	if (station == Station::Hand) return hand;
 	static const auto table = [] {
 		auto result = hand;
+		result.push_back({ItemInstance(Item::repeater), {{Tile::redstoneTorch->id,2},{Item::redStone->id,1},{Tile::rock->id,3,0}}, "   " "ABA" "CCC"});
+		result.push_back({ItemInstance(Item::comparator), {{Tile::redstoneTorch->id,3},{Item::netherQuartz->id,1},{Tile::rock->id,3,0}}, " A " "ABA" "CCC"});
 		result.push_back({ItemInstance(Item::door_iron,3), {{Item::ironIngot->id,6}}, "AA " "AA " "AA "});
 		result.push_back({ItemInstance(Tile::ironTrapdoor), {{Item::ironIngot->id,4}}, "AA " "AA " "   "});
 		result.push_back({ItemInstance(Tile::piston), {{Tile::wood->id,3},{Tile::stoneBrick->id,4},{Item::ironIngot->id,1},{Item::redStone->id,1}}, "AAA" "BCB" "BDB"});
