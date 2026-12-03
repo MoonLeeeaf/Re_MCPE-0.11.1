@@ -4,7 +4,7 @@ plugins {
 
 android {
     useLibrary 'org.apache.http.legacy'
-    namespace 'com.mojang.minecraftpe'
+    namespace 'io.github.moonleeeaf.remcpe'
     compileSdk 34
 
     ndkVersion "20.1.5948944"
@@ -14,7 +14,7 @@ android {
     }
     
     defaultConfig {
-        applicationId "com.mojang.minecraftpe"
+        applicationId "io.github.moonleeeaf.remcpe"
         minSdk 11
         // noinspection ExpiredTargetSdkVersion
         targetSdk 21
