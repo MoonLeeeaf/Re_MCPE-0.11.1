@@ -229,7 +229,6 @@ struct Recorder : GuiRenderContext {
 	float worldXScale = 0.f, worldYScale = 0.f, worldNear = 0.f;
 	void clear(unsigned) override { draws.clear(); handVertices.clear(); heldItemVertices = 0; drawnMeshes.clear(); clippedItems.clear(); }
 	void fill(int, int, int, int, unsigned color) override {
-		if (color == 0xFF8FB8E8u) draws.push_back("world");
 		if (color == 0x80000000u) draws.push_back("overlay");
 	}
 	void drawText(const std::string& text, int, int, unsigned, bool) override { draws.push_back(text); }
@@ -238,6 +237,7 @@ struct Recorder : GuiRenderContext {
 		if (clipping && item && !item->isNull()) clippedItems.insert(item->getId());
 	}
 	void beginWorld(float xScale, float yScale, float nearPlane, float) override {
+		if (nearPlane == 2.f) draws.push_back("world");
 		worldXScale = xScale;
 		worldYScale = yScale;
 		worldNear = nearPlane;
@@ -865,10 +865,31 @@ void verifyRestoredWorldDetails()
 	assert(!right->findPartner(source));
 	CreativeInventoryScreen creative;
 	assert(creative.isPauseScreen() && creative.renderGameBehind());
+	struct SlotRecorder : Recorder {
+		int slots=0, icons=0;
+		bool pending=false;
+		void drawTexturePart(const std::string& name,int,int,int w,int h,float u,float v,float u1,float v1) override {
+			if (name!="gui/gui.png" || !clipping) return;
+			assert(w==26 && h==26 && u==200/256.f && v==46/256.f && u1==216/256.f && v1==62/256.f);
+			assert(!pending);
+			pending=true; ++slots;
+		}
+		void drawItem(const ItemInstance* item,float,float) override {
+			if (!clipping || !item || item->isNull()) return;
+			assert(pending);
+			pending=false; ++icons;
+		}
+	} slots;
+	creative.setRenderContext(&slots);
+	creative.init();
+	creative.setSize(320,180);
+	creative.render(slots,0,0,0);
+	assert(slots.slots>0 && slots.slots==slots.icons && !slots.pending && !slots.clipping);
 	struct SkyRecorder : Recorder {
 		float fade=0.f, light=1.f;
-		bool cloudSides = false;
+		bool cloudSides = false, stars = false, gradient = false;
 		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
+			if (name.empty() && worldNear==2.f && vertices.size()==30) gradient |= vertices[0].r!=vertices[1].r;
 			if (name == "environment/clouds.png") {
 				assert(worldNear == 2.f && !translucent);
 				for (size_t i=0;i+2<vertices.size();i+=3)
@@ -879,6 +900,10 @@ void verifyRestoredWorldDetails()
 			}
 			Recorder::drawWorld(name,vertices,lines,translucent);
 		}
+		void drawCelestial(const std::string& name,const std::vector<WorldVertex>& vertices) override {
+			if (name.empty()) stars=vertices.size()>1000 && vertices.front().r>0.f;
+			Recorder::drawCelestial(name,vertices);
+		}
 		void setWorldDistanceFade(float,float end) override { fade=end; }
 		void setWorldLight(float value) override { light=value; }
 	} render;
@@ -888,14 +913,21 @@ void verifyRestoredWorldDetails()
 	renderer.pitch=0.f;
 	renderer.renderChunks=16;
 	world.setTime(4800);
+	assert(world.isDay() && world.getStarBrightness(0.f)==0.f);
 	renderer.render(render,source,320,180);
 	const float day=render.light;
 	assert(render.fade==256.f && render.drew("environment/clouds.png") && render.cloudSides);
-	assert(render.drew("environment/sun.png") && !render.drew("environment/moon_phases.png"));
+	assert(render.drew("environment/sun.png") && !render.drew("environment/moon_phases.png") && !render.stars && render.gradient);
 	world.setTime(14400);
 	render.draws.clear();
 	renderer.render(render,source,320,180);
-	assert(render.light<day && render.drew("environment/moon_phases.png") && !render.drew("environment/sun.png"));
+	assert(!world.isDay() && render.light<day && render.stars && render.drew("environment/moon_phases.png") && !render.drew("environment/sun.png"));
+	world.getLevelData()->setStopTime(4800);
+	world.tick();
+	assert(world.getTime()==14400 && world.isDay());
+	world.getLevelData()->setStopTime(-1);
+	world.setTime(14400+Level::DayLength);
+	assert(world.getMoonPhase()==1 && !world.isDay());
 	const auto wooden=std::find_if(Item::creativeList.begin(),Item::creativeList.end(),[](auto* item){ return item->tile==Tile::trapdoor; });
 	assert(wooden!=Item::creativeList.end() && wooden+1!=Item::creativeList.end() && (*(wooden+1))->tile==Tile::ironTrapdoor);
 	assert(Tile::ironTrapdoor->category==Tile::trapdoor->category);
@@ -930,7 +962,20 @@ void verifyBasicItemInteractions()
 	assert(flint.useOn(&player,9,3,5,1,.5f,1.f,.5f));
 	assert(source.getTilePtr(9,4,5)==Tile::fire && flint.getAuxValue()==1);
 	assert(std::count(sounds.begin(),sounds.end(),"fire.ignite")==1);
-	assert(!flint.useOn(&player,9,3,5,1,.5f,1.f,.5f) && flint.getAuxValue()==1);
+	assert(flint.useOn(&player,9,3,5,1,.5f,1.f,.5f) && flint.getAuxValue()==2);
+	assert(std::count(sounds.begin(),sounds.end(),"fire.ignite")==1);
+	const TilePos firePos(9,4,5);
+	const auto fireId=static_cast<TileID>(Tile::fire->id);
+	assert(source.getTickQueue(firePos)->contains(firePos,fireId));
+	assert(source.removeTile(9,3,5));
+	assert(source.isEmptyTile(firePos) && !source.getTickQueue(firePos)->contains(firePos,fireId));
+	assert(source.setTileAndData(11,4,5,fireId,4,3));
+	assert(source.setTile(13,3,5,static_cast<TileID>(Tile::netherrack->id),3));
+	assert(source.setTileAndData(13,4,5,fireId,15,3));
+	assert(source.setTile(14,4,5,static_cast<TileID>(Tile::wood->id),3));
+	for (int i=0;i<30;++i) world.tick();
+	assert(source.isEmptyTile(11,4,5));
+	assert(source.getTile(13,4,5)==fireId && source.getTilePtr(14,4,5)!=Tile::wood);
 }
 
 void verifyDiodes()

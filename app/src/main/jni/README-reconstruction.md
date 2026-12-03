@@ -119,7 +119,7 @@
 | 红石矿 | `src/world/level/tile/RedStoneOreTile.{h,cpp}` | +140 `lit`、30 tick、红石掉落、点亮/熄灭切换 |
 | 火把 | `src/world/level/tile/TorchTile.{h,cpp}` | renderShape=2、按 data 的贴墙形状、连接判定、放置朝向、失去附着移除 |
 | 液体子类 | `src/world/level/tile/{LiquidTileStatic,LiquidTileDynamic}.{h,cpp}` | 水按 5 刻更新，向下流、按落差向侧面扩散，撤水源后消退；岩浆流动待补 |
-| 火 | `src/world/level/tile/FireTile.{h,cpp}` | 基础层：火焰形状/不可拾取/30 tick、可燃表数组、`mayPlace`/`isValidFireLocation`/`ignite`/`tryIgnite`；完整蔓延与燃烧表待补 |
+| 火 | `src/world/level/tile/FireTile.{h,cpp}` | 按 0.11.1 的可燃表及计划刻蔓延、燃尽和熄灭；地狱岩上的火不会因老化熄灭。火面和动态图集参照 `tessellateFireInWorld` 与 `FireTexture::tick`；平坦世界使用干燥分支。 |
 | 液体基类 | `src/world/level/tile/LiquidTile.{h,cpp}` | 按液深加权绘制水面，水无实体碰撞但可整格选取水源；玩家和掉落物会受水流推动 |
 | 双格植物 | `src/world/level/tile/DoublePlantTile.{h,cpp}` | 上下半 data、四组图集、AABB/掉落/放置/存活核心；完整 TessellatedUVs 待补 |
 | 可可果 | `src/world/level/tile/CocoaTile.{h,cpp}` | `cocoa` 图集、方向位 + 年龄位、按年龄的挂墙形状、需要丛林原木侧面、生长 tick、失支撑移除 |
@@ -435,7 +435,7 @@
 - 静态与流动水贴图按 `WaterTexture::tick @ 0x2f361c` 和 `WaterSideTexture::tick @ 0x254638` 更新。水面的混合采用原版 `NEAR_WATER` 的基础透明度规则；触屏前进按 `TouchInputMove::tick @ 0x1bf9a8` 在水中同时上浮。
 - 落地音效参考 `Mob::causeFallDamage @ 0x262600`：落地伤害为 1–4 点时播放 `damage.fallsmall`，超过 4 点时播放 `damage.fallbig`。受伤视角采用 `GameRenderer::bobHurt @ 0x231578` 的方向和四次方振幅曲线。
 - 播种和耕地湿度规则分别参考 `SeedItem::useOn @ 0x2552e8`、`SeedFoodItem::useOn @ 0x255368` 与 `FarmTile::tick @ 0x2cdb88`。重建版以周期性计划刻替代原版随机刻调度。大箱子按同朝向、横向相接规则配对，每半仍各自保存 27 格。
-- 昼夜使用 `Level::getTimeOfDay @ 0x2679f4` 的 19200 刻周期及插值。云层参考 `LevelRenderer::renderClouds @ 0x1b3cd4` 的高度和昼夜颜色；图形设置可调 2–16 区块，地形边缘采用圆形距离淡入雾色。
+- 昼夜使用 `Level::getTimeOfDay @ 0x2679f4` 的 19200 刻周期及插值。天空使用原版天空扇面和雾色过渡、日出日落色、日月混合和星空；云层参考 `LevelRenderer::renderClouds @ 0x1b3cd4` 的高度和昼夜颜色。图形设置可调 2–16 区块，地形边缘采用圆形距离淡入雾色。
 - [ ] 2026-12-03：重建亮度系统，核对天空光与方块光的传播，以及地形和实体如何采样光照；目前的全局昼夜调光只是临时实现。
 
 ## 下一步（按依赖顺序）
