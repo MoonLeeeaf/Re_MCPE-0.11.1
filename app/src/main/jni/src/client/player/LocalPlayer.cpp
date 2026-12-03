@@ -161,6 +161,7 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
 
 void LocalPlayer::tick(TileSource& region)
 {
+	tickUsingItem();
 	if (!isAlive()) return;
 	// Entity::baseTick @ 0x2bf670 checks entity Y (not feet Y).
 	if (hurtTime > 0) --hurtTime;

@@ -28,15 +28,20 @@ int BucketItem::getMaxStackSize(const ItemInstance* instance)
 }
 
 // _ZN10BucketItem3useER12ItemInstanceR6Player @ 0x199528
-int BucketItem::use(ItemInstance&, Player&)
+int BucketItem::use(ItemInstance& instance, Player& player)
 {
-	// TODO(reconstruction): milk-drinking start.
-	return 0;
+	if (instance.isNull() || instance.getAuxValue()!=1 || !player.isAlive() || player.abilities.invulnerable || player.isUsingItem()) return 0;
+	player.startUsingItem(instance,32);
+	return 1;
 }
 
 // _ZN10BucketItem15useTimeDepletedEP12ItemInstanceP5LevelP6Player @ 0x197df4
-ItemInstance* BucketItem::useTimeDepleted(ItemInstance* instance, Level*, Player*)
+ItemInstance* BucketItem::useTimeDepleted(ItemInstance* instance, Level* level, Player* player)
 {
+	if (!instance || instance->isNull() || instance->getAuxValue()!=1 || !level || level->isClientSide || !player || !player->isAlive() || player->abilities.invulnerable) return instance;
+	player->clearFoodEffects();
+	instance->remove(1);
+	player->returnUseContainer(*instance,this);
 	return instance;
 }
 

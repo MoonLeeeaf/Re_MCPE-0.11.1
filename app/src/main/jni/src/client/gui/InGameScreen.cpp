@@ -15,9 +15,18 @@
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/item/ItemInstance.h"
 #include "../../world/item/Item.h"
+#include "../../world/item/FoodItem.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../util/Language.h"
 #include <random>
+
+namespace {
+bool holdsThrowable(Player* player)
+{
+	const auto* stack = player && player->inventory ? player->inventory->getSelectedItem() : nullptr;
+	return stack && !stack->isNull() && (stack->item == Item::egg || stack->item == Item::snowBall);
+}
+}
 
 namespace {
 constexpr int chatAction = 100;
@@ -53,14 +62,30 @@ void InGameScreen::tick()
 	}
 	updateMovement();
 	const auto now = std::chrono::steady_clock::now();
+	// UnifiedTurnBuild enters hold-use at .4 s. Keep repeat pacing local to throwables.
+	if (throwCooldown > 0) --throwCooldown;
+	if (lookPointer >= 0 && throwing && (hasThrown || !turned) &&
+	    now-lookDown >= std::chrono::milliseconds(400) && throwCooldown==0) {
+		if (holdsThrowable(minecraft->getPlayer())) {
+			minecraft->buildAt(int(std::floor(lookX)), int(std::floor(lookY)), false, true);
+			hasThrown=true;
+			throwCooldown=4;
+		}
+	}
+	if (auto* player=minecraft->getPlayer(); player && lookPointer>=0 && !turned && !mined && !heldUse &&
+	    now-lookDown>=std::chrono::milliseconds(250)) {
+		auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
+		if (held && !held->isNull() && (dynamic_cast<FoodItem*>(held->item) ||
+		    (held->item==Item::bucket && held->getAuxValue()==1))) heldUse=held->use(*player)!=0;
+	}
 	// After a hold starts mining, re-pick at the current touch position even
 	// during a camera drag. buildAt resets progress only when the target changes.
-	if (!minecraft->isCreativeGame() && lookPointer >= 0 && (!turned || mined) &&
+	if (!throwing && !heldUse && !minecraft->isCreativeGame() && lookPointer >= 0 && (!turned || mined) &&
 	    now - lookDown >= std::chrono::milliseconds(250)) {
 		minecraft->buildAt(int(std::floor(lookX)), int(std::floor(lookY)), true);
 		mined = true;
 	}
-	if (lookPointer >= 0 && !turned && minecraft->isCreativeGame() &&
+	if (!throwing && !heldUse && lookPointer >= 0 && !turned && minecraft->isCreativeGame() &&
 	    now - lookDown >= std::chrono::milliseconds(250) &&
 	    (!mined || now - lastMine >= std::chrono::milliseconds(500))) {
 		minecraft->buildAt(lookX, lookY, true);
@@ -211,6 +236,7 @@ void InGameScreen::selectHotbarSlot(int slot)
 {
 	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
 	if (!player || !player->inventory || slot < 0 || slot >= hotbarItemSlots()) return;
+	if (slot!=player->inventory->getSelectedSlot()) player->stopUsingItem();
 	player->inventory->selectSlot(slot);
 	flashedSlot = slot;
 	selectionTime = std::chrono::steady_clock::now();
@@ -317,6 +343,11 @@ void InGameScreen::updateMovement()
 void InGameScreen::cancelInput()
 {
 	if (minecraft) minecraft->cancelMining();
+	if (auto* player=minecraft ? minecraft->getPlayer() : nullptr) player->stopUsingItem();
+	heldUse=false;
+	throwing=false;
+	hasThrown=false;
+	throwCooldown=0;
 	movePointer = lookPointer = guiPointer = -1;
 	turned = mined = false;
 	centerHeld = flightGesture = false;
@@ -373,6 +404,9 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			lookStartY = lookY = y;
 			lookDown = time;
 			turned = mined = false;
+			heldUse=false;
+			throwing=holdsThrowable(player);
+			hasThrown=false;
 		}
 	} else if (action == 2) {
 		if (pointer == movePointer) {
@@ -408,6 +442,20 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 		} else if (pointer == lookPointer) {
 			lookPointer = -1;
 			minecraft->cancelMining();
+			if (throwing) {
+				throwing=false;
+				// UnifiedTurnBuild emits action 9 for a tap, without the use-in-air bit.
+				if (!hasThrown && !turned && holdsThrowable(player) &&
+				    time-lookDown < std::chrono::milliseconds(400)) {
+					minecraft->buildAt(sx,sy,false);
+				}
+				return;
+			}
+			if (heldUse) {
+				player->releaseUsingItem();
+				heldUse=false;
+				return;
+			}
 			if (!turned && !mined && std::abs(x - lookStartX) + std::abs(y - lookStartY) < 4) {
 				const bool held = time - lookDown >= std::chrono::milliseconds(250);
 				if (!held || minecraft->isCreativeGame()) minecraft->buildAt(sx, sy, held);

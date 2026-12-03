@@ -2,6 +2,7 @@
 
 #include "Inventory.h"
 #include "../Mob.h"
+#include "../EntityDamageSource.h"
 #include "../../level/Level.h"
 #include "../../level/TileSource.h"
 #include "../../level/tile/Tile.h"
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <cmath>
 #include <memory>
+#include <algorithm>
 
 // _ZN6PlayerC1ER5LevelR12PacketSenderbRKN6RakNet10RakNetGUIDE @ 0x30c0bc (core subset)
 Player::Player(Level& level, bool isClientSide)
@@ -116,6 +118,7 @@ void Player::resetPos(bool clearMore)
 // _ZN6Player7respawnEv @ 0x2eebb8
 void Player::respawn()
 {
+	clearFoodEffects();
 	isDead = false;
 	health = getMaxHealth();
 	foodData.foodLevel = 20;
@@ -305,6 +308,7 @@ void Player::startUsingItem(const ItemInstance& item, int duration)
 {
 	itemInUse = item;
 	useDuration = duration;
+	useSlot = inventory ? inventory->getSelectedSlot() : -1;
 }
 
 // _ZN6Player13stopUsingItemEv @ 0x2ee860
@@ -312,6 +316,7 @@ void Player::stopUsingItem()
 {
 	itemInUse.setNull();
 	useDuration = 0;
+	useSlot = -1;
 }
 
 // _ZN6Player16releaseUsingItemEv @ 0x2ee8cc
@@ -326,11 +331,61 @@ void Player::releaseUsingItem()
 // _ZN6Player17completeUsingItemEv @ 0x2ef6e0
 void Player::completeUsingItem()
 {
-	if (!itemInUse.isNull() && itemInUse.item) {
-		itemInUse.item->useTimeDepleted(&itemInUse,
-		                                region ? region->getLevel() : 0, this);
+	auto* selected=inventory ? inventory->getSelectedItem() : nullptr;
+	if (isAlive() && selected && !selected->isNull() && !itemInUse.isNull() &&
+	    inventory->getSelectedSlot()==useSlot && ItemInstance::matches(&itemInUse,selected)) {
+		itemInUse=*selected;
+		itemInUse.useTimeDepleted(getLevel(),this);
+		inventory->setItem(useSlot,itemInUse.isNull() ? nullptr : &itemInUse);
 	}
 	stopUsingItem();
+}
+
+void Player::returnUseContainer(ItemInstance& stack,Item* container)
+{
+	if (!container) return;
+	ItemInstance empty(container);
+	if (stack.isNull()) stack=empty;
+	else if (!inventory || !inventory->addItem(&empty)) drop(&empty);
+}
+
+void Player::addFoodEffect(int id,int duration,int amplifier)
+{
+	if (duration<=0) return;
+	for (auto& effect : foodEffects) if (effect.id==id) {
+		if (amplifier>effect.amplifier || (amplifier==effect.amplifier && duration>effect.duration))
+			effect={id,duration,amplifier};
+		return;
+	}
+	foodEffects.push_back({id,duration,amplifier});
+}
+
+bool Player::hasFoodEffect(int id) const
+{
+	for (const auto& effect : foodEffects) if (effect.id==id && effect.duration>0) return true;
+	return false;
+}
+
+void Player::tickUsingItem()
+{
+	if (!isAlive()) { stopUsingItem(); clearFoodEffects(); return; }
+	for (auto& effect : foodEffects) {
+		if (effect.id==19 && health>1 && effect.duration%(25 >> std::clamp(effect.amplifier,0,4))==0) {
+			auto cause=EntityDamageSource::ofCause(13);
+			hurt(cause,1);
+		}
+		--effect.duration;
+	}
+	foodEffects.erase(std::remove_if(foodEffects.begin(),foodEffects.end(),[](const auto& e) { return e.duration<=0; }),foodEffects.end());
+	if (!isUsingItem()) return;
+	const auto* selected=inventory ? inventory->getSelectedItem() : nullptr;
+	if (!selected || selected->isNull() || inventory->getSelectedSlot()!=useSlot || !ItemInstance::matches(&itemInUse,selected)) {
+		stopUsingItem();
+		return;
+	}
+	if (dynamic_cast<FoodItem*>(itemInUse.item) && useDuration<=24 && useDuration%4==0)
+		playSound("random.eat",.5f,1.f);
+	if (--useDuration<=0) completeUsingItem();
 }
 
 // _ZN6Player12getItemInUseEv @ 0x2ee394
@@ -582,7 +637,7 @@ void Player::normalTick()
 {
 	Entity::normalTick();
 
-	if (useDuration > 0) ++useDuration;
+	tickUsingItem();
 
 	if (sleeping) {
 		if (sleepTimer < 100) ++sleepTimer;

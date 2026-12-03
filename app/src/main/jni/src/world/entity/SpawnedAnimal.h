@@ -10,6 +10,8 @@ class SpawnedAnimal final : public Mob
 public:
 	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || type == 32; }
 	static bool spawn(TileSource& source, int type, float x, float y, float z);
+	static void hatchChickens(TileSource&,const Vec3&,int count);
+	bool isBabyChicken() const { return type==10 && growthTicks>0; }
 	int getEntityTypeId() const override { return type; }
 	int getMaxHealth() override { return type == 10 ? 4 : type == 15 || type == 32 ? 20 : type == 13 ? 8 : 10; }
 	void tick(TileSource& source) override;
@@ -27,6 +29,7 @@ private:
 	int woolColor = 0;
 	int profession = 0;
 	int eggTimer = 0, attackCooldown = 0;
+	int growthTicks = 0;
 	int swimTimer = 0;
 	Vec3 swimDirection;
 };

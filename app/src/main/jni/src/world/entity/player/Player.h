@@ -80,6 +80,11 @@ public:
 	void drop(const ItemInstance* item, bool randomly);
 	void reallyDrop(ItemEntity* entity);
 	void startUsingItem(const ItemInstance& item, int duration);
+	void tickUsingItem();
+	void returnUseContainer(ItemInstance& stack, Item* container);
+	void addFoodEffect(int id,int duration,int amplifier);
+	void clearFoodEffects() { foodEffects.clear(); }
+	bool hasFoodEffect(int id) const;
 	void stopUsingItem();
 	void releaseUsingItem();
 	void completeUsingItem();
@@ -173,6 +178,9 @@ public:
 	bool fieldCF8, teleportPending, fieldCFA, isDead;
 	ItemInstance itemInUse;
 	int useDuration;
+	int useSlot = -1;
+	struct FoodEffect { int id, duration, amplifier; };
+	std::vector<FoodEffect> foodEffects;
 	int16_t sleepTimer;
 	ItemInstance armor[4];
 	int fieldD54, fieldD58;

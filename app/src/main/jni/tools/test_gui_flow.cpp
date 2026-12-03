@@ -9,6 +9,7 @@
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/CreateWorldScreen.h"
 #include "client/gui/GuiRenderContext.h"
+#include "client/gui/InGameScreen.h"
 #include "client/gui/PauseScreen.h"
 #include "client/gui/PlayScreen.h"
 #include "client/gui/StartMenuScreen.h"
@@ -35,6 +36,8 @@
 #include "world/level/tile/PoweredRailTile.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/PrimedTnt.h"
+#include "world/entity/item/ThrownItem.h"
+#include "world/entity/FallingTile.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
@@ -871,6 +874,7 @@ void verifyCropTextures()
 	constexpr int vegetableFrames[]={0,0,1,1,2,2,2,3};
 	for (int i=0;i<4;++i) for (int age=0;age<8;++age) {
 		const auto [crop, atlas]=crops[i];
+		assert(crop->soundType->getBreakSound()=="step.grass");
 		assert(source.setTileAndDataNoUpdate(i,4,age,static_cast<TileID>(crop->id),age));
 		const auto expected=Tile::getTextureUVCoordinateSet(atlas,i==0 ? age : vegetableFrames[age]);
 		const auto* rendered=crop->getTexture(&source,i,4,age,0);
@@ -1026,6 +1030,217 @@ void verifyBasicItemInteractions()
 	for (int i=0;i<30;++i) world.tick();
 	assert(source.isEmptyTile(11,4,5));
 	assert(source.getTile(13,4,5)==fireId && source.getTilePtr(14,4,5)!=Tile::wood);
+}
+
+void verifyFallingSand()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	const auto sand=static_cast<TileID>(Tile::sand->id);
+	assert(source.setTileAndData(8,10,8,sand,1,3));
+	assert(source.setTile(8,11,8,sand,3));
+	FallingTile* falling=nullptr;
+	for (int i=0;i<7 && !falling;++i) {
+		world.tick();
+		for (auto* entity : world.getEntities())
+			if (auto* tile=dynamic_cast<FallingTile*>(entity); tile && tile->tile.data==1) falling=tile;
+	}
+	assert(falling && falling->posY<10.5f && source.isEmptyTile(8,10,8));
+	struct FallingRecorder : Recorder {
+		bool rendered=false;
+		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
+			if (name=="terrain-atlas.tga" && vertices.size()==36 && vertices.front().r>=.5f) rendered=true;
+			Recorder::drawWorld(name,vertices,lines,translucent);
+		}
+	} render;
+	WorldRenderer renderer;
+	renderer.camX=8.5f; renderer.camY=10.f; renderer.camZ=5.f;
+	renderer.yaw=renderer.pitch=0.f;
+	renderer.render(render,source,320,180);
+	assert(render.rendered);
+	for (int i=0;i<50;++i) world.tick();
+	assert(source.getTile(8,4,8)==sand && source.getData(8,4,8)==1);
+	assert(source.getTile(8,5,8)==sand && source.getData(8,5,8)==0);
+	assert(world.getEntities().empty());
+}
+
+void verifyMyceliumTextures()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	auto* tile=Tile::mycelium;
+	assert(source.setTileAndDataNoUpdate(5,4,5,static_cast<TileID>(tile->id),0));
+	for (int face=0;face<6;++face) {
+		const auto expected=Tile::getTextureUVCoordinateSet(face==0 ? "dirt" : "mycelium",face==1 ? 1 : 0);
+		assert(tile->getTexture(&source,5,4,5,face)->u0==expected.u0);
+		assert(tile->getCarriedTexture(face,0)->u0==expected.u0);
+	}
+	assert(source.setTileAndDataNoUpdate(5,5,5,static_cast<TileID>(Tile::topSnow->id),0));
+	assert(tile->getTexture(&source,5,4,5,2)->u0==Tile::getTextureUVCoordinateSet("grass",1).u0);
+}
+
+void verifyHeldThrow()
+{
+	char temp[]="/tmp/mcpe-held-throw-XXXXXX";
+	assert(mkdtemp(temp));
+	{
+		Platform platform;
+		platform.root=temp;
+		LevelData data;
+		data.setGameType(GameType::Survival);
+		assert(LevelStorageSource(temp).createLevel("throw-test",data));
+		MinecraftClient client;
+		client.setPlatform(&platform);
+		client.init();
+		assert(client.startLocalGame("throw-test"));
+		client.width=client.displayWidth=320;
+		client.height=client.displayHeight=180;
+		client.guiScale=1;
+		auto& inventory=*client.getPlayer()->inventory;
+		ItemInstance snow(Item::snowBall,3);
+		inventory.selectSlot(0);
+		inventory.setItem(0,&snow);
+		InGameScreen input;
+		input.init(client,320,180);
+		using Clock=std::chrono::steady_clock;
+		auto* player=client.getPlayer();
+		player->setPos(8.5f,4.f+player->yOffset-player->stepHeight,8.5f);
+		player->setRot(0.f,0.f);
+		auto& world=*client.getLevel();
+		auto& source=world.getTileSource();
+		assert(source.setTile(8,5,11,static_cast<TileID>(Tile::rock->id),3));
+		assert(source.setTileAndData(8,5,10,static_cast<TileID>(Tile::lever->id),4,3));
+		std::vector<float> clicks;
+		world.setSoundListener([&](float,float,float,const std::string& sound,float,float pitch) {
+			if (sound=="random.click") clicks.push_back(pitch);
+		});
+		for (int i=0;i<2;++i) {
+			const auto tap=Clock::now();
+			input.touch(0,0,160,90,tap);
+			input.touch(1,0,160,90,tap+std::chrono::milliseconds(50));
+			assert(bool(source.getData(8,5,10)&8)==(i==0));
+			assert(inventory.getSelectedItem()->count==3 && world.getEntities().size()==1);
+		}
+		assert((clicks==std::vector<float>{.6f,.5f}));
+		assert(source.removeTile(8,5,10));
+		// A tap on the exposed support block or into open air only tries interaction.
+		for (float yaw : {0.f,180.f}) {
+			player->setRot(yaw,0.f);
+			const auto tap=Clock::now();
+			input.touch(0,0,160,90,tap);
+			input.touch(1,0,160,90,tap+std::chrono::milliseconds(50));
+			assert(inventory.getSelectedItem()->count==3 && world.getEntities().size()==1);
+		}
+		player->setRot(0.f,0.f);
+		const auto press=Clock::now()-std::chrono::milliseconds(500);
+		input.touch(0,0,220,60,press);
+		input.tick();
+		assert(inventory.getSelectedItem()->count==2);
+		input.tick();
+		assert(inventory.getSelectedItem()->count==2);
+		input.touch(2,0,226,60,Clock::now());
+		input.tick();
+		input.tick();
+		assert(inventory.getSelectedItem()->count==2);
+		input.tick();
+		assert(inventory.getSelectedItem()->count==1);
+		input.touch(1,0,226,60,Clock::now());
+		input.tick();
+		assert(inventory.getSelectedItem()->count==1);
+		assert(client.stopLocalGame());
+	}
+	std::filesystem::remove_all(temp);
+}
+
+void verifyThrownItems()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,8.5f);
+	player.setRot(180.f,0.f);
+	assert(source.setTile(8,5,6,static_cast<TileID>(Tile::rock->id),3));
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
+	ItemInstance snow(Item::snowBall,2);
+	assert(snow.use(player) && snow.count==1 && sounds==std::vector<std::string>{"random.bow"});
+	assert(world.getEntities().size()==1);
+	auto* projectile=dynamic_cast<ThrownItem*>(world.getEntities().front());
+	assert(projectile && projectile->motionZ<0.f);
+	projectile->motionX=0.f; projectile->motionY=0.f; projectile->motionZ=-4.f;
+	world.tickEntities();
+	assert(world.getEntities().empty());
+	assert(world.getParticles().size()==6 && world.getParticles().front().pos.z==7.f);
+	LocalPlayer creative(world,true);
+	creative.setPos(8.5f,4.f+creative.yOffset-creative.stepHeight,8.5f);
+	ItemInstance egg(Item::egg);
+	assert(egg.use(creative) && egg.count==1);
+	projectile=dynamic_cast<ThrownItem*>(world.getEntities().front());
+	assert(projectile && projectile->getItem()==Item::egg);
+	projectile->motionX=0.f; projectile->motionY=0.f; projectile->motionZ=-4.f;
+	unsigned seed=0;
+	for (;;++seed) {
+		Random rng(seed);
+		if (rng.nextInt(8)==0 && rng.nextInt(32)==0) break;
+	}
+	world.getRandom().setSeed(seed);
+	world.tickEntities();
+	assert(world.getEntities().size()==4);
+	for (auto* entity : world.getEntities()) {
+		auto* chick=dynamic_cast<SpawnedAnimal*>(entity);
+		assert(chick && chick->isBabyChicken());
+	}
+}
+
+void verifyFoodAndMilk()
+{
+	Level world(false);
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,6.f,8.5f);
+	auto& inventory=*player.inventory;
+	const auto equip=[&](Item* item,int count=1,int data=0) {
+		ItemInstance stack(item,count,data);
+		inventory.setItem(0,&stack);
+		return inventory.getSelectedItem();
+	};
+	const auto advance=[&](int ticks) { for (int i=0;i<ticks;++i) player.tickUsingItem(); };
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
+	assert(!equip(Item::bread,2)->use(player));
+	player.health=9;
+	assert(inventory.getSelectedItem()->use(player));
+	advance(31);
+	assert(player.health==9 && inventory.getSelectedItem()->count==2);
+	advance(1);
+	assert(player.health==14 && inventory.getSelectedItem()->count==1 && !player.isUsingItem());
+	assert(std::count(sounds.begin(),sounds.end(),"random.burp")==1);
+	assert(inventory.getSelectedItem()->use(player));
+	advance(10);
+	player.releaseUsingItem();
+	advance(32);
+	assert(player.health==14 && inventory.getSelectedItem()->count==1);
+	assert(inventory.getSelectedItem()->use(player));
+	inventory.selectSlot(1);
+	advance(32);
+	assert(player.health==14 && !player.isUsingItem() && inventory.getItem(0)->count==1);
+	inventory.selectSlot(0);
+	assert(equip(Item::mushroomStew)->use(player));
+	advance(32);
+	assert(player.health==20 && inventory.getSelectedItem()->item==Item::bowl);
+	player.health=10;
+	assert(equip(Item::fish_raw,1,3)->use(player));
+	advance(32);
+	assert(player.hasFoodEffect(19) && player.hasFoodEffect(9));
+	const int afterFish=player.health;
+	advance(4);
+	assert(player.health<afterFish);
+	assert(equip(Item::bucket,1,1)->use(player));
+	advance(31);
+	assert(player.hasFoodEffect(19) && inventory.getSelectedItem()->getAuxValue()==1);
+	advance(1);
+	assert(!player.hasFoodEffect(19) && !player.hasFoodEffect(9));
+	assert(inventory.getSelectedItem()->item==Item::bucket && inventory.getSelectedItem()->getAuxValue()==0);
+	assert(!inventory.getSelectedItem()->use(player));
 }
 
 void verifyDroppedItems()
@@ -1330,6 +1545,11 @@ void verifyLiquidWakeup()
 
 void verifyWaterFlow()
 {
+	for (const auto [data,frame] : {std::pair{0,0}, {1,1}, {8,2}, {10,3}}) {
+		const ItemInstance bucket(Item::bucket,1,data);
+		const auto* icon=bucket.getIcon();
+		assert(icon && icon->file==TextureUVCoordinateSet::ITEM && icon->u0==frame/16.f && icon->v0==.125f);
+	}
 	WaterTextureAnimation animation;
 	for (int t = 0; t < 20; ++t) animation.tick();
 	const auto still = animation.pixels(false), flowing = animation.pixels(true);
@@ -1855,6 +2075,11 @@ int main()
 		verifyDiodes();
 		verifyBasicItemInteractions();
 		verifyDroppedItems();
+		verifyFoodAndMilk();
+		verifyThrownItems();
+		verifyHeldThrow();
+		verifyMyceliumTextures();
+		verifyFallingSand();
 		verifyTnt();
 		verifyWaterFlow();
 		verifyRedstoneDoors();

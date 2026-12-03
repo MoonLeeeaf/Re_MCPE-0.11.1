@@ -33,6 +33,7 @@ class TileTickingQueue;
 class PacketSender;
 class LevelListener;
 class TileEntity;
+class Item;
 
 class Level
 {public:
@@ -95,7 +96,7 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
-	enum class ParticleKind { Debris, Smoke, Explosion };
+	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion };
 	struct Particle {
 		Vec3 pos, previous, velocity;
 		ParticleKind kind;
@@ -104,6 +105,7 @@ class Level
 	};
 	void addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,int tile=0,int data=0,int face=1);
 	void addBlockDebris(const TilePos& pos,int tile,int data);
+	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	const std::vector<Particle>& getParticles() const { return particles; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
 	void setSoundListener(const SoundListener& listener) { soundListener = listener; }

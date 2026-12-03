@@ -36,6 +36,7 @@
 #include "../world/entity/item/ItemEntity.h"
 #include "../world/entity/item/PrimedTnt.h"
 #include "../world/entity/FallingTile.h"
+#include "../world/entity/item/ThrownItem.h"
 #include "../world/entity/SpawnedAnimal.h"
 #include "../world/item/Item.h"
 #include <atomic>
@@ -1388,7 +1389,19 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
 		if (auto* animal = dynamic_cast<SpawnedAnimal*>(entity); animal && !animal->removed && animal->isAlive()) {
 			drawMobModel(animal->getEntityTypeId(), animal->posX, animal->bb.y0, animal->posZ,
-			             animal->yRot, 1.f, animal->getWoolColor(), animal->getProfession(), animal->hurtTime > 0);
+			             animal->yRot, animal->isBabyChicken() ? .5f : 1.f, animal->getWoolColor(), animal->getProfession(), animal->hurtTime > 0);
+			continue;
+		}
+		if (const auto* thrown=dynamic_cast<const ThrownItem*>(entity); thrown && !thrown->removed && !thrown->isRemoved) {
+			const auto& uv=thrown->getItem()->getIconForData(0);
+			const auto lerp=[&](float a,float b) { return a+(b-a)*skyPartialTick; };
+			const auto view=viewAt(lerp(thrown->prevPosX,thrown->posX),lerp(thrown->prevPosY,thrown->posY),lerp(thrown->prevPosZ,thrown->posZ));
+			// ItemSpriteRenderer @ 0x1b34ec: half-scale quad with a raised pivot.
+			constexpr float r=.25f;
+			for (int i : {0,1,2,0,2,3}) {
+				const bool east=i==1 || i==2, top=i>=2;
+				drops[1].push_back({view[3]+(east?r:-r),view[7]+(top?.375f:-.125f),view[11],east?uv.u1:uv.u0,top?uv.v0:uv.v1,1,1,1});
+			}
 			continue;
 		}
 		if (!entity || entity->removed || entity->isRemoved || !entity->isItemEntity()) continue;
@@ -1487,12 +1500,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	if (level) {
-		std::vector<WorldVertex> debris, smoke;
+		std::vector<WorldVertex> debris, fragments, smoke;
 		for (const auto& particle : level->getParticles()) {
 			const auto pos=particle.previous+(particle.pos-particle.previous)*skyPartialTick;
 			const auto view=viewAt(pos.x,pos.y,pos.z);
 			if (view[11]<=NEAR_PLANE || view[11]>distance) continue;
-			const bool fragment=particle.kind==Level::ParticleKind::Debris;
+			const bool itemFragment=particle.kind==Level::ParticleKind::ItemFragment;
+			const bool fragment=itemFragment || particle.kind==Level::ParticleKind::Debris;
 			const float age=std::clamp((particle.age+skyPartialTick)/particle.life,0.f,1.f);
 			const float r=particle.size*(fragment ? 1.f : .5f+age);
 			const float frame=(7-std::min(7,int(age*8)))/16.f;
@@ -1503,11 +1517,12 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float sky=source.getBrightness(LightLayer::Sky,x,y,z).value/15.f;
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, high=i>=2;
-				(fragment ? debris : smoke).push_back({view[3]+(east ? r:-r),view[7]+(high ? r:-r),view[11],
+				(itemFragment ? fragments : fragment ? debris : smoke).push_back({view[3]+(east ? r:-r),view[7]+(high ? r:-r),view[11],
 				    east ? right:left,high ? top:bottom,particle.shade,particle.shade,particle.shade,block,sky});
 			}
 		}
 		if (!debris.empty()) context.drawWorld("terrain-atlas.tga",debris);
+		if (!fragments.empty()) context.drawWorld("items-opaque.png",fragments);
 		if (!smoke.empty()) context.drawWorld("particles.png",smoke);
 	}
 	context.endWorld();

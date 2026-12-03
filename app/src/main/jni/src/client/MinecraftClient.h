@@ -63,7 +63,7 @@ public:
 	void selectHotbarSlot(int slot);
 	void renderInventoryHotbar(GuiRenderContext& context);
 	bool isCreativeGame() const;
-	void buildAt(int x, int y, bool destroy);
+	void buildAt(int x, int y, bool destroy, bool repeatThrow = false);
 	void cancelMining();
 	void playGuiClick();
 	void playInventorySelectSound();

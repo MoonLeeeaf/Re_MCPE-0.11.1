@@ -62,6 +62,19 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 	return true;
 }
 
+void SpawnedAnimal::hatchChickens(TileSource& source,const Vec3& pos,int count)
+{
+	auto& level=*source.getLevel();
+	if (level.isClientSide) return;
+	for (int i=0;i<count;++i) {
+		auto chick=std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source,10));
+		chick->growthTicks=24000;
+		chick->setSize(.15f,.35f);
+		chick->setPos(pos);
+		level.addOwnedEntity(std::move(chick));
+	}
+}
+
 void SpawnedAnimal::tick(TileSource& source)
 {
 	if (hurtTime > 0) --hurtTime;
@@ -93,7 +106,8 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (removed) return;
 		}
 	}
-	if (type==10 && !level.isClientSide && --eggTimer<=0) {
+	if (isBabyChicken() && --growthTicks==0) setSize(.3f,.7f);
+	if (type==10 && !isBabyChicken() && !level.isClientSide && --eggTimer<=0) {
 		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));
 		eggTimer=6000+level.getRandom().nextInt(6000);
 	}
@@ -188,7 +202,7 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("Pitch", xRot);
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
-	if (type==10) tag.putInt("EggTimer",eggTimer);
+	if (type==10) { tag.putInt("EggTimer",eggTimer); tag.putInt("GrowthTicks",growthTicks); }
 	if (type==32) tag.putInt("Fire",fire);
 	if (type == 13) tag.putInt("Color", woolColor);
 	if (type == 15) tag.putInt("Profession", profession);
@@ -213,6 +227,10 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
+	if (type==10) {
+		animal->growthTicks=std::clamp(tag.getInt("GrowthTicks"),0,24000);
+		if (animal->isBabyChicken()) animal->setSize(.15f,.35f);
+	}
 	if (type==32) animal->fire=std::clamp(tag.getInt("Fire"),0,160);
 	animal->woolColor = color;
 	animal->profession = profession;

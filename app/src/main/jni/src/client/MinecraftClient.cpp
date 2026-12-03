@@ -782,13 +782,14 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	    name == "step.sand" || name == "step.stone" || name == "step.wood") variants = 4;
 	else if (name == "random.glass") variants = 3;
 	else if (name == "random.fallbig") variants = 2;
+	else if (name == "random.eat") variants = 3;
 	else if (name == "liquid.swim") variants = 4;
 	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&
 	         name != "random.door_open" && name != "random.door_close" &&
 	         name != "random.chestopen" && name != "random.chestclosed" &&
 	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
 	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite" &&
-	         name != "random.fizz" && name != "random.fuse" && name != "random.explode") return;
+	         name != "random.fizz" && name != "random.fuse" && name != "random.explode" && name != "random.burp" && name != "random.bow") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
 	std::replace(path.begin(),path.end(),'.','/');
@@ -823,17 +824,23 @@ void MinecraftClient::cancelMining()
 	miningSoundTicks = 0;
 }
 
-void MinecraftClient::buildAt(int x, int y, bool destroy)
+void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 {
 	if (crosshairAim) { x=width/2; y=height/2; }
 	if (screen || !worldRenderer || !level || !player || !player->isAlive() || !player->inventory ||
 	    x < 0 || y < 0 || x >= width || y >= height) { cancelMining(); return; }
+	if (!destroy && !repeatThrow) handRenderer.swing();
 	const bool creative = isCreativeGame();
 	if (!destroy || creative) cancelMining();
 	if (destroy && !creative && miningCooldown > 0) { --miningCooldown; return; }
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
 	auto* item = player->inventory->getSelectedItem();
+	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall);
+	if (repeatThrow || (destroy && throwable)) {
+		if (repeatThrow && !destroy && throwable && item->use(*player)) handRenderer.swing();
+		return;
+	}
 	const bool pickWater = !destroy && item && !item->isNull() &&
 	                       (item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
@@ -969,6 +976,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		return;
 	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
+	if (throwable) return;
 	if (!item || item->isNull()) return;
 	ItemInstance copy;
 	if (creative) { copy = *item; item = &copy; }

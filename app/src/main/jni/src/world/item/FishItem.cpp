@@ -1,5 +1,6 @@
 #include "FishItem.h"
 #include "ItemInstance.h"
+#include "../entity/player/Player.h"
 
 FishItem::FishItem(int id, int nutrition, bool raw, float saturation)
 	: FoodItem(id, nutrition, false, saturation), raw(raw), textures(getTextureItem(raw ? "fish_raw" : "fish_cooked"))
@@ -31,5 +32,8 @@ int FishItem::use(ItemInstance& instance, Player& player)
 void FishItem::addEatEffect(ItemInstance* instance, Level* level, Player* player)
 {
 	FoodItem::addEatEffect(instance, level, player);
-	// TODO(reconstruction): 60% chance hunger,  ... poison effect.
+	if (raw && instance->getAuxValue()==3) {
+		player->addFoodEffect(19,1200,3);
+		player->addFoodEffect(9,300,1);
+	}
 }

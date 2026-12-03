@@ -7,6 +7,7 @@
 #include "TileTickingQueue.h"
 #include "tile/Tile.h"
 #include "../entity/Entity.h"
+#include "../item/Item.h"
 #include "../entity/Mob.h"
 #include "../entity/SpawnedAnimal.h"
 #include "storage/StorageNbt.h"
@@ -245,7 +246,7 @@ void Level::tick()
 	for (auto& particle : particles) {
 		++particle.age;
 		particle.previous=particle.pos;
-		const bool debris=particle.kind==ParticleKind::Debris;
+		const bool debris=particle.kind==ParticleKind::Debris || particle.kind==ParticleKind::ItemFragment;
 		particle.velocity.y+=debris ? -.035f : .004f;
 		particle.pos=particle.pos+particle.velocity;
 		particle.velocity=particle.velocity*(debris ? .98f : .93f);
@@ -394,6 +395,16 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.size=.2f+.32f*rng.nextFloat(); p.shade=.65f+.25f*rng.nextFloat();
 	}
 	particles.push_back(p);
+}
+
+void Level::addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item)
+{
+	if (particles.size()>=2048) return;
+	const auto& uv=item.getIconForData(0);
+	if (uv.u1<=uv.u0 || uv.v1<=uv.v0) return;
+	const float du=(uv.u1-uv.u0)*.25f,dv=(uv.v1-uv.v0)*.25f;
+	const float u=uv.u0+du*particleRandom.nextInt(4),v=uv.v0+dv*particleRandom.nextInt(4);
+	particles.push_back({pos,pos,velocity,ParticleKind::ItemFragment,0,12,.035f,1.f,u,v,u+du,v+dv});
 }
 
 void Level::addBlockDebris(const TilePos& pos,int tile,int data)

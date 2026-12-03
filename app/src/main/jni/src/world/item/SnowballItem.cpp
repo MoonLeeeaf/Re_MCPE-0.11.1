@@ -1,8 +1,8 @@
 #include "SnowballItem.h"
+#include "../entity/item/ThrownItem.h"
 
 // _ZN12SnowballItem3useER12ItemInstanceR6Player @ 0x26c5d0
-int SnowballItem::use(ItemInstance&, Player&)
+int SnowballItem::use(ItemInstance& stack, Player& player)
 {
-	// TODO(reconstruction): throw a snowball entity and play "random.bow".
-	return 0;
+	return ThrownItem::launch(stack,player);
 }

@@ -44,7 +44,11 @@ private:
 	int guiAction = -1;
 	float lookX = 0, lookY = 0, lookStartX = 0, lookStartY = 0;
 	bool turned = false, mined = false;
+	bool heldUse = false;
+	bool throwing = false;
 	std::chrono::steady_clock::time_point lookDown, lastMine;
+	int throwCooldown = 0;
+	bool hasThrown = false;
 	std::chrono::steady_clock::time_point selectionTime;
 	int flashedSlot = -1;
 	int lastHealth = -1, previousHealth = 0, hurtFlash = 0;

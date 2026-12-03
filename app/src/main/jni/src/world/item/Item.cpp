@@ -5,6 +5,7 @@
 #include "BedItem.h"
 #include "BoatItem.h"
 #include "BowItem.h"
+#include "BowlFoodItem.h"
 #include "BucketItem.h"
 #include "ClockItem.h"
 #include "CompassItem.h"
@@ -740,7 +741,7 @@ void Item::initItems()
 		->setIcon("stick", 0)->setCategory(4)->setDescriptionId("stick");
 	Item::bowl = (new Item(25))
 		->setIcon("bowl", 0)->setCategory(4)->setDescriptionId("bowl");
-	Item::mushroomStew = (new FoodItem(26, 8, false, 0.6f))
+	Item::mushroomStew = (new BowlFoodItem(26, 8, false, 0.6f))
 		->setMaxStackSize(1)
 		->setIcon("mushroom_stew", 0)->setCategory(4)->setDescriptionId("mushroomStew");
 	Item::sword_gold = (new WeaponItem(27, Tier::GOLD))
@@ -892,11 +893,11 @@ void Item::initItems()
 		->setIcon("beef_raw", 0)->setCategory(4)->setDescriptionId("beefRaw");
 	Item::beef_cooked = (new FoodItem(108, 8, true, 0.6f))
 		->setIcon("beef_cooked", 0)->setCategory(4)->setDescriptionId("beefCooked");
-	Item::chicken_raw = (new FoodItem(109, 2, true, 0.6f))
+	Item::chicken_raw = (new FoodItem(109, 2, true, 0.6f))->setEatEffect(17,30,0,.3f)
 		->setIcon("chicken_raw", 0)->setCategory(4)->setDescriptionId("chickenRaw");
 	Item::chicken_cooked = (new FoodItem(110, 6, true, 0.6f))
 		->setIcon("chicken_cooked", 0)->setCategory(4)->setDescriptionId("chickenCooked");
-	Item::rotten_flesh = (new FoodItem(111, 4, true, 0.6f))
+	Item::rotten_flesh = (new FoodItem(111, 4, true, 0.6f))->setEatEffect(19,30,0,.8f)
 		->setIcon("rotten_flesh", 0)->setCategory(4)->setDescriptionId("rottenFlesh");
 	Item::mobPlacer = (new MonsterPlacerItem(127))
 		->setIcon("spawn_egg", 0)->setCategory(3)->setDescriptionId("monsterPlacer");
@@ -922,7 +923,7 @@ void Item::initItems()
 		->setIcon("beetroot", 0)->setCategory(4)->setDescriptionId("beetroot");
 	Item::seeds_beetroot = (new SeedItem(202, Tile::beetroot->id, Tile::farmland->id))
 		->setIcon("seeds_beetroot", 0)->setCategory(4)->setDescriptionId("seeds_beetroot");
-	Item::beetrootSoup = (new FoodItem(203, 8, false, 0.6f))
+	Item::beetrootSoup = (new BowlFoodItem(203, 8, false, 0.6f))
 		->setMaxStackSize(1)
 		->setIcon("beetroot_soup", 0)->setCategory(4)->setDescriptionId("beetrootSoup");
 }
