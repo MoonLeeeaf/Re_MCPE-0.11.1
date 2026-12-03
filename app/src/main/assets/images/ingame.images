@@ -1,10 +1,6 @@
 {
 "textures":[
 "terrain-atlas.tga",
-"terrain-atlas_mip0.tga",
-"terrain-atlas_mip1.tga",
-"terrain-atlas_mip2.tga",
-"terrain-atlas_mip3.tga",
 "armor/chain_1.png",
 "armor/chain_2.png",
 "armor/cloth_1.png",
