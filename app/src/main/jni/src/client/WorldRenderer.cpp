@@ -345,7 +345,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 							float su = face>=Facing::WEST ? z : x, sv = face<=Facing::UP ? float(z) : 1.f-y;
 							if (face == Facing::SOUTH || face == Facing::WEST) su=1.f-su;
 							if (face == Facing::UP && flowingTop) {
-							// Original winding: increasing V points downstream.
+								// Original winding: increasing V points downstream.
 								su = .5f+((x-.5f)*cs+(z-.5f)*sn)*.5f;
 								sv = .5f+(-(x-.5f)*sn+(z-.5f)*cs)*.5f;
 							}

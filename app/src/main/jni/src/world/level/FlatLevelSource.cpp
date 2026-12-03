@@ -97,6 +97,8 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),20);
 						if (tile == Tile::water)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),5);
+						if (tile == Tile::lava)
+							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 						if (tile == Tile::fire)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 						if (tile->isSignalSource() || tile == Tile::tnt || tile == Tile::redstoneLamp || tile == Tile::litRedstoneLamp ||

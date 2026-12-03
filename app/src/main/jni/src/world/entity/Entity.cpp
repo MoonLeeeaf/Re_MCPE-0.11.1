@@ -4,6 +4,8 @@
 #include "EntityPos.h"
 #include "../level/TileSource.h"
 #include "../level/Level.h"
+#include "../level/material/Material.h"
+#include "../../util/Mth.h"
 #include "../phys/Vec2.h"
 #include "../../nbt/CompoundTag.h"
 
@@ -333,7 +335,18 @@ bool Entity::canShowNameTag() { return true; }
 bool Entity::interactPreventDefault() { return false; }
 bool Entity::canInteractWith(Player*) { return false; }
 bool Entity::isInWall() { return false; }
-bool Entity::isInLava() { return false; }
+bool Entity::isInLava()
+{
+	if (!region) return false;
+	// Entity::isInLava @ 0x2b1520 checks material within a contracted box.
+	const auto box=bb.grow(-.1f,-.4f,-.1f);
+	if (box.x0>=box.x1 || box.y0>=box.y1 || box.z0>=box.z1) return false;
+	for (int x=Mth::floor(box.x0);x<=Mth::floor(box.x1);++x)
+		for (int y=Mth::floor(box.y0);y<=Mth::floor(box.y1);++y)
+			for (int z=Mth::floor(box.z0);z<=Mth::floor(box.z1);++z)
+				if (region->getMaterial(x,y,z)==Material::lava) return true;
+	return false;
+}
 
 // _ZN6Entity19getShadowHeightOffsEv @ 0x2afa90
 float Entity::getShadowHeightOffs()

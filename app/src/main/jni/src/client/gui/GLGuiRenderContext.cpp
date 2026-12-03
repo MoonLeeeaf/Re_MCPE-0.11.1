@@ -494,7 +494,7 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 	const GLuint atlas = loadTexture("terrain-atlas.tga");
 	if (!atlas) return;
 	const unsigned steps = atlas == waterAtlas ? std::min(tick-waterTick,20u) : 20u;
-	for (unsigned i=0;i<steps;++i) { waterAnimation.tick(); fireAnimation.tick(); }
+	for (unsigned i=0;i<steps;++i) { waterAnimation.tick(); lavaAnimation.tick(); fireAnimation.tick(); }
 	waterTick = tick;
 	waterAtlas = atlas;
 	glBindTexture(GL_TEXTURE_2D,atlas);
@@ -505,6 +505,10 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 	// reserved 32×32 atlas region so the rotated water surface stays tiled.
 	for (int y : {176,192}) for (int x : {0,16})
 		glTexSubImage2D(GL_TEXTURE_2D,0,x,y,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
+	const auto lavaStill=lavaAnimation.pixels(false), lavaFlow=lavaAnimation.pixels(true);
+	glTexSubImage2D(GL_TEXTURE_2D,0,464,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,lavaStill.data());
+	for (int y : {176,192}) for (int x : {32,48})
+		glTexSubImage2D(GL_TEXTURE_2D,0,x,y,16,16,GL_RGBA,GL_UNSIGNED_BYTE,lavaFlow.data());
 	const auto fire = fireAnimation.pixels();
 	glTexSubImage2D(GL_TEXTURE_2D,0,416,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,fire.data());
 	// Both atlas slots contain placeholders; mirror the animated field for the alternate sheets.

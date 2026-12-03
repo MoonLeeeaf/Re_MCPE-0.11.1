@@ -185,6 +185,22 @@ void LocalPlayer::tick(TileSource& region)
 	}
 
 	const bool swimming = !abilities.flying && touchesWater();
+	const bool inLava = isInLava();
+	const bool swimmingInLava = !abilities.flying && !swimming && inLava;
+	if (!region.getLevel()->isClientSide && !abilities.invulnerable) {
+		if (touchesWater()) fire=0;
+		if (inLava) {
+			fire=600;
+			if (!hurtTime) {
+				auto damage=EntityDamageSource::ofCause(8);
+				hurt(damage,4);
+			}
+		} else if (fire>0 && --fire%20==0 && !hurtTime) {
+			auto damage=EntityDamageSource::ofCause(7);
+			hurt(damage,1);
+		}
+		if (!isAlive()) return;
+	}
 	// Mob::baseTick @ 0x265e20: replenish air at the surface and apply
 	// two points of drowning damage every twenty ticks after air runs out.
 	const float eye = bb.y0 + 1.62f;
@@ -207,7 +223,7 @@ void LocalPlayer::tick(TileSource& region)
 		return block ? AIR_FRICTION * block->friction : 0.546f;
 	};
 	const float friction = !abilities.flying && onGround ? groundFriction() : AIR_FRICTION;
-	const float acceleration = abilities.flying ? FLY_ACCELERATION : swimming ? .02f : onGround ?
+	const float acceleration = abilities.flying ? FLY_ACCELERATION : (swimming || swimmingInLava) ? .02f : onGround ?
 		BASE_SPEED * 0.16277f / (friction*friction*friction) : AIR_ACCELERATION;
 	const float amount = length >= 0.01f ? acceleration / std::max(1.f, length) : 0.f;
 	float yawRad = yRot * DEG2RAD;
@@ -218,7 +234,7 @@ void LocalPlayer::tick(TileSource& region)
 
 	motionX += (fx * forward + rx * strafe) * amount;
 	motionZ += (fz * forward + rz * strafe) * amount;
-	const float sprint = isSprinting() ? SPRINT_MULTIPLIER : 1.f;
+	const float sprint = isSprinting() && !swimmingInLava ? SPRINT_MULTIPLIER : 1.f;
 	const auto moveAndCheckWater = [&](float dx, float dy, float dz) {
 		const float falling = fallDistance;
 		const float oldFeet = bb.y0;
@@ -232,10 +248,11 @@ void LocalPlayer::tick(TileSource& region)
 			playSound("random.splash", std::min(1.f, volume), pitch);
 			stepDistance = 0.f;
 		}
-		if (wet) fallDistance = 0.f;
+		const bool lavaContact=swimmingInLava || isInLava();
+		if (wet || lavaContact) fallDistance = 0.f;
 		const float landed = falling + std::max(0.f,oldFeet-bb.y0);
 		const int damage = int(std::ceil(landed-3.f)); // Mob::causeFallDamage @ 0x262600
-		if (!wasGrounded && onGround && !wet && !swimming && !abilities.flying && damage > 0) {
+		if (!wasGrounded && onGround && !wet && !lavaContact && !swimming && !abilities.flying && damage > 0) {
 			playSound(damage > 4 ? "damage.fallbig" : "damage.fallsmall",.75f,1.f);
 			auto cause = EntityDamageSource::ofCause(5);
 			hurt(cause,damage);
@@ -265,9 +282,9 @@ void LocalPlayer::tick(TileSource& region)
 		return;
 	}
 	finishJumpInFlight = false;
-	if (swimming) {
+	if (swimming || swimmingInLava) {
 		Vec3 current;
-		LiquidTile::getWaterContact(region,bb.grow(-.001f,-.001f,-.001f),&current);
+		if (swimming) LiquidTile::getWaterContact(region,bb.grow(-.001f,-.001f,-.001f),&current);
 		motionX += current.x*.014f;
 		motionY += current.y*.014f;
 		motionZ += current.z*.014f;
@@ -276,8 +293,9 @@ void LocalPlayer::tick(TileSource& region)
 		if (inputSneak || inputVertical < 0.f) motionY -= .04f;
 		const float x = posX, z = posZ, oldFeet = bb.y0;
 		moveAndCheckWater(motionX,motionY,motionZ);
-		motionX *= .8f; motionZ *= .8f;
-		motionY = motionY*.8f-.02f;
+		const float drag=swimmingInLava ? .5f : .8f;
+		motionX *= drag; motionZ *= drag;
+		motionY = motionY*drag-.02f;
 		if (horizontalCollision) {
 			const auto clearance = bb.translated(motionX,oldFeet+.6f-bb.y0+motionY,motionZ);
 			bool free = !LiquidTile::getWaterContact(region,clearance);

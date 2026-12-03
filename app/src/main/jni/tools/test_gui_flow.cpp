@@ -1,6 +1,7 @@
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
 #include "client/renderer/WaterTextureAnimation.h"
+#include "client/renderer/LavaTextureAnimation.h"
 #include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
 #include "client/gui/ChatScreen.h"
@@ -1543,6 +1544,49 @@ void verifyLiquidWakeup()
 	}
 }
 
+void verifyLavaFlow()
+{
+	LavaTextureAnimation animation;
+	for (int i=0;i<40;++i) animation.tick();
+	const auto first=animation.pixels(false);
+	assert(first!=animation.pixels(true));
+	for (int i=0;i<8;++i) animation.tick();
+	assert(first!=animation.pixels(false));
+	Level world(false);
+	auto& source=world.getTileSource();
+	const auto place=[&](int x,int y,int z,Tile* tile) {
+		assert(source.setTile(x,y,z,static_cast<TileID>(tile->id),3));
+	};
+	place(8,4,8,Tile::lava);
+	place(16,7,8,Tile::lava);
+	place(24,4,8,Tile::calmWater);
+	place(24,5,8,Tile::lava);
+	for (int i=0;i<29;++i) world.tick();
+	assert(source.isEmptyTile(9,4,8) && source.isEmptyTile(16,6,8));
+	world.tick();
+	assert(source.getMaterial(8,4,8)==Material::lava && source.getData(8,4,8)==0);
+	assert(source.getMaterial(9,4,8)==Material::lava && source.getData(9,4,8)==2);
+	assert(source.getMaterial(16,6,8)==Material::lava && source.getData(16,6,8)==8);
+	assert(source.getTilePtr(24,4,8)==Tile::rock);
+
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,8.5f);
+	assert(player.isInLava());
+	AABB bounds;
+	assert(source.getTilePtr(8,4,8)->getAABB(&source,8,4,8,bounds,0,false,0)->isEmpty());
+	player.motionX=.1f;
+	player.tick(source);
+	assert(player.health==16 && player.fire>0);
+	assert(std::abs(player.motionX-.05f)<.001f);
+	player.setPos(8.5f,5.01f+player.yOffset-player.stepHeight,8.5f);
+	assert(!player.isInLava());
+	for (int i=0;i<30;++i) world.tick();
+	assert(source.getMaterial(10,4,8)==Material::lava && source.getData(10,4,8)==4);
+	assert(source.removeTile(8,4,8));
+	for (int i=0;i<600;++i) world.tick();
+	assert(source.isEmptyTile(9,4,8) && source.isEmptyTile(10,4,8));
+}
+
 void verifyWaterFlow()
 {
 	for (const auto [data,frame] : {std::pair{0,0}, {1,1}, {8,2}, {10,3}}) {
@@ -2082,6 +2126,7 @@ int main()
 		verifyFallingSand();
 		verifyTnt();
 		verifyWaterFlow();
+		verifyLavaFlow();
 		verifyRedstoneDoors();
 		const auto dropperFixture = std::filesystem::path(temp) / "dropper";
 		std::filesystem::create_directory(dropperFixture);
