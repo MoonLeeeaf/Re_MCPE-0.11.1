@@ -860,6 +860,26 @@ void verifyDirectionalRedstone()
 	assert(source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
 }
 
+void verifyCropTextures()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	const std::pair<Tile*,const char*> crops[] = {
+		{Tile::crops,"wheat"}, {Tile::carrots,"carrots"},
+		{Tile::potatoes,"potatoes"}, {Tile::beetroot,"beetroot"}
+	};
+	constexpr int vegetableFrames[]={0,0,1,1,2,2,2,3};
+	for (int i=0;i<4;++i) for (int age=0;age<8;++age) {
+		const auto [crop, atlas]=crops[i];
+		assert(source.setTileAndDataNoUpdate(i,4,age,static_cast<TileID>(crop->id),age));
+		const auto expected=Tile::getTextureUVCoordinateSet(atlas,i==0 ? age : vegetableFrames[age]);
+		const auto* rendered=crop->getTexture(&source,i,4,age,0);
+		assert(rendered && expected.u1>expected.u0 && expected.v1>expected.v0);
+		assert(rendered->u0==expected.u0 && rendered->v0==expected.v0 &&
+		       rendered->u1==expected.u1 && rendered->v1==expected.v1);
+	}
+}
+
 void verifyRestoredWorldDetails()
 {
 	Level world(false);
@@ -1818,6 +1838,7 @@ int main()
 		verifyAnimalSpawning();
 		verifyReportedInteractions();
 		verifyRestoredWorldDetails();
+		verifyCropTextures();
 		verifyClimbing();
 		verifyLadderApproach();
 		verifyRailAndWoodVariants();

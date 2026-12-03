@@ -59,10 +59,10 @@ TextureUVCoordinateSet* CropTile::getTexture(int, int data)
 }
 
 // _ZN8CropTile10getTextureEP10TileSourceiiia @ 0x197110
-TextureUVCoordinateSet* CropTile::getTexture(TileSource* level, int x, int y, int z, int)
+TextureUVCoordinateSet* CropTile::getTexture(TileSource* level, int x, int y, int z, int face)
 {
-	int data = level->getData(x, y, z);
-	return &textures[data > 6 ? 7 : data];
+	// Resolve the growth stage through the crop's own atlas, not wheat's.
+	return getTexture(face, level->getData(x, y, z));
 }
 
 // _ZN8CropTile7getAABBEP10TileSourceiiiR4AABBibi @ 0x19956c
