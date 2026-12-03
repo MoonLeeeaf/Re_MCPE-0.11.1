@@ -160,7 +160,7 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
                     }
                 }
             });
-            for (String folder : new String[]{"sounds/random", "sounds/step", "sounds/tile/piston", "sounds/liquid"}) {
+            for (String folder : new String[]{"sounds/random", "sounds/step", "sounds/tile/piston", "sounds/liquid", "sounds/fire"}) {
                 try {
                     for (String file : getAssets().list(folder)) {
                         if (!file.endsWith(".ogg")) continue;

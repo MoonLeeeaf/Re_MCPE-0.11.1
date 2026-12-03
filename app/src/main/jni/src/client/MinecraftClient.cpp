@@ -758,11 +758,14 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	         name != "random.door_open" && name != "random.door_close" &&
 	         name != "random.chestopen" && name != "random.chestclosed" &&
 	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
-	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out") return;
+	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
 	std::replace(path.begin(),path.end(),'.','/');
-	if (variants) path += std::to_string(1 + soundVariant++ % variants);
+	if (variants) {
+		auto& counter = name == "random.fallbig" ? fallBigVariant : soundVariant;
+		path += std::to_string(1 + counter++ % variants);
+	}
 	volume = std::min(1.f, volume);
 	pan = std::clamp(pan, -1.f, 1.f);
 	platform->playSoundAsset(path + ".ogg", volume * (1.f - std::max(0.f, pan)),

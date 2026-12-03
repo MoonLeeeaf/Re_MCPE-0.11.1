@@ -382,7 +382,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					if (uv.valid) emit(points,u,v,true,false,0xFFFFFFu,1.f);
 					continue;
 				}
-				if (renderShape == Tile::SHAPE_CROSS_TEXTURE || renderShape == 65 || renderShape == 40 ||
+				if (renderShape == Tile::SHAPE_FIRE || renderShape == Tile::SHAPE_CROSS_TEXTURE || renderShape == 65 || renderShape == 40 ||
 				    renderShape == 66 || renderShape == Tile::SHAPE_ROWS || renderShape == Tile::SHAPE_STEM) {
 					// TileTessellator::tessellateCrossTexture @ 0x221f60.
 					const auto* sprite = block->getTexture(&source, bx, by, bz, Facing::NORTH);

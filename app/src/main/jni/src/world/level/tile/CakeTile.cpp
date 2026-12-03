@@ -1,6 +1,7 @@
 #include "CakeTile.h"
 
 #include "../TileSource.h"
+#include "../../entity/player/Player.h"
 
 // _ZN8CakeTileC2Ei @ 0x1d40e8
 CakeTile::CakeTile(int id)
@@ -15,12 +16,14 @@ CakeTile::CakeTile(int id)
 	insideTex = getTextureUVCoordinateSet("cake_inside", 0);
 	sideTex = getTextureUVCoordinateSet("cake_side", 0);
 	tex = topTex;
+	solid[id] = false;
+	lightBlock[id] = Brightness::MIN;
 }
 
 // _ZN8CakeTile8mayPlaceEP10TileSourceiiia @ 0x1c1760
-bool CakeTile::mayPlace(TileSource*, int, int, int, uint8_t face)
+bool CakeTile::mayPlace(TileSource* source, int x, int y, int z, uint8_t face)
 {
-	return face == 1;
+	return face == 1 && canSurvive(source,x,y,z);
 }
 
 // _ZN8CakeTile10getTextureEai @ 0x1c176c
@@ -62,9 +65,15 @@ void CakeTile::neighborChanged(TileSource* level, int x, int y, int z,
 }
 
 // _ZN8CakeTile3useEP6Playeriii @ 0x204f3c
-bool CakeTile::use(Player*, int, int, int)
+bool CakeTile::use(Player* player, int x, int y, int z)
 {
-	// TODO(reconstruction): eat one slice, heal the player and either lower
-	// data or remove the cake; needs Player food/health API.
-	return false;
+	if (!player || !player->region || !player->isAlive() || player->abilities.invulnerable ||
+	    player->health >= player->getMaxHealth()) return true;
+	auto& source = *player->region;
+	if (source.getTile(x,y,z) != id) return true;
+	const int bites = source.getData(x,y,z)+1;
+	const bool changed = bites <= 5 ? source.setTileAndData(x,y,z,static_cast<TileID>(id),bites,2)
+	                                : source.removeTile(x,y,z);
+	if (changed) player->heal(2);
+	return true;
 }

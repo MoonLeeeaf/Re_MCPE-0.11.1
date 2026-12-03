@@ -118,6 +118,7 @@ public:
 private:
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
 	unsigned soundVariant = 0;
+	unsigned fallBigVariant = 0;
 	ItemInHandRenderer handRenderer;
 	int miningX = 0, miningY = 0, miningZ = 0;
 	int miningTile = 0, miningData = 0, miningSlot = -1, miningTool = 0, miningAux = 0;
