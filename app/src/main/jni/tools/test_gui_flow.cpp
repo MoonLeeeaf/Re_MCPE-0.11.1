@@ -1007,6 +1007,39 @@ void verifyBasicItemInteractions()
 	assert(source.getTile(13,4,5)==fireId && source.getTilePtr(14,4,5)!=Tile::wood);
 }
 
+void verifyDroppedItems()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	assert(source.setTile(5,4,5,static_cast<TileID>(Tile::fire->id),3));
+	const auto drop=[&](float x,float z) {
+		auto item=std::make_unique<ItemEntity>(&source,x,4.125f,z,ItemInstance(Item::stick,2));
+		item->motionX=item->motionY=item->motionZ=0.f;
+		auto* result=item.get();
+		world.addOwnedEntity(std::move(item));
+		return result;
+	};
+	// The center is outside the fire cell, but the collision box overlaps it.
+	drop(4.95f,5.5f);
+	auto* safe=drop(4.875f,5.5f); // Exactly touches the cell boundary.
+	for (int tick=0;tick<4;++tick) world.tick();
+	assert(world.getEntities().size()==2);
+	world.tick();
+	assert(world.getEntities().size()==1 && world.getEntities().front()==safe);
+	LocalPlayer creative(world,true);
+	assert(!creative.inventory->hasResource(Item::stick->id));
+	safe->pickupDelay=1;
+	safe->playerTouch(&creative);
+	assert(!safe->removed);
+	safe->pickupDelay=0;
+	safe->playerTouch(&creative);
+	assert(safe->removed && !creative.inventory->hasResource(Item::stick->id));
+	LocalPlayer survival(world,false);
+	auto* collect=drop(2.5f,2.5f);
+	collect->playerTouch(&survival);
+	assert(collect->removed && survival.inventory->hasResource(Item::stick->id));
+}
+
 void verifyDiodes()
 {
 	Level world(false);
@@ -1708,6 +1741,7 @@ int main()
 		verifyGraphicsOptions();
 		verifyDiodes();
 		verifyBasicItemInteractions();
+		verifyDroppedItems();
 		verifyWaterFlow();
 		verifyRedstoneDoors();
 		const auto dropperFixture = std::filesystem::path(temp) / "dropper";

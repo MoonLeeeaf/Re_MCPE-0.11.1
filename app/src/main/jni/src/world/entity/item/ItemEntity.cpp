@@ -10,6 +10,21 @@
 #include "../../level/tile/Tile.h"
 #include "../../../nbt/CompoundTag.h"
 #include "../../../util/Mth.h"
+#include <cmath>
+
+namespace {
+// TileSource::containsFireTile @ 0x1eb690: test every cell the box overlaps.
+bool touchesFire(TileSource& source, const AABB& box)
+{
+	for (int x = Mth::floor(box.x0); x < std::ceil(box.x1); ++x)
+		for (int z = Mth::floor(box.z0); z < std::ceil(box.z1); ++z)
+			for (int y = Mth::floor(box.y0); y < std::ceil(box.y1); ++y) {
+				const auto* tile = source.getTilePtr(x, y, z);
+				if (tile && (tile == Tile::fire || tile == Tile::lava || tile == Tile::calmLava)) return true;
+			}
+	return false;
+}
+}
 
 // _ZN10ItemEntityC1ER10TileSource @ 0x29be10
 ItemEntity::ItemEntity(TileSource* region)
@@ -137,6 +152,11 @@ void ItemEntity::normalTick()
 
 	checkInTile(posX, posY, posZ);
 	moveDrop(motionX, motionY, motionZ);
+	// The original Entity::move applies one point of contact damage.
+	if (region && !region->getLevel()->isClientSide && touchesFire(*region, bb)) {
+		burn(1);
+		if (removed) return;
+	}
 
 	if (onGround) {
 		int under = region ? region->getTile(Mth::floor(posX),
@@ -183,10 +203,10 @@ void ItemEntity::playerTouch(Player* player)
 {
 	if (region && region->getLevel() && region->getLevel()->isClientSide) return;
 	if (removed || pickupDelay != 0 || health <= 0 || !player || !player->isAlive() || !player->inventory) return;
-	if (player->abilities.instabuild) return;
-	// addItem leaves any part that did not fit in the entity's stack.
+	// Original creative Inventory::add accepts the drop without storing it.
+	// In survival, retain any part that did not fit in the entity's stack.
 	const int before = item.count;
-	const bool all = player->inventory->addItem(&item);
+	const bool all = player->abilities.instabuild || player->inventory->addItem(&item);
 	if (all || item.count < before) playSound("random.pop", .2f, 1.f + Mth::random() * .4f);
 	if (all) remove();
 }
@@ -236,14 +256,14 @@ bool ItemEntity::checkInTile(float x, float y, float z)
 	if (!region) return false;
 
 	int tileId = region->getTile(xTile, yTile, zTile);
-	if (tileId <= 0 || tileId >= 256 || !Tile::tiles[tileId]) return false;
+	if (!Tile::solid[tileId]) return false;
 
-	bool west = !Tile::tiles[region->getTile(xTile - 1, yTile, zTile)];
-	bool east = !Tile::tiles[region->getTile(xTile + 1, yTile, zTile)];
-	bool up = !Tile::tiles[region->getTile(xTile, yTile - 1, zTile)];
-	bool down = !Tile::tiles[region->getTile(xTile, yTile + 1, zTile)];
-	bool north = !Tile::tiles[region->getTile(xTile, yTile, zTile - 1)];
-	bool south = !Tile::tiles[region->getTile(xTile, yTile, zTile + 1)];
+	bool west = !Tile::solid[region->getTile(xTile - 1, yTile, zTile)];
+	bool east = !Tile::solid[region->getTile(xTile + 1, yTile, zTile)];
+	bool up = !Tile::solid[region->getTile(xTile, yTile - 1, zTile)];
+	bool down = !Tile::solid[region->getTile(xTile, yTile + 1, zTile)];
+	bool north = !Tile::solid[region->getTile(xTile, yTile, zTile - 1)];
+	bool south = !Tile::solid[region->getTile(xTile, yTile, zTile + 1)];
 
 	int dir = -1;
 	float closest = 9999.0f;
