@@ -35,6 +35,7 @@
 #include "../world/Facing.h"
 #include "../world/entity/item/ItemEntity.h"
 #include "../world/entity/item/PrimedTnt.h"
+#include "../world/entity/FallingTile.h"
 #include "../world/entity/SpawnedAnimal.h"
 #include "../world/item/Item.h"
 #include <atomic>
@@ -1203,6 +1204,36 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	if (level) for (const auto* entity : level->getEntities()) {
+		if (const auto* falling=dynamic_cast<const FallingTile*>(entity)) {
+			if (falling->removed || falling->isRemoved || falling->state!=0) continue;
+			auto* block=Tile::tiles[falling->tile.id];
+			if (!block) continue;
+			// FallingTileRenderer draws the original terrain tile, including its aux value.
+			const float t=skyPartialTick;
+			const auto view=viewAt(falling->prevPosX+(falling->posX-falling->prevPosX)*t,
+			                       falling->prevPosY+(falling->posY-falling->prevPosY)*t,
+			                       falling->prevPosZ+(falling->posZ-falling->prevPosZ)*t);
+			const int x=int(std::floor(falling->posX)),y=int(std::floor(falling->posY)),z=int(std::floor(falling->posZ));
+			const float blockLight=source.getBrightness(LightLayer::Block,x,y,z).value/15.f;
+			const float skyLight=source.getBrightness(LightLayer::Sky,x,y,z).value/15.f;
+			for (int face=0;face<6;++face) {
+				const auto* uv=block->getTexture(face,falling->tile.data);
+				if (!uv || uv->u1<=uv->u0 || uv->v1<=uv->v0) continue;
+				const float shade=BlockItemGeometry::light[face];
+				for (int i : {0,1,2,0,2,3}) {
+					const int c=BlockItemGeometry::corners[face][i];
+					const Vec3 cell(c&1 ? 1.f:0.f,c&4 ? 1.f:0.f,c&2 ? 1.f:0.f);
+					const Vec3 p=cell-Vec3(.5f,.5f,.5f);
+					movingMesh.push_back({view[0]*p.x+view[1]*p.y+view[2]*p.z+view[3],
+					                      view[4]*p.x+view[5]*p.y+view[6]*p.z+view[7],
+					                      view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],
+					                      uv->u0+(uv->u1-uv->u0)*BlockItemGeometry::textureU(cell,face),
+					                      uv->v0+(uv->v1-uv->v0)*BlockItemGeometry::textureV(cell,face),
+					                      shade,shade,shade,blockLight,skyLight});
+				}
+			}
+			continue;
+		}
 		const auto* tnt=dynamic_cast<const PrimedTnt*>(entity);
 		if (!tnt || tnt->removed || tnt->isRemoved) continue;
 		const float remaining=tnt->remainingFuse()-skyPartialTick;

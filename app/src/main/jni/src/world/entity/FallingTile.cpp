@@ -3,6 +3,9 @@
 #include "../level/TileSource.h"
 #include "../level/TilePos.h"
 #include "../level/tile/Tile.h"
+#include "../level/Level.h"
+#include "../level/material/Material.h"
+#include "../item/ItemInstance.h"
 #include "../../nbt/CompoundTag.h"
 
 #include <cmath>
@@ -86,29 +89,44 @@ void FallingTile::normalTick()
 	prevPosZ = posZ;
 
 	motionY -= 0.04f;
-	move(motionX, motionY, motionZ);
+	// HeavyTile starts with zero horizontal motion. Sweep the collision box
+	// vertically, including partial blocks and surfaces crossed in one tick.
+	if (!region) { remove(); return; }
+	const auto next=bb.translated(0.f,motionY,0.f);
+	const auto area=bb.merge(Vec3(next.x0,next.y0,next.z0));
+	std::vector<AABB> obstacles;
+	for (int x=int(std::floor(area.x0));x<=int(std::floor(area.x1));++x)
+		for (int z=int(std::floor(area.z0));z<=int(std::floor(area.z1));++z)
+			for (int y=int(std::floor(area.y0))-1;y<=int(std::floor(area.y1));++y) {
+				auto* block=region->getTilePtr(x,y,z);
+				if (block && block->material->blocksMotion()) block->addAABBs(region,x,y,z,&area,obstacles);
+			}
+	float dy=motionY;
+	for (const auto& box : obstacles) dy=box.clipYCollide(bb,dy);
+	onGround=dy!=motionY && motionY<0.f;
+	setPos(posX,posY+dy,posZ);
 
 	motionX *= 0.98f;
 	motionY *= 0.98f;
 	motionZ *= 0.98f;
 
-	// The client only mirrors the server simulation (Level::isClientSide is
-	// reached through region->getLevel()). Kept out of this base-layer pass.
+	if (region->getLevel()->isClientSide) return;
 
 	if (onGround) {
 		motionX *= 0.7f;
 		motionY *= -0.5f;
 		motionZ *= 0.7f;
 
-		if (region) {
-			int px = (int)std::floor(posX);
-			int py = (int)std::floor(posY);
-			int pz = (int)std::floor(posZ);
-			if (tile.id != 0) {
-				region->setTile(px, py, pz, (TileID)tile.id, 3);
+		const int x=int(std::floor(posX)),y=int(std::floor(posY)),z=int(std::floor(posZ));
+		if (auto* block=Tile::tiles[tile.id]) {
+			if (y>=0 && y<128 && block->mayPlace(region,x,y,z,1) &&
+			    region->setTileAndData(x,y,z,static_cast<TileID>(tile.id),tile.data,3)) {
+				_waitRemoval();
+				return;
 			}
+			block->popResource(region,x,y,z,ItemInstance(block,1,tile.data));
 		}
-		_waitRemoval();
+		remove();
 	} else if (ticks > 100) {
 		remove();
 	}

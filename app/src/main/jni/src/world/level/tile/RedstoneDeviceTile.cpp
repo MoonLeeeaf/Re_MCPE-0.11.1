@@ -100,8 +100,7 @@ bool RedstoneSwitchTile::setPowered(TileSource& source, const TilePos& p, bool p
 	const auto tileId = static_cast<TileID>(id);
 	const int data = source.getData(p);
 	if (!source.setTileAndData(p.x,p.y,p.z,tileId,(data & 7) | (powered ? 8 : 0),3)) return false;
-	// Give the lever's short click more pitch separation on mobile speakers.
-	const float pitch = powered ? (isLever() ? .75f : .6f) : .5f;
+	const float pitch = powered ? .6f : .5f;
 	source.getLevel()->playSound(p.x+.5f,p.y+.5f,p.z+.5f,"random.click",.3f,pitch);
 	if (powered && !isLever())
 		if (auto* queue = source.getTickQueue(p)) queue->add(source,p,tileId,getTickDelay());

@@ -25,10 +25,10 @@ int HeavyTile::getTickDelay()
 Tile* HeavyTile::_scheduleCheck(TileSource* level, const TilePos& pos, Tile* tile, int delay)
 {
 	if (delay < 0) {
-		delay = getTickDelay();
+		delay = getTickDelay()+level->getLevel()->getRandom().nextInt(6);
 	}
 	TileTickingQueue* queue = level->getTickQueue(pos);
-	if (queue && !queue->ticking) {
+	if (queue && !queue->contains(pos,static_cast<TileID>(tile->id))) {
 		queue->add(*level, pos, (TileID)tile->id, delay);
 	}
 	return tile;
@@ -102,17 +102,17 @@ void HeavyTile::_startFalling(TileSource* level, const TilePos& pos, Tile* tile)
 	int data = level->getData(pos);
 	FullTile fullTile((unsigned char)tile->id, (unsigned char)data);
 
-	FallingTile* entity = new FallingTile(level, (float)pos.x + 0.5f,
+	if (!level->removeTile(pos.x,pos.y,pos.z)) return;
+	auto entity = std::make_unique<FallingTile>(level, (float)pos.x + 0.5f,
 	                                     (float)pos.y + 0.5f,
 	                                     (float)pos.z + 0.5f, fullTile);
-	level->setTile(pos.x, pos.y, pos.z, TileID::AIR, 3);
 
 	_tickTilesAround2D(level, TilePos(pos.x, pos.y + 1, pos.z), tile);
 	_tickTilesAround2D(level, TilePos(pos.x, pos.y - 1, pos.z), tile);
 
 	Level* world = level->getLevel();
 	if (world) {
-		world->addEntity(entity);
+		world->addOwnedEntity(std::move(entity));
 	}
 }
 

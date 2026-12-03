@@ -13,8 +13,9 @@ MyceliumTile::MyceliumTile(int id)
 	TextureAtlasTextureItem mycelium = getTextureItem("mycelium");
 	TextureAtlasTextureItem dirt = getTextureItem("dirt");
 	bottomTex = dirt[0];
-	topTex = mycelium[0];
-	sideTex = mycelium[1];
+	// MyceliumTile @ 0x25f28c stores frame 0 on the sides and frame 1 on top.
+	topTex = mycelium[1];
+	sideTex = mycelium[0];
 	snowySideTex = getTextureUVCoordinateSet("grass", 1);
 	faceRandomizeMask = 3;
 	Tile::shouldTick[id] = true;

@@ -30,6 +30,7 @@ public:
 	void _waitRemoval();
 
 	void normalTick() override;
+	void tick(TileSource&) override { normalTick(); }
 	bool isPickable() override;
 	float getShadowHeightOffs() override;
 	void readAdditionalSaveData(const CompoundTag& tag) override;
