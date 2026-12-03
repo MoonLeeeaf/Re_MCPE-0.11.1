@@ -246,7 +246,7 @@ void Level::tick()
 	tickTiles();
 	tickEntities();
 
-	skyDarken = Brightness::MAX-getSkyDarken();
+	skyDarken = getOldSkyDarken(1.f);
 }
 
 void Level::tickTiles()
@@ -292,22 +292,43 @@ void Level::animateTick(Entity* entity)
 // _ZN5Level5isDayEv @ 0x2652a0
 bool Level::isDay() const
 {
-	return getTimeOfDay(0.0f) < 0.5f;
+	return getOldSkyDarken(1.f) <= 3;
 }
 
 // _ZN5Level12getTimeOfDayEf @ 0x2679f4
 float Level::getTimeOfDay(float partialTick) const
 {
 	const auto clock = levelData.getStopTime() >= 0 ? levelData.getStopTime() : time;
-	float t = (float(clock % 19200) + partialTick) / 19200.f - .25f;
-	t -= std::floor(t);
-	return t + (1.f-(std::cos(t*Mth::PI)*.5f+.5f)-t)/3.f;
+	float t = (float(clock % DayLength) + partialTick) * .000052083f - .25f;
+	if (t < 0.f) t += 1.f;
+	if (t > 1.f) t -= 1.f;
+	return t + (.5f-.5f*std::cos(t*3.1416f)-t)*.33333f;
 }
+
+float Level::getSunAngle(float partialTick) const { return 6.2832f*getTimeOfDay(partialTick); }
+
+float Level::getDaylight(float partialTick) const
+{
+	return std::clamp(2.f*std::cos(getSunAngle(partialTick))+.5f,0.f,1.f);
+}
+
+float Level::getStarBrightness(float partialTick) const
+{
+	const float v=std::clamp(.25f-2.f*std::cos(getSunAngle(partialTick)),0.f,1.f);
+	return .5f*v*v;
+}
+
+int Level::getOldSkyDarken(float partialTick) const
+{
+	return int(11.f*std::clamp(.5f-2.f*std::cos(getSunAngle(partialTick)),0.f,1.f));
+}
+
+int Level::getMoonPhase() const { return int((time/DayLength%8+8)%8); }
 
 // _ZN5Level12getSkyDarkenEf @ 0x267ae8
 float Level::getSkyDarken(float partialTick) const
 {
-	const float darkness = std::clamp(.8f-2.f*std::cos(getTimeOfDay(partialTick)*Mth::TWO_PI),0.f,1.f);
+	const float darkness = std::clamp(.8f-2.f*std::cos(getSunAngle(partialTick)),0.f,1.f);
 	return .2f+.8f*(1.f-darkness);
 }
 

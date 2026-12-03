@@ -77,6 +77,12 @@ class Level
 	void setTime(int64_t value) { time = value; }
 	bool isDay() const;
 	float getTimeOfDay(float partialTick) const;
+	static constexpr int DayLength = 19200;
+	float getSunAngle(float partialTick) const;
+	float getDaylight(float partialTick) const;
+	float getStarBrightness(float partialTick) const;
+	int getOldSkyDarken(float partialTick) const;
+	int getMoonPhase() const;
 	float getSkyDarken(float partialTick) const;
 	int getSkyDarken() const;
 	void setNightMode(bool value) { nightMode = value; }

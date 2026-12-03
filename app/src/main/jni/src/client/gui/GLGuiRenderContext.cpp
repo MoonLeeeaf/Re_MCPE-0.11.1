@@ -568,6 +568,14 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 	glDisableVertexAttribArray(worldColor);
 }
 
+void GLGuiRenderContext::drawCelestial(const std::string& texture, const std::vector<WorldVertex>& vertices)
+{
+	// sky.material: stars use screen blending; the sun and moon add their RGB.
+	glBlendFunc(texture.empty() ? GL_ONE_MINUS_DST_COLOR : GL_ONE,GL_ONE);
+	drawWorld(texture,vertices,false,true);
+	glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void GLGuiRenderContext::endWorld()
 {
 	glDepthMask(GL_TRUE);

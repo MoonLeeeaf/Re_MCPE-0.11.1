@@ -69,6 +69,9 @@ public:
 	}
 	virtual void releaseWorldMesh(uint64_t) {}
 	virtual void drawWorld(const std::string&, const std::vector<WorldVertex>&, bool = false, bool = false) {}
+	virtual void drawCelestial(const std::string& texture, const std::vector<WorldVertex>& vertices) {
+		drawWorld(texture,vertices,false,true);
+	}
 	virtual void endWorld() {}
 
 	virtual void fill(int x, int y, int width, int height, unsigned color) = 0;

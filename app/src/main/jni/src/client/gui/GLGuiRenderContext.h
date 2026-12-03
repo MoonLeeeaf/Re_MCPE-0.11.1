@@ -36,6 +36,7 @@ public:
 	void setWorldDistanceFade(float start, float end) override;
 	void setWorldLight(float light) override;
 	void updateWaterTextures(unsigned tick) override;
+	void drawCelestial(const std::string& texture, const std::vector<WorldVertex>& vertices) override;
 	void setWorldDecalOffset(bool enabled) override;
 	void drawWorldMesh(uint64_t id, const std::string& texture, const std::vector<WorldVertex>& vertices,
 	                   const float* view, bool translucent, bool singleSided = false) override;

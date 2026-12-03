@@ -16,6 +16,7 @@
 #include "../world/level/tile/RedstoneDeviceTile.h"
 #include "../world/level/tile/DiodeTile.h"
 #include "../world/level/tile/FireTile.h"
+#include "renderer/Color.h"
 #include "../world/level/tile/RedstoneMachineTile.h"
 #include "../world/level/tile/LiquidTile.h"
 #include "../world/level/tile/SlabTile.h"
@@ -762,13 +763,31 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	const float fogLight = underwater ? .35f+.65f*source.getBrightness(int(std::floor(camX)),int(std::floor(camY)),int(std::floor(camZ))) : 1.f;
 	const unsigned fogColor = 0xff000000u | (unsigned(5*fogLight)<<16) | (unsigned(5*fogLight)<<8) | unsigned(50*fogLight);
 	auto* level = source.getLevel();
-	const float angle = level ? level->getTimeOfDay(skyPartialTick)*6.2831853f : 0.f;
-	const float daylight = std::clamp(2.f*std::cos(angle)+.5f,0.f,1.f);
-	const float skyR=(12.f+131.f*daylight)/255.f, skyG=(18.f+166.f*daylight)/255.f, skyB=(39.f+193.f*daylight)/255.f;
-	const unsigned sky = 0xff000000u | (unsigned(skyR*255)<<16) | (unsigned(skyG*255)<<8) | unsigned(skyB*255);
-	context.fill(0, 0, width, height, underwater ? fogColor : sky);
+	const float angle = level ? level->getSunAngle(skyPartialTick) : 0.f;
+	const float daylight = level ? level->getDaylight(skyPartialTick) : 1.f;
+	const float terrainLight = level ? level->getSkyDarken(skyPartialTick) : 1.f;
+	// Biome::getSkyColor @ 0x221528, using plains temperature for the flat source.
+	Color zenith;
+	constexpr float temperature=.8f*.33333f;
+	zenith.fromHSB(.62222f-temperature*.05f,.5f+temperature*.1f,1.f);
+	zenith.mul(daylight,false);
 	const float cy = std::cos(yaw * DEG2RAD), sy = std::sin(yaw * DEG2RAD);
 	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
+	// LevelRenderer::_setupFog and Level::getSunriseColor. Indoor ambient
+	// adaptation is not part of the current renderer.
+	Color horizon(.67059f*(.94f*daylight+.06f),.82353f*(.94f*daylight+.06f),.91f*daylight+.09f);
+	const float solarY=std::cos(angle), solarZ=std::sin(angle);
+	if (std::abs(solarY)<=.4f) {
+		const float t=(solarY*2.5f+1.f)*.5f;
+		const float opacity=.01f+.99f*std::sin(t*3.1416f);
+		const float facing=.5f*(1.f+.25f*sy*cp-solarY*sp+solarZ*cy*cp);
+		const float mix=opacity*opacity*std::clamp((facing-.35f)/.65f,0.f,1.f);
+		horizon.r+=(.7f+.3f*t-horizon.r)*mix;
+		horizon.g+=(.2f+.7f*t*t-horizon.g)*mix;
+		horizon.b+=(.2f-horizon.b)*mix;
+	}
+	const unsigned horizonRGB=0xff000000u|(unsigned(horizon.r*255)<<16)|(unsigned(horizon.g*255)<<8)|unsigned(horizon.b*255);
+	context.fill(0,0,width,height,underwater ? fogColor : horizonRGB);
 	// GameRenderer::getFov @ 0x23104c uses 60 degrees underwater.
 	const float viewFov = underwater ? 60.f : fov;
 	const float ys = 1.f / std::tan(viewFov * 0.5f * DEG2RAD), xs = ys * height / width;
@@ -870,7 +889,24 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	if (!underwater) {
 		// Sky geometry has its own depth range so it cannot fight with terrain depth.
-		context.beginWorld(xs,ys,2.f,1024.f);
+		context.beginWorld(xs,ys,2.f,4096.f);
+		// _buildSkyMesh @ 0x1a7188 and sky.vertex: fan from sky color to fog color.
+		const auto skyView=viewAt(camX,camY,camZ);
+		const auto vertex = [&](const Vec3& p, float u, float v, const Color& c) {
+			return WorldVertex{skyView[0]*p.x+skyView[1]*p.y+skyView[2]*p.z,
+			                   skyView[4]*p.x+skyView[5]*p.y+skyView[6]*p.z,
+			                   skyView[8]*p.x+skyView[9]*p.y+skyView[10]*p.z,u,v,c.r,c.g,c.b};
+		};
+		std::vector<WorldVertex> skyFan;
+		for (int i=0;i<10;++i) {
+			skyFan.push_back(vertex({0,128,0},0,0,zenith));
+			for (int j : {i,i+1}) {
+				const float a=j*.62832f;
+				skyFan.push_back(vertex({2000*std::cos(a),128,2000*std::sin(a)},0,0,horizon));
+			}
+		}
+		// The original skyplane material does not write depth.
+		context.drawWorld("",skyFan,false,true);
 		// LevelRenderer::_renderSunOrMoon @ 0x1b3910: orbit the camera at the current celestial angle.
 		for (bool moon : {false,true}) {
 			const float a = angle+(moon ? 3.14159265f : 0.f);
@@ -878,17 +914,47 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const Vec3 center(camX,camY+100.f*std::cos(a),camZ+100.f*std::sin(a));
 			const float size = moon ? 20.f : 30.f;
 			const Vec3 right(size,0,0), up(0,std::sin(a)*size,-std::cos(a)*size);
-			const int phase = level ? int((level->getTime()/19200%8+8)%8) : 0;
+			const int phase = level ? level->getMoonPhase() : 0;
 			std::vector<WorldVertex> disc;
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, top=i<2;
 				const Vec3 p=center+right*(east ? 1.f : -1.f)+up*(top ? 1.f : -1.f);
 				const auto view=viewAt(p.x,p.y,p.z);
-				const float u = moon ? (phase%4*32+(east ? 31.5f : .5f))/128.f : float(east);
+				const float u = moon ? (phase%4*32+(east ? .5f : 31.5f))/128.f : float(!east);
 				const float v = moon ? (phase/4*32+(top ? .5f : 31.5f))/64.f : float(!top);
 				disc.push_back({view[3],view[7],view[11],u,v,1,1,1});
 			}
-			context.drawWorld(moon ? "environment/moon_phases.png" : "environment/sun.png",disc,false,true);
+			context.drawCelestial(moon ? "environment/moon_phases.png" : "environment/sun.png",disc);
+		}
+		const float starLight=level ? level->getStarBrightness(skyPartialTick) : 0.f;
+		if (starLight>0.f) {
+			// _buildStarsMesh @ 0x1a72a8: deterministic tangent quads on a sphere.
+			static const auto stars=[] {
+				Random rng(10842);
+				std::vector<Vec3> positions;
+				for (int i=0;i<1500;++i) {
+					const float x=2*rng.nextFloat()-1, y=2*rng.nextFloat()-1, z=2*rng.nextFloat()-1;
+					const Vec3 p(x,y,z);
+					const float size=.15f+.1f*rng.nextFloat(), len=p.dot(p);
+					if (len<=.01f || len>=1.f) continue;
+					const Vec3 n=p*(1.f/std::sqrt(len));
+					const float yaw=std::atan2(n.x,n.z), roll=6.2832f*rng.nextFloat();
+					const Vec3 side(-std::cos(yaw),0,std::sin(yaw));
+					const Vec3 up(n.y*std::sin(yaw),-std::sqrt(n.x*n.x+n.z*n.z),n.y*std::cos(yaw));
+					for (int corner : {0,1,2,0,2,3}) {
+						const float x=corner>=2 ? size:-size, y=(corner==1||corner==2) ? size:-size;
+						positions.push_back(n*100.f+side*(x*std::sin(roll)+y*std::cos(roll))-
+						                    up*(x*std::cos(roll)-y*std::sin(roll)));
+					}
+				}
+				return positions;
+			}();
+			const float orbit=level->getSunAngle(1.f), c=std::cos(orbit), s=std::sin(orbit);
+			const Color tint(starLight,starLight,starLight);
+			std::vector<WorldVertex> mesh;
+			mesh.reserve(stars.size());
+			for (const auto& p : stars) mesh.push_back(vertex({p.x,p.y*c-p.z*s,p.y*s+p.z*c},0,0,tint));
+			context.drawCelestial("",mesh);
 		}
 		// Original cloud mesh scale: 16 horizontally and 4 vertically, at y=128.33.
 		if (!cloudMask.empty()) {
@@ -917,9 +983,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	context.beginWorld(xs,ys,NEAR_PLANE,farPlane);
 	if (!underwater) {
-		context.setWorldFog(skyR,skyG,skyB,0.f);
+		context.setWorldFog(horizon.r,horizon.g,horizon.b,0.f);
 		context.setWorldDistanceFade(distance*.7f,distance);
-		context.setWorldLight(.25f+.75f*daylight);
+		context.setWorldLight(terrainLight);
 	}
 	if (underwater) context.setWorldFog(5.f*fogLight/255.f,5.f*fogLight/255.f,50.f*fogLight/255.f,10.f);
 	const auto draw = [&](const Visible& item, unsigned layer) {
