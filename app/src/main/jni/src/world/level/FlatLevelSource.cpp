@@ -106,7 +106,7 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 							source.queueRedstoneUpdate(pos);
 						if ((tile == Tile::stoneButton || tile == Tile::woodButton) && (chunk->getData(x,y,z) & 8))
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
-						if (tile == Tile::stonePressurePlate || tile == Tile::woodPressurePlate)
+						if ((tile == Tile::stonePressurePlate || tile == Tile::woodPressurePlate) && chunk->getData(x,y,z))
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 					}
 		}

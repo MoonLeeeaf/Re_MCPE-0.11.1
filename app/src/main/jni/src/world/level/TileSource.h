@@ -150,7 +150,7 @@ public:
 	virtual bool hasNeighborSignal(int x, int y, int z) const;
 	bool hasNeighborSignal(const TilePos& pos, bool includeWire, int ignoreFace = -1) const;
 	int getRedstoneInput(const TilePos&,int face,bool includeWire,bool readDust = false,bool relay = true) const;
-	int getComparatorOutput(const TilePos&) const;
+	virtual int getComparatorOutput(const TilePos&) const;
 	void setComparatorOutput(const TilePos&,int);
 	bool canWritePistonCell(const TilePos& pos);
 	void notifyPistonChange(const TilePos& pos);

@@ -1054,8 +1054,16 @@ void verifyDiodes()
 	put(9,4,8,Tile::redstoneBlock);
 	for (int t=0;t<4;++t) world.tick();
 	assert(source.getData(10,4,9)==0);
+	std::vector<float> clicks;
+	world.setSoundListener([&](float,float,float,const std::string& name,float volume,float pitch) {
+		if (name=="random.click" && volume==.3f) clicks.push_back(pitch);
+	});
 	assert(Tile::comparatorOff->use(&player,9,4,9));
 	assert(source.getData(9,4,9)&4);
+	assert(Tile::comparatorOff->use(&player,9,4,9));
+	assert(!(source.getData(9,4,9)&4));
+	assert(Tile::comparatorOff->use(&player,9,4,9));
+	assert((clicks==std::vector<float>{.55f,.5f,.55f}));
 	assert(source.removeTile(9,4,8));
 	for (int t=0;t<4;++t) world.tick();
 	assert(source.getData(10,4,9)==5);
@@ -1365,10 +1373,12 @@ void verifyRedstoneDoors()
 	};
 	put(4,4,5,Tile::stonePressurePlate);
 	player.setPos(4.5f,4.f+player.yOffset-player.stepHeight,5.5f);
-	for (int t=0;t<4;++t) world.tick();
+	world.tick();
 	assert((source.getData(4,4,5)&1) && (source.getData(5,4,5)&4) && (source.getData(5,5,5)&2));
 	player.setPos(8.5f,4.f,10.5f);
-	for (int t=0;t<4;++t) world.tick();
+	for (int t=0;t<19;++t) world.tick();
+	assert((source.getData(4,4,5)&1) && (source.getData(5,4,5)&4));
+	world.tick();
 	assert(!(source.getData(4,4,5)&1) && !(source.getData(5,4,5)&4));
 	assert(Tile::door_iron->use(&player,5,4,5) && !(source.getData(5,4,5)&4));
 	put(7,4,5,Tile::ironTrapdoor);

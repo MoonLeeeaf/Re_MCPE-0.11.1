@@ -282,7 +282,6 @@ PressurePlateTile::PressurePlateTile(int id, bool wooden)
 {
 	solid[id] = false;
 	lightBlock[id] = Brightness::MIN;
-	shouldTick[id] = true;
 }
 
 bool PressurePlateTile::mayPlace(TileSource* source, int x, int y, int z)
@@ -313,22 +312,43 @@ void PressurePlateTile::onRemove(TileSource* source,int x,int y,int z)
 	if (auto* queue = source->getTickQueue(pos)) queue->remove(pos,static_cast<TileID>(id));
 }
 
+bool PressurePlateTile::senses(const TilePos& pos,Entity* entity) const
+{
+	return entity && !entity->removed && !entity->isRemoved &&
+	       (entity->isMob() || entity->isPlayer() || (wooden && entity->isItemEntity())) &&
+	       entity->bb.intersects(AABB(pos.x+.125f,pos.y,pos.z+.125f,pos.x+.875f,pos.y+.25f,pos.z+.875f));
+}
+
+// BasePressurePlateBlock::entityInside @ 0xcaf210: press on contact and
+// schedule a recheck only while the plate is powered.
+void PressurePlateTile::entityInside(TileSource* source,int x,int y,int z,Entity* entity)
+{
+	const TilePos pos(x,y,z);
+	if (source->getLevel()->isClientSide || source->getData(pos) || !senses(pos,entity)) return;
+	const auto tileId=static_cast<TileID>(id);
+	if (!source->setTileAndDataNoUpdate(x,y,z,tileId,1)) return;
+	source->queueRedstoneUpdate(pos);
+	source->getLevel()->playSound(x+.5f,y+.1f,z+.5f,"random.click",.3f,.6f);
+	if (auto* queue=source->getTickQueue(pos)) {
+		queue->remove(pos,tileId);
+		queue->add(*source,pos,tileId,getTickDelay());
+	}
+}
+
 void PressurePlateTile::tick(TileSource* source,int x,int y,int z,Random*)
 {
-	if (source->getLevel()->isClientSide) return;
+	if (source->getLevel()->isClientSide || !source->getData(x,y,z)) return;
 	const TilePos pos(x,y,z);
 	const auto tileId = static_cast<TileID>(id);
-	const AABB sensor(x+.125f,y,z+.125f,x+.875f,y+.25f,z+.875f);
-	bool pressed = false;
 	for (auto* entity : source->getLevel()->getEntities()) {
-		if (entity && !entity->removed && !entity->isRemoved && (wooden || entity->isMob() || entity->isPlayer()) &&
-		    entity->bb.intersects(sensor)) { pressed = true; break; }
+		if (!senses(pos,entity)) continue;
+		if (auto* queue=source->getTickQueue(pos)) queue->add(*source,pos,tileId,getTickDelay());
+		return;
 	}
-	if (source->setTileAndDataNoUpdate(x,y,z,tileId,pressed ? 1 : 0)) {
+	if (source->setTileAndDataNoUpdate(x,y,z,tileId,0)) {
 		source->queueRedstoneUpdate(pos);
-		source->getLevel()->playSound(x+.5f,y+.1f,z+.5f,"random.click",.3f,pressed ? .6f : .5f);
+		source->getLevel()->playSound(x+.5f,y+.1f,z+.5f,"random.click",.3f,.5f);
 	}
-	if (auto* queue = source->getTickQueue(pos)) queue->add(*source,pos,tileId,getTickDelay());
 }
 
 bool PressurePlateTile::getSignal(TileSource* source,int x,int y,int z)

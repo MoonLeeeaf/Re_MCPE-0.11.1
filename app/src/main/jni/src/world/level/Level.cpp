@@ -257,6 +257,17 @@ void Level::tickTiles()
 	if (chunkSource && tileSource) {
 		chunkSource->tickChunks(*tileSource);
 	}
+	if (tileSource && !isClientSide) for (auto* entity : entities) {
+		if (!entity || entity->removed || entity->isRemoved || (!entity->isMob() && !entity->isItemEntity())) continue;
+		const auto& box=entity->bb;
+		for (int y=int(std::floor(box.y0-.25f)); y<=int(std::floor(box.y0)); ++y)
+			for (int x=int(std::floor(box.x0)); x<=int(std::floor(box.x1)); ++x)
+				for (int z=int(std::floor(box.z0)); z<=int(std::floor(box.z1)); ++z) {
+					auto* tile=tileSource->getTilePtr(x,y,z);
+					if (tile && (tile==Tile::stonePressurePlate || tile==Tile::woodPressurePlate))
+						tile->entityInside(tileSource,x,y,z,entity);
+				}
+	}
 	if (tileSource) tileSource->tickRedstone();
 }
 

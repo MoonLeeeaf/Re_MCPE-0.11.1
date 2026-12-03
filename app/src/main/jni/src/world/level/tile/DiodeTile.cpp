@@ -87,7 +87,7 @@ int DiodeTile::output(const TileSource& s,const TilePos& p,int face) const
 bool DiodeTile::getSignal(TileSource* s,int x,int y,int z,int face) { return output(*s,TilePos(x,y,z),face)>0; }
 bool DiodeTile::getDirectSignal(TileSource* s,int x,int y,int z,int face) { return getSignal(s,x,y,z,face); }
 
-bool DiodeTile::locked(TileSource& s,const TilePos& p) const
+bool DiodeTile::locked(const TileSource& s,const TilePos& p) const
 {
 	if (comparator) return false;
 	const int left=Facing::getClockWise(direction(s.getData(p)));
@@ -134,6 +134,8 @@ bool DiodeTile::use(Player* player,int x,int y,int z)
 	auto& s=*player->region;
 	const int data=s.getData(x,y,z);
 	if (!s.setTileAndData(x,y,z,static_cast<TileID>(id),comparator ? data^4 : (data+4)&15,3)) return false;
+	// Java 1.12.2 comparator mode click; use Pocket Edition's click sample.
+	if (comparator) s.getLevel()->playSound(x+.5f,y+.5f,z+.5f,"random.click",.3f,(data&4) ? .5f : .55f);
 	const TilePos p(x,y,z);
 	if (comparator || (!locked(s,p) && bool(desired(s,p))!=powered)) schedule(s,p);
 	return true;

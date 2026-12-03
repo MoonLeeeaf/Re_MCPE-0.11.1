@@ -380,6 +380,9 @@ int TileSource::getComparatorOutput(const TilePos& p) const
 
 void TileSource::setComparatorOutput(const TilePos& p,int value)
 {
+	if (getComparatorOutput(p)==value) return;
+	if (auto* chunk=chunkSource->getExistingChunk(ChunkPos(p.x>>4,p.z>>4)))
+		chunk->markMeshChanged(p.x&15,p.y,p.z&15);
 	const auto key=std::make_tuple(p.x,p.y,p.z);
 	if (value) comparatorOutputs[key]=value;
 	else comparatorOutputs.erase(key);

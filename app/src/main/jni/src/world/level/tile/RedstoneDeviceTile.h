@@ -66,11 +66,13 @@ public:
 	void neighborChanged(TileSource*, int, int, int, int, int, int) override;
 	void onRemove(TileSource*, int, int, int) override;
 	void tick(TileSource*, int, int, int, Random*) override;
-	int getTickDelay() override { return 4; }
+	void entityInside(TileSource*, int, int, int, Entity*) override;
+	int getTickDelay() override { return 20; }
 	bool isSignalSource() override { return true; }
 	bool getSignal(TileSource*, int, int, int) override;
 	bool getDirectSignal(TileSource*, int, int, int, int) override;
 private:
+	bool senses(const TilePos&, Entity*) const;
 	bool wooden;
 };
 

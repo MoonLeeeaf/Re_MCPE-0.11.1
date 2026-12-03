@@ -50,7 +50,7 @@ std::atomic<uint64_t> nextMesh{1};
 // neighbors are reconciled through the section revisions when they load.
 class MeshSnapshot final : public TileSource {
 	static constexpr int Width=20;
-	struct Cell { unsigned char id=0, data=0, block=0, sky=15; };
+	struct Cell { unsigned char id=0, data=0, block=0, sky=15, comparator=0; };
 	std::array<Cell,Width*Width*Width> cells{};
 	std::map<std::array<int,3>,AABB> chestShapes;
 	int x0,y0,z0;
@@ -72,6 +72,7 @@ public:
 				if (!chunk || y<0 || y>=LEVEL_HEIGHT) continue;
 				int data=0;
 				c.id=chunk->getTileAndData(x&15,y,z&15,data); c.data=data;
+				if (Tile::tiles[c.id]==Tile::comparatorOn) c.comparator=source.getComparatorOutput(TilePos(x,y,z));
 				c.block=chunk->getBrightness(LightLayer::Block,x&15,y,z&15).value;
 				c.sky=chunk->getBrightness(LightLayer::Sky,x&15,y,z&15).value;
 			}
@@ -89,6 +90,7 @@ public:
 	}
 	int getTile(int x,int y,int z) const override { return at(x,y,z).id; }
 	int getData(int x,int y,int z) const override { return at(x,y,z).data; }
+	int getComparatorOutput(const TilePos& p) const override { return at(p.x,p.y,p.z).comparator; }
 	FullTile getTileAndData(int x,int y,int z) const override { const auto& c=at(x,y,z); return FullTile(c.id,c.data); }
 	Brightness getBrightness(const LightLayer& layer,int x,int y,int z) const override {
 		const auto& c=at(x,y,z);
@@ -272,14 +274,16 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	std::array<float,2> light;
 	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
 	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false,
-	                      bool reverse = false, bool dustSide = false, const std::array<float,2>* cornerLight = nullptr) {
+	                      bool reverse = false, bool dustSide = false, const std::array<float,2>* cornerLight = nullptr,
+	                      const float* cornerShade = nullptr) {
 		auto& vertices = section.layers[dustSide ? DustSideLayer : hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
 		for (int i : quad) {
 			if (reverse) i = (4 - i) & 3;
 			const auto& p = points[i];
 			const auto& lit=cornerLight ? cornerLight[i] : light;
+			const float brightness=shade*(cornerShade ? cornerShade[i] : 1.f);
 			vertices.push_back({p.x-x0,p.y-y0,p.z-z0,us[i],vs[i],
-				((color>>16)&255)*shade/255.f, ((color>>8)&255)*shade/255.f, (color&255)*shade/255.f,lit[0],lit[1]});
+				((color>>16)&255)*brightness/255.f, ((color>>8)&255)*brightness/255.f, (color&255)*brightness/255.f,lit[0],lit[1]});
 		}
 	};
 
@@ -396,7 +400,16 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						}
 					};
 					if (comparator) { torch(-.1875f,-.25f,powered,.3125f); torch(.1875f,-.25f,powered,.3125f); torch(0,.3125f,data&4,data&4 ? .3125f:.125f); }
-					else { torch(0,.3125f,powered,.3125f); torch(0,.0625f-(data>>2)*.125f,powered,.3125f); }
+					else {
+						torch(0,.3125f,powered,.3125f);
+						const float delayPos=.0625f-(data>>2)*.125f;
+						if (static_cast<DiodeTile*>(block)->locked(source,TilePos(bx,by,bz))) {
+							// Java repeater_locked_*tick: 12×2×2 bar in place of the delay torch.
+							const auto bedrock=Tile::getTextureUVCoordinateSet("bedrock",0);
+							box(center+forward*delayPos+Vec3(0,.125f,0),.375f,.0625f,.125f,
+							    crop(bedrock,2,7,12,2),crop(bedrock,2,7,12,2));
+						} else torch(0,delayPos,powered,.3125f);
+					}
 					continue;
 				}
 				if (renderShape == Tile::SHAPE_RED_DUST) {
@@ -639,19 +652,29 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const float x = bx + 0.5f + dx*0.25f, z = bz + 0.5f + dz*0.25f;
 					const float y = by + (dx != 0 || dz != 0 ? 0.2f : 0.f);
 					constexpr float h = 0.61875f, r = 0.0625f;
+					const bool redstone=block==Tile::redstoneTorch || block==Tile::unlitRedstoneTorch;
 					const float u0 = uv.u0 + (uv.u1-uv.u0)*0.4375f, u1 = uv.u0 + (uv.u1-uv.u0)*0.5625f;
 					const float v0 = uv.v0 + (uv.v1-uv.v0)*0.375f, v1 = uv.v0 + (uv.v1-uv.v0)*0.5f;
 					for (int side = 0; side < 6; ++side) {
+						const bool cutout=redstone && side>=Facing::NORTH;
 						Vec3 p[4];
 						float us[4], vs[4];
 						for (int i = 0; i < 4; ++i) {
 							const int c = corners[side][i];
 							const bool high = (c&4) != 0;
-							const float py=high ? h : 0.f, offset=h*h+h-py;
-							p[i] = Vec3(x + dx*offset + (c&1 ? r : -r), y + py, z + dz*offset + (c&2 ? r : -r));
+							// Keep the original cap and tilt. Extend only the cutout sides,
+							// so the red halo in columns 6 and 9 is not cropped away.
+							const float py=high ? (cutout ? h+.0625f : h) : 0.f, offset=h*h+h-py;
+							const float rx=cutout && side<Facing::WEST ? 2*r : r;
+							const float rz=cutout && side>=Facing::WEST ? 2*r : r;
+							p[i] = Vec3(x + dx*offset + (c&1 ? rx : -rx), y + py, z + dz*offset + (c&2 ? rz : -rz));
 							const bool rightEdge=(c & (side >= Facing::WEST ? 2 : 1)) != 0;
 							us[i] = rightEdge ? u1 : u0;
 							vs[i] = side==Facing::UP ? (c&2 ? v1 : v0) : high ? v0 : uv.v1;
+							if (cutout) {
+								us[i]=uv.u0+(uv.u1-uv.u0)*(rightEdge ? .625f : .375f);
+								if (high) vs[i]=uv.v0+(uv.v1-uv.v0)*.3125f;
+							}
 						}
 						emit(p, us, vs, uv.valid, false, uv.valid ? 0xFFFFFFu : 0xBA813Eu, 1.f);
 					}
@@ -807,21 +830,42 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						light=lightAt(bx+dx,by+dy,bz+dz,Tile::lightEmission[tile]);
 						for (int channel=0;channel<2;++channel) light[channel]=std::max(light[channel],localLight[channel]);
 						std::array<float,2> samples[4];
-						if (section.smooth && !glass && !pane && plane==origin[axis]+(positive ? 1.f : 0.f)) {
+						float ao[4];
+						if (section.smooth && !glass && !pane && !Tile::lightEmission[tile] && plane==origin[axis]+(positive ? 1.f : 0.f)) {
+							// AmbientOcclusionCalculator: sample four cells per corner,
+							// suppress a diagonal hidden by both sides, and blend light
+							// separately from the occlusion tint.
 							const int a=(axis+1)%3,b=(axis+2)%3;
+							const std::array<int,3> front{bx+dx,by+dy,bz+dz};
+							const auto solid=[&](const auto& q) { return source.isSolidRenderTile(q[0],q[1],q[2]); };
+							const auto shadeAt=[&](const auto& q) { return solid(q) ? .2f : 1.f; };
+							std::array<float,2> cornersLight[2][2];
+							float cornersAO[2][2];
+							for (int i=0;i<2;++i) for (int j=0;j<2;++j) {
+								auto qa=front,qb=front,qd=front;
+								qa[a]+=i ? 1:-1; qb[b]+=j ? 1:-1;
+								qd[a]=qa[a]; qd[b]=qb[b];
+								if (solid(qa) && solid(qb)) qd=qa;
+								cornersAO[i][j]=(shadeAt(front)+shadeAt(qa)+shadeAt(qb)+shadeAt(qd))*.25f;
+								auto sum=light;
+								for (const auto& q : {qa,qb,qd}) {
+									auto value=lightAt(q[0],q[1],q[2]);
+									if (value[0]==0 && value[1]==0) value=light;
+									for (int c=0;c<2;++c) sum[c]+=value[c];
+								}
+								cornersLight[i][j]={sum[0]*.25f,sum[1]*.25f};
+							}
 							for (int i=0;i<4;++i) {
 								const float coord[]={p[i].x,p[i].y,p[i].z};
-								const auto sample=[&](bool edgeA,bool edgeB) {
-									int q[]={bx+dx,by+dy,bz+dz};
-									if (edgeA) q[a]+=coord[a]<=origin[a]+.5f ? -1 : 1;
-									if (edgeB) q[b]+=coord[b]<=origin[b]+.5f ? -1 : 1;
-									return lightAt(q[0],q[1],q[2],Tile::lightEmission[tile]);
-								};
-								const auto ea=sample(true,false),eb=sample(false,true),diagonal=sample(true,true);
-								const float wa=std::abs(coord[a]-origin[a]-.5f),wb=std::abs(coord[b]-origin[b]-.5f);
-								for (int c=0;c<2;++c) samples[i][c]=(light[c]*(1-wa)+ea[c]*wa)*(1-wb)+(eb[c]*(1-wa)+diagonal[c]*wa)*wb;
+								const float wa=std::clamp(coord[a]-origin[a],0.f,1.f),wb=std::clamp(coord[b]-origin[b],0.f,1.f);
+								ao[i]=0.f; samples[i]={};
+								for (int u=0;u<2;++u) for (int v=0;v<2;++v) {
+									const float weight=(u ? wa : 1-wa)*(v ? wb : 1-wb);
+									ao[i]+=cornersAO[u][v]*weight;
+									for (int c=0;c<2;++c) samples[i][c]+=cornersLight[u][v][c]*weight;
+								}
 							}
-							emit(p,us,vs,uv.valid,blend,uv.valid ? tint : colorForTile(tile),shade,singleSided,reverse,false,samples);
+							emit(p,us,vs,uv.valid,blend,uv.valid ? tint : colorForTile(tile),shade,singleSided,reverse,false,samples,ao);
 						} else emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shade, singleSided, reverse);
 					}
 				};
