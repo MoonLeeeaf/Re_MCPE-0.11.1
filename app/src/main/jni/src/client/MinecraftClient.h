@@ -88,6 +88,10 @@ public:
 	void setDpadSize(float value);
 	int getRenderDistance() const { return renderDistance; }
 	void setRenderDistance(int value);
+	bool getAsyncChunks() const { return asyncChunks; }
+	bool getSmoothLighting() const { return smoothLighting; }
+	void setAsyncChunks(bool value);
+	void setSmoothLighting(bool value);
 	float getSensitivity() const { return sensitivity; }
 	void setSensitivity(float value);
 	float getLookGain() const;
@@ -147,6 +151,7 @@ private:
 	std::atomic<bool> hideGui{false};
 	float dpadSize = 0.5f;
 	int renderDistance = 6;
+	bool asyncChunks = false, smoothLighting = true;
 	float sensitivity = 0.5f;
 	bool leftHanded = false;
 	bool gameOptionsDirty = false;

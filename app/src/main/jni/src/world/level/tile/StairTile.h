@@ -63,9 +63,9 @@ public:
 	static bool isStairs(int tileId);
 	static bool isLockAttached(TileSource* level, int x, int y, int z, int data);
 
-	void setBaseShape(TileSource* level, int x, int y, int z);
-	bool setStepShape(TileSource* level, int x, int y, int z);
-	bool setInnerPieceShape(TileSource* level, int x, int y, int z);
+	void setBaseShape(TileSource* level, int x, int y, int z, AABB& box);
+	bool setStepShape(TileSource* level, int x, int y, int z, AABB& box);
+	bool setInnerPieceShape(TileSource* level, int x, int y, int z, AABB& box);
 
 	Tile* baseTile; // +140
 	int baseData;   // +144

@@ -70,7 +70,7 @@
 | 区块存储 | `src/world/level/LevelChunk.{h,cpp}` | 16x128x16 的 tile/data/sky/block 四数组、高度图与延迟重算、亮度 nibble、方块读写回调、TileEntity 映射、实体列表 |
 | 区块源 | `src/world/level/ChunkSource.{h,cpp}` | 抽象 ChunkSource（getExisting/requestChunk/getAvailable/getGenerated/getOrLoad/discard）与 `MemoryChunkSource` 堆内存实现 |
 | 平坦地形源 | `src/world/level/FlatLevelSource.{h,cpp}` | 标准平坦世界生成（基岩/泥土/草），层级数组、区块缓存、`loadChunk` 填充与高度图重算；`Level` 默认使用它 |
-| 光照传播 | `src/world/level/LightUpdate.{h,cpp}` | 0.11.1 的 LightUpdate 布局与 update/expand；用有界 BFS 实现天光/方块光传播、光源衰减与移除；`TileSource::setTileAndData` 后自动运行 |
+| 光照传播 | `src/world/level/LightUpdate.{h,cpp}` | 在已加载区块内重新计算天空光与方块光，支持传播、遮挡和退光；区块加载时重建缓存并接合邻块 |
 | 方块 ID | `src/world/level/TileID.h` | 0.11.1 的 1 字节 `TileID`（已确认 `AIR=0`，其余 id 由字节转换） |
 | 方块 tick 队列 | `src/world/level/{Tick,TickNextTickData,TileTickingQueue}.{h,cpp}` | 0.11.1 新调度结构：`Tick` 8 字节、`TickNextTickData` 24 字节（pos/tileID/pad/tick）、`TileTickingQueue`（currentTick@0、vector@8、ticking@20，最小堆） |
 | 下落方块实体 | `src/world/entity/FallingTile.{h,cpp}` | 继承 Entity；`state@324`、`waitCounter@328`、`ticks@332`，重力/着地放置/AIR 清理/`Tile`+`Data`+`Time` NBT |
@@ -135,7 +135,7 @@
 | 栅栏门 | `src/world/level/tile/FenceGateTile.{h,cpp}` | `planks` 变体贴图、方向/开启位、开关模型和碰撞；可手动或用红石开关 |
 | 工作台 / 切石机 | `src/world/level/tile/{WorkbenchTile,StonecutterTile}.{h,cpp}` | 四张贴图与面选择；短点打开各自的 3×3 配方页 |
 | 作物变种 | `src/world/level/tile/{CarrotTile,PotatoTile,BeetrootTile}.{h,cpp}` | 继承 CropTile，各自图集（carrots/potatoes/beetroot）与 4 阶段贴图、种子/果实 ID 虚函数 |
-| 刷怪笼 | `src/world/level/tile/MobSpawnerTile.cpp`、`src/world/level/tile/entity/MobSpawnerTileEntity.cpp` | 支持用猪、牛、羊、村民刷怪蛋配置，有笼内预览，按玩家距离、生成延迟与同类数量上限运作；本地保存配置，也可读取原版 `MobSpawner` 的基础字段 |
+| 刷怪笼 | `src/world/level/tile/MobSpawnerTile.cpp`、`src/world/level/tile/entity/MobSpawnerTileEntity.cpp` | 支持猪、牛、羊、村民、鸡、哞菇、僵尸、鱿鱼，有笼内预览，按玩家距离、生成延迟与同类数量上限运作；本地保存配置，也可读取原版 `MobSpawner` 的基础字段 |
 | 银鱼蛋 | `src/world/level/tile/MonsterEggTile.{h,cpp}` | 伪装石/石砖/石砖变种贴图、宿主方块映射、银鱼生成待 Entity |
 | 末地传送门框架 | `src/world/level/tile/EndPortalFrameTile.{h,cpp}` | 四张贴图、眼睛 `addAABBs` 第二盒、无掉落 |
 | 圆石墙 | `src/world/level/tile/WallTile.{h,cpp}` | 继承基础方块材质/硬度，renderShape=32、tileType=9，四邻连接形状与 1.0/1.5 高选择盒，苔石/石砖贴图 |
@@ -284,9 +284,7 @@
   读写、数据 nibble、天空/方块光照 nibble、高度图、区块查找、六邻块通知、
   基础实体表和 tick。`FlatLevelSource` 已能生成可用的平坦世界。仍缺
   随机地形生成器、网络同步、完整 `TileEntity` 实现与渲染监听器。
-- `LightUpdate` 已实现有界 BFS 光照传播，并在方块改变后同时更新天空光与
-  方块光。天空光高度图仍是整区块重算，复杂遮檐下的远距离天光传播为简化
-  版本。
+- `LightUpdate` 按单元在已加载区块内更新两层光照；更新高度图不会覆盖已经传播的天光值。天空光高度图仍按区块重算。
 - 容器/菜单逻辑已实现：`Container`、`FillingContainer`、`Inventory`、
   `BaseContainerMenu`/`ContainerMenu`/`InventoryMenu`、`TileEntity` 基类、
   `ChestTileEntity`（27 格/配对/NBT）与 `FurnaceTileEntity`（燃料/熔炼）。
@@ -436,14 +434,15 @@
 - 落地音效参考 `Mob::causeFallDamage @ 0x262600`：落地伤害为 1–4 点时播放 `damage.fallsmall`，超过 4 点时播放 `damage.fallbig`。受伤视角采用 `GameRenderer::bobHurt @ 0x231578` 的方向和四次方振幅曲线。
 - 播种和耕地湿度规则分别参考 `SeedItem::useOn @ 0x2552e8`、`SeedFoodItem::useOn @ 0x255368` 与 `FarmTile::tick @ 0x2cdb88`。重建版以周期性计划刻替代原版随机刻调度。大箱子按同朝向、横向相接规则配对，每半仍各自保存 27 格。
 - 昼夜使用 `Level::getTimeOfDay @ 0x2679f4` 的 19200 刻周期及插值。天空使用原版天空扇面和雾色过渡、日出日落色、日月混合和星空；云层参考 `LevelRenderer::renderClouds @ 0x1b3cd4` 的高度和昼夜颜色。图形设置可调 2–16 区块，地形边缘采用圆形距离淡入雾色。
-- [ ] 2026-12-03：重建亮度系统，核对天空光与方块光的传播，以及地形和实体如何采样光照；目前的全局昼夜调光只是临时实现。
+- 天空光与方块光分别传播，区块接壤时补算，移除光源和放置遮挡时更新受影响的网格。地形、生物和掉落物按位置采光；GLES 按 `LightTexture::refresh` 的普通维度分支近似混合天空光与暖色方块光。图形设置的「平滑光照」默认开启，按面角采样相邻光照；关闭后恢复每面统一采样。
+- 新增鸡、哞菇、僵尸和鱿鱼的刷怪和存档。鸡有下蛋与缓降；僵尸有基础追击、近战与日晒燃烧；哞菇用牛模型和专用皮肤，支持用碗取汤、剪下蘑菇后变牛；鱿鱼能在水里游动、受水流推动，在陆地缺氧。
 
 ## 下一步（按依赖顺序）
 
 已注册物品和方块的行为缺口见 [功能盘点](ITEM-TILE-AUDIT.md)。
 
 - 中继器支持四档延迟（2、4、6、8 游戏刻）和侧向锁定；比较器支持比较、减法及容器满度输出。两者都可合成、在创造栏获取，并按朝向输出。比较器的输出强度从周围状态重新计算，不额外写入存档。
-- 静态水和岩浆被邻居唤醒时按 `LiquidTileStatic::_setDynamic @ 0x1a09bc` 无通知切换，避免在递归通知中反复触发光照和区块读取。区块读盘、解码、生成仍在调用线程同步执行，渲染只是分帧重建网格。
+- 静态水和岩浆被邻居唤醒时按 `LiquidTileStatic::_setDynamic @ 0x1a09bc` 无通知切换，避免在递归通知中反复触发光照和区块读取。「启用异步区块渲染」默认关闭；开启后后台从区段及两格邻域的快照构建网格，渲染线程检查版本后发布。区块读盘、解码、生成仍同步。
 
 1. ~~`nbt/*`~~：已完成（0.11.1 API 重写完毕，`NbtIo::read/write` 已编译验证）。
 2. ~~`util/StringUtils`、`IntHashMap`~~：已完成。

@@ -2,6 +2,7 @@
 
 #include "../../Level.h"
 #include "../../TileSource.h"
+#include "../../material/Material.h"
 #include "../../../entity/SpawnedAnimal.h"
 #include "../Tile.h"
 #include "../../../../nbt/CompoundTag.h"
@@ -54,7 +55,11 @@ void MobSpawnerTileEntity::tick(TileSource& source)
 		const float z = pos.z + (random.nextFloat() - random.nextFloat()) * spawnRange;
 		if (y <= 0 || y >= 128) continue;
 		const int bx = int(std::floor(x)), bz = int(std::floor(z));
-		if (entityId == 15 ? !source.isSolidBlockingTile(bx, y - 1, bz) : source.getTilePtr(bx, y - 1, bz) != Tile::grass)
+		if (entityId == 32) {
+			if (!source.isSolidBlockingTile(bx,y-1,bz) || source.getRawBrightness(bx,y,bz,true)>7) continue;
+		} else if (entityId == 17) {
+			if (source.getMaterial(bx,y,bz)!=Material::water) continue;
+		} else if (entityId == 15 ? !source.isSolidBlockingTile(bx, y - 1, bz) : source.getTilePtr(bx, y - 1, bz) != Tile::grass)
 			continue;
 		if (SpawnedAnimal::spawn(source, entityId, x, float(y), z)) { ++nearby; spawned = true; }
 	}

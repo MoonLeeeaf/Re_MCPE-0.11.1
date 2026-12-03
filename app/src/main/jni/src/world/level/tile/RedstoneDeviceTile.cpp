@@ -206,7 +206,7 @@ RedstoneTorchTile::RedstoneTorchTile(int id, bool lit)
 	: TorchTile(id,lit ? "redstone_torch_on" : "redstone_torch_off")
 {
 	shouldTick[id] = false;
-	if (lit) setLightEmission(7.f/15.f);
+	if (lit) setLightEmission(.5f); // 0.15.10 Block::initBlocks, level 7.
 }
 
 bool RedstoneTorchTile::mayPlace(TileSource* source, int x, int y, int z, uint8_t face)

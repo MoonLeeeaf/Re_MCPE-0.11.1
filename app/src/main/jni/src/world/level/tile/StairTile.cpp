@@ -144,17 +144,17 @@ bool StairTile::isLockAttached(TileSource* level, int x, int y, int z, int data)
 	       level->getData(x, y, z) == data;
 }
 
-void StairTile::setBaseShape(TileSource* level, int x, int y, int z)
+void StairTile::setBaseShape(TileSource* level, int x, int y, int z, AABB& box)
 {
 	if ((level->getData(x, y, z) & UPSIDEDOWN_BIT) != 0) {
-		setShape(0.0f, 0.5f, 0.0f, 1.0f, 1.0f, 1.0f);
+		box=AABB(0.f,.5f,0.f,1.f,1.f,1.f);
 	} else {
-		setShape(0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 1.0f);
+		box=AABB(0.f,0.f,0.f,1.f,.5f,1.f);
 	}
 }
 
 // Ported from the 0.6.1 implementation that matches the 0.11.1 helper symbols.
-bool StairTile::setStepShape(TileSource* level, int x, int y, int z)
+bool StairTile::setStepShape(TileSource* level, int x, int y, int z, AABB& box)
 {
 	int data = level->getData(x, y, z);
 	int dir = data & 0x3;
@@ -240,12 +240,12 @@ bool StairTile::setStepShape(TileSource* level, int x, int y, int z)
 		}
 	}
 
-	setShape(west, bottom, north, east, top, south);
+	box=AABB(west,bottom,north,east,top,south);
 	return checkInnerPiece;
 }
 
 // _ZN9StairTile18setInnerPieceShapeEP10TileSourceiiiR4AABB @ 0x2ce608
-bool StairTile::setInnerPieceShape(TileSource* level, int x, int y, int z)
+bool StairTile::setInnerPieceShape(TileSource* level, int x, int y, int z, AABB& box)
 {
 	int data = level->getData(x, y, z);
 	int dir = data & 0x3;
@@ -332,7 +332,7 @@ bool StairTile::setInnerPieceShape(TileSource* level, int x, int y, int z)
 	}
 
 	if (hasInnerPiece) {
-		setShape(west, bottom, north, east, top, south);
+		box=AABB(west,bottom,north,east,top,south);
 	}
 	return hasInnerPiece;
 }
@@ -340,17 +340,16 @@ bool StairTile::setInnerPieceShape(TileSource* level, int x, int y, int z)
 void StairTile::addAABBs(TileSource* level, int x, int y, int z,
                          const AABB* clip, std::vector<AABB>& boxes)
 {
-	setBaseShape(level, x, y, z);
-	Tile::addAABBs(level, x, y, z, clip, boxes);
-
-	bool checkInnerPiece = setStepShape(level, x, y, z);
-	Tile::addAABBs(level, x, y, z, clip, boxes);
-
-	if (checkInnerPiece && setInnerPieceShape(level, x, y, z)) {
-		Tile::addAABBs(level, x, y, z, clip, boxes);
-	}
-
-	setShape(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+	AABB box;
+	const auto append=[&] {
+		const auto world=box.translated(x,y,z);
+		if (!clip || clip->intersects(world)) boxes.push_back(world);
+	};
+	setBaseShape(level,x,y,z,box);
+	append();
+	const bool inner=setStepShape(level,x,y,z,box);
+	append();
+	if (inner && setInnerPieceShape(level,x,y,z,box)) append();
 }
 
 HitResult StairTile::clip(TileSource* level, int x, int y, int z, const Vec3& from,

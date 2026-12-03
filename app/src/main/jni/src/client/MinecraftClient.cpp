@@ -1,4 +1,5 @@
 #include "MinecraftClient.h"
+#include "../world/entity/SpawnedAnimal.h"
 
 #include "gui/Screen.h"
 #include "gui/StartMenuScreen.h"
@@ -564,6 +565,8 @@ void MinecraftClient::updateLocalPlayer(float partialTick)
 	worldRenderer->hurtRoll = -14.f*std::sin(3.14159265f*hurt*hurt*hurt*hurt);
 	worldRenderer->hurtDirection = player->hurtCameraDirection;
 	worldRenderer->renderChunks = renderDistance;
+	worldRenderer->asyncChunks = asyncChunks;
+	worldRenderer->smoothLighting = smoothLighting;
 	worldRenderer->skyPartialTick = level && level->getLevelData()->getStopTime() < 0 ? partialTick : 0.f;
 }
 
@@ -708,6 +711,10 @@ void MinecraftClient::loadGameOptions()
 			std::istringstream input(value);
 			int chunks;
 			if (input >> chunks && (input >> std::ws).eof()) renderDistance = std::clamp(chunks,2,16);
+		} else if (key == "async_chunks" && (value == "0" || value == "1")) {
+			asyncChunks = value == "1";
+		} else if (key == "smooth_lighting" && (value == "0" || value == "1")) {
+			smoothLighting = value == "1";
 		} else if (key == "left_handed" && (value == "0" || value == "1")) {
 			leftHanded = value == "1";
 		} else if (key == "hide_gui" && (value == "0" || value == "1")) {
@@ -716,6 +723,16 @@ void MinecraftClient::loadGameOptions()
 			Language::instance().setLanguage(value);
 		}
 	}
+}
+
+void MinecraftClient::setAsyncChunks(bool value)
+{
+	if (asyncChunks != value) { asyncChunks = value; gameOptionsDirty = true; }
+}
+
+void MinecraftClient::setSmoothLighting(bool value)
+{
+	if (smoothLighting != value) { smoothLighting = value; gameOptionsDirty = true; }
 }
 
 void MinecraftClient::saveGameOptions()
@@ -732,6 +749,8 @@ void MinecraftClient::saveGameOptions()
 	file << "dpad_size:" << dpadSize << '\n'
 	     << "sensitivity:" << sensitivity << '\n'
 	     << "render_distance:" << renderDistance << '\n'
+	     << "async_chunks:" << asyncChunks << '\n'
+	     << "smooth_lighting:" << smoothLighting << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
@@ -826,7 +845,12 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		if (!mob) return;
 		if (destroy) {
 			if (mob->hurtTime == 0) { player->attack(mob); handRenderer.swing(); }
-		} else if (item && !item->isNull() && item->item == Item::dye_powder) {
+		} else if (item && !item->isNull()) {
+			if (auto* animal=dynamic_cast<SpawnedAnimal*>(mob); animal && animal->interact(*player,*item)) {
+				handRenderer.swing();
+				return;
+			}
+			if (item->item != Item::dye_powder) return;
 			ItemInstance copy;
 			if (creative) { copy = *item; item = &copy; }
 			item->interactEnemy(mob, player);

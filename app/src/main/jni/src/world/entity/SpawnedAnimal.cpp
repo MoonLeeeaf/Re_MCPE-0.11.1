@@ -1,9 +1,16 @@
 #include "SpawnedAnimal.h"
+#include "EntityDamageSource.h"
+#include "player/Player.h"
+#include "player/Inventory.h"
+#include "item/ItemEntity.h"
+#include "../item/Item.h"
+#include "../level/LightLayer.h"
 
 #include "../level/Level.h"
 #include "../level/TileSource.h"
 #include "../level/material/Material.h"
 #include "../level/tile/Tile.h"
+#include "../level/tile/LiquidTile.h"
 #include "../../nbt/CompoundTag.h"
 #include <algorithm>
 #include <cmath>
@@ -28,12 +35,14 @@ std::vector<AABB> solidBoxes(TileSource& source, const AABB& area)
 SpawnedAnimal::SpawnedAnimal(TileSource& source, int type)
 	: Mob(&source), type(type)
 {
-	setSize(type == 15 ? .6f : .9f, type == 15 ? 1.8f : type == 12 ? .9f : 1.3f);
+	const bool humanoid=type==15 || type==32;
+	setSize(type==10 ? .3f : humanoid ? .6f : type==17 ? .8f : .9f,
+	        type==10 ? .7f : humanoid ? 1.8f : type==12 ? .9f : type==17 ? .8f : 1.3f);
 	yOffset = stepHeight = 0.f;
 	health = getMaxHealth();
+	if (type==10) eggTimer=6000+source.getLevel()->getRandom().nextInt(6000);
 }
 
-// First supported MobFactory types: cow, pig, sheep and villager.
 bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float z)
 {
 	auto* level = source.getLevel();
@@ -56,7 +65,69 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 void SpawnedAnimal::tick(TileSource& source)
 {
 	if (hurtTime > 0) --hurtTime;
-	motionY = std::max(-1.2f, (motionY - .08f) * .98f);
+	auto& level=*source.getLevel();
+	if (type==17) {
+		Vec3 flow;
+		if (LiquidTile::getWaterContact(source,bb,&flow)) {
+			air=300;
+			if (--swimTimer<=0) {
+				auto& random=level.getRandom();
+				const float angle=random.nextFloat()*6.283185f;
+				swimDirection=Vec3(.055f*std::sin(angle),.045f*(2.f*random.nextFloat()-1.f),.055f*std::cos(angle));
+				swimTimer=30+random.nextInt(50);
+			}
+			Vec3 step=swimDirection+flow*.014f;
+			// A downward stroke against the floor must not cancel horizontal swimming.
+			if (!solidBoxes(source,bb.translated(0,step.y,0)).empty()) step.y=0.f;
+			if (solidBoxes(source,bb.translated(step.x,step.y,step.z)).empty()) {
+				setRot(std::atan2(step.x,step.z)*57.29578f,0.f);
+				setPos(posX+step.x,posY+step.y,posZ+step.z);
+			} else swimTimer=0;
+			motionY=0.f;
+			return;
+		}
+		if (!level.isClientSide && --air<=-20) {
+			air=0;
+			auto cause=EntityDamageSource::ofCause(9);
+			hurt(cause,2);
+			if (removed) return;
+		}
+	}
+	if (type==10 && !level.isClientSide && --eggTimer<=0) {
+		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));
+		eggTimer=6000+level.getRandom().nextInt(6000);
+	}
+	if (type==32 && !level.isClientSide) {
+		if (attackCooldown>0) --attackCooldown;
+		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
+		if (fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
+		if (source.getMaterial(x,y,z)==Material::water) fire=0;
+		if (fire>0 && --fire%20==0) {
+			auto cause=EntityDamageSource::ofCause(8);
+			hurt(cause,1);
+			if (removed) return;
+		}
+		if (auto* target=level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable) {
+			const float dx=target->posX-posX,dz=target->posZ-posZ,d=std::hypot(dx,dz);
+			if (d>.01f) {
+				yRot=std::atan2(dx,dz)*57.29578f;
+				const float scale=std::min(.10f,std::max(0.f,d-.65f))/d;
+				const Vec3 step(dx*scale,0,dz*scale);
+				const AABB area(std::min(bb.x0,bb.x0+step.x),bb.y0,std::min(bb.z0,bb.z0+step.z),
+				                std::max(bb.x1,bb.x1+step.x),bb.y1,std::max(bb.z1,bb.z1+step.z));
+				float mx=step.x,mz=step.z;
+				const auto obstacles=solidBoxes(source,area);
+				for (const auto& box : obstacles) mx=box.clipXCollide(bb,mx);
+				for (const auto& box : obstacles) mz=box.clipZCollide(bb.translated(mx,0,0),mz);
+				setPos(posX+mx,posY,posZ+mz);
+			}
+			if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
+				EntityDamageSource cause(this);
+				if (target->hurt(cause,3)) attackCooldown=20;
+			}
+		}
+	}
+	motionY = std::max(type==10 ? -.16f : -1.2f, (motionY - .08f) * .98f);
 	const auto next = bb.translated(0, motionY, 0);
 	const auto area = bb.merge(Vec3(next.x0, next.y0, next.z0));
 	float dy = motionY;
@@ -88,6 +159,25 @@ bool SpawnedAnimal::dyeWool(int color)
 	return true;
 }
 
+bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
+{
+	if (type!=16 || removed || !isAlive() || !region || region->getLevel()->isClientSide) return false;
+	if (held.item==Item::bowl) {
+		ItemInstance stew(Item::mushroomStew);
+		if (!player.abilities.instabuild && held.count==1) held=stew;
+		else {
+			if (!player.inventory || !player.inventory->add(&stew)) return false;
+			if (!player.abilities.instabuild) held.remove(1);
+		}
+		return true;
+	}
+	if (held.item!=Item::shears) return false;
+	type=11;
+	region->getLevel()->addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY+1.f,posZ,ItemInstance(Tile::redMushroom,5)));
+	if (!player.abilities.instabuild) held.hurtAndBreak(1,&player);
+	return true;
+}
+
 void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 {
 	tag.putInt("Type", type);
@@ -98,6 +188,8 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("Pitch", xRot);
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
+	if (type==10) tag.putInt("EggTimer",eggTimer);
+	if (type==32) tag.putInt("Fire",fire);
 	if (type == 13) tag.putInt("Color", woolColor);
 	if (type == 15) tag.putInt("Profession", profession);
 }
@@ -120,6 +212,8 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->setRot(tag.getFloat("Yaw"), std::clamp(tag.getFloat("Pitch"), -90.f, 90.f));
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
+	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
+	if (type==32) animal->fire=std::clamp(tag.getInt("Fire"),0,160);
 	animal->woolColor = color;
 	animal->profession = profession;
 	return animal;

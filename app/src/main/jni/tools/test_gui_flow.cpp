@@ -21,6 +21,7 @@
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/level/TileTickingQueue.h"
+#include "world/level/LightLayer.h"
 #include "world/entity/player/Player.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/ItemInstance.h"
@@ -51,6 +52,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <thread>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -397,15 +399,42 @@ void verifyAnimalSpawning()
 	sheep->remove();
 	world.tickEntities();
 	assert(world.getEntities().empty() && !world.getEntity(id, false));
-	for (int type : {11, 12, 15}) {
+	for (int type : {10, 11, 12, 15, 16, 32}) {
 		ItemInstance animalEgg(Item::mobPlacer, 1, type);
 		assert(animalEgg.useOn(&player, type - 9, 3, 0, 1, .5f, 1.f, .5f));
 		assert(animalEgg.isNull() && world.getEntities().back()->getEntityTypeId() == type);
 	}
-	assert(world.getEntities().size() == 3 &&
+	assert(world.getEntities().size() == 6 &&
 	       world.getEntities().front()->uniqueID != world.getEntities().back()->uniqueID);
-	ItemInstance unsupported(Item::mobPlacer, 1, 10);
+	ItemInstance unsupported(Item::mobPlacer, 1, 255);
 	assert(!unsupported.useOn(&player, 5, 3, 0, 1, .5f, 1.f, .5f) && unsupported.count == 1);
+	auto* chicken=static_cast<SpawnedAnimal*>(world.getEntities().front());
+	auto* zombie=static_cast<SpawnedAnimal*>(world.getEntities().back());
+	CompoundTag saved;
+	chicken->saveLocal(saved);
+	saved.putInt("EggTimer",1);
+	auto laying=SpawnedAnimal::loadLocal(source,saved);
+	assert(laying && laying->getEntityTypeId()==10);
+	laying->tick(source);
+	assert(world.getEntities().back()->isItemEntity());
+	assert(static_cast<ItemEntity*>(world.getEntities().back())->item.item==Item::egg);
+	world.setTime(4800);
+	const int health=zombie->health;
+	for (int i=0;i<21;++i) zombie->tick(source);
+	assert(zombie->health<health);
+	auto* mooshroom=static_cast<SpawnedAnimal*>(world.getEntities()[4]);
+	ItemInstance bowl(Item::bowl), shears(Item::shears);
+	assert(mooshroom->interact(player,bowl) && bowl.item==Item::mushroomStew);
+	assert(mooshroom->interact(player,shears) && shears.getAuxValue()==1 && mooshroom->getEntityTypeId()==11);
+	assert(static_cast<ItemEntity*>(world.getEntities().back())->item.tile==Tile::redMushroom);
+	for (int x=6;x<=8;++x) for (int z=5;z<=7;++z) for (int y=4;y<=5;++y)
+		assert(source.setTileAndDataNoUpdate(x,y,z,static_cast<TileID>(Tile::calmWater->id),0));
+	ItemInstance squidEgg(Item::mobPlacer,1,17);
+	assert(squidEgg.useOn(&player,7,3,6,1,.5f,1.f,.5f));
+	auto* squid=static_cast<SpawnedAnimal*>(world.getEntities().back());
+	assert(squid->getEntityTypeId()==17);
+	squid->tick(source);
+	assert(squid->posX!=7.5f || squid->posZ!=6.5f);
 }
 
 void verifyReportedInteractions()
@@ -1044,6 +1073,90 @@ void verifyDiodes()
 	assert(source.getData(9,4,12)==14 && source.getData(10,4,13)==1);
 }
 
+void verifyLighting()
+{
+	assert(Tile::lightEmission[Tile::torch->id]==14);
+	assert(Tile::lightEmission[Tile::redstoneTorch->id]==7 && Tile::lightEmission[Tile::unlitRedstoneTorch->id]==0);
+	Level world(false);
+	auto& source=world.getTileSource();
+	const auto put=[&](int x,int y,int z,const Tile* tile) {
+		assert(source.setTile(x,y,z,static_cast<TileID>(tile->id),3));
+	};
+	const auto block=[&](int x,int y,int z) { return source.getBrightness(LightLayer::Block,x,y,z).value; };
+	const auto sky=[&](int x,int y,int z) { return source.getBrightness(LightLayer::Sky,x,y,z).value; };
+	put(15,7,8,Tile::lightGem);
+	assert(block(15,7,8)==15 && block(14,7,8)==14);
+	source.getChunkAt(16,8);
+	assert(block(16,7,8)==14 && block(18,7,8)==12);
+	put(20,7,8,Tile::lightGem);
+	assert(source.removeTile(15,7,8));
+	assert(block(14,7,8)==9 && block(20,7,8)==15);
+	assert(source.removeTile(20,7,8));
+	assert(block(16,7,8)==0 && block(21,7,8)==0);
+	assert(sky(12,5,8)==15);
+	put(12,8,8,Tile::rock);
+	assert(sky(12,8,8)==0 && sky(12,5,8)==14);
+	assert(source.removeTile(12,8,8) && sky(12,5,8)==15);
+}
+
+void verifyGraphicsOptions()
+{
+	char temp[]="/tmp/mcpe-graphics-test-XXXXXX";
+	assert(mkdtemp(temp));
+	Platform platform;
+	platform.root=temp;
+	{
+		MinecraftClient client;
+		client.setPlatform(&platform);
+		client.init();
+		assert(!client.getAsyncChunks() && client.getSmoothLighting());
+		client.setAsyncChunks(true);
+		client.setSmoothLighting(false);
+		client.saveGameOptions();
+	}
+	{
+		MinecraftClient client;
+		client.setPlatform(&platform);
+		client.init();
+		assert(client.getAsyncChunks() && !client.getSmoothLighting());
+	}
+	std::filesystem::remove_all(temp);
+
+	Level world(false);
+	auto& source=world.getTileSource();
+	assert(source.setTile(8,5,10,static_cast<TileID>(Tile::woodStairsBirch->id),3));
+	assert(source.setTile(9,5,10,static_cast<TileID>(Tile::chest->id),3));
+	struct MeshRecorder : Recorder {
+		bool gradient=false;
+		void drawWorldMesh(uint64_t id,const std::string& name,const std::vector<WorldVertex>& mesh,
+		                  const float* view,bool blend,bool singleSided) override {
+			for (size_t i=0;i+2<mesh.size();i+=3)
+				gradient |= mesh[i].skyLight!=mesh[i+1].skyLight || mesh[i].skyLight!=mesh[i+2].skyLight;
+			Recorder::drawWorldMesh(id,name,mesh,view,blend,singleSided);
+		}
+	} render;
+	WorldRenderer renderer;
+	renderer.camX=8.5f; renderer.camY=6.f; renderer.camZ=7.5f; renderer.pitch=20.f;
+	renderer.asyncChunks=true;
+	renderer.smoothLighting=false;
+	renderer.render(render,source,320,180);
+	assert(render.drawnMeshes.empty());
+	const auto waitFor=[&](const auto& predicate) {
+		const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+		do {
+			render.drawnMeshes.clear(); render.gradient=false;
+			renderer.render(render,source,320,180);
+			if (predicate()) return true;
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		} while (std::chrono::steady_clock::now()<deadline);
+		return false;
+	};
+	assert(waitFor([&]{return !render.drawnMeshes.empty();}) && !render.gradient);
+	renderer.smoothLighting=true;
+	assert(waitFor([&]{return render.gradient;}));
+	renderer.clearMeshes(render);
+}
+
 void verifyLiquidWakeup()
 {
 	for (const auto& pair : {std::make_pair(Tile::calmLava,Tile::lava),
@@ -1458,7 +1571,7 @@ void verifyMobSpawner(const std::string& path)
 		assert(source.setTileAndData(8, 4, 8, static_cast<TileID>(Tile::mobSpawner->id), 0, 3));
 		auto* spawner = dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(8, 4, 8));
 		assert(spawner && spawner->getEntityId() == 0);
-		ItemInstance unsupported(Item::mobPlacer, 1, 10), sheep(Item::mobPlacer, 1, 13);
+		ItemInstance unsupported(Item::mobPlacer, 1, 255), sheep(Item::mobPlacer, 1, 13);
 		assert(!unsupported.useOn(&player, 8, 4, 8, 1, .5f, 1.f, .5f));
 		assert(sheep.useOn(&player, 8, 4, 8, 1, .5f, 1.f, .5f) && sheep.count == 1);
 		assert(spawner->getEntityId() == 13 && world.getEntities().empty());
@@ -1581,6 +1694,8 @@ int main()
 		verifyDirectionalRedstone();
 		verifyPistons();
 		verifyLiquidWakeup();
+		verifyLighting();
+		verifyGraphicsOptions();
 		verifyDiodes();
 		verifyBasicItemInteractions();
 		verifyWaterFlow();

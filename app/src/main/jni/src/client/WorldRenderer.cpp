@@ -16,10 +16,12 @@
 #include "../world/level/tile/RedstoneDeviceTile.h"
 #include "../world/level/tile/DiodeTile.h"
 #include "../world/level/tile/FireTile.h"
+#include "../world/level/LightLayer.h"
 #include "renderer/Color.h"
 #include "../world/level/tile/RedstoneMachineTile.h"
 #include "../world/level/tile/LiquidTile.h"
 #include "../world/level/tile/SlabTile.h"
+#include "../world/level/tile/ChestTile.h"
 #include "../world/level/tile/DoorTile.h"
 #include "../world/level/tile/FenceTile.h"
 #include "../world/level/tile/ThinFenceTile.h"
@@ -43,6 +45,56 @@ const float DEG2RAD = 0.017453292519943295f;
 const float NEAR_PLANE = 0.05f;
 constexpr int SECTION_SIZE = 16;
 std::atomic<uint64_t> nextMesh{1};
+
+// All reads on the worker are from this immutable two-cell halo. Missing
+// neighbors are reconciled through the section revisions when they load.
+class MeshSnapshot final : public TileSource {
+	static constexpr int Width=20;
+	struct Cell { unsigned char id=0, data=0, block=0, sky=15; };
+	std::array<Cell,Width*Width*Width> cells{};
+	std::map<std::array<int,3>,AABB> chestShapes;
+	int x0,y0,z0;
+	const Cell& at(int x,int y,int z) const {
+		static const Cell empty;
+		x-=x0; y-=y0; z-=z0;
+		if (x<0 || x>=Width || y<0 || y>=Width || z<0 || z>=Width) return empty;
+		return cells[(x*Width+z)*Width+y];
+	}
+public:
+	MeshSnapshot(TileSource& source,ChunkSource& chunks,int sx,int sy,int sz) : x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
+		for (int dx=0;dx<Width;++dx) for (int dz=0;dz<Width;++dz) {
+			const int x=x0+dx,z=z0+dz;
+			const auto* chunk=chunks.getExistingChunk(ChunkPos(x>>4,z>>4));
+			for (int dy=0;dy<Width;++dy) {
+				const int y=y0+dy;
+				auto& c=cells[(dx*Width+dz)*Width+dy];
+				if (y<0) c.sky=0;
+				if (!chunk || y<0 || y>=LEVEL_HEIGHT) continue;
+				int data=0;
+				c.id=chunk->getTileAndData(x&15,y,z&15,data); c.data=data;
+				c.block=chunk->getBrightness(LightLayer::Block,x&15,y,z&15).value;
+				c.sky=chunk->getBrightness(LightLayer::Sky,x&15,y,z&15).value;
+			}
+		}
+		for (int x=x0+2;x<x0+18;++x) for (int z=z0+2;z<z0+18;++z) for (int y=y0+2;y<y0+18;++y)
+			if (Tile::tiles[at(x,y,z).id]==Tile::chest) {
+				AABB box;
+				Tile::chest->getShape(&source,x,y,z,box,false);
+				chestShapes.emplace(std::array<int,3>{x,y,z},box);
+			}
+	}
+	const AABB* chestShape(int x,int y,int z) const {
+		const auto it=chestShapes.find({x,y,z});
+		return it==chestShapes.end() ? nullptr : &it->second;
+	}
+	int getTile(int x,int y,int z) const override { return at(x,y,z).id; }
+	int getData(int x,int y,int z) const override { return at(x,y,z).data; }
+	FullTile getTileAndData(int x,int y,int z) const override { const auto& c=at(x,y,z); return FullTile(c.id,c.data); }
+	Brightness getBrightness(const LightLayer& layer,int x,int y,int z) const override {
+		const auto& c=at(x,y,z);
+		return Brightness(&layer==&LightLayer::Sky ? c.sky : c.block);
+	}
+};
 
 int sectionAt(float value) { return int(std::floor(value / SECTION_SIZE)); }
 
@@ -128,6 +180,7 @@ WorldRenderer::WorldRenderer()
 
 void WorldRenderer::clearMeshes(GuiRenderContext& context)
 {
+	pendingMesh={}; // Join before swapping worlds or renderer contexts.
 	for (const auto& entry : sections)
 		for (auto handle : entry.second.handles) if (handle) context.releaseWorldMesh(handle);
 	sections.clear();
@@ -212,15 +265,21 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	constexpr int corners[6][4] = {{2,3,1,0},{4,5,7,6},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 	constexpr float shades[] = {0.50f,1.0f,0.58f,0.58f,0.74f,0.74f};
 	constexpr int quad[] = {0,1,2,0,2,3};
+	const auto lightAt=[&](int x,int y,int z,int emission=0) {
+		return std::array<float,2>{std::max(emission,int(source.getBrightness(LightLayer::Block,x,y,z).value))/15.f,
+		                           source.getBrightness(LightLayer::Sky,x,y,z).value/15.f};
+	};
+	std::array<float,2> light;
 	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
 	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false,
-	                      bool reverse = false, bool dustSide = false) {
+	                      bool reverse = false, bool dustSide = false, const std::array<float,2>* cornerLight = nullptr) {
 		auto& vertices = section.layers[dustSide ? DustSideLayer : hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
 		for (int i : quad) {
 			if (reverse) i = (4 - i) & 3;
 			const auto& p = points[i];
+			const auto& lit=cornerLight ? cornerLight[i] : light;
 			vertices.push_back({p.x-x0,p.y-y0,p.z-z0,us[i],vs[i],
-				((color>>16)&255)*shade/255.f, ((color>>8)&255)*shade/255.f, (color&255)*shade/255.f});
+				((color>>16)&255)*shade/255.f, ((color>>8)&255)*shade/255.f, (color&255)*shade/255.f,lit[0],lit[1]});
 		}
 	};
 
@@ -231,6 +290,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				auto* block = source.getTilePtr(bx, by, bz);
 				if (!block) continue;
 				const int tile = block->id;
+				const auto localLight=lightAt(bx,by,bz,Tile::lightEmission[tile]);
+				light=localLight;
 				const int renderShape = block->getRenderShape();
 				if (renderShape == Tile::SHAPE_INVISIBLE) continue;
 				const auto* door = renderShape == Tile::SHAPE_DOOR ? dynamic_cast<DoorTile*>(block) : nullptr;
@@ -278,6 +339,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 							v[i]=uv.v0+(uv.v1-uv.v0)*sv;
 						}
 						const float shade = face == Facing::UP ? 1.f : face == Facing::DOWN ? .5f : face < Facing::WEST ? .8f : .6f;
+						light=lightAt(nx,ny,nz,Tile::lightEmission[tile]);
 						emit(points,u,v,true,block->material==Material::water,0xffffffu,shade);
 					}
 					continue;
@@ -315,7 +377,23 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					box(center,.5f,.5f,.125f,top,crop(stone,0,14,16,2));
 					const auto torch=[&](float x,float z,bool lit,float height) {
 						const auto uv=Tile::getTextureUVCoordinateSet(lit ? "redstone_torch_on":"redstone_torch_off",0);
-						box(center+side*x+forward*z+Vec3(0,.125f,0),.0625f,.0625f,height,crop(uv,7,6,2,2),crop(uv,7,6,2,int(height*16)));
+						const Vec3 base=center+side*x+forward*z+Vec3(0,.125f,0);
+						// Java diode models: a 2×2 cap and four cutout side faces.
+						// The 0.15.10 diode tessellators did not decompile.
+						for (int f=1;f<6;++f) {
+							const bool cap=f==Facing::UP;
+							const auto tex=cap ? crop(uv,7,6,2,2) : crop(uv,6,5,4,int(height*16)+1);
+							const float w=f==Facing::WEST || f==Facing::EAST || cap ? .0625f : .125f;
+							const float d=f==Facing::NORTH || f==Facing::SOUTH || cap ? .0625f : .125f;
+							Vec3 p[4]; float u[4],v[4];
+							for (int i=0;i<4;++i) {
+								const int c=corners[f][i];
+								p[i]=base+side*(c&1 ? w:-w)+forward*(c&2 ? d:-d)+Vec3(0,cap ? height : c&4 ? height+.0625f : 0.f,0);
+								u[i]=(c&(f>=Facing::WEST ? 2:1)) ? tex.u1:tex.u0;
+								v[i]=(c&(cap ? 2:4)) ? tex.v0:tex.v1;
+							}
+							emit(p,u,v,true,false,0xffffffu,1.f);
+						}
 					};
 					if (comparator) { torch(-.1875f,-.25f,powered,.3125f); torch(.1875f,-.25f,powered,.3125f); torch(0,.3125f,data&4,data&4 ? .3125f:.125f); }
 					else { torch(0,.3125f,powered,.3125f); torch(0,.0625f-(data>>2)*.125f,powered,.3125f); }
@@ -506,7 +584,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					emit(floor, unused, unused, false, false, 0x242b30u, 1.f);
 				}
 				AABB local;
-				const auto* shape = block->getShape(&source, bx, by, bz, local, false);
+				const auto* snapshot=dynamic_cast<const MeshSnapshot*>(&source);
+				const auto* shape = snapshot && block==Tile::chest ? snapshot->chestShape(bx,by,bz) : block->getShape(&source,bx,by,bz,local,false);
 				if (!shape || shape->isEmpty()) continue;
 				if (block == Tile::lever || block == Tile::stoneButton || block == Tile::woodButton) {
 					const bool lever = block == Tile::lever;
@@ -567,11 +646,12 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						float us[4], vs[4];
 						for (int i = 0; i < 4; ++i) {
 							const int c = corners[side][i];
-							const bool top = (c&4) != 0;
-							const float offset = top ? h*h : h*h+h;
-							p[i] = Vec3(x + dx*offset + (c&1 ? r : -r), y + (top ? h : 0), z + dz*offset + (c&2 ? r : -r));
-							us[i] = (c & (side >= Facing::WEST ? 2 : 1)) ? u1 : u0;
-							vs[i] = side <= Facing::UP ? (c&2 ? v1 : v0) : (top ? v0 : uv.v1);
+							const bool high = (c&4) != 0;
+							const float py=high ? h : 0.f, offset=h*h+h-py;
+							p[i] = Vec3(x + dx*offset + (c&1 ? r : -r), y + py, z + dz*offset + (c&2 ? r : -r));
+							const bool rightEdge=(c & (side >= Facing::WEST ? 2 : 1)) != 0;
+							us[i] = rightEdge ? u1 : u0;
+							vs[i] = side==Facing::UP ? (c&2 ? v1 : v0) : high ? v0 : uv.v1;
 						}
 						emit(p, us, vs, uv.valid, false, uv.valid ? 0xFFFFFFu : 0xBA813Eu, 1.f);
 					}
@@ -724,7 +804,25 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const bool singleSided = glass || glassPane;
 						const bool reverse = singleSided && (p[1] - p[0]).cross(p[2] - p[0]).dot(Vec3(dx, dy, dz)) < 0.f;
 						const float shade = block == Tile::litRedstoneLamp ? 1.f : shades[side];
-						emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shade, singleSided, reverse);
+						light=lightAt(bx+dx,by+dy,bz+dz,Tile::lightEmission[tile]);
+						for (int channel=0;channel<2;++channel) light[channel]=std::max(light[channel],localLight[channel]);
+						std::array<float,2> samples[4];
+						if (section.smooth && !glass && !pane && plane==origin[axis]+(positive ? 1.f : 0.f)) {
+							const int a=(axis+1)%3,b=(axis+2)%3;
+							for (int i=0;i<4;++i) {
+								const float coord[]={p[i].x,p[i].y,p[i].z};
+								const auto sample=[&](bool edgeA,bool edgeB) {
+									int q[]={bx+dx,by+dy,bz+dz};
+									if (edgeA) q[a]+=coord[a]<=origin[a]+.5f ? -1 : 1;
+									if (edgeB) q[b]+=coord[b]<=origin[b]+.5f ? -1 : 1;
+									return lightAt(q[0],q[1],q[2],Tile::lightEmission[tile]);
+								};
+								const auto ea=sample(true,false),eb=sample(false,true),diagonal=sample(true,true);
+								const float wa=std::abs(coord[a]-origin[a]-.5f),wb=std::abs(coord[b]-origin[b]-.5f);
+								for (int c=0;c<2;++c) samples[i][c]=(light[c]*(1-wa)+ea[c]*wa)*(1-wb)+(eb[c]*(1-wa)+diagonal[c]*wa)*wb;
+							}
+							emit(p,us,vs,uv.valid,blend,uv.valid ? tint : colorForTile(tile),shade,singleSided,reverse,false,samples);
+						} else emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shade, singleSided, reverse);
 					}
 				};
 				if (renderShape == Tile::SHAPE_STAIRS) {
@@ -848,6 +946,29 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		movingBlocks.push_back(&m);
 	}
 	const auto deadline = Clock::now() + std::chrono::milliseconds(4);
+	const auto readRevisions = [&](const SectionPos& p) {
+		std::array<uint64_t,27> revisions{};
+		auto* chunks=source.getLevel()->getChunkSource();
+		for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+			const auto* chunk=chunks->getExistingChunk(ChunkPos(p[0]+dx,p[2]+dz));
+			if (!chunk) continue;
+			for (int dy=-1;dy<=1;++dy) if (p[1]+dy>=0 && p[1]+dy<LEVEL_HEIGHT/16)
+				revisions[(dx+1)*9+(dz+1)*3+dy+1]=chunk->meshRevision[p[1]+dy][(1-dx)*9+(1-dz)*3+1-dy]+1;
+		}
+		return revisions;
+	};
+	const auto publish=[&](const SectionPos& p,Section&& mesh) {
+		auto& previous=sections[p];
+		for (unsigned layer=0;layer<mesh.layers.size();++layer) {
+			if (previous.handles[layer]) context.releaseWorldMesh(previous.handles[layer]);
+			mesh.handles[layer]=nextMesh.fetch_add(1,std::memory_order_relaxed);
+		}
+		previous=std::move(mesh);
+	};
+	Section ready;
+	const bool finished=pendingMesh.valid() && pendingMesh.wait_for(std::chrono::seconds(0))==std::future_status::ready;
+	const auto readyPos=pendingPos;
+	if (finished) ready=pendingMesh.get();
 	int rebuilt = 0;
 	for (const auto& item : visible) {
 		const auto& p = item.pos;
@@ -861,30 +982,31 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		const auto previous = sections.find(p);
 		const bool transition = previous == sections.end() ? !hidden.empty() : previous->second.hidden != hidden;
 		if (!transition && (rebuilt >= 2 || (rebuilt && Clock::now() >= deadline))) continue;
-		const auto readRevisions = [&] {
-			std::array<uint64_t,27> revisions{};
-			// Poll the halo without generating terrain or reading a save. The
-			// tessellator itself loads the neighbours it actually needs.
-			auto* chunks = source.getLevel()->getChunkSource();
-			for (int dx=-1; dx<=1; ++dx) for (int dz=-1; dz<=1; ++dz) {
-				const auto* chunk = chunks->getExistingChunk(ChunkPos(p[0]+dx,p[2]+dz));
-				if (!chunk) continue;
-				for (int dy=-1; dy<=1; ++dy) if (p[1]+dy >= 0 && p[1]+dy < LEVEL_HEIGHT/16)
-				revisions[(dx+1)*9+(dz+1)*3+dy+1] = chunk->meshRevision[p[1]+dy][(1-dx)*9+(1-dz)*3+1-dy] + 1;
-			}
-			return revisions;
-		};
-		auto result = sections.try_emplace(p);
-		auto& section = result.first->second;
-		if (!result.second && !transition && section.revisions == readRevisions()) continue;
-		for (unsigned layer=0; layer<section.layers.size(); ++layer) {
-			if (section.handles[layer]) context.releaseWorldMesh(section.handles[layer]);
-			section.handles[layer] = nextMesh.fetch_add(1, std::memory_order_relaxed);
-			section.layers[layer].clear();
+		const auto revisions=readRevisions(p);
+		if (asyncChunks && finished && readyPos==p && ready.revisions==revisions && ready.hidden==hidden && ready.smooth==smoothLighting) {
+			publish(p,std::move(ready));
+			continue;
 		}
-		section.hidden = hidden;
-		buildSection(source,p[0],p[1],p[2],section);
-		section.revisions = readRevisions();
+		if (previous!=sections.end() && !transition && previous->second.smooth==smoothLighting && previous->second.revisions==revisions) continue;
+		Section section;
+		section.hidden=std::move(hidden);
+		section.smooth=smoothLighting;
+		if (asyncChunks && !transition) {
+			if (pendingMesh.valid()) continue;
+			// Terrain acquisition stays on the game thread, outside the mesh worker.
+			source.getChunk(ChunkPos(p[0],p[2]));
+			section.revisions=readRevisions(p);
+			MeshSnapshot snapshot(source,*source.getLevel()->getChunkSource(),p[0],p[1],p[2]);
+			pendingPos=p;
+			pendingMesh=std::async(std::launch::async,[p,section=std::move(section),snapshot=std::move(snapshot)]() mutable {
+				buildSection(snapshot,p[0],p[1],p[2],section);
+				return std::move(section);
+			});
+		} else {
+			buildSection(source,p[0],p[1],p[2],section);
+			section.revisions=readRevisions(p);
+			publish(p,std::move(section));
+		}
 		++rebuilt;
 	}
 	if (!underwater) {
@@ -982,10 +1104,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	context.beginWorld(xs,ys,NEAR_PLANE,farPlane);
+	context.setWorldLight(terrainLight);
 	if (!underwater) {
 		context.setWorldFog(horizon.r,horizon.g,horizon.b,0.f);
 		context.setWorldDistanceFade(distance*.7f,distance);
-		context.setWorldLight(terrainLight);
 	}
 	if (underwater) context.setWorldFog(5.f*fogLight/255.f,5.f*fogLight/255.f,50.f*fogLight/255.f,10.f);
 	const auto draw = [&](const Visible& item, unsigned layer) {
@@ -1045,9 +1167,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	                              float scale, int woolColor, int profession, bool hurt) {
 			std::vector<WorldVertex> mesh;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
+			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
 			const float angle = yawDegrees * DEG2RAD;
 			const float c = std::cos(angle), s = std::sin(angle);
 			const auto view = viewAt(x, y, z);
+			const int lx=int(std::floor(x)),ly=int(std::floor(y+scale*.5f)),lz=int(std::floor(z));
+			const float blockLight=source.getBrightness(LightLayer::Block,lx,ly,lz).value/15.f;
+			const float skyLight=source.getBrightness(LightLayer::Sky,lx,ly,lz).value/15.f;
 			constexpr unsigned colors[] = {0xffffff,0xd87f33,0xb24cd8,0x6699d8,0xe5e533,0x7fcc19,0xf27fa5,0x4c4c4c,
 			                               0x999999,0x4c7f99,0x7f3fb2,0x334cb2,0x664c33,0x667f33,0x993333,0x191919};
 			// ModelPart cube UVs; quad vertices use the Cube constructor's face order.
@@ -1066,7 +1192,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						float px = x + ((corner & 1) ? w + inflate : -inflate);
 						float py = y + ((corner & 4) ? h + inflate : -inflate);
 						float pz = z + ((corner & 2) ? d + inflate : -inflate);
-						if (body) { const float oldY = py; py = (pig ? 11.f : 5.f) - pz; pz = 2.f + oldY; }
+						if (body) { const float oldY = py; py = (chicken ? 16.f : pig ? 11.f : 5.f) - pz; pz = (chicken ? 0.f : 2.f) + oldY; }
 						if (arms) {
 							const float oldY = py;
 							py = 3.f + .877583f * py + .479426f * pz;
@@ -1080,12 +1206,31 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
 						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
 						                us[i]/64.f, vs[i]/(sheep || villager ? 64.f : 32.f),
-						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f});
+						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f,blockLight,skyLight});
 					}
 				}
 			};
 			const unsigned wool = colors[woolColor];
-			if (villager) {
+			if (squid) {
+				box(-6,-10,-6,12,16,12,0,0);
+				for (int i=0;i<8;++i) {
+					const float a=i*.785398f;
+					box(5.f*std::cos(a)-1.f,6,5.f*std::sin(a)-1.f,2,18,2,48,0);
+				}
+			} else if (chicken) {
+				// ChickenModel @ 0x2a1cb0, with part offsets applied to the boxes.
+				box(-2,9,-6,4,6,3,0,0);
+				box(-2,11,-8,4,2,2,14,0);
+				box(-1,13,-7,2,2,2,14,4);
+				box(-3,-4,-3,6,8,6,0,9,0xffffff,0.f,true);
+				for (int px : {-3,0}) box(px,19,-2,3,5,3,26,0);
+				for (int px : {-4,3}) box(px,13,-3,1,4,6,24,13);
+			} else if (zombie) {
+				box(-4,-8,-4,8,8,8,0,0);
+				box(-4,0,-2,8,12,4,16,16);
+				for (int px : {-8,4}) box(px,0,-12,4,4,12,40,16);
+				for (int px : {-4,0}) box(px,12,-2,4,12,4,0,16);
+			} else if (villager) {
 				// VillagerModel @ 0x2f37a4: head, nose, robe, folded arms and legs.
 				box(-4,-10,-4,8,10,8,0,0);
 				box(-1,-3,-6,2,4,2,24,0);
@@ -1108,13 +1253,15 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!villager) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!villager && !chicken && !zombie && !squid) for (int x : {-5,1}) for (int z : {-7,5}) {
 				box(x,pig ? 18 : 12,z,4,pig ? 6 : 12,4,0,16);
 				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f);
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
-			context.drawWorld(villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" : "mob/cow.png", mesh);
+			context.drawWorld(villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
+			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" :
+			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
 	};
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {
 		const auto* chunk = level->getChunkSource()->getExistingChunk(ChunkPos(item.pos[0], item.pos[2]));
@@ -1137,6 +1284,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		if (!entity || entity->removed || entity->isRemoved || !entity->isItemEntity()) continue;
 		const auto& drop = static_cast<const ItemEntity&>(*entity);
 		if (drop.item.isNull()) continue;
+		const TilePos where(int(std::floor(drop.posX)),int(std::floor(drop.posY)),int(std::floor(drop.posZ)));
+		const float block=source.getBrightness(LightLayer::Block,where.x,where.y,where.z).value/15.f;
+		const float sky=source.getBrightness(LightLayer::Sky,where.x,where.y,where.z).value/15.f;
 		const float r = .15f, bob = .06f * std::sin(drop.age * .1f + drop.bobOffs);
 		if (auto* tile = drop.item.tile; tile && BlockItemGeometry::isModel(tile->getRenderShape())) {
 			const auto view = viewAt(drop.posX, drop.posY + bob, drop.posZ);
@@ -1158,6 +1308,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					constexpr int order[] = {0,1,2,0,2,3};
 					for (int i = 0; i < 6; ++i) {
 						auto& vertex = batch[first + i];
+						vertex.blockLight=block; vertex.skyLight=sky;
 						const auto p = BlockItemGeometry::vertex(box, BlockItemGeometry::corners[side][order[i]]);
 						float u = BlockItemGeometry::textureU(p, side), v = BlockItemGeometry::textureV(p, side);
 						BlockItemGeometry::orientLogUV(tile,drop.item.getAuxValue(),side,u,v);
@@ -1176,8 +1327,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		const auto* uv = drop.item.getIcon();
 		if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
 		const Vec3 points[] = {{-r*cy,0,r*sy},{r*cy,0,-r*sy},{r*cy,2*r,-r*sy},{-r*cy,2*r,r*sy}};
-		quad(drops[uv->file == TextureUVCoordinateSet::ITEM], viewAt(drop.posX, drop.posY + bob, drop.posZ),
+		auto& batch=drops[uv->file == TextureUVCoordinateSet::ITEM];
+		const auto first=batch.size();
+		quad(batch, viewAt(drop.posX, drop.posY + bob, drop.posZ),
 		     points, uv->u0, uv->v0, uv->u1, uv->v1);
+		for (auto i=first;i<batch.size();++i) { batch[i].blockLight=block; batch[i].skyLight=sky; }
 	}
 	if (!drops[0].empty()) context.drawWorld("terrain-atlas.tga", drops[0]);
 	if (!drops[1].empty()) context.drawWorld("items-opaque.png", drops[1]);

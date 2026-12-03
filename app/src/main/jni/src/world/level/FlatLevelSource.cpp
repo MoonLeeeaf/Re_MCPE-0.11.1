@@ -4,6 +4,7 @@
 #include "LevelChunk.h"
 #include "TileSource.h"
 #include "TileTickingQueue.h"
+#include "LightLayer.h"
 #include "tile/Tile.h"
 #include <cstdio>
 
@@ -53,7 +54,26 @@ LevelChunk* FlatLevelSource::requestChunk(const ChunkPos& pos, LoadMode)
 
 	LevelChunk* chunk = new LevelChunk(*level, pos, level ? level->isClientSide : false);
 	loadChunk(chunk);
+	chunk->initializeLighting();
 	chunks[pos] = chunk;
+	auto& source=level->getTileSource();
+	const int x=chunk->pos.x,z=chunk->pos.z;
+	const TilePos lo(x,0,z), hi(x+15,127,z+15);
+	for (const auto* layer : {&LightLayer::Sky,&LightLayer::Block}) {
+		if (layer==&LightLayer::Sky) source.runLightUpdates(*layer,lo,hi);
+		else for (int lx=0;lx<16;++lx) for (int lz=0;lz<16;++lz) for (int y=0;y<128;++y) {
+			if (!Tile::lightEmission[chunk->getTile(lx,y,lz)]) continue;
+			const TilePos emitter(x+lx,y,z+lz);
+			source.runLightUpdates(*layer,emitter,emitter);
+		}
+		for (int k : {-1,16,0,15}) {
+			const int outside=k<=0 ? -1 : 16;
+			if (getExistingChunk(ChunkPos((x+outside)>>4,z>>4)))
+				source.runLightUpdates(*layer,TilePos(x+k,0,z),TilePos(x+k,127,z+15));
+			if (getExistingChunk(ChunkPos(x>>4,(z+outside)>>4)))
+				source.runLightUpdates(*layer,TilePos(x,0,z+k),TilePos(x+15,127,z+k));
+		}
+	}
 	return chunk;
 }
 

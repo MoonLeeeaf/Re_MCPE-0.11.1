@@ -10,7 +10,8 @@ public:
 	void tick() {
 		for (int y=0; y<19; ++y) for (int x=0; x<16; ++x) {
 			const int i=y*16+x;
-			float heat=18.f*current[i+16]+current[i];
+			// The cell directly below contributes to both the 18× feed and the stencil.
+			float heat=19.f*current[i+16]+current[i];
 			if (x>0) heat+=current[i-1]+current[i+15];
 			if (x<15) heat+=current[i+1]+current[i+17];
 			next[i]=heat*.039683f;

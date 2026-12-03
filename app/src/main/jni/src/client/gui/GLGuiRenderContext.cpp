@@ -52,7 +52,8 @@ const char* TEX_FRAGMENT_SHADER =
 	"void main() { gl_FragColor = texture2D(uTex, vTex) * uColor; }\n";
 
 const char* WORLD_VERTEX_SHADER =
-	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor;\n"
+	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor; attribute vec2 aLight;\n"
+	"varying mediump vec2 vLight;\n"
 	"uniform vec4 uProjection; varying mediump vec2 vTex; varying mediump vec3 vColor;\n"
 	"uniform vec4 uView[3];\n"
 	"varying mediump float vDepth; varying mediump vec3 vWorldOffset;\n"
@@ -60,7 +61,7 @@ const char* WORLD_VERTEX_SHADER =
 	"  vec4 p = vec4(aPos, 1.0);\n"
 	"  vec3 v = vec3(dot(uView[0],p),dot(uView[1],p),dot(uView[2],p));\n"
 	"  gl_Position = vec4(v.xy * uProjection.xy, v.z * uProjection.z + uProjection.w, v.z);\n"
-	"  vTex = aTex; vColor = aColor; vDepth = v.z;\n"
+	"  vTex = aTex; vColor = aColor; vDepth = v.z; vLight = aLight;\n"
 	"  vWorldOffset = vec3(dot(v, vec3(uView[0].x,uView[1].x,uView[2].x)),\n"
 	"                      dot(v, vec3(uView[0].y,uView[1].y,uView[2].y)),\n"
 	"                      dot(v, vec3(uView[0].z,uView[1].z,uView[2].z)));\n"
@@ -68,6 +69,7 @@ const char* WORLD_VERTEX_SHADER =
 
 const char* WORLD_FRAGMENT_SHADER =
 	"precision mediump float; varying vec2 vTex; varying vec3 vColor;\n"
+	"varying mediump vec2 vLight;\n"
 	"uniform sampler2D uTex; uniform bool uTextured; uniform bool uTranslucent;\n"
 	"uniform vec4 uFog; uniform bool uWater; varying mediump float vDepth;\n"
 	"uniform vec2 uDistanceFade; uniform float uLight; varying mediump vec3 vWorldOffset;\n"
@@ -94,7 +96,18 @@ const char* WORLD_FRAGMENT_SHADER =
 	"    if (d >= uDistanceFade.y) discard;\n"
 	"    fog = smoothstep(uDistanceFade.x, uDistanceFade.y, d);\n"
 	"  }\n"
-	"  gl_FragColor = vec4(mix(c.rgb * tint.rgb * uLight, uFog.rgb, fog), c.a * tint.a);\n"
+	// LightTexture::refresh: combine independent warm block light and sky light.
+	"  vec3 light = vec3(1.0);\n"
+	"  if (vLight.x >= 0.0) {\n"
+	"    float b = 1.6*vLight.x/(4.0-3.0*vLight.x);\n"
+	"    float s = vLight.y/(4.0-3.0*vLight.y);\n"
+	"    float g = 0.6*b+0.4;\n"
+	"    vec3 block = vec3(b,b*(0.6*g+0.4)*g,b*(0.6*b*b+0.4));\n"
+	"    float ambient = 0.95*uLight+0.05;\n"
+	"    vec3 sky = s*ambient*vec3(0.65*uLight+0.35,0.65*uLight+0.35,1.0);\n"
+	"    light = clamp((block+sky)*0.96+0.03,0.0,1.0)*0.96+0.03;\n"
+	"  }\n"
+	"  gl_FragColor = vec4(mix(c.rgb * tint.rgb * light, uFog.rgb, fog), c.a * tint.a);\n"
 	"}\n";
 
 const char* SKY_VERTEX_SHADER =
@@ -307,6 +320,7 @@ void GLGuiRenderContext::initGL()
 		worldPosition = glGetAttribLocation(worldProgram, "aPos");
 		worldUV = glGetAttribLocation(worldProgram, "aTex");
 		worldColor = glGetAttribLocation(worldProgram, "aColor");
+		worldLightCoord = glGetAttribLocation(worldProgram, "aLight");
 		worldProjection = glGetUniformLocation(worldProgram, "uProjection");
 		worldView = glGetUniformLocation(worldProgram, "uView[0]");
 		worldFog = glGetUniformLocation(worldProgram, "uFog");
@@ -358,6 +372,7 @@ void GLGuiRenderContext::onContextReset()
 	texColor = -1;
 	worldProgram = worldVbo = 0;
 	worldPosition = worldUV = worldColor = -1;
+	worldLightCoord = -1;
 	worldView = -1;
 	worldFog = -1;
 	worldWater = -1;
@@ -489,6 +504,11 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 	glTexSubImage2D(GL_TEXTURE_2D,0,0,176,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
 	const auto fire = fireAnimation.pixels();
 	glTexSubImage2D(GL_TEXTURE_2D,0,416,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,fire.data());
+	// Both atlas slots contain placeholders; mirror the animated field for the alternate sheets.
+	auto alternate=fire;
+	for (int y=0;y<16;++y) for (int x=0;x<16;++x) for (int c=0;c<4;++c)
+		alternate[(y*16+x)*4+c]=fire[(y*16+15-x)*4+c];
+	glTexSubImage2D(GL_TEXTURE_2D,0,432,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,alternate.data());
 }
 
 void GLGuiRenderContext::setWorldDecalOffset(bool enabled)
@@ -562,10 +582,12 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 	attribute(worldPosition, 3, offsetof(WorldVertex, x));
 	attribute(worldUV, 2, offsetof(WorldVertex, u));
 	attribute(worldColor, 3, offsetof(WorldVertex, r));
+	attribute(worldLightCoord, 2, offsetof(WorldVertex, blockLight));
 	glDrawArrays(lines ? GL_LINES : GL_TRIANGLES, 0, count);
 	glDisableVertexAttribArray(worldPosition);
 	glDisableVertexAttribArray(worldUV);
 	glDisableVertexAttribArray(worldColor);
+	glDisableVertexAttribArray(worldLightCoord);
 }
 
 void GLGuiRenderContext::drawCelestial(const std::string& texture, const std::vector<WorldVertex>& vertices)

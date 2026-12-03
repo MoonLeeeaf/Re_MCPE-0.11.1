@@ -16,6 +16,8 @@ struct WorldVertex {
 	float x, y, z; // camera space; positive Z is forward
 	float u, v;
 	float r, g, b;
+	// Negative block light denotes geometry rendered without the world lightmap.
+	float blockLight = -1.f, skyLight = 1.f;
 };
 
 class GuiRenderContext

@@ -15,6 +15,7 @@
 namespace {
 constexpr int Game = 10, Skins = 11, Controls = 12, Graphics = 13;
 constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22, RenderDistance = 23;
+constexpr int AsyncChunks = 24, SmoothLighting = 25;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 }
@@ -46,6 +47,10 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new OptionSlider(RenderDistance, strings.get("options.renderDistance"),
 				[this] { return (minecraft->getRenderDistance()-2)/14.f; },
 				[this](float v) { minecraft->setRenderDistance(2+int(std::round(v*14))); }));
+			buttons.push_back(new OptionSwitch(AsyncChunks, strings.get("options.asyncChunks"),
+				[this] { return minecraft->getAsyncChunks(); }, [this](bool v) { minecraft->setAsyncChunks(v); }));
+			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
+				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
 			// TODO sound volume once the audio engine is connected.
 		}
 	}
@@ -69,7 +74,7 @@ void MenuSettingsScreen::updateCategory()
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
 			(pane == Game && id == 4) ||
 			(pane == Controls && (id == Sensitivity || id == Dpad || id == LeftHanded)) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting));
 		button->selected = id == pane;
 	}
 }
@@ -88,10 +93,13 @@ void MenuSettingsScreen::setupPositions()
 			} else {
 				button->x = 56;
 				const int controlsTop = std::clamp(height - 84, 45, 54);
+				const int graphicsSwitchHeight = std::clamp((height - 79) / 3, 12, 18);
 				button->y = id == LeftHanded ? controlsTop + 62 : id == Dpad ? controlsTop + 31 :
-				            id == Sensitivity ? controlsTop : id == RenderDistance ? 78 : 48;
+				            id == Sensitivity ? controlsTop : id == RenderDistance ? 48 + graphicsSwitchHeight :
+				            id == AsyncChunks ? 78 + graphicsSwitchHeight : id == SmoothLighting ? 78 + 2 * graphicsSwitchHeight : 48;
 				button->width = std::max(1, width - button->x - 15);
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance ? 30 : 22;
+				if (id == 5 || id == AsyncChunks || id == SmoothLighting) button->height = graphicsSwitchHeight;
 			}
 			continue;
 		}

@@ -38,6 +38,10 @@ TileSource::~TileSource()
 {
 }
 
+TileSource::TileSource()
+	: threadId(0), flag8(false), flag9(false), level(nullptr), chunkSource(nullptr), cachedChunk(nullptr), tickingQueue(nullptr)
+{}
+
 // _ZN10TileSource8getChunkERK8ChunkPos @ 0x1e75e8
 LevelChunk* TileSource::getChunk(const ChunkPos& pos)
 {
@@ -205,10 +209,10 @@ bool TileSource::isTopSolidBlocking(int x, int y, int z) const
 // _ZN10TileSource13getBrightnessERK10LightLayerRK7TilePos @ 0x1e8554
 Brightness TileSource::getBrightness(const LightLayer& layer, int x, int y, int z) const
 {
-	if (y > 127) return Brightness(Brightness::MAX);
+	if (y > 127) return Brightness(&layer == &LightLayer::Sky ? Brightness::MAX : Brightness::MIN);
 	if (y < 0) return Brightness(Brightness::MIN);
-	LevelChunk* chunk = const_cast<TileSource*>(this)->getChunk(ChunkPos(x >> 4, z >> 4));
-	if (!chunk) return Brightness(Brightness::MIN);
+	const auto* chunk = chunkSource->getExistingChunk(ChunkPos(x >> 4, z >> 4));
+	if (!chunk) return Brightness(&layer == &LightLayer::Sky ? Brightness::MAX : Brightness::MIN);
 	return chunk->getBrightness(layer, x & 15, y, z & 15);
 }
 
@@ -223,7 +227,7 @@ void TileSource::setBrightness(const LightLayer& layer, int x, int y, int z,
                                Brightness value)
 {
 	if (y < 0 || y > 127) return;
-	LevelChunk* chunk = getChunkAt(TilePos(x, y, z));
+	LevelChunk* chunk = chunkSource->getExistingChunk(ChunkPos(x >> 4, z >> 4));
 	if (chunk) chunk->setBrightness(layer, x & 15, y, z & 15, value);
 }
 
@@ -252,12 +256,12 @@ int TileSource::getRawBrightness(const TilePos& pos, bool unknown) const
 
 int TileSource::getRawBrightness(int x, int y, int z, bool unknown) const
 {
-	if (y > 127) return Brightness::MAX;
+	const int skySubtract = unknown && level ? level->getOldSkyDarken(1.f) : 0;
+	if (y > 127) return Brightness::MAX-skySubtract;
 	if (y < 0) return Brightness::MIN;
 
-	int skySubtract = unknown && level ? level->skyDarken : 0;
-	LevelChunk* chunk = const_cast<TileSource*>(this)->getChunk(ChunkPos(x >> 4, z >> 4));
-	if (!chunk) return Brightness::MAX;
+	const auto* chunk = chunkSource->getExistingChunk(ChunkPos(x >> 4, z >> 4));
+	if (!chunk) return Brightness::MAX-skySubtract;
 	return chunk->getRawBrightness(x & 15, y, z & 15, skySubtract);
 }
 
@@ -457,8 +461,8 @@ void TileSource::notifyPistonChange(const TilePos& pos)
 	}
 	if (tickingQueue && id && Tile::tiles[id] && Tile::shouldTick[id])
 		tickingQueue->add(*this,pos,static_cast<TileID>(id),Tile::tiles[id]->getTickDelay());
-	runLightUpdates(LightLayer::Sky,TilePos(pos.x-1,0,pos.z-1),TilePos(pos.x+1,127,pos.z+1));
-	runLightUpdates(LightLayer::Block,TilePos(pos.x-15,pos.y-15,pos.z-15),TilePos(pos.x+15,pos.y+15,pos.z+15));
+	runLightUpdates(LightLayer::Sky,TilePos(pos.x,0,pos.z),TilePos(pos.x,127,pos.z));
+	runLightUpdates(LightLayer::Block,pos,pos);
 }
 
 // _ZN10TileSource7setTileEiii6TileIDi @ 0x203d48
@@ -551,12 +555,13 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 			tickingQueue->add(*this, TilePos(x, y, z), id, tile->getTickDelay());
 		}
 
-		runLightUpdates(LightLayer::Sky,
-		                TilePos(x - 1, 0, z - 1),
-		                TilePos(x + 1, 127, z + 1));
-		runLightUpdates(LightLayer::Block,
-		                TilePos(x - 15, y - 15, z - 15),
-		                TilePos(x + 15, y + 15, z + 15));
+	}
+	const int finalTile=chunk->getTile(x&15,y,z&15);
+	const bool opacityChanged=Tile::lightBlock[oldTile]!=Tile::lightBlock[finalTile];
+	if (opacityChanged) runLightUpdates(LightLayer::Sky,TilePos(x,0,z),TilePos(x,127,z));
+	if (opacityChanged || Tile::lightEmission[oldTile]!=Tile::lightEmission[finalTile]) {
+		const TilePos at(x,y,z);
+		runLightUpdates(LightLayer::Block,at,at);
 	}
 
 	return true;

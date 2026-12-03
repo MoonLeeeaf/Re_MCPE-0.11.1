@@ -8,15 +8,16 @@ class CompoundTag;
 class SpawnedAnimal final : public Mob
 {
 public:
-	static bool supportsType(int type) { return (type >= 11 && type <= 13) || type == 15; }
+	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || type == 32; }
 	static bool spawn(TileSource& source, int type, float x, float y, float z);
 	int getEntityTypeId() const override { return type; }
-	int getMaxHealth() override { return type == 15 ? 20 : type == 13 ? 8 : 10; }
+	int getMaxHealth() override { return type == 10 ? 4 : type == 15 || type == 32 ? 20 : type == 13 ? 8 : 10; }
 	void tick(TileSource& source) override;
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
 	int getProfession() const { return profession; }
 	bool dyeWool(int color);
+	bool interact(Player& player, ItemInstance& held);
 	void saveLocal(CompoundTag& tag) const;
 	static std::unique_ptr<SpawnedAnimal> loadLocal(TileSource& source, const CompoundTag& tag);
 
@@ -25,4 +26,7 @@ private:
 	int type;
 	int woolColor = 0;
 	int profession = 0;
+	int eggTimer = 0, attackCooldown = 0;
+	int swimTimer = 0;
+	Vec3 swimDirection;
 };

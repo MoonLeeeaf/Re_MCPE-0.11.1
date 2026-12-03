@@ -81,7 +81,7 @@ public:
 
 	// _ZN10TileSource14getTileAndDataERK7TilePos @ 0x1e7d0c
 	FullTile getTileAndData(const TilePos& pos) const;
-	FullTile getTileAndData(int x, int y, int z) const;
+	virtual FullTile getTileAndData(int x, int y, int z) const;
 
 	virtual const Material* getMaterial(const TilePos& pos) const;
 	virtual const Material* getMaterial(int x, int y, int z) const;
@@ -170,6 +170,7 @@ public:
 	bool trackRedstoneOpen(const TilePos& pos, bool power);
 
 protected:
+	TileSource(); // Read-only render snapshots supply their own cell accessors.
 	unsigned int threadId;          // 4
 	bool flag8;                     // 8
 	bool flag9;                     // 9

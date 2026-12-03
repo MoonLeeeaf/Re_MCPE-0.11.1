@@ -103,20 +103,8 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 
 	if (outTile == tile && outData == data) return;
 	setNibble(dataArray, idx, data);
-	const int localX = x & 15, localY = y & 15, localZ = z & 15;
-	const auto reaches = [](int local, int offset) {
-		return offset == 0 || (offset < 0 ? local < 2 : local >= 14);
-	};
-	for (int dx = -1; dx <= 1; ++dx) if (reaches(localX, dx))
-		for (int dz = -1; dz <= 1; ++dz) if (reaches(localZ, dz))
-			for (int dy = -1; dy <= 1; ++dy) if (reaches(localY, dy))
-				++meshRevision[y / 16][(dx+1)*9+(dz+1)*3+dy+1];
-
-	int column = (x & 15) | ((z & 15) << 4);
-	if (y >= heights[column] - 1) {
-		heights[column] = -999;
-		heightsDirty = true;
-	}
+	markMeshChanged(x,y,z);
+	if (Tile::lightBlock[outTile] != Tile::lightBlock[tile]) heightsDirty = true;
 
 	if (outTile != tile) {
 		sectionTilesKnown[y/16] = false;
@@ -130,24 +118,31 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 			delete oldEntity;
 			setTileEntity(x, y, z, 0);
 		}
-
 		tileData[idx] = (uint8_t)tile;
-
 		if (fireSource) {
 			const int worldX = pos.x + (x & 15), worldZ = pos.z + (z & 15);
 			if (oldTile) oldTile->onRemove(fireSource, worldX, y, worldZ);
 			if (newTile) newTile->onPlace(fireSource, worldX, y, worldZ);
 		}
-
 		if (!preserve && newTile && newTile->tileEntityType != 0) {
 			TileEntity* entity = TileEntityFactory::createTileEntity(
-				newTile->tileEntityType,
-				TilePos(pos.x + (x & 15), y, pos.z + (z & 15)));
-			if (entity) setTileEntity(x, y, z, entity);
+				newTile->tileEntityType,TilePos(pos.x + (x & 15), y, pos.z + (z & 15)));
+			setTileEntity(x, y, z, entity);
 		}
 	}
-
 	setUnsaved();
+}
+
+void LevelChunk::markMeshChanged(int x,int y,int z)
+{
+	const int localX = x & 15, localY = y & 15, localZ = z & 15;
+	const auto reaches = [](int local, int offset) {
+		return offset == 0 || (offset < 0 ? local < 2 : local >= 14);
+	};
+	for (int dx = -1; dx <= 1; ++dx) if (reaches(localX, dx))
+		for (int dz = -1; dz <= 1; ++dz) if (reaches(localZ, dz))
+			for (int dy = -1; dy <= 1; ++dy) if (reaches(localY, dy))
+				++meshRevision[y / 16][(dx+1)*9+(dz+1)*3+dy+1];
 }
 
 // _ZN10LevelChunk13getBrightnessERK10LightLayerRK12ChunkTilePos @ 0x1d5440
@@ -169,12 +164,14 @@ void LevelChunk::setBrightness(const LightLayer& layer, int x, int y, int z,
                                Brightness value)
 {
 	if (y < 0 || y >= HEIGHT) return;
+	if (getBrightness(layer,x,y,z).value == value.value) return;
 	int idx = index(x, y, z);
 	if (&layer == &LightLayer::Sky) {
 		setNibble(skyLight, idx, value.value);
 	} else if (&layer == &LightLayer::Block) {
 		setNibble(blockLight, idx, value.value);
 	}
+	markMeshChanged(x,y,z);
 }
 
 // _ZN10LevelChunk16getRawBrightnessERK12ChunkTilePos10Brightness @ 0x1d5578
@@ -191,7 +188,8 @@ int LevelChunk::getRawBrightness(int x, int y, int z, int skySubtract) const
 // _ZN10LevelChunk8isSkyLitERK12ChunkTilePos @ 0x1d56b4
 bool LevelChunk::isSkyLit(int x, int y, int z) const
 {
-	return y >= getHeightmap(x, z);
+	if (heightsDirty) const_cast<LevelChunk*>(this)->recalcHeightmap();
+	return y > heights[(x & 15) + (z & 15)*WIDTH];
 }
 
 // _ZN10LevelChunk15recalcHeightmapEv @ 0x1d5274
@@ -209,17 +207,22 @@ void LevelChunk::recalcHeightmap()
 			heights[x + z * WIDTH] = (int16_t)height;
 		}
 	}
+	heightsDirty = false;
+}
 
+void LevelChunk::initializeLighting()
+{
+	if (heightsDirty) recalcHeightmap();
 	for (int z = 0; z < DEPTH; ++z) {
 		for (int x = 0; x < WIDTH; ++x) {
 			int height = heights[x + z * WIDTH];
 			for (int y = 0; y < HEIGHT; ++y) {
 				int idx = index(x, y, z);
-				setNibble(skyLight, idx, (y >= height) ? Brightness::MAX : Brightness::MIN);
+				setNibble(skyLight, idx, y > height ? Brightness::MAX : Brightness::MIN);
+				setNibble(blockLight, idx, 0);
 			}
 		}
 	}
-	heightsDirty = false;
 }
 
 int LevelChunk::getHeightmap(int x, int z) const

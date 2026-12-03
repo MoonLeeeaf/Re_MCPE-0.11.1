@@ -8,6 +8,7 @@
 #include <array>
 #include <chrono>
 #include <map>
+#include <future>
 
 class GuiRenderContext;
 class TileSource;
@@ -30,6 +31,7 @@ public:
 	float hurtRoll = 0.f;
 	float hurtDirection = 0.f;
 	int renderChunks = 6;
+	bool asyncChunks = false, smoothLighting = true;
 	float skyPartialTick = 0.f;
 	void updateSprintFov(bool sprinting);
 
@@ -46,8 +48,11 @@ private:
 		std::array<uint64_t, DustSideLayer + 1> handles{};
 		std::array<std::vector<WorldVertex>, DustSideLayer + 1> layers;
 		std::vector<SectionPos> hidden;
+		bool smooth = true;
 	};
-	void buildSection(TileSource& source, int x, int y, int z, Section& section);
+	static void buildSection(TileSource& source, int x, int y, int z, Section& section);
+	SectionPos pendingPos{};
+	std::future<Section> pendingMesh;
 	std::map<SectionPos, Section> sections;
 	std::vector<unsigned char> cloudMask;
 };

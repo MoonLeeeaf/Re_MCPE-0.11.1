@@ -66,6 +66,8 @@ public:
 	bool isSkyLit(int x, int y, int z) const;
 
 	void recalcHeightmap();
+	void initializeLighting();
+	void markMeshChanged(int x,int y,int z);
 	int getHeightmap(int x, int z) const;
 	int getTopSolidBlock(int x, int z, bool unknown);
 

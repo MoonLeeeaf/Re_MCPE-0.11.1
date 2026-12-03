@@ -107,6 +107,7 @@ private:
 	GLint texColor;
 	GLuint worldProgram = 0, worldVbo = 0;
 	GLint worldPosition = -1, worldUV = -1, worldColor = -1;
+	GLint worldLightCoord = -1;
 	GLint worldProjection = -1, worldSampler = -1, worldTextured = -1, worldTranslucent = -1;
 	GLint worldView = -1;
 	GLint worldFog = -1;

@@ -3,6 +3,9 @@
 #include "LightLayer.h"
 #include "TileSource.h"
 #include "TilePos.h"
+#include "Level.h"
+#include "ChunkSource.h"
+#include "LevelChunk.h"
 #include "tile/Tile.h"
 
 #include <algorithm>
@@ -12,13 +15,6 @@
 
 namespace {
 typedef std::tuple<int, int, int> PosKey;
-
-int opacityAt(TileSource& source, int x, int y, int z)
-{
-	int tileId = source.getTile(x, y, z);
-	int opacity = (tileId > 0 && tileId < 256) ? Tile::lightBlock[tileId] : 0;
-	return opacity == 0 ? 1 : opacity;
-}
 
 int clampY(int y)
 {
@@ -61,100 +57,40 @@ void LightUpdate::update()
 	if (minY > maxY) std::swap(minY, maxY);
 	if (minZ > maxZ) std::swap(minZ, maxZ);
 
-	// Core box: positions whose direct source value is recomputed.
-	const int coreMinX = minX, coreMaxX = maxX;
-	const int coreMinY = clampY(minY), coreMaxY = clampY(maxY);
-	const int coreMinZ = minZ, coreMaxZ = maxZ;
-
-	// Propagation box: enough for a full light level (15) in every direction.
-	const int areaMinX = coreMinX - 16;
-	const int areaMaxX = coreMaxX + 16;
-	const int areaMinY = clampY(coreMinY - 16);
-	const int areaMaxY = clampY(coreMaxY + 16);
-	const int areaMinZ = coreMinZ - 16;
-	const int areaMaxZ = coreMaxZ + 16;
-
-	const bool skyLayer = (lightLayer == &LightLayer::Sky);
-
+	const bool sky = lightLayer == &LightLayer::Sky;
+	auto* chunks = source->getLevel()->getChunkSource();
+	const auto loaded = [&](int x,int z) { return chunks->getExistingChunk(ChunkPos(x>>4,z>>4)); };
+	constexpr int offsets[][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
 	std::deque<TilePos> queue;
-	std::set<PosKey> queued;
-
-	// 1. Recompute direct light/sky sources inside the core box.
-	for (int x = coreMinX; x <= coreMaxX; ++x) {
-		for (int z = coreMinZ; z <= coreMaxZ; ++z) {
-			for (int y = coreMinY; y <= coreMaxY; ++y) {
-				int tileId = source->getTile(x, y, z);
-				int value = 0;
-				if (skyLayer) {
-					value = source->canSeeSky(x, y, z)
-						? Brightness::MAX : Brightness::MIN;
-				} else if (lightLayer == &LightLayer::Block) {
-					value = (tileId > 0 && tileId < 256)
-						? Tile::lightEmission[tileId] : Brightness::MIN;
-				}
-				source->setBrightness(*lightLayer, x, y, z, Brightness(value));
-				if (value > 0) {
-					queue.push_back(TilePos(x, y, z));
-					queued.insert(PosKey(x, y, z));
-				}
-			}
+	std::set<PosKey> pending;
+	const auto seed = [&](int x,int y,int z) {
+		if (y>=0 && y<128 && pending.emplace(x,y,z).second) queue.emplace_back(x,y,z);
+	};
+	// Re-evaluate both increases and decreases; every indirect step loses at
+	// least one level, so a removed source cannot sustain a light cycle.
+	for (int x=minX;x<=maxX;++x) for (int z=minZ;z<=maxZ;++z) if (auto* chunk=loaded(x,z)) {
+		const int ceiling=sky ? chunk->getHeightmap(x&15,z&15) : 127;
+		for (int y=minY;y<=maxY;++y) {
+			if (sky && y>ceiling && chunk->getBrightness(*lightLayer,x&15,y,z&15).value==15) continue;
+			seed(x,y,z);
 		}
 	}
-
-	// 2. Seed existing light just outside the core box so it can flow in.
-	const int bx0 = coreMinX - 1, bx1 = coreMaxX + 1;
-	const int by0 = clampY(coreMinY - 1), by1 = clampY(coreMaxY + 1);
-	const int bz0 = coreMinZ - 1, bz1 = coreMaxZ + 1;
-	for (int x = bx0; x <= bx1; ++x) {
-		for (int z = bz0; z <= bz1; ++z) {
-			for (int y = by0; y <= by1; ++y) {
-				bool insideCore = x >= coreMinX && x <= coreMaxX &&
-				                  z >= coreMinZ && z <= coreMaxZ &&
-				                  y >= coreMinY && y <= coreMaxY;
-				if (insideCore) continue;
-				int value = source->getBrightness(*lightLayer, x, y, z).value;
-				if (value > 0) {
-					queue.push_back(TilePos(x, y, z));
-					queued.insert(PosKey(x, y, z));
-				}
-			}
-		}
-	}
-
-	// 3. BFS propagation.
-	static const int dx[6] = { 1, -1, 0, 0, 0, 0 };
-	static const int dy[6] = { 0, 0, 1, -1, 0, 0 };
-	static const int dz[6] = { 0, 0, 0, 0, 1, -1 };
-
 	while (!queue.empty()) {
-		TilePos pos = queue.front();
-		queue.pop_front();
-		queued.erase(PosKey(pos.x, pos.y, pos.z));
-
-		int current = source->getBrightness(*lightLayer, pos.x, pos.y, pos.z).value;
-		if (current <= 0) continue;
-
-		for (int i = 0; i < 6; ++i) {
-			int nx = pos.x + dx[i];
-			int ny = pos.y + dy[i];
-			int nz = pos.z + dz[i];
-			if (ny < 0 || ny > 127) continue;
-			if (ny < areaMinY || ny > areaMaxY) continue;
-			if (nx < areaMinX || nx > areaMaxX) continue;
-			if (nz < areaMinZ || nz > areaMaxZ) continue;
-
-			int next = current - opacityAt(*source, nx, ny, nz);
-			if (next <= 0) continue;
-
-			int existing = source->getBrightness(*lightLayer, nx, ny, nz).value;
-			if (next <= existing) continue;
-
-			source->setBrightness(*lightLayer, nx, ny, nz, Brightness(next));
-			if (queued.find(PosKey(nx, ny, nz)) == queued.end()) {
-				queue.push_back(TilePos(nx, ny, nz));
-				queued.insert(PosKey(nx, ny, nz));
-			}
+		const auto p=queue.front(); queue.pop_front(); pending.erase({p.x,p.y,p.z});
+		auto* chunk=loaded(p.x,p.z);
+		if (!chunk) continue;
+		const int x=p.x&15,z=p.z&15;
+		const int tile=chunk->getTile(x,p.y,z), opacity=std::max(1,Tile::lightBlock[tile]);
+		int value=sky ? (chunk->isSkyLit(x,p.y,z) ? 15 : 0) : Tile::lightEmission[tile];
+		if (value<15 && opacity<15) for (const auto& d : offsets) {
+			const int nx=p.x+d[0], ny=p.y+d[1], nz=p.z+d[2];
+			if (ny>=128 && sky) value=std::max(value,15-opacity);
+			else if (ny>=0 && ny<128) if (const auto* other=loaded(nx,nz))
+				value=std::max(value,int(other->getBrightness(*lightLayer,nx&15,ny,nz&15).value)-opacity);
 		}
+		if (value==chunk->getBrightness(*lightLayer,x,p.y,z).value) continue;
+		chunk->setBrightness(*lightLayer,x,p.y,z,Brightness(value));
+		for (const auto& d : offsets) if (loaded(p.x+d[0],p.z+d[2])) seed(p.x+d[0],p.y+d[1],p.z+d[2]);
 	}
 }
 
