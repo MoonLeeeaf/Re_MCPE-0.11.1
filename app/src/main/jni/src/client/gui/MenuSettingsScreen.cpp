@@ -16,6 +16,7 @@ namespace {
 constexpr int Game = 10, Skins = 11, Controls = 12, Graphics = 13;
 constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22, RenderDistance = 23;
 constexpr int AsyncChunks = 24, SmoothLighting = 25;
+constexpr int CrosshairAim = 26;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 }
@@ -41,6 +42,8 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getDpadSize(); }, [this](float v) { minecraft->setDpadSize(v); }));
 			buttons.push_back(new OptionSwitch(LeftHanded, strings.get("options.lefthanded"),
 				[this] { return minecraft->getLeftHanded(); }, [this](bool v) { minecraft->setLeftHanded(v); }));
+			buttons.push_back(new OptionSwitch(CrosshairAim, strings.get("options.crosshairAim"),
+				[this] { return minecraft->getCrosshairAim(); }, [this](bool v) { minecraft->setCrosshairAim(v); }));
 			// Graphics: TODO fancy graphics, third person, clouds and animated water.
 			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
 				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
@@ -73,7 +76,7 @@ void MenuSettingsScreen::updateCategory()
 		const int id = button->id;
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
 			(pane == Game && id == 4) ||
-			(pane == Controls && (id == Sensitivity || id == Dpad || id == LeftHanded)) ||
+			(pane == Controls && (id == Sensitivity || id == Dpad || id == LeftHanded || id == CrosshairAim)) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting));
 		button->selected = id == pane;
 	}
@@ -92,14 +95,18 @@ void MenuSettingsScreen::setupPositions()
 				button->width = button->height = size;
 			} else {
 				button->x = 56;
-				const int controlsTop = std::clamp(height - 84, 45, 54);
+				const int controlsTop = std::clamp(height - 96, 45, 54);
+				const int inputSliderHeight = std::clamp((height-controlsTop-34)/2, 25, 30);
 				const int graphicsSwitchHeight = std::clamp((height - 79) / 3, 12, 18);
-				button->y = id == LeftHanded ? controlsTop + 62 : id == Dpad ? controlsTop + 31 :
+				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
+				            id == LeftHanded ? controlsTop+2*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
 				            id == Sensitivity ? controlsTop : id == RenderDistance ? 48 + graphicsSwitchHeight :
 				            id == AsyncChunks ? 78 + graphicsSwitchHeight : id == SmoothLighting ? 78 + 2 * graphicsSwitchHeight : 48;
 				button->width = std::max(1, width - button->x - 15);
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance ? 30 : 22;
 				if (id == 5 || id == AsyncChunks || id == SmoothLighting) button->height = graphicsSwitchHeight;
+				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
+				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
 			}
 			continue;
 		}

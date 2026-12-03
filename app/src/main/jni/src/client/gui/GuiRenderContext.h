@@ -84,6 +84,10 @@ public:
 	                      bool shadow = true) = 0;
 	virtual void drawTexture(const std::string& texture, int x, int y,
 	                         int width, int height, int u, int v) = 0;
+	// Gui::renderProgressIndicator @ 0x1918c0: top-left 16×16 atlas sprite.
+	virtual void drawCrosshair(int centerX, int centerY) {
+		drawTexturePart("gui/icons.png", centerX - 8, centerY - 8, 16, 16, 0.f, 0.f, 16.f/256.f, 16.f/256.f);
+	}
 	virtual void drawTexturePart(const std::string& texture, int x, int y,
 	                             int width, int height, float u0, float v0,
 	                             float u1, float v1) {

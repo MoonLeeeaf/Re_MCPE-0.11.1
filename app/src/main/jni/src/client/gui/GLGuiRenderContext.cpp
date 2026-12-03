@@ -1137,6 +1137,14 @@ void GLGuiRenderContext::drawTextureUV(const std::string& name, int x, int y,
 	glUseProgram(program);
 }
 
+void GLGuiRenderContext::drawCrosshair(int centerX, int centerY)
+{
+	// ui_crosshair inherits ui_invert_overlay's RGB blend factors.
+	glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	GuiRenderContext::drawCrosshair(centerX, centerY);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 void GLGuiRenderContext::drawTexturePartTinted(
 	const std::string& name, int x, int y, int w, int h, float u0, float v0,
 	float u1, float v1, unsigned color)

@@ -294,8 +294,10 @@ void MinecraftClient::renderFrame(float partialTick)
 		HitResult selection;
 		if (!screen && !hideGui && inGame) {
 			int tx = width / 2, ty = height / 2;
-			inGame->targetPoint(tx, ty);
-			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f);
+			if (!crosshairAim) inGame->targetPoint(tx, ty);
+			const auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
+			const bool pickWater=crosshairAim && held && held->item==Item::bucket && held->getAuxValue()==0;
+			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f,pickWater);
 		}
 		const int stage = miningTile && selection.type == TILE && selection.x == miningX &&
 		                  selection.y == miningY && selection.z == miningZ
@@ -715,6 +717,8 @@ void MinecraftClient::loadGameOptions()
 			asyncChunks = value == "1";
 		} else if (key == "smooth_lighting" && (value == "0" || value == "1")) {
 			smoothLighting = value == "1";
+		} else if (key == "crosshair_aim" && (value == "0" || value == "1")) {
+			crosshairAim = value == "1";
 		} else if (key == "left_handed" && (value == "0" || value == "1")) {
 			leftHanded = value == "1";
 		} else if (key == "hide_gui" && (value == "0" || value == "1")) {
@@ -735,6 +739,11 @@ void MinecraftClient::setSmoothLighting(bool value)
 	if (smoothLighting != value) { smoothLighting = value; gameOptionsDirty = true; }
 }
 
+void MinecraftClient::setCrosshairAim(bool value)
+{
+	if (crosshairAim != value) { crosshairAim = value; gameOptionsDirty = true; cancelMining(); }
+}
+
 void MinecraftClient::saveGameOptions()
 {
 	if (!gameOptionsDirty || !platform) return;
@@ -752,6 +761,7 @@ void MinecraftClient::saveGameOptions()
 	     << "async_chunks:" << asyncChunks << '\n'
 	     << "smooth_lighting:" << smoothLighting << '\n'
 	     << "left_handed:" << leftHanded << '\n'
+	     << "crosshair_aim:" << crosshairAim << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
 	file.close();
@@ -815,6 +825,7 @@ void MinecraftClient::cancelMining()
 
 void MinecraftClient::buildAt(int x, int y, bool destroy)
 {
+	if (crosshairAim) { x=width/2; y=height/2; }
 	if (screen || !worldRenderer || !level || !player || !player->isAlive() || !player->inventory ||
 	    x < 0 || y < 0 || x >= width || y >= height) { cancelMining(); return; }
 	const bool creative = isCreativeGame();

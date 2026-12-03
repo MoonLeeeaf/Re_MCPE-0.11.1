@@ -99,6 +99,7 @@ options.languageWarning=譯文可能非100%精確
 options.sound=音量
 options.hidegui=隱藏GUI
 options.asyncChunks=啟用非同步區塊渲染
+options.crosshairAim=準心瞄準
 options.smoothLighting=平滑光照
 options.graphics=精美影像
 options.guiScale=十字鍵大小

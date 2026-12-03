@@ -97,6 +97,8 @@ public:
 	float getLookGain() const;
 	bool getLeftHanded() const { return leftHanded; }
 	void setLeftHanded(bool value);
+	bool getCrosshairAim() const { return crosshairAim; }
+	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
 	void saveGameOptions();
 
@@ -154,6 +156,7 @@ private:
 	bool asyncChunks = false, smoothLighting = true;
 	float sensitivity = 0.5f;
 	bool leftHanded = false;
+	bool crosshairAim = false;
 	bool gameOptionsDirty = false;
 	int pointerX = -9999;
 	int pointerY = -9999;

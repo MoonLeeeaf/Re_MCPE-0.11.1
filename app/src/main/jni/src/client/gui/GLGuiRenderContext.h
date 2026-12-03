@@ -57,6 +57,7 @@ public:
 	void drawTexturePart(const std::string& texture, int x, int y, int width,
 	                     int height, float u0, float v0, float u1,
 	                     float v1) override;
+	void drawCrosshair(int centerX, int centerY) override;
 	void drawTexturePartTinted(const std::string& texture, int x, int y,
 	                           int width, int height, float u0, float v0,
 	                           float u1, float v1, unsigned color) override;

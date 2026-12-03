@@ -122,6 +122,7 @@ options.languageWarning=Language translations may not be 100% accurate
 options.sound=Sound Volume
 options.hidegui=Hide GUI
 options.asyncChunks=Enable Async Chunk Rendering
+options.crosshairAim=Crosshair aiming
 options.smoothLighting=Smooth Lighting
 options.graphics=Fancy Graphics
 options.guiScale=D-pad size

@@ -1151,8 +1151,10 @@ void verifyGraphicsOptions()
 		client.setPlatform(&platform);
 		client.init();
 		assert(!client.getAsyncChunks() && client.getSmoothLighting());
+		assert(!client.getCrosshairAim());
 		client.setAsyncChunks(true);
 		client.setSmoothLighting(false);
+		client.setCrosshairAim(true);
 		client.saveGameOptions();
 	}
 	{
@@ -1160,6 +1162,7 @@ void verifyGraphicsOptions()
 		client.setPlatform(&platform);
 		client.init();
 		assert(client.getAsyncChunks() && !client.getSmoothLighting());
+		assert(client.getCrosshairAim());
 	}
 	std::filesystem::remove_all(temp);
 

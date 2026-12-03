@@ -98,6 +98,8 @@ void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 		context.fill(0, 0, width, height, (unsigned(std::clamp(fade, 0.0f, 1.0f) * 220) << 24) | 0x101020u);
 	}
 	if (menuOpen) return;
+	if (minecraft && minecraft->getCrosshairAim())
+		context.drawCrosshair(width / 2, height / 2);
 	renderHotbar(context, 166);
 	if (minecraft) ChatScreen::renderRecent(context, *minecraft, width, height);
 	const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - selectionTime).count();
