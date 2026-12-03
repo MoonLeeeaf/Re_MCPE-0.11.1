@@ -20,6 +20,7 @@
 #include "world/level/FlatLevelSource.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
+#include "world/level/TileTickingQueue.h"
 #include "world/entity/player/Player.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/ItemInstance.h"
@@ -900,6 +901,122 @@ void verifyRestoredWorldDetails()
 	assert(Tile::ironTrapdoor->category==Tile::trapdoor->category);
 }
 
+void verifyBasicItemInteractions()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(20.5f,6.f,20.5f);
+	ItemInstance cake(Item::cake);
+	assert(cake.useOn(&player,5,3,5,1,.5f,1.f,.5f) && cake.isNull());
+	assert(source.getTilePtr(5,4,5)==Tile::cake);
+	assert(Tile::cake->use(&player,5,4,5) && source.getData(5,4,5)==0);
+	player.health=1;
+	for (int bite=1;bite<=6;++bite) {
+		assert(Tile::cake->use(&player,5,4,5));
+		assert(player.health==1+2*bite);
+		if (bite<6) assert(source.getData(5,4,5)==bite);
+	}
+	assert(source.isEmptyTile(5,4,5));
+	assert(source.setTileAndDataNoUpdate(7,3,6,static_cast<TileID>(Tile::calmWater->id),0));
+	ItemInstance reeds(Item::reeds);
+	assert(reeds.useOn(&player,7,3,5,1,.5f,1.f,.5f) && reeds.isNull());
+	assert(source.getTilePtr(7,4,5)==Tile::reeds);
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) {
+		sounds.push_back(name);
+	});
+	ItemInstance flint(Item::flintAndSteel);
+	assert(flint.useOn(&player,9,3,5,1,.5f,1.f,.5f));
+	assert(source.getTilePtr(9,4,5)==Tile::fire && flint.getAuxValue()==1);
+	assert(std::count(sounds.begin(),sounds.end(),"fire.ignite")==1);
+	assert(!flint.useOn(&player,9,3,5,1,.5f,1.f,.5f) && flint.getAuxValue()==1);
+}
+
+void verifyDiodes()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(20.5f,6.f,20.5f);
+	player.setRot(90.f,0.f);
+	const auto put=[&](int x,int y,int z,Tile* tile,int data=0) {
+		assert(source.setTileAndData(x,y,z,static_cast<TileID>(tile->id),data,3));
+	};
+	ItemInstance repeater(Item::repeater);
+	assert(repeater.useOn(&player,5,3,5,1,.5f,1.f,.5f) && repeater.isNull());
+	assert(source.getData(5,4,5)==1);
+	assert(Tile::repeaterOff->use(&player,5,4,5)); // Four game ticks.
+	world.tick();
+	put(4,4,5,Tile::redstoneBlock);
+	put(6,4,5,Tile::redStoneDust);
+	for (int t=0;t<3;++t) world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOff);
+	world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOn && source.getData(6,4,5)==15);
+	assert(!source.hasNeighborSignal(5,4,6));
+	put(5,4,4,Tile::repeaterOff,0);
+	put(5,4,3,Tile::redstoneBlock);
+	for (int t=0;t<3;++t) world.tick();
+	assert(source.getTilePtr(5,4,4)==Tile::repeaterOn);
+	assert(source.removeTile(4,4,5));
+	for (int t=0;t<6;++t) world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOn);
+	assert(source.removeTile(5,4,3));
+	for (int t=0;t<8;++t) world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOff && source.getData(6,4,5)==0);
+
+	put(8,4,9,Tile::chest,2);
+	auto* chest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(8,4,9));
+	assert(chest);
+	ItemInstance full(Item::stick,64);
+	for (int i=0;i<9;++i) chest->setItem(i,&full);
+	ItemInstance comparator(Item::comparator);
+	assert(comparator.useOn(&player,9,3,9,1,.5f,1.f,.5f));
+	put(10,4,9,Tile::redStoneDust);
+	put(11,4,9,Tile::redStoneDust);
+	for (int t=0;t<4;++t) world.tick();
+	assert(source.getData(10,4,9)==5 && source.getData(11,4,9)==4);
+	put(9,4,8,Tile::redstoneBlock);
+	for (int t=0;t<4;++t) world.tick();
+	assert(source.getData(10,4,9)==0);
+	assert(Tile::comparatorOff->use(&player,9,4,9));
+	assert(source.getData(9,4,9)&4);
+	assert(source.removeTile(9,4,8));
+	for (int t=0;t<4;++t) world.tick();
+	assert(source.getData(10,4,9)==5);
+	for (int i=0;i<9;++i) chest->setItem(i,nullptr);
+	for (int t=0;t<4;++t) world.tick();
+	assert(source.getData(10,4,9)==0);
+
+	put(8,4,13,Tile::redstoneBlock);
+	put(9,4,13,Tile::comparatorOff,5); // Facing east, subtraction mode.
+	put(10,4,13,Tile::redStoneDust);
+	put(9,4,10,Tile::redstoneBlock);
+	put(9,4,11,Tile::redStoneDust);
+	put(9,4,12,Tile::redStoneDust);
+	for (int t=0;t<4;++t) world.tick();
+	assert(source.getData(9,4,12)==14 && source.getData(10,4,13)==1);
+}
+
+void verifyLiquidWakeup()
+{
+	for (const auto& pair : {std::make_pair(Tile::calmLava,Tile::lava),
+	                         std::make_pair(Tile::calmWater,Tile::water)}) {
+		Level world(false);
+		auto& source = world.getTileSource();
+		const auto still = static_cast<TileID>(pair.first->id);
+		const auto moving = static_cast<TileID>(pair.second->id);
+		const TilePos adjacent(15,4,8), farther(16,4,8);
+		assert(source.setTileAndDataNoUpdate(adjacent.x,adjacent.y,adjacent.z,still,3));
+		assert(source.setTileAndDataNoUpdate(farther.x,farther.y,farther.z,still,5));
+		assert(source.setTile(14,4,8,static_cast<TileID>(Tile::rock->id),3));
+		assert(source.getTile(adjacent)==moving && source.getData(adjacent)==3);
+		assert(source.getTile(farther)==still && source.getData(farther)==5);
+		assert(source.getTickQueue(adjacent)->contains(adjacent,moving));
+	}
+}
+
 void verifyWaterFlow()
 {
 	WaterTextureAnimation animation;
@@ -1418,6 +1535,9 @@ int main()
 		verifyRedstoneDevices(redstoneFixture.string());
 		verifyDirectionalRedstone();
 		verifyPistons();
+		verifyLiquidWakeup();
+		verifyDiodes();
+		verifyBasicItemInteractions();
 		verifyWaterFlow();
 		verifyRedstoneDoors();
 		const auto dropperFixture = std::filesystem::path(temp) / "dropper";
@@ -1540,6 +1660,10 @@ int main()
 		assert(std::any_of(steadyMeshes.begin(), steadyMeshes.end(), [&](uint64_t id) { return render.releasedMeshes.count(id) != 0; }));
 		// Start in an actual one-block depression. Jump whilst walking into its lip.
 		auto& region = client.getLevel()->getTileSource();
+		client.getLevel()->playSound(player,"damage.fallbig",1.f,1.f);
+		client.getLevel()->playSound(player,"step.stone",1.f,1.f);
+		client.getLevel()->playSound(player,"damage.fallbig",1.f,1.f);
+		assert(platform.played("sounds/random/fallbig1.ogg") && platform.played("sounds/random/fallbig2.ogg"));
 		const int pitX = int(player->posX) + 4, pitZ = int(player->posZ);
 		assert(region.removeTile(pitX, 3, pitZ));
 		auto& local = dynamic_cast<LocalPlayer&>(*player);

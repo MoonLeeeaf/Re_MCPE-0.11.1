@@ -440,6 +440,11 @@
 
 ## 下一步（按依赖顺序）
 
+已注册物品和方块的行为缺口见 [功能盘点](ITEM-TILE-AUDIT.md)。
+
+- 中继器支持四档延迟（2、4、6、8 游戏刻）和侧向锁定；比较器支持比较、减法及容器满度输出。两者都可合成、在创造栏获取，并按朝向输出。比较器的输出强度从周围状态重新计算，不额外写入存档。
+- 静态水和岩浆被邻居唤醒时按 `LiquidTileStatic::_setDynamic @ 0x1a09bc` 无通知切换，避免在递归通知中反复触发光照和区块读取。区块读盘、解码、生成仍在调用线程同步执行，渲染只是分帧重建网格。
+
 1. ~~`nbt/*`~~：已完成（0.11.1 API 重写完毕，`NbtIo::read/write` 已编译验证）。
 2. ~~`util/StringUtils`、`IntHashMap`~~：已完成。
 3. ~~`world/level/Material`、`Brightness`、`LightLayer`、`LevelConstants`~~：
