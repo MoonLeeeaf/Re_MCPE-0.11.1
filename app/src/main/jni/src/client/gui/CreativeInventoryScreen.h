@@ -29,7 +29,7 @@ private:
 	int indexAt(int x, int y) const;
 	int maxScroll() const;
 	std::array<std::vector<ItemInstance*>, 4> items;
-	std::unique_ptr<NinePatchLayer> panel;
+	std::unique_ptr<NinePatchLayer> panel, gridFrame;
 	int category = 0, columns = 1, gridX = 0, gridY = 10, gridHeight = 0;
 	int tabSize = 24, pressedHotbar = -1;
 	int scroll = 0, pressed = -1, startY = 0, lastY = 0;

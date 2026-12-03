@@ -32,6 +32,7 @@ void CreativeInventoryScreen::init()
 	if (renderContext) {
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 		panel.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3, 32, 32));
+		gridFrame.reset(factory.createSymmetrical(IntRectangle(0, 32, 7, 7), 2, 2, 7, 7));
 		for (auto* button : buttons) {
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical(IntRectangle(49, 43, 14, 14), 3, 3, 24, 24));
@@ -88,12 +89,20 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		panel->draw(context, tabSize + 2, 2);
 	} else context.fill(tabSize+2,2,std::max(1,width-tabSize-4),std::max(1,height-25),0xff958681u);
 	if (!gridHeight) return;
+	// CreativeInventoryScreen::render draws the touch pane inset before the clipped grid.
+	if (gridFrame) {
+		gridFrame->setSize(columns * cell + 2, gridHeight + 2);
+		gridFrame->draw(context, gridX - 1, gridY - 1);
+	}
 	context.setClip(gridX, gridY, columns * cell, gridHeight);
 	const auto& group = items[category];
 	for (int i = scroll / cell * columns; i < int(group.size()); ++i) {
 		const int px = gridX + (i % columns) * cell;
 		const int py = gridY + (i / columns) * cell - scroll;
 		if (py >= gridY + gridHeight) break;
+		// Touch::InventoryPane::renderBatch @ 0x2bd0f8: 16x16 slot sprite stretched to a cell.
+		constexpr float uv = 1.f / 256.f;
+		context.drawTexturePart("gui/gui.png",px,py,cell,cell,200*uv,46*uv,216*uv,62*uv);
 		if (i == pressed && !scrolling) context.fill(px + 1, py + 1, cell - 2, cell - 2, 0x40FFFFFFu);
 		context.drawItem(group[i], px + 5, py + 5);
 	}
