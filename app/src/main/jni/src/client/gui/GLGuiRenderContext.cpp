@@ -501,7 +501,10 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 	// The terrain atlas decodes top-down. FireTexture animates the first fire UV.
 	const auto still = waterAnimation.pixels(false), flow = waterAnimation.pixels(true);
 	glTexSubImage2D(GL_TEXTURE_2D,0,448,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,still.data());
-	glTexSubImage2D(GL_TEXTURE_2D,0,0,176,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
+	// WaterSideTexture uses tile size 2: repeat the 16×16 frame in the
+	// reserved 32×32 atlas region so the rotated water surface stays tiled.
+	for (int y : {176,192}) for (int x : {0,16})
+		glTexSubImage2D(GL_TEXTURE_2D,0,x,y,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
 	const auto fire = fireAnimation.pixels();
 	glTexSubImage2D(GL_TEXTURE_2D,0,416,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,fire.data());
 	// Both atlas slots contain placeholders; mirror the animated field for the alternate sheets.

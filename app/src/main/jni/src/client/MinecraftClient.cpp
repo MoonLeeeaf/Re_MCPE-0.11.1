@@ -936,7 +936,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 			if (block->soundType && block->soundType->getVolume() > 0.f) {
 				const auto& sound = *block->soundType;
 				level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getBreakSound(),
-				                 (sound.getVolume() + 1.f) * .5f, 1.f);
+				                 (sound.getVolume() + 1.f) * .5f, sound.getPitch() * .8f);
 			}
 			block->destroy(&source, hit.x, hit.y, hit.z, data);
 			if (!creative) {

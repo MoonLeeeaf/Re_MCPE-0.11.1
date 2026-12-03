@@ -14,9 +14,9 @@
 BucketItem::BucketItem(int id)
 	: Item(id),
 	  texEmpty(getTextureUVCoordinateSet("bucket", 0)),
-	  texWater(getTextureUVCoordinateSet("bucket", 1)),
-	  texLava(getTextureUVCoordinateSet("bucket", 2)),
-	  texMilk(getTextureUVCoordinateSet("bucket", 3))
+	  texWater(getTextureUVCoordinateSet("bucket", 2)),
+	  texLava(getTextureUVCoordinateSet("bucket", 3)),
+	  texMilk(getTextureUVCoordinateSet("bucket", 1))
 {
 	setStackedByData(true);
 }

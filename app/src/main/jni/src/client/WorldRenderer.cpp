@@ -327,8 +327,13 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					for (int face=0;face<6;++face) {
 						const int nx=bx+Facing::STEP_X[face], ny=by+Facing::STEP_Y[face], nz=bz+Facing::STEP_Z[face];
 						if (source.getMaterial(nx,ny,nz)==block->material || source.isSolidBlockingTile(nx,ny,nz)) continue;
-						const auto uv = texture(face == Facing::UP && flowingTop ? Facing::NORTH : face);
+						auto uv = texture(face == Facing::UP && flowingTop ? Facing::NORTH : face);
 						if (!uv.valid) continue;
+						if (face == Facing::UP && flowingTop) {
+							// The atlas names only the first 16×16 cell of the repeated 32×32 frame.
+							uv.u1=uv.u0+32.f/512.f;
+							uv.v1=uv.v0+32.f/256.f;
+						}
 						Vec3 points[4]; float u[4],v[4];
 						for (int i=0;i<4;++i) {
 							const int c=corners[face][i], x=c&1, z=(c>>1)&1;
@@ -336,9 +341,11 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 							const float edge = face >= Facing::NORTH ? .001f : 0.f;
 							points[i]=Vec3(bx+x-edge*Facing::STEP_X[face],by+y-(face == Facing::UP ? .001f : 0.f),bz+z-edge*Facing::STEP_Z[face]);
 							float su = face>=Facing::WEST ? z : x, sv = face<=Facing::UP ? float(z) : 1.f-y;
+							if (face == Facing::SOUTH || face == Facing::WEST) su=1.f-su;
 							if (face == Facing::UP && flowingTop) {
-								su = .5f+((x-.5f)*cs-(z-.5f)*sn)*.5f;
-								sv = .5f+((x-.5f)*sn+(z-.5f)*cs)*.5f;
+							// Original winding: increasing V points downstream.
+								su = .5f+((x-.5f)*cs+(z-.5f)*sn)*.5f;
+								sv = .5f+(-(x-.5f)*sn+(z-.5f)*cs)*.5f;
 							}
 							u[i]=uv.u0+(uv.u1-uv.u0)*su;
 							v[i]=uv.v0+(uv.v1-uv.v0)*sv;

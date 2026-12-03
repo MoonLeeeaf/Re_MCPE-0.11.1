@@ -13,6 +13,7 @@ CropTile::CropTile(int id, const std::string& name)
 	: BushTile(id, name, Material::plant),
 	  textures(getTextureItem("wheat"))
 {
+	setSoundType(SOUND_GRASS);
 	Tile::shouldTick[id] = true;
 	setShape(0.0f, 0.0f, 0.0f, 1.0f, 0.25f, 1.0f);
 	if (textures.uvCount() > 0) {
