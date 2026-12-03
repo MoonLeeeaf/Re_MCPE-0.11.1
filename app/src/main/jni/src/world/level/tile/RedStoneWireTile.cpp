@@ -120,6 +120,7 @@ bool RedStoneWireTile::connectsHorizontally(const TileSource& source, const Tile
 	}
 	if (tile && (tile == Tile::piston || tile == Tile::stickyPiston))
 		return (source.getData(next) & 7) != Facing::OPPOSITE_FACING[face];
+	if (tile && tile == Tile::tnt) return true;
 	return tile && tile != Tile::redStoneDust && tile->isSignalSource();
 }
 

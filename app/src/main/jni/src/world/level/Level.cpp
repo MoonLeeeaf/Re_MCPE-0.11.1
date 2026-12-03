@@ -242,6 +242,15 @@ Player* Level::getPlayer(const std::string&)
 
 void Level::tick()
 {
+	for (auto& particle : particles) {
+		++particle.age;
+		particle.previous=particle.pos;
+		const bool debris=particle.kind==ParticleKind::Debris;
+		particle.velocity.y+=debris ? -.035f : .004f;
+		particle.pos=particle.pos+particle.velocity;
+		particle.velocity=particle.velocity*(debris ? .98f : .93f);
+	}
+	particles.erase(std::remove_if(particles.begin(),particles.end(),[](const Particle& p) { return p.age>=p.life; }),particles.end());
 	if (levelData.getStopTime() < 0) ++time;
 	tickTiles();
 	tickEntities();
@@ -364,8 +373,37 @@ bool Level::mayInteract(Player*, int, int, int)
 // _ZN5Level13destroyEffectER10TileSourceiiiRK4Vec3 @ 0x268e48
 void Level::destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos)
 {
-	if (!source) return;
-	Tile::destroyEffect(*source, TilePos(x, y, z), pos);
+	(void)pos;
+	if (source) addBlockDebris(TilePos(x,y,z),source->getTile(x,y,z),source->getData(x,y,z));
+}
+
+void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,int tile,int data,int face)
+{
+	if (particles.size()>=2048) return;
+	auto& rng=particleRandom;
+	Particle p{pos,pos,velocity,kind,0,12+rng.nextInt(12),.11f,.45f,0,0,0,0};
+	if (kind==ParticleKind::Debris) {
+		if (tile<=0 || tile>=256 || !Tile::tiles[tile]) return;
+		const auto* uv=Tile::tiles[tile]->getTexture(face,data);
+		if (!uv || uv->u1<=uv->u0 || uv->v1<=uv->v0) return;
+		const float du=(uv->u1-uv->u0)*.25f,dv=(uv->v1-uv->v0)*.25f;
+		p.u0=uv->u0+du*rng.nextInt(4); p.u1=p.u0+du;
+		p.v0=uv->v0+dv*rng.nextInt(4); p.v1=p.v0+dv;
+		p.size=.045f+.045f*rng.nextFloat(); p.shade=.7f;
+	} else if (kind==ParticleKind::Explosion) {
+		p.size=.2f+.32f*rng.nextFloat(); p.shade=.65f+.25f*rng.nextFloat();
+	}
+	particles.push_back(p);
+}
+
+void Level::addBlockDebris(const TilePos& pos,int tile,int data)
+{
+	// ParticleEngine::_destroyEffect: fragments from a 4×4×4 grid.
+	const Vec3 origin(pos.x,pos.y,pos.z), center(.5f,.5f,.5f);
+	for (int x=0;x<4;++x) for (int y=0;y<4;++y) for (int z=0;z<4;++z) {
+		const Vec3 offset((x+.5f)*.25f,(y+.5f)*.25f,(z+.5f)*.25f);
+		addParticle(ParticleKind::Debris,origin+offset,(offset-center)*.2f+Vec3(0,.05f,0),tile,data);
+	}
 }
 
 // _ZN5Level9playSoundEP6EntityRKSsff @ 0x2652b0

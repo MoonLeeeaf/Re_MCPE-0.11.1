@@ -34,6 +34,7 @@
 #include "world/entity/EntityDamageSource.h"
 #include "world/level/tile/PoweredRailTile.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/item/PrimedTnt.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
@@ -1040,6 +1041,94 @@ void verifyDroppedItems()
 	assert(collect->removed && survival.inventory->hasResource(Item::stick->id));
 }
 
+void verifyTnt()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	const auto put=[&](int x,int y,int z,Tile* tile,int data=0) {
+		assert(source.setTileAndData(x,y,z,static_cast<TileID>(tile->id),data,3));
+	};
+	std::vector<std::string> sounds;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { sounds.push_back(name); });
+	LocalPlayer player(world,false);
+	player.setPos(30.f,5.f,30.f);
+	put(8,4,8,Tile::tnt);
+	put(9,4,8,Tile::tnt);
+	ItemInstance flint(Item::flintAndSteel);
+	assert(flint.useOn(&player,8,4,8,1,.5f,1.f,.5f) && flint.getAuxValue()==1);
+	assert(source.isEmptyTile(8,4,8) && sounds==std::vector<std::string>{"random.fuse"});
+	assert(world.getEntities().size()==1);
+	auto* primed=dynamic_cast<PrimedTnt*>(world.getEntities().front());
+	assert(primed && primed->remainingFuse()==80);
+	struct TntRecorder : Recorder {
+		bool white=false, normal=false, smoke=false;
+		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
+			if (name=="particles.png" && !vertices.empty()) smoke=true;
+			if (name=="terrain-atlas.tga" && vertices.size()==36) {
+				white |= vertices.front().whiteOverlay>0.f;
+				normal |= vertices.front().whiteOverlay==0.f && vertices.front().r>=.5f;
+			}
+			Recorder::drawWorld(name,vertices,lines,translucent);
+		}
+	} render;
+	WorldRenderer renderer;
+	renderer.camX=8.5f; renderer.camY=5.5f; renderer.camZ=5.5f;
+	renderer.yaw=renderer.pitch=0.f;
+	renderer.render(render,source,320,180);
+	assert(render.white);
+	world.getRandom().setSeed(12);
+	world.tick();
+	renderer.render(render,source,320,180);
+	assert(render.normal && render.smoke);
+	for (int i=1;i<79;++i) world.tick();
+	assert(primed->remainingFuse()==1 && source.getTilePtr(9,4,8)==Tile::tnt);
+	world.tick();
+	assert(source.isEmptyTile(9,4,8));
+	assert(std::count(sounds.begin(),sounds.end(),"random.explode")==1);
+	assert(std::any_of(world.getParticles().begin(),world.getParticles().end(),[](const auto& p) {
+		return p.kind==Level::ParticleKind::Explosion;
+	}));
+	bool chained=false;
+	for (auto* e : world.getEntities()) if (auto* tnt=dynamic_cast<PrimedTnt*>(e))
+		chained |= tnt->remainingFuse()>=10 && tnt->remainingFuse()<=29;
+	assert(chained);
+	assert(source.getTile(8,0,8)==7); // Bedrock.
+
+	put(18,3,8,Tile::netherrack);
+	put(18,4,8,Tile::fire,15);
+	put(19,4,8,Tile::tnt);
+	Tile::fire->tick(&source,18,4,8,&world.getRandom());
+	assert(source.getTilePtr(19,4,8)!=Tile::tnt);
+	assert(std::count(sounds.begin(),sounds.end(),"random.fuse")==2);
+	assert(dynamic_cast<PrimedTnt*>(world.getEntities().back())->remainingFuse()==80);
+
+	Level circuit(false);
+	auto& board=circuit.getTileSource();
+	const auto place=[&](int x,int y,int z,Tile* tile) { assert(board.setTile(x,y,z,static_cast<TileID>(tile->id),3)); };
+	LocalPlayer builder(circuit,false);
+	builder.setPos(30.f,5.f,30.f);
+	place(5,4,5,Tile::tnt);
+	ItemInstance dust(Item::redStone);
+	assert(dust.useOn(&builder,5,4,5,1,.5f,1.f,.5f));
+	circuit.tick();
+	assert(board.getTilePtr(5,4,5)==Tile::tnt);
+	place(6,5,5,Tile::redstoneBlock);
+	circuit.tick();
+	assert(board.isEmptyTile(5,4,5) && board.isEmptyTile(5,5,5));
+	place(11,4,8,Tile::tnt);
+	place(10,4,8,Tile::redStoneDust);
+	place(9,4,8,Tile::redstoneBlock);
+	circuit.tick();
+	assert(board.isEmptyTile(11,4,8));
+	assert(std::count_if(circuit.getEntities().begin(),circuit.getEntities().end(),[](auto* e) {
+		return dynamic_cast<PrimedTnt*>(e)!=nullptr;
+	})==2);
+	circuit.addBlockDebris(TilePos(5,3,5),Tile::grass->id,0);
+	assert(std::count_if(circuit.getParticles().begin(),circuit.getParticles().end(),[](const auto& p) {
+		return p.kind==Level::ParticleKind::Debris;
+	})==64);
+}
+
 void verifyDiodes()
 {
 	Level world(false);
@@ -1745,6 +1834,7 @@ int main()
 		verifyDiodes();
 		verifyBasicItemInteractions();
 		verifyDroppedItems();
+		verifyTnt();
 		verifyWaterFlow();
 		verifyRedstoneDoors();
 		const auto dropperFixture = std::filesystem::path(temp) / "dropper";

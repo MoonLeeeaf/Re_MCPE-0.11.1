@@ -52,8 +52,8 @@ const char* TEX_FRAGMENT_SHADER =
 	"void main() { gl_FragColor = texture2D(uTex, vTex) * uColor; }\n";
 
 const char* WORLD_VERTEX_SHADER =
-	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor; attribute vec2 aLight;\n"
-	"varying mediump vec2 vLight;\n"
+	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor; attribute vec3 aLight;\n"
+	"varying mediump vec3 vLight;\n"
 	"uniform vec4 uProjection; varying mediump vec2 vTex; varying mediump vec3 vColor;\n"
 	"uniform vec4 uView[3];\n"
 	"varying mediump float vDepth; varying mediump vec3 vWorldOffset;\n"
@@ -69,7 +69,7 @@ const char* WORLD_VERTEX_SHADER =
 
 const char* WORLD_FRAGMENT_SHADER =
 	"precision mediump float; varying vec2 vTex; varying vec3 vColor;\n"
-	"varying mediump vec2 vLight;\n"
+	"varying mediump vec3 vLight;\n"
 	"uniform sampler2D uTex; uniform bool uTextured; uniform bool uTranslucent;\n"
 	"uniform vec4 uFog; uniform bool uWater; varying mediump float vDepth;\n"
 	"uniform vec2 uDistanceFade; uniform float uLight; varying mediump vec3 vWorldOffset;\n"
@@ -107,7 +107,7 @@ const char* WORLD_FRAGMENT_SHADER =
 	"    vec3 sky = s*ambient*vec3(0.65*uLight+0.35,0.65*uLight+0.35,1.0);\n"
 	"    light = clamp((block+sky)*0.96+0.03,0.0,1.0)*0.96+0.03;\n"
 	"  }\n"
-	"  gl_FragColor = vec4(mix(c.rgb * tint.rgb * light, uFog.rgb, fog), c.a * tint.a);\n"
+	"  gl_FragColor = vec4(mix(mix(c.rgb * tint.rgb * light, vec3(1.0), vLight.z), uFog.rgb, fog), c.a * tint.a);\n"
 	"}\n";
 
 const char* SKY_VERTEX_SHADER =
@@ -582,7 +582,7 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 	attribute(worldPosition, 3, offsetof(WorldVertex, x));
 	attribute(worldUV, 2, offsetof(WorldVertex, u));
 	attribute(worldColor, 3, offsetof(WorldVertex, r));
-	attribute(worldLightCoord, 2, offsetof(WorldVertex, blockLight));
+	attribute(worldLightCoord, 3, offsetof(WorldVertex, blockLight));
 	glDrawArrays(lines ? GL_LINES : GL_TRIANGLES, 0, count);
 	glDisableVertexAttribArray(worldPosition);
 	glDisableVertexAttribArray(worldUV);

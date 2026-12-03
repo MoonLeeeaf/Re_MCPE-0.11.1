@@ -788,7 +788,7 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	         name != "random.chestopen" && name != "random.chestclosed" &&
 	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
 	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite" &&
-	         name != "random.fizz") return;
+	         name != "random.fizz" && name != "random.fuse" && name != "random.explode") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
 	std::replace(path.begin(),path.end(),'.','/');
@@ -907,6 +907,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 			// four-tick cadence before the completion check. The Android
 			// backend leaves the clip at its native sample rate.
 			const int miningTick = miningSoundTicks++;
+			if (miningProgress<1.f) {
+				const Vec3 outward(Facing::STEP_X[hit.f],Facing::STEP_Y[hit.f],Facing::STEP_Z[hit.f]);
+				level->addParticle(Level::ParticleKind::Debris,hit.pos+outward*.08f,outward*.06f+Vec3(0,.04f,0),id,data,hit.f);
+			}
 			if (miningTick % 4 == 0 && (miningTick > 0 || miningProgress < 1.f) &&
 			    block->soundType && block->soundType->getVolume() > 0.f) {
 				const auto& sound = *block->soundType;
@@ -927,6 +931,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy)
 		const bool broken = source.removeTile(hit.x, hit.y, hit.z);
 		cancelMining();
 		if (broken) {
+			level->addBlockDebris(TilePos(hit.x,hit.y,hit.z),id,data);
 			handRenderer.swing();
 			if (block->soundType && block->soundType->getVolume() > 0.f) {
 				const auto& sound = *block->soundType;

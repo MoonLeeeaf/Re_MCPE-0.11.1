@@ -19,6 +19,7 @@
 #include "TilePos.h"
 #include "storage/LevelData.h"
 #include "../entity/EntityUniqueID.h"
+#include "../phys/Vec3.h"
 #include "../../util/Random.h"
 
 class TileSource;
@@ -94,6 +95,16 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
+	enum class ParticleKind { Debris, Smoke, Explosion };
+	struct Particle {
+		Vec3 pos, previous, velocity;
+		ParticleKind kind;
+		int age, life;
+		float size, shade, u0, v0, u1, v1;
+	};
+	void addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,int tile=0,int data=0,int face=1);
+	void addBlockDebris(const TilePos& pos,int tile,int data);
+	const std::vector<Particle>& getParticles() const { return particles; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
 	void setSoundListener(const SoundListener& listener) { soundListener = listener; }
 	void playSound(Entity* entity, const std::string& name, float volume, float pitch);
@@ -144,6 +155,8 @@ class Level
 	LevelData levelData;
 
 private:
+	std::vector<Particle> particles;
+	Random particleRandom{7319};
 	SoundListener soundListener;
 	std::vector<std::unique_ptr<Entity>> ownedEntities;
 };

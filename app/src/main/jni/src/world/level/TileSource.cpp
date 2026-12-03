@@ -185,6 +185,7 @@ bool TileSource::isSolidRenderTile(const TilePos& pos) const
 static bool isTopSolidBlockingTile(Tile* tile, int data)
 {
 	if (!tile) return false;
+	if (tile == Tile::tnt) return true;
 	const Material* material = tile->material;
 	if (material && material->isSolidBlocking() && Tile::solid[tile->id]) {
 		return true;
@@ -535,7 +536,7 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 			const int dust = Tile::redStoneDust->id;
 			const auto isDevice = [](int tileId) {
 				auto* block = Tile::tiles[tileId];
-				return block && (block == Tile::redstoneBlock || block == Tile::lever || block == Tile::stoneButton || block == Tile::woodButton ||
+				return block && (block == Tile::tnt || block == Tile::redstoneBlock || block == Tile::lever || block == Tile::stoneButton || block == Tile::woodButton ||
 			                 block == Tile::redstoneLamp || block == Tile::litRedstoneLamp ||
 			                 block == Tile::redstoneTorch || block == Tile::unlitRedstoneTorch ||
 				                 block == Tile::piston || block == Tile::stickyPiston || block == Tile::pistonHead || block == Tile::dropper ||

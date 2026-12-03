@@ -1,4 +1,5 @@
 #include "RedstoneMachineTile.h"
+#include "TntTile.h"
 
 #include "entity/DropperTileEntity.h"
 #include "../Level.h"
@@ -297,6 +298,10 @@ void refreshRedstoneMachines(TileSource& source, const std::vector<TilePos>& cha
 		auto* tile = source.getTilePtr(at);
 		if (pistonBase(tile)) static_cast<PistonTile*>(tile)->updatePower(source,at);
 		else if (tile && tile == Tile::dropper) static_cast<DropperTile*>(tile)->updatePower(source,at);
+		else if (tile && tile == Tile::tnt && source.hasNeighborSignal(at,true)) {
+			static_cast<TntTile*>(tile)->ignite(source,at.x,at.y,at.z);
+			continue;
+		}
 		// A previously blocked piston must retry when a block in its push line moves.
 		if (face >= 0 && movable(tile,source.getData(at))) for (int distance = 2; distance <= 13; ++distance) {
 			const auto candidate = offset(p,face,distance);

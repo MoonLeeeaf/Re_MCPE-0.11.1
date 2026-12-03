@@ -34,6 +34,7 @@
 #include "../world/level/ChunkSource.h"
 #include "../world/Facing.h"
 #include "../world/entity/item/ItemEntity.h"
+#include "../world/entity/item/PrimedTnt.h"
 #include "../world/entity/SpawnedAnimal.h"
 #include "../world/item/Item.h"
 #include <atomic>
@@ -1194,6 +1195,33 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			}
 		}
 	}
+	if (level) for (const auto* entity : level->getEntities()) {
+		const auto* tnt=dynamic_cast<const PrimedTnt*>(entity);
+		if (!tnt || tnt->removed || tnt->isRemoved) continue;
+		const float remaining=tnt->remainingFuse()-skyPartialTick;
+		const float progress=std::clamp((9.f-remaining)/10.f,0.f,1.f);
+		const float size=1.f+.3f*progress*progress*progress*progress;
+		const auto view=viewAt(tnt->posX,tnt->posY,tnt->posZ);
+		const bool flash=(tnt->remainingFuse()/5)%2==0;
+		// TntRenderer @ 0x292538 keeps the atlas bound in both phases.
+		const float white=flash ? std::clamp((1.f-(remaining+1.f)*.01f)*.8f,0.f,1.f) : 0.f;
+		for (int face=0;face<6;++face) {
+			const auto* uv=Tile::tnt->getTexture(face);
+			for (int i : {0,1,2,0,2,3}) {
+				const int c=BlockItemGeometry::corners[face][i];
+				const Vec3 cell(c&1 ? 1.f:0.f,c&4 ? 1.f:0.f,c&2 ? 1.f:0.f);
+				const Vec3 p=(cell-Vec3(.5f,.5f,.5f))*size;
+				const float shade=BlockItemGeometry::light[face];
+				WorldVertex vertex{view[0]*p.x+view[1]*p.y+view[2]*p.z+view[3],
+				                   view[4]*p.x+view[5]*p.y+view[6]*p.z+view[7],
+				                   view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],
+				                   uv->u0+(uv->u1-uv->u0)*BlockItemGeometry::textureU(cell,face),
+				                   uv->v0+(uv->v1-uv->v0)*BlockItemGeometry::textureV(cell,face),shade,shade,shade};
+				vertex.whiteOverlay=white;
+				movingMesh.push_back(vertex);
+			}
+		}
+	}
 	if (!movingMesh.empty()) context.drawWorld("terrain-atlas.tga",movingMesh);
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.depth > b.depth; });
 	for (const auto& item : visible) draw(item,2);
@@ -1419,6 +1447,30 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			if (!cracks.empty()) context.drawWorld("environment/destroy_stage_" + std::to_string(crackStage) + ".png", cracks, false, true);
 			context.drawWorld({},outline,true);
 		}
+	}
+	if (level) {
+		std::vector<WorldVertex> debris, smoke;
+		for (const auto& particle : level->getParticles()) {
+			const auto pos=particle.previous+(particle.pos-particle.previous)*skyPartialTick;
+			const auto view=viewAt(pos.x,pos.y,pos.z);
+			if (view[11]<=NEAR_PLANE || view[11]>distance) continue;
+			const bool fragment=particle.kind==Level::ParticleKind::Debris;
+			const float age=std::clamp((particle.age+skyPartialTick)/particle.life,0.f,1.f);
+			const float r=particle.size*(fragment ? 1.f : .5f+age);
+			const float frame=(7-std::min(7,int(age*8)))/16.f;
+			const float left=fragment ? particle.u0 : frame, top=fragment ? particle.v0 : 0.f;
+			const float right=fragment ? particle.u1 : frame+1.f/16.f, bottom=fragment ? particle.v1 : 1.f/16.f;
+			const int x=int(std::floor(pos.x)),y=int(std::floor(pos.y)),z=int(std::floor(pos.z));
+			const float block=source.getBrightness(LightLayer::Block,x,y,z).value/15.f;
+			const float sky=source.getBrightness(LightLayer::Sky,x,y,z).value/15.f;
+			for (int i : {0,1,2,0,2,3}) {
+				const bool east=i==1 || i==2, high=i>=2;
+				(fragment ? debris : smoke).push_back({view[3]+(east ? r:-r),view[7]+(high ? r:-r),view[11],
+				    east ? right:left,high ? top:bottom,particle.shade,particle.shade,particle.shade,block,sky});
+			}
+		}
+		if (!debris.empty()) context.drawWorld("terrain-atlas.tga",debris);
+		if (!smoke.empty()) context.drawWorld("particles.png",smoke);
 	}
 	context.endWorld();
 }

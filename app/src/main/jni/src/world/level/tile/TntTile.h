@@ -20,6 +20,7 @@ public:
 	TextureUVCoordinateSet* getTexture(int face) override;
 	int getResourceCount(Random* random) override;
 	bool use(Player* player, int x, int y, int z) override;
+	bool ignite(TileSource& source,int x,int y,int z);
 	void destroy(TileSource* level, int x, int y, int z, int data) override;
 	void wasExploded(TileSource* level, int x, int y, int z) override;
 
