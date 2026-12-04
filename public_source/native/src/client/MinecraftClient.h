@@ -76,6 +76,7 @@ public:
 	void onInternetUpdate();
 
 	void setTextboxText(const std::string& text);
+	void setTextboxText(const std::string& text, size_t caret);
 	void typeCharacter(const std::string& text);
 
 	// Starts a local single-player session: creates/loads the level data for

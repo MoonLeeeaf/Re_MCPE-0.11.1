@@ -9,6 +9,7 @@
 // Screen::keyboardNewChar() and then the focused TextBox.
 
 #include <string>
+#include "TextCaret.h"
 
 #include "GuiElement.h"
 
@@ -28,9 +29,12 @@ public:
 	bool isFocused() const { return focused; }
 	void addText(const std::string& text);
 	void backspace();
-	void setText(const std::string& value) { text = value; }
+	void setText(const std::string& value) { text = value; caret=text.size(); }
 	const std::string& getText() const { return text; }
 	void setPreedit(const std::string& value) { preedit=value; }
+	void editCaret(TextCaret::Key key) { TextCaret::edit(text,caret,key); }
+	void setCaret(size_t offset) { caret=TextCaret::boundary(text,offset); }
+	int getCaretOffset(GuiRenderContext& context) const;
 
 	int id;
 	int maxLength;
@@ -38,6 +42,7 @@ public:
 	std::string placeholder;
 	bool focused;
 private:
+	size_t caret=0;
 	std::string preedit;
 };
 

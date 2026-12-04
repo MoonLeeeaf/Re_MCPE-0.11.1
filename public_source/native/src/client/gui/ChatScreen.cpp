@@ -88,10 +88,19 @@ bool ChatScreen::getTextInputArea(TextInputArea& area) const
 {
 	if (!minecraft || !minecraft->usesDesktopInput() || buttons.empty()) return false;
 	const int w=std::max(1,buttons[Send]->visible ? buttons[Send]->x : width);
-	const int cursor=renderContext ? renderContext->getTextWidth(draft,1)+2 : 2;
+	const int cursor=renderContext ? TextCaret::layout(draft,caret,preedit,*renderContext,w-4).cursor+2 : 2;
 	area={0,inputY(),w,inputHeight,std::min(cursor,w-1),0};
 	return true;
 }
+
+void ChatScreen::editTextCaret(TextCaret::Key key)
+{
+	if (!preedit.empty()) return;
+	TextCaret::edit(draft,caret,key);
+	setupPositions();
+}
+
+void ChatScreen::setTextCaret(size_t offset) { caret=TextCaret::boundary(draft,offset); }
 
 bool ChatScreen::handleBackEvent(bool down)
 {
@@ -113,6 +122,7 @@ void ChatScreen::setTextboxText(const std::string& text)
 		else if (text[i] == '\t' || text[i] == '\n' || text[i] == '\r') draft += ' ';
 		i = next;
 	}
+	caret=draft.size();
 	setupPositions();
 }
 
@@ -122,6 +132,7 @@ void ChatScreen::send()
 	if (first == std::string::npos) return;
 	minecraft->sendLocalChat(draft.substr(first, draft.find_last_not_of(' ') - first + 1));
 	draft.clear();
+	caret=0;
 	scroll = 0;
 	setKeyboard(false);
 	setupPositions();
@@ -131,13 +142,18 @@ void ChatScreen::keyboardNewChar(const std::string& text, bool)
 {
 	if (text == "\n" || text == "\r") send();
 	else if (text == "\b" || text == "\x7f") {
-		if (!draft.empty()) {
-			size_t i = draft.size() - 1;
-			while (i && (static_cast<unsigned char>(draft[i]) & 0xc0) == 0x80) --i;
-			draft.erase(i);
-			setupPositions();
+		TextCaret::backspace(draft,caret);
+		setupPositions();
+	} else {
+		std::string clean;
+		for (size_t i=0;i<text.size();) {
+			const auto end=nextChar(text,i);
+			if (static_cast<unsigned char>(text[i])>=' ' && text[i]!='\x7f') clean.append(text,i,end-i);
+			i=end;
 		}
-	} else setTextboxText(draft + text);
+		TextCaret::insert(draft,caret,clean,maxLength);
+		setupPositions();
+	}
 }
 
 void ChatScreen::buttonClicked(Button* button)
@@ -203,10 +219,9 @@ void ChatScreen::render(GuiRenderContext& context, int x, int y, float)
 	} else maxScroll = scroll = 0;
 	const int inputWidth=std::max(1,buttons[Send]->visible ? buttons[Send]->x : buttons[Edit]->visible ? buttons[Edit]->x : width);
 	context.fill(0, bottom, width, inputHeight, 0xff101010u);
-	std::string shown = draft + preedit + (keyboard || minecraft->usesDesktopInput() ? "_" : "");
-	size_t start = 0;
-	while (start < shown.size() && context.getTextWidth(shown.substr(start), 1) > inputWidth - 4) start = nextChar(shown, start);
-	context.drawTextScaled(shown.substr(start), 2, bottom + 6, 0xffffffffu, 1, true);
+	const auto line=TextCaret::layout(draft,caret,preedit,context,inputWidth-4);
+	context.drawTextScaled(line.text,2,bottom+6,0xffffffffu,1,true);
+	if (keyboard || minecraft->usesDesktopInput()) context.fill(2+line.cursor,bottom+5,1,10,0xffffffffu);
 	buttons[Back]->render(context, x, y);
 	for (int id : {Edit, Send}) {
 		auto& button = *buttons[id];

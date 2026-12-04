@@ -275,7 +275,7 @@ void Screen::setTextboxText(const std::string& text)
 bool Screen::getTextInputArea(TextInputArea& area) const
 {
 	for (const auto* box : textBoxes) if (box && box->visible && box->isFocused()) {
-		const int cursor=renderContext ? renderContext->getTextWidth(box->getText(),1)+4 : 4;
+		const int cursor=renderContext ? box->getCaretOffset(*renderContext) : 4;
 		area={box->x,box->y,box->width,box->height,std::min(cursor,std::max(0,box->width-1)),box->id};
 		return true;
 	}
@@ -286,6 +286,23 @@ void Screen::setPreedit(const std::string& text)
 {
 	preedit=text;
 	for (auto* box : textBoxes) if (box) box->setPreedit(box->isFocused() ? text : "");
+}
+
+void Screen::editTextCaret(TextCaret::Key key)
+{
+	if (!preedit.empty()) return;
+	for (auto* box : textBoxes) if (box && box->visible && box->isFocused()) {
+		box->editCaret(key);
+		return;
+	}
+}
+
+void Screen::setTextCaret(size_t offset)
+{
+	for (auto* box : textBoxes) if (box && box->visible && box->isFocused()) {
+		box->setCaret(offset);
+		return;
+	}
 }
 
 void Screen::mouseMoved(int, int)

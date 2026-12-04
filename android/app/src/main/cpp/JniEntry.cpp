@@ -104,10 +104,13 @@ Java_com_mojang_minecraftpe_MainActivity_nativeReturnKeyPressed(JNIEnv*, jobject
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeSetTextboxText(JNIEnv* env, jobject,
-                                                              jstring text)
+                                                              jbyteArray text, jint caret)
 {
 	MinecraftClient* client = AndroidRuntime_getClient();
-	if (client) client->setTextboxText(jstringToUtf8(env, text));
+	if (!client || !text) return;
+	std::string utf8(env->GetArrayLength(text),'\0');
+	if (!utf8.empty()) env->GetByteArrayRegion(text,0,static_cast<jsize>(utf8.size()),reinterpret_cast<jbyte*>(utf8.data()));
+	if (!env->ExceptionCheck()) client->setTextboxText(utf8,caret<0 ? utf8.size() : static_cast<size_t>(caret));
 }
 
 extern "C" JNIEXPORT void JNICALL

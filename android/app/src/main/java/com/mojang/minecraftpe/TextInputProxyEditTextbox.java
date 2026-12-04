@@ -13,6 +13,7 @@ import android.widget.EditText;
 /* JADX INFO: loaded from: classes.dex */
 public class TextInputProxyEditTextbox extends EditText {
     private MCPEKeyWatcher _mcpeKeyWatcher;
+    private Runnable selectionListener;
     public final int allowedLength;
     public final boolean limitInput;
 
@@ -73,6 +74,16 @@ public class TextInputProxyEditTextbox extends EditText {
 
     public void setOnMCPEKeyWatcher(MCPEKeyWatcher mcpeKeyWatcher) {
         this._mcpeKeyWatcher = mcpeKeyWatcher;
+    }
+
+    public void setSelectionListener(Runnable listener) {
+        this.selectionListener = listener;
+    }
+
+    @Override
+    protected void onSelectionChanged(int start, int end) {
+        super.onSelectionChanged(start, end);
+        if (selectionListener != null) selectionListener.run();
     }
 
     private class MCPEInputConnection extends InputConnectionWrapper {

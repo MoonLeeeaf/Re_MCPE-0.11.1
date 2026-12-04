@@ -124,6 +124,11 @@ public:
 		const auto edit=std::exchange(pendingEditKey,SDL_SCANCODE_UNKNOWN);
 		if (edit==SDL_SCANCODE_ESCAPE) client.handleBack(false);
 		else if (edit==SDL_SCANCODE_BACKSPACE) client.typeCharacter("\b");
+		else if (edit==SDL_SCANCODE_LEFT) textScreen->editTextCaret(TextCaret::Key::Left);
+		else if (edit==SDL_SCANCODE_RIGHT) textScreen->editTextCaret(TextCaret::Key::Right);
+		else if (edit==SDL_SCANCODE_HOME) textScreen->editTextCaret(TextCaret::Key::Home);
+		else if (edit==SDL_SCANCODE_END) textScreen->editTextCaret(TextCaret::Key::End);
+		else if (edit==SDL_SCANCODE_DELETE) textScreen->editTextCaret(TextCaret::Key::Delete);
 		else if (edit!=SDL_SCANCODE_UNKNOWN) client.typeCharacter("\n");
 		syncCapture();
 		syncTextInput(true);
@@ -251,6 +256,11 @@ private:
 			return;
 		}
 		const bool first=!event.repeat;
+		if (hasTextTarget() && (key==SDL_SCANCODE_LEFT || key==SDL_SCANCODE_RIGHT || key==SDL_SCANCODE_HOME ||
+		    key==SDL_SCANCODE_END || key==SDL_SCANCODE_DELETE)) {
+			if (!composing && !imeChanged) pendingEditKey=key;
+			return;
+		}
 		if (hasTextTarget() && (key==SDL_SCANCODE_BACKSPACE || key==SDL_SCANCODE_RETURN ||
 		    key==SDL_SCANCODE_KP_ENTER || key==SDL_SCANCODE_ESCAPE)) {
 			// Some backends report the key and the IME commit in the same event batch.

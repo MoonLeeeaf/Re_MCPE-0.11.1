@@ -117,7 +117,7 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
 
     native void nativeReturnKeyPressed();
 
-    native void nativeSetTextboxText(String str);
+    native void nativeSetTextboxText(byte[] utf8, int caret);
 
     native void nativeStopThis();
 
@@ -239,22 +239,44 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
 
     public void setupKeyboardViews(String text, int maxLength, boolean limitInput) {
         this.textInputWidget = new TextInputProxyEditTextbox(this, maxLength, limitInput);
+        final TextInputProxyEditTextbox widget = this.textInputWidget;
         this.textInputWidget.setFocusable(true);
         this.textInputWidget.setFocusableInTouchMode(true);
         this.textInputWidget.setInputType(131072);
         this.textInputWidget.setImeOptions(268435461);
         this.textInputWidget.setText(text);
+        widget.setSelection(widget.length());
+        final boolean[] editing = {true};
+        final Runnable sync = () -> {
+            if (!editing[0] || textInputWidget != widget || mHiddenTextInputDialog == null) return;
+            String value = widget.getText().toString();
+            int caret = widget.getSelectionEnd();
+            if (caret < 0 || caret > value.length()) caret = value.length();
+            if (caret > 0 && caret < value.length() && Character.isLowSurrogate(value.charAt(caret))) --caret;
+            java.nio.charset.Charset utf8 = java.nio.charset.Charset.forName("UTF-8");
+            nativeSetTextboxText(value.getBytes(utf8), value.substring(0, caret).getBytes(utf8).length);
+        };
+        final Runnable scheduleSync = () -> {
+            widget.removeCallbacks(sync);
+            widget.post(sync);
+        };
+        widget.setSelectionListener(scheduleSync);
         this.textInputWidget.setOnEditorActionListener(new TextView.OnEditorActionListener() { // from class: com.mojang.minecraftpe.MainActivity.1
             @Override // android.widget.TextView.OnEditorActionListener
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
                 Log.w("mcpe - keyboard", "onEditorAction: " + actionId);
                 if (actionId == 5) {
+                    widget.removeCallbacks(sync);
+                    sync.run();
                     MainActivity.this.nativeReturnKeyPressed();
                     return true;
                 }
                 if (actionId != 7) {
                     return false;
                 }
+                widget.removeCallbacks(sync);
+                sync.run();
+                editing[0] = false;
                 MainActivity.this.nativeBackPressed();
                 return true;
             }
@@ -270,8 +292,7 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
 
             @Override // android.text.TextWatcher
             public void afterTextChanged(Editable s) {
-                String textBoxText = s.toString();
-                MainActivity.this.nativeSetTextboxText(textBoxText);
+                scheduleSync.run();
             }
         });
         this.textInputWidget.setOnMCPEKeyWatcher(new TextInputProxyEditTextbox.MCPEKeyWatcher() { // from class: com.mojang.minecraftpe.MainActivity.3
@@ -290,6 +311,10 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
                 MainActivity.this.runOnUiThread(new Runnable() { // from class: com.mojang.minecraftpe.MainActivity.3.2
                     @Override // java.lang.Runnable
                     public void run() {
+                        if (!editing[0] || textInputWidget != widget) return;
+                        widget.removeCallbacks(sync);
+                        sync.run();
+                        editing[0] = false;
                         Log.w("mcpe - keyboard", "textInputWidget.onBackPressed");
                         MainActivity.this.nativeBackPressed();
                     }
@@ -315,6 +340,10 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
         this.mHiddenTextInputDialog.setTouchInterceptor(new View.OnTouchListener() { // from class: com.mojang.minecraftpe.MainActivity.4
             @Override // android.view.View.OnTouchListener
             public boolean onTouch(View v, MotionEvent event) {
+                if (!editing[0] || textInputWidget != widget) return false;
+                widget.removeCallbacks(sync);
+                sync.run();
+                editing[0] = false;
                 MainActivity.this.nativeBackPressed();
                 return false;
             }
@@ -329,13 +358,15 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
         this.textInputWidget.postDelayed(new Runnable() { // from class: com.mojang.minecraftpe.MainActivity.5
             @Override // java.lang.Runnable
             public void run() {
+                if (!editing[0] || textInputWidget != widget || mHiddenTextInputDialog == null) return;
+                int selection = widget.getSelectionEnd();
                 MotionEvent event = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), 0, 0.0f, 0.0f, 0);
                 MainActivity.this.textInputWidget.dispatchTouchEvent(event);
                 event.recycle();
                 MotionEvent event2 = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), 1, 0.0f, 0.0f, 0);
                 MainActivity.this.textInputWidget.dispatchTouchEvent(event2);
                 event2.recycle();
-                MainActivity.this.textInputWidget.setSelection(MainActivity.this.textInputWidget.length());
+                widget.setSelection(selection < 0 ? widget.length() : Math.min(selection, widget.length()));
             }
         }, 200L);
     }

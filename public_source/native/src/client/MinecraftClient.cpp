@@ -1149,6 +1149,15 @@ void MinecraftClient::setTextboxText(const std::string& text)
 	if (screen) screen->setTextboxText(text);
 }
 
+void MinecraftClient::setTextboxText(const std::string& text,size_t caret)
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (screen) {
+		screen->setTextboxText(text);
+		screen->setTextCaret(caret);
+	}
+}
+
 void MinecraftClient::typeCharacter(const std::string& text)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);

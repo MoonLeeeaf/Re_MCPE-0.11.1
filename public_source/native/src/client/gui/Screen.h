@@ -8,6 +8,7 @@
 // GuiRenderContext so the layout and draw commands can be tested on the host.
 
 #include <string>
+#include "TextCaret.h"
 #include <vector>
 
 #include "GuiComponent.h"
@@ -59,6 +60,8 @@ public:
 	struct TextInputArea { int x,y,w,h,cursor,field; };
 	virtual bool getTextInputArea(TextInputArea& area) const;
 	virtual void setPreedit(const std::string& text);
+	virtual void editTextCaret(TextCaret::Key key);
+	virtual void setTextCaret(size_t offset);
 	virtual void mouseMoved(int x, int y);
 	virtual void mouseScrolled(int, int, double) {}
 	virtual void mouseDragged(int x, int y);
