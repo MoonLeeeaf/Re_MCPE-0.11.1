@@ -6,6 +6,7 @@
 #include "../../level/Level.h"
 #include "../../level/TileSource.h"
 #include "../../level/tile/Tile.h"
+#include "../../level/tile/BedTile.h"
 #include "../../level/material/Material.h"
 #include "../../item/Item.h"
 #include "../../item/ArmorItem.h"
@@ -118,6 +119,13 @@ void Player::resetPos(bool clearMore)
 // _ZN6Player7respawnEv @ 0x2eebb8
 void Player::respawn()
 {
+	if (sleeping) stopSleepInBed(true,false);
+	TilePos safe;
+	const bool bedSpawn=findBedRespawn(safe);
+	if (hasBedSpawn && !bedSpawn) {
+		hasBedSpawn=false;
+		if (auto* level=getLevel()) setRespawnPosition(level->getSharedSpawnPos());
+	}
 	clearFoodEffects();
 	isDead = false;
 	health = getMaxHealth();
@@ -129,6 +137,7 @@ void Player::respawn()
 	teleportPending = false;
 	removeAllRiders();
 	resetPos(true);
+	if (bedSpawn) setPos(safe.x+.5f,safe.y+yOffset-stepHeight+.02f,safe.z+.5f);
 }
 
 void Player::animateRespawn()
@@ -138,6 +147,7 @@ void Player::animateRespawn()
 
 void Player::recheckSpawnPosition()
 {
+	if (hasBedSpawn) return;
 	Level* level = getLevel();
 	if (!level) return;
 	TileSource& source = level->getTileSource();
@@ -158,7 +168,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 		if (damage <= 0) damage = 1;
 	}
 
-	if (sleeping) stopSleepInBed(true, true);
+	if (sleeping) stopSleepInBed(true, false);
 
 	health -= damage;
 	hurtTime = 10;
@@ -177,6 +187,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 void Player::die(EntityDamageSource&)
 {
 	if (isDead) return;
+	if (sleeping) stopSleepInBed(true,false);
 	isDead = true;
 	sleeping = false;
 
@@ -322,8 +333,12 @@ void Player::stopUsingItem()
 // _ZN6Player16releaseUsingItemEv @ 0x2ee8cc
 void Player::releaseUsingItem()
 {
-	if (!itemInUse.isNull() && itemInUse.item) {
-		itemInUse.item->releaseUsing(&itemInUse, this, useDuration);
+	auto* selected=inventory ? inventory->getSelectedItem() : nullptr;
+	if (isAlive() && selected && !selected->isNull() && !itemInUse.isNull() &&
+	    inventory->getSelectedSlot()==useSlot && ItemInstance::matches(&itemInUse,selected)) {
+		itemInUse=*selected;
+		itemInUse.releaseUsing(this,useDuration);
+		inventory->setItem(useSlot,itemInUse.isNull() ? nullptr : &itemInUse);
 	}
 	stopUsingItem();
 }
@@ -460,28 +475,83 @@ void Player::moveView()
 }
 
 // _ZN6Player15startSleepInBedEiii @ 0x2fcb7c
-bool Player::startSleepInBed(int x, int y, int z)
+bool Player::startSleepInBed(int x, int y, int z, const char** failure)
 {
-	if (sleeping || isDead) return false;
-	bedPosX = x;
-	bedPosY = y;
-	bedPosZ = z;
+	if (failure) *failure=nullptr;
+	const auto reject=[&](const char* key) { if (failure) *failure=key; return false; };
+	auto* level=getLevel();
+	if (!region || !level || level->isClientSide || sleeping || !isAlive()) return false;
+	TilePos head;
+	if (!BedTile::getHead(*region,TilePos(x,y,z),head)) return reject("tile.bed.notValid");
+	if (head.y>=127 || !region->isEmptyTile(head.x,head.y+1,head.z)) return reject("tile.bed.notValid");
+	if (std::abs(posX-(head.x+.5f))>3.f || std::abs(bb.y0-head.y)>2.f || std::abs(posZ-(head.z+.5f))>3.f)
+		return reject("tile.bed.tooFar");
+	if (level->isDay()) return reject("tile.bed.noSleep");
+	for (auto* entity : level->getEntities()) {
+		if (!entity || entity->removed || entity->isRemoved || !entity->isAlive()) continue;
+		if (entity->isPlayer()) {
+			const auto* other=static_cast<Player*>(entity);
+			if (other->isSleeping() && other->bedPosX==head.x && other->bedPosY==head.y && other->bedPosZ==head.z)
+				return reject("tile.bed.occupied");
+		} else if (entity->isMob() && entity->getEntityTypeId()>=32 && entity->getEntityTypeId()<=42 &&
+		           std::abs(entity->posX-head.x-.5f)<=8.f && std::abs(entity->bb.y0-head.y)<=5.f &&
+		           std::abs(entity->posZ-head.z-.5f)<=8.f) return reject("tile.bed.notSafe");
+	}
+	bedPosX=head.x; bedPosY=head.y; bedPosZ=head.z;
+	static_cast<BedTile*>(Tile::bed)->setOccupied(*region,head.x,head.y,head.z,true);
 	sleeping = true;
 	sleepTimer = 0;
 	sleepTimerValid = true;
 	motionX = motionY = motionZ = 0.0f;
+	stopUsingItem();
+	abilities.flying=false;
+	fallDistance=0.f;
+	const int dir=region->getData(head)&3;
+	setBedOffset(dir);
+	setSize(.2f,.2f);
+	setPos(head.x+.5f+bedOffsetX,head.y+.5625f+yOffset-stepHeight,head.z+.5f+bedOffsetZ);
 	return true;
 }
 
 // _ZN6Player14stopSleepInBedEbb @ 0x2fc670
-void Player::stopSleepInBed(bool wakeUp, bool)
+void Player::stopSleepInBed(bool, bool setSpawn)
 {
+	if (!sleeping) return;
+	const TilePos head(bedPosX,bedPosY,bedPosZ);
+	TilePos actual, safe;
+	const bool valid=region && BedTile::getHead(*region,head,actual) && actual.x==head.x && actual.y==head.y && actual.z==head.z;
+	const int dir=valid ? region->getData(head)&3 : 0;
+	if (valid) static_cast<BedTile*>(Tile::bed)->setOccupied(*region,head.x,head.y,head.z,false);
+	if (valid && setSpawn) { setRespawnPosition(head); hasBedSpawn=true; }
 	sleeping = false;
 	sleepTimer = 0;
 	sleepTimerValid = false;
-	if (wakeUp) {
-		bedPosY = -1;
+	bedPosY = -1;
+	setSize(.6f,1.8f);
+	if (region && static_cast<BedTile*>(Tile::bed)->findStandUpPosition(*region,head.x,head.y,head.z,dir,safe))
+		setPos(safe.x+.5f,safe.y+yOffset-stepHeight+.02f,safe.z+.5f);
+	else if (region && region->isEmptyTile(head.x,head.y+1,head.z) && region->isEmptyTile(head.x,head.y+2,head.z))
+		setPos(head.x+.5f,head.y+1.f+yOffset-stepHeight,head.z+.5f);
+	else if (auto* level=getLevel()) {
+		const auto spawn=level->getSharedSpawnPos();
+		setPos(spawn.x+.5f,spawn.y+yOffset-stepHeight+.02f,spawn.z+.5f);
 	}
+}
+
+bool Player::findBedRespawn(TilePos& out)
+{
+	TilePos head;
+	return hasBedSpawn && region && BedTile::getHead(*region,spawnPos,head) &&
+	       static_cast<BedTile*>(Tile::bed)->findStandUpPosition(*region,head.x,head.y,head.z,region->getData(head)&3,out);
+}
+
+bool Player::tickSleep()
+{
+	if (!sleeping) return false;
+	if (!checkBed() || !region->isEmptyTile(bedPosX,bedPosY+1,bedPosZ) || getLevel()->isDay())
+		stopSleepInBed(true,false);
+	else if (sleepTimer<100) ++sleepTimer;
+	return true;
 }
 
 // _ZN6Player20isSleepingLongEnoughEv @ 0x2ee2f4
@@ -512,7 +582,9 @@ bool Player::checkBed()
 {
 	Level* level = getLevel();
 	if (!level || !Tile::bed) return false;
-	return level->getTileSource().getTile(bedPosX, bedPosY, bedPosZ) == Tile::bed->id;
+	TilePos head;
+	return BedTile::getHead(level->getTileSource(),TilePos(bedPosX,bedPosY,bedPosZ),head) &&
+	       head.x==bedPosX && head.y==bedPosY && head.z==bedPosZ;
 }
 
 void Player::setAllPlayersSleeping()
@@ -603,6 +675,7 @@ void Player::setName(const std::string& value)
 void Player::setRespawnPosition(const TilePos& pos)
 {
 	spawnPos = pos;
+	hasBedSpawn=false;
 }
 
 // _ZN6Player26getStandingPositionOnBlockERK7TilePos @ 0x2ef864
@@ -639,10 +712,7 @@ void Player::normalTick()
 
 	tickUsingItem();
 
-	if (sleeping) {
-		if (sleepTimer < 100) ++sleepTimer;
-		if (!checkBed()) stopSleepInBed(true, true);
-	}
+	tickSleep();
 
 	foodData.tick(this);
 }
@@ -703,6 +773,7 @@ void Player::addAdditionalSaveData(CompoundTag& tag) const
 	tag.putInt("SpawnX", spawnPos.x);
 	tag.putInt("SpawnY", spawnPos.y);
 	tag.putInt("SpawnZ", spawnPos.z);
+	tag.putBoolean("BedSpawn",hasBedSpawn);
 	tag.putBoolean("Sleeping", sleeping);
 	tag.putShort("SleepTimer", sleepTimer);
 
@@ -734,8 +805,9 @@ void Player::readAdditionalSaveData(const CompoundTag& tag)
 	foodData.foodLevel = tag.getInt("foodLevel");
 	name = tag.getString("Name");
 	spawnPos = TilePos(tag.getInt("SpawnX"), tag.getInt("SpawnY"), tag.getInt("SpawnZ"));
-	sleeping = tag.getBoolean("Sleeping");
-	sleepTimer = tag.getShort("SleepTimer");
+	hasBedSpawn = tag.getBoolean("BedSpawn");
+	sleeping = sleepTimerValid = false;
+	sleepTimer = 0;
 	abilities.loadSaveData(tag);
 
 	CompoundTag* inventoryTag = tag.getCompound("Inventory");

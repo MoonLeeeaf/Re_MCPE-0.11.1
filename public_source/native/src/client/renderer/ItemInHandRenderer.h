@@ -14,7 +14,7 @@ public:
 	void tick(const ItemInstance* selected, bool mining);
 	void swing();
 	void itemPlaced();
-	void render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded) const;
+	void render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded, int bowTicks=0, bool lineCast=false) const;
 
 private:
 	PNGImage itemAtlas, terrainAtlas;

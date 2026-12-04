@@ -109,7 +109,10 @@ public:
 	bool isSleepingLongEnough() const;
 	float getSleepRotation() const;
 	void setBedOffset(int direction);
-	bool startSleepInBed(int x, int y, int z);
+	bool startSleepInBed(int x, int y, int z, const char** failure=nullptr);
+	bool tickSleep();
+	bool findBedRespawn(TilePos& out);
+	bool hasBedSpawn=false;
 	void stopSleepInBed(bool wakeUp, bool unknown);
 	bool checkBed();
 	void setAllPlayersSleeping();

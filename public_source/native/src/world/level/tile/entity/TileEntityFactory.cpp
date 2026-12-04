@@ -5,6 +5,7 @@
 #include "FurnaceTileEntity.h"
 #include "MobSpawnerTileEntity.h"
 #include "DropperTileEntity.h"
+#include "SignTileEntity.h"
 #include "../../TilePos.h"
 
 // _ZN17TileEntityFactory16createTileEntityE14TileEntityTypeRK7TilePos @ 0x17bf10
@@ -19,8 +20,10 @@ TileEntity* TileEntityFactory::createTileEntity(int type, const TilePos& pos)
 		return new MobSpawnerTileEntity(pos);
 	case TILE_ENTITY_DROPPER:
 		return new DropperTileEntity(pos);
+	case TILE_ENTITY_SIGN:
+		return new SignTileEntity(pos);
 	default:
-		// TODO: NetherReactorTileEntity / SignTileEntity.
+		// TODO: NetherReactorTileEntity.
 		return 0;
 	}
 }

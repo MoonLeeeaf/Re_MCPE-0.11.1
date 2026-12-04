@@ -165,6 +165,7 @@ void LocalPlayer::tick(TileSource& region)
 	if (!isAlive()) return;
 	// Entity::baseTick @ 0x2bf670 checks entity Y (not feet Y).
 	if (hurtTime > 0) --hurtTime;
+	if (tickSleep()) { jumpQueued=false; jumpTriggerTime=0; return; }
 	if (posY < 0.f) outOfWorld();
 	if (!isAlive()) return;
 	// LocalPlayer::aiStep @ 0x20c3e4: seven-tick double jump window.

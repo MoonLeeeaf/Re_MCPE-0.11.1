@@ -851,9 +851,10 @@ int GLGuiRenderContext::getTextHeight(int scale)
 }
 
 void GLGuiRenderContext::drawTextPass(const std::string& text, int x, int y,
-                                      unsigned color, int scale)
+                                      unsigned color, int scale, std::map<std::string,std::vector<float>>* worldGlyphs)
 {
-	std::map<std::string, std::vector<float> > batches;
+	std::map<std::string, std::vector<float> > localBatches;
+	auto& batches=worldGlyphs ? *worldGlyphs : localBatches;
 	int startX = x;
 	int cursorX = x;
 	int cursorY = y;
@@ -934,10 +935,33 @@ void GLGuiRenderContext::drawTextPass(const std::string& text, int x, int y,
 		cursorX += advance;
 	}
 
+	if (worldGlyphs) return;
 	for (std::map<std::string, std::vector<float> >::iterator it = batches.begin();
 	     it != batches.end(); ++it) {
 		GLuint texture = loadTexture(it->first);
 		if (texture) drawTexturedQuads(it->second, texture, color);
+	}
+}
+
+void GLGuiRenderContext::drawWorldText(const std::string& text,const WorldVertex& origin,
+                                     const WorldVertex& right,const WorldVertex& down,float width,float pixel)
+{
+	if (text.empty() || !ensureFont()) return;
+	const int measured=getTextWidth(text,1);
+	if (measured<=0) return;
+	const float sx=std::min(pixel,width/(measured+2));
+	std::map<std::string,std::vector<float>> batches;
+	drawTextPass(text,0,0,0,1,&batches);
+	for (const auto& [texture,glyphs] : batches) {
+		if (!loadTexture(texture)) continue;
+		std::vector<WorldVertex> mesh;
+		mesh.reserve(glyphs.size()/4);
+		for (size_t i=0;i<glyphs.size();i+=4) {
+			const float x=(glyphs[i]-measured*.5f)*sx, y=glyphs[i+1]*pixel;
+			mesh.push_back({origin.x+x*right.x+y*down.x,origin.y+x*right.y+y*down.y,origin.z+x*right.z+y*down.z,
+			                glyphs[i+2],glyphs[i+3],.09f,.06f,.035f,origin.blockLight,origin.skyLight});
+		}
+		drawWorld(texture,mesh,false,false);
 	}
 }
 

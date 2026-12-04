@@ -107,8 +107,8 @@
 | 方块变体物品 | `src/world/item/{ClothTileItem,LeafTileItem,SaplingTileItem,AuxDataTileItem}.{h,cpp}` | 羊毛/树叶（持久位）/树苗/父方块 aux 变体的按数据堆叠与等级数据映射 |
 | 放置类物品 | `src/world/item/{TilePlanterItem,StoneSlabTileItem,WaterLilyTileItem}.{h,cpp}` | 甘蔗/蛋糕放置字段、半砖合并 useOn、睡莲水面放置桩 |
 | 桶/船/染料/刷怪蛋物品 | `src/world/item/{BucketItem,BoatItem,DyePowderItem,MonsterPlacerItem}.{h,cpp}` | 桶四态贴图与堆叠规则、染料与刷怪蛋按 aux 选图和堆叠、猪牛羊召唤；船放置待接入 |
-| 弓/鱼竿/蛋/矿车物品 | `src/world/item/{BowItem,FishingRodItem,EggItem,MinecartItem}.{h,cpp}` | 弓三段拉弓贴图与 384 耐久、鱼竿两贴图、蛋/雪球投掷桩、矿车类型+放置桩 |
-| 剪刀/雪球/门/告示牌物品 | `src/world/item/{ShearsItem,SnowballItem,DoorItem,SignItem}.{h,cpp}` | 剪刀对蛛网/树叶/羊毛速度与耐久、雪球投掷桩、门材质字段+64 耐久、告示牌放置桩 |
+| 弓/鱼竿/蛋/矿车物品 | `src/world/item/{BowItem,FishingRodItem,EggItem,MinecartItem}.{h,cpp}` | 弓箭和鱼竿可合成；弓用右键或触屏长按蓄力，松开发射。鱼竿用右键或触屏短点抛竿，浮漂下沉并响起水声时再次操作收竿。蛋/雪球可投掷；矿车放置待补 |
+| 剪刀/雪球/门/告示牌物品 | `src/world/item/{ShearsItem,SnowballItem,DoorItem,SignItem}.{h,cpp}` | 剪刀对蛛网/树叶/羊毛速度与耐久、雪球投掷、门材质字段+64 耐久、告示牌地面和墙面放置 |
 | 食物变种 | `src/world/item/{BowlFoodItem,FishItem,SeedFoodItem,CoalItem}.{h,cpp}` | 碗装食物返还碗、鱼随机中毒/饥饿、种子食物种植字段、煤炭物品 |
 | 食物基类 | `src/world/item/FoodItem.{h,cpp}` | 营养/饱和度/可食用/药水效果字段与接口 |
 | 方块物品 | `src/world/item/TileItem.{h,cpp}` | `tileId`、图标取自方块贴图；放置逻辑待 Player/TileSource |
@@ -233,8 +233,8 @@
   （Entity id 90）减速/破坏逻辑已实现。
 - `CakeTile::use` 的吃蛋糕/回血、`TrapDoorTile::use/setOpen` 的开关与
   Level 事件仍待补。
-- `SignTile` 的 TileEntity 数据（文本/朝向）与 `TntTile` 的
-  `PrimedTnt` 生成、点燃/爆炸逻辑仍待补。
+- 告示牌放置时打开四行编辑器，每行最多 15 个 Unicode 码点。文字从原版 `Sign` 的 `Text1`–`Text4` 字段导入，本地修改使用重建版区块存档；朝向仍由方块附加数据保存。
+- 床用三块羊毛和三块木板合成，放置需要两格有支撑的空位。夜间且附近没有敌对生物时可以睡觉；睡满 100 刻后推进到早晨，并将床记为重生点。床或安全落脚点失效时回退到世界出生点。
 - `FarmTile`/`CropTile` 的 `getGrowthSpeed` 为简化版（水分 + 同类作物邻居），
   `CropTile::spawnResources` 的种子掉落尚未实现。
 - `VineTile` 的 `getColor` / `playerDestroy` 与 `getTessellatedUVs` 待补；
@@ -262,7 +262,8 @@
   0.11.1 反汇编顺序重建全部 116 个物品构造（工具/武器/盔甲/食物/种子/
   桶/门/告示牌/矿车/船/钟表/指南针等），包含图标、堆叠、耐久、分类与
   描述 ID；`initCreativeItems()` 填充创造模式物品页。刷怪蛋按原版的 19 个
-  实体 ID 注册并按 aux 选图、堆叠；已支持本地召唤猪、牛、羊、村民，含模型、落地碰撞、攻击和羊毛染色。村民生成时按原版随机选择五种职业外观。刷怪笼可以生成这些生物并显示旋转预览；粒子和加权配置仍待补。存活的本地生物保存至世界目录的 `reconstructed-animals.dat`，读回位置、朝向、生命值及羊毛颜色或职业。AI、交易、死亡掉落、其他生物及虫蚀方块的生成路径仍待接入。
+  实体 ID 已注册，刷怪蛋按 aux 选图和堆叠。支持鸡、牛、猪、羊、村民、哞菇、鱿鱼、僵尸和骷髅的本地召唤与刷怪笼预览。村民生成时按原版随机选择五种职业外观。存活的本地生物保存至 `reconstructed-animals.dat`，读回位置、朝向、生命值和各类型已有的专用状态。完整 AI、交易及虫蚀方块的生成路径仍待接入。
+- 骷髅（实体 ID 33）支持刷怪蛋与刷怪笼、持弓外观、日晒燃烧、伤害音效和箭／骨头掉落，复用本地生物存档。远程攻击参考 `ArrowAttackGoal`：10 格内有视线才开火，射击间隔 60 刻；箭矢不可拾取。接近目标目前使用直线移动和方块碰撞，尚未接入原版寻路与自然生成。
   `IceTile::playerDestroy`、`WebTile::entityInside` 仍需 Mob/Entity/Level
   的字段与虚函数，已标 TODO。方块物品已由 `Tile::initTiles()` 尾部创建，
   `Item` 的注册表按完整物品 id（`items[256 + arg]`，方块物品为

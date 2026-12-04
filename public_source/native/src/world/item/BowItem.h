@@ -12,7 +12,10 @@ public:
 
 	int use(ItemInstance& instance, Player& player) override;
 	void releaseUsing(ItemInstance* instance, Player* player, int durationLeft) override;
+	const TextureUVCoordinateSet& getPullIcon(int durationLeft) const;
 
+	static constexpr int useDuration=72000;
+private:
 	TextureUVCoordinateSet pullTex[3];
 };
 

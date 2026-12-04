@@ -15,6 +15,9 @@ public:
 	static const int HEAD_DIRECTION_OFFSETS[4][2];
 
 	BedTile(int id);
+	bool isCubeShaped() override { return false; }
+	bool isSolidRender() override { return false; }
+	static bool getHead(TileSource&,const TilePos&,TilePos&);
 
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	int getResource(int data, Random* random) override;
@@ -22,6 +25,7 @@ public:
 	void neighborChanged(TileSource* level, int x, int y, int z,
 	                     int tileId, int unknown1, int unknown2) override;
 	void spawnResources(TileSource* level, int x, int y, int z, int data, float odds) override;
+	void playerWillDestroy(Player*,int,int,int,int) override;
 	void setOccupied(TileSource& level, int x, int y, int z, bool occupied);
 	bool findStandUpPosition(TileSource& level, int x, int y, int z, int dir, TilePos& out);
 	bool use(Player* player, int x, int y, int z) override;

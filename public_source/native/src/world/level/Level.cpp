@@ -255,6 +255,18 @@ void Level::tick()
 	if (levelData.getStopTime() < 0) ++time;
 	tickTiles();
 	tickEntities();
+	if (!isClientSide && levelData.getStopTime()<0 && !players.empty()) {
+		bool allAsleep=true, anyAsleep=false;
+		for (auto* player : players) if (player && player->isAlive() && !player->removed) {
+			anyAsleep|=player->isSleepingLongEnough();
+			allAsleep&=player->isSleepingLongEnough();
+		}
+		if (anyAsleep && allAsleep) {
+			// The reconstructed sky reaches daylight after the cycle boundary.
+			time+=DayLength-time%DayLength+DayLength/8;
+			for (auto* player : players) if (player && player->isSleeping()) player->stopSleepInBed(true,true);
+		}
+	}
 
 	skyDarken = getOldSkyDarken(1.f);
 }

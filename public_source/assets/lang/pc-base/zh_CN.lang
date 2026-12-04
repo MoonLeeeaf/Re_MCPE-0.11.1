@@ -2180,6 +2180,7 @@ tile.bed.name=床
 tile.bed.noSleep=你只能在晚上睡觉
 tile.bed.notSafe=你现在不能休息，周围有怪物在游荡
 tile.bed.notValid=你的床已遗失或被阻挡
+tile.bed.tooFar=床太远了
 tile.bed.occupied=这张床已被占用
 tile.bedrock.name=基岩
 tile.birchFence.name=白桦木栅栏

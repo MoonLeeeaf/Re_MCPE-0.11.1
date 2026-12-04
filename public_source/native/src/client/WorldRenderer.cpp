@@ -28,6 +28,7 @@
 #include "../world/level/tile/TrapDoorTile.h"
 #include "../world/level/tile/VineTile.h"
 #include "../world/level/tile/entity/MobSpawnerTileEntity.h"
+#include "../world/level/tile/entity/SignTileEntity.h"
 #include "../world/level/LevelConstants.h"
 #include "../world/level/LevelChunk.h"
 #include "../world/level/Level.h"
@@ -37,6 +38,8 @@
 #include "../world/entity/item/PrimedTnt.h"
 #include "../world/entity/FallingTile.h"
 #include "../world/entity/item/ThrownItem.h"
+#include "../world/entity/item/Arrow.h"
+#include "../world/entity/item/FishingHook.h"
 #include "../world/entity/SpawnedAnimal.h"
 #include "../world/item/Item.h"
 #include <atomic>
@@ -758,8 +761,14 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						                          (low[2]+high[2])*0.5f + dz*0.375f)) continue;
 						if (plane == origin[axis] + (positive ? 1.f : 0.f)) {
 							const SectionPos adjacent{bx+dx,by+dy,bz+dz};
-							auto* neighbor = std::find(section.hidden.begin(),section.hidden.end(),adjacent) != section.hidden.end()
-							               ? nullptr : source.getTilePtr(bx+dx, by+dy, bz+dz);
+								auto* neighbor = std::find(section.hidden.begin(),section.hidden.end(),adjacent) != section.hidden.end()
+								               ? nullptr : source.getTilePtr(bx+dx, by+dy, bz+dz);
+								if (renderShape==Tile::SHAPE_BED && !dy && neighbor==block) {
+									const int other=source.getData(bx+dx,by,bz+dz);
+									constexpr int headFace[]={Facing::SOUTH,Facing::WEST,Facing::NORTH,Facing::EAST};
+									const int join=(data&8) ? (headFace[data&3]^1) : headFace[data&3];
+									if (side==join && ((data^other)&11)==8) continue;
+								}
 							const bool transparentNeighbor = neighbor == Tile::glass || dynamic_cast<ThinFenceTile*>(neighbor);
 							if (neighbor && !transparentNeighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
 							    (renderShape == Tile::SHAPE_FENCE && side >= Facing::NORTH && neighbor->getRenderShape() == Tile::SHAPE_FENCE) ||
@@ -809,6 +818,17 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 							float u = dx ? p[i].z-bz : p[i].x-bx;
 							if (door && DoorTile::reversesTextureU(doorData, side)) u = 1.f - u;
 							float v = dy ? p[i].z-bz : 1.f-(p[i].y-by);
+							if (renderShape==Tile::SHAPE_BED && side!=Facing::DOWN) {
+								const float x=p[i].x-bx, z=p[i].z-bz;
+								const int dir=data&3;
+								const float along[]={z,1.f-x,1.f-z,x};
+								const float across[]={x,z,1.f-x,1.f-z};
+								if (side==Facing::UP) { u=along[dir]; v=across[dir]; }
+								else {
+									const bool longSide=(dir&1) ? dz!=0 : dx!=0;
+									u=longSide ? along[dir] : across[dir];
+								}
+							}
 							if (glassPane && paneEdge && dy) {
 								// glass_pane_top is opaque only in columns 7 and 8.
 								// U runs across the strip, inset from the transparent columns.
@@ -1275,10 +1295,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	};
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
-	                              float scale, int woolColor, int profession, bool hurt) {
+	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false) {
 			std::vector<WorldVertex> mesh;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
+			const bool skeleton=type==SpawnedAnimal::SkeletonType;
 			const float angle = yawDegrees * DEG2RAD;
 			const float c = std::cos(angle), s = std::sin(angle);
 			const auto view = viewAt(x, y, z);
@@ -1289,7 +1310,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                               0x999999,0x4c7f99,0x7f3fb2,0x334cb2,0x664c33,0x667f33,0x993333,0x191919};
 			// ModelPart cube UVs; quad vertices use the Cube constructor's face order.
 			const auto box = [&](float x, float y, float z, int w, int h, int d, int u, int v,
-			                     unsigned tint = 0xffffff, float inflate = 0.f, bool body = false, bool arms = false) {
+				                     unsigned tint = 0xffffff, float inflate = 0.f, bool body = false, bool arms = false,
+				                     bool aimArm = false) {
 				const int indices[][4] = {{3,2,0,1},{5,4,6,7},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 				const int rects[][4] = {{u+d,v,u+d+w,v+d},{u+d+w,v+d,u+d+2*w,v},
 				                         {u+d,v+d,u+d+w,v+d+h},{u+2*d+w,v+d,u+2*d+2*w,v+d+h},
@@ -1309,6 +1331,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 							py = 3.f + .877583f * py + .479426f * pz;
 							pz = -1.f - .479426f * oldY + .877583f * pz;
 						}
+						if (aimArm) { const float oldY=py; py=2.f+pz; pz=2.f-oldY; }
 						const float headingX = (c * px - s * pz) * scale / 16.f;
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
 						py = (24.f - py) * scale / 16.f;
@@ -1336,6 +1359,21 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-3,-4,-3,6,8,6,0,9,0xffffff,0.f,true);
 				for (int px : {-3,0}) box(px,19,-2,3,5,3,26,0);
 				for (int px : {-4,3}) box(px,13,-3,1,4,6,24,13);
+			} else if (skeleton) {
+				box(-4,-8,-4,8,8,8,0,0);
+				box(-4,0,-2,8,12,4,16,16);
+				for (int px : {-6,4}) box(px,0,-1,2,12,2,40,16,0xffffff,0.f,false,false,aiming);
+				for (int px : {-3,1}) box(px,12,-1,2,12,2,0,16);
+				const auto& uv=Item::bow->getIconForData(0);
+				const Vec3 center((c*-5.f+s*(aiming ? 11.f : 1.f))*scale/16.f,
+				                  (aiming ? 22.f : 13.f)*scale/16.f,
+				                  (s*5.f+c*(aiming ? 11.f : 1.f))*scale/16.f);
+				const Vec3 across(s*.23f*scale,0,c*.23f*scale), rise(0,.23f*scale,0);
+				const Vec3 points[]={center-across-rise,center+across-rise,center+across+rise,center-across+rise};
+				std::vector<WorldVertex> bow;
+				quad(bow,view,points,uv.u0,uv.v0,uv.u1,uv.v1);
+				for (auto& vertex : bow) { vertex.blockLight=blockLight; vertex.skyLight=skyLight; }
+				context.drawWorld("items-opaque.png",bow);
 			} else if (zombie) {
 				box(-4,-8,-4,8,8,8,0,0);
 				box(-4,0,-2,8,12,4,16,16);
@@ -1364,20 +1402,62 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!villager && !chicken && !zombie && !squid) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!villager && !chicken && !zombie && !squid && !skeleton) for (int x : {-5,1}) for (int z : {-7,5}) {
 				box(x,pig ? 18 : 12,z,4,pig ? 6 : 12,4,0,16);
 				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f);
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
-			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" :
+			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
 			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
 	};
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {
 		const auto* chunk = level->getChunkSource()->getExistingChunk(ChunkPos(item.pos[0], item.pos[2]));
 		if (!chunk) continue;
 		for (const auto& entry : chunk->tileEntities) {
+			if (const auto* sign=dynamic_cast<const SignTileEntity*>(entry.second); sign && !sign->removed && sectionAt(float(sign->pos.y))==item.pos[1]) {
+				const auto& p=sign->pos;
+				const bool standing=source.getTilePtr(p.x,p.y,p.z)==Tile::sign;
+				const int data=source.getData(p);
+				if (!standing && (data<Facing::NORTH || data>Facing::EAST)) continue;
+				const float angle=-data*22.5f*DEG2RAD;
+				const Vec3 front=standing ? Vec3(std::sin(angle),0,std::cos(angle)) : Vec3(Facing::STEP_X[data],0,Facing::STEP_Z[data]);
+				const Vec3 right=front.cross(Vec3::UNIT_Y);
+				const Vec3 center=Vec3(p.x+.5f,p.y+(standing ? .69f : .53125f),p.z+.5f)-front*(standing ? 0.f : .4375f);
+				const auto view=viewAt(center.x,center.y,center.z);
+				const float light=source.getBrightness(LightLayer::Block,p.x,p.y,p.z).value/15.f;
+				const float sky=source.getBrightness(LightLayer::Sky,p.x,p.y,p.z).value/15.f;
+				std::vector<WorldVertex> mesh;
+				const auto box=[&](const AABB& bounds,int u,int v,int w,int h,int d) {
+					const int uv[][4]={{u+d+w,v,u+d+2*w,v+d},{u+d,v,u+d+w,v+d},
+					                   {u+d+w+d,v+d,u+2*d+2*w,v+d+h},{u+d,v+d,u+d+w,v+d+h},
+					                   {u,v+d,u+d,v+d+h},{u+d+w,v+d,u+2*d+w,v+d+h}};
+					for (int face=0;face<6;++face) {
+						Vec3 points[4];
+						for (int i=0;i<4;++i) {
+							const auto q=BlockItemGeometry::vertex(bounds,BlockItemGeometry::corners[face][i]);
+							points[i]=right*q.x+Vec3(0,q.y,0)+front*q.z;
+						}
+						quad(mesh,view,points,uv[face][0]/64.f,uv[face][1]/32.f,uv[face][2]/64.f,uv[face][3]/32.f);
+					}
+				};
+				box(AABB(-.375f,-.1875f,-.03125f,.375f,.1875f,.03125f),0,0,24,12,2);
+				if (standing) box(AABB(-.03125f,-.69f,-.03125f,.03125f,-.1875f,.03125f),0,14,2,14,2);
+				for (auto& vertex : mesh) { vertex.blockLight=light; vertex.skyLight=sky; }
+				context.drawWorld("item/sign.png",mesh);
+				const Vec3 camera(camX,camY,camZ);
+				if ((camera-center).dot(front)>0.f && camera.distanceToSqr(center)<32.f*32.f) {
+					const WorldVertex xAxis{view[0]*right.x+view[2]*right.z,view[4]*right.x+view[6]*right.z,view[8]*right.x+view[10]*right.z};
+					const WorldVertex yAxis{-view[1],-view[5],-view[9]};
+					for (int i=0;i<4;++i) {
+						const Vec3 pos=center+front*.032f+Vec3(0,.156f-i*.077f,0);
+						const auto textView=viewAt(pos.x,pos.y,pos.z);
+						context.drawWorldText(sign->getLines()[i],{textView[3],textView[7],textView[11],0,0,0,0,0,light,sky},xAxis,yAxis,.69f,.008f);
+					}
+				}
+				continue;
+			}
 			const auto* cage = dynamic_cast<const MobSpawnerTileEntity*>(entry.second);
 			if (!cage || cage->removed || sectionAt(float(cage->pos.y)) != item.pos[1] ||
 			    !SpawnedAnimal::supportsType(cage->getEntityId())) continue;
@@ -1385,11 +1465,68 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             float(level->getTime() % 72) * 5.f, .35f, 0, 0, false);
 		}
 	}
-	std::vector<WorldVertex> drops[2];
+	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
 		if (auto* animal = dynamic_cast<SpawnedAnimal*>(entity); animal && !animal->removed && animal->isAlive()) {
 			drawMobModel(animal->getEntityTypeId(), animal->posX, animal->bb.y0, animal->posZ,
-			             animal->yRot, animal->isBabyChicken() ? .5f : 1.f, animal->getWoolColor(), animal->getProfession(), animal->hurtTime > 0);
+			             animal->yRot, animal->isBabyChicken() ? .5f : 1.f, animal->getWoolColor(), animal->getProfession(),
+			             animal->hurtTime > 0,animal->isAimingBow());
+			continue;
+		}
+		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {
+			const auto lerp=[&](float a,float b) { return a+(b-a)*skyPartialTick; };
+			const Vec3 pos(lerp(arrow->prevPosX,arrow->posX),lerp(arrow->prevPosY,arrow->posY),lerp(arrow->prevPosZ,arrow->posZ));
+			const auto view=viewAt(pos.x,pos.y,pos.z);
+			Vec3 forward=arrow->getDirection();
+			const Vec3 right=forward.cross(std::abs(forward.y)>.99f ? Vec3::UNIT_Z : Vec3::UNIT_Y).normalized();
+			Vec3 up=right.cross(forward);
+			const float shake=std::max(0.f,arrow->getShake()-skyPartialTick);
+			const float angle=-std::sin(shake*3.f)*shake*DEG2RAD;
+			const Vec3 steady=forward;
+			forward=steady*std::cos(angle)+up*std::sin(angle);
+			up=up*std::cos(angle)-steady*std::sin(angle);
+			const auto first=arrows.size();
+			// ArrowRenderer uses crossed quads, rotated 45 degrees around the shaft.
+			for (const Vec3& fin : {right+up,right-up}) {
+				const Vec3 tail=forward*-.60f, tip=forward*.20f, span=fin*.071f;
+				const Vec3 points[]={tail-span,tip-span,tip+span,tail+span};
+				quad(arrows,view,points,0.f,.15625f,.5f,0.f);
+			}
+			const Vec3 tail=forward*-.55f, a=(right+up)*.071f, b=(right-up)*.071f;
+			const Vec3 nock[]={tail-a,tail-b,tail+a,tail+b};
+			quad(arrows,view,nock,0.f,.3125f,.15625f,.15625f);
+			const TilePos where(int(std::floor(pos.x)),int(std::floor(pos.y)),int(std::floor(pos.z)));
+			const float block=source.getBrightness(LightLayer::Block,where.x,where.y,where.z).value/15.f;
+			const float sky=source.getBrightness(LightLayer::Sky,where.x,where.y,where.z).value/15.f;
+			for (auto i=first;i<arrows.size();++i) { arrows[i].blockLight=block; arrows[i].skyLight=sky; }
+			continue;
+		}
+		if (auto* hook=dynamic_cast<FishingHook*>(entity); hook && !hook->removed && !hook->isRemoved) {
+			const Vec3 pos=Vec3(hook->prevPosX,hook->prevPosY,hook->prevPosZ).lerp(Vec3(hook->posX,hook->posY,hook->posZ),skyPartialTick);
+			const auto view=viewAt(pos.x,pos.y,pos.z);
+			const AABB cube(-.10f,-.10f,-.10f,.10f,.10f,.10f);
+			constexpr int textureFace[]={1,0,3,2,4,5};
+			for (int face=0;face<6;++face) {
+				Vec3 points[4];
+				for (int i=0;i<4;++i) points[i]=BlockItemGeometry::vertex(cube,BlockItemGeometry::corners[face][i]);
+				const float u=textureFace[face]/8.f;
+				quad(bobbers,view,points,u,0.f,u+.125f,1.f);
+			}
+			for (const auto* owner : level->getEntities()) if (owner && owner->uniqueID==hook->getOwnerID()) {
+				const float angle=owner->yRot*DEG2RAD;
+				const Vec3 hand(owner->posX+.35f*std::cos(angle)+.65f*std::sin(angle),owner->bb.y0+1.35f,
+				                owner->posZ-.35f*std::sin(angle)+.65f*std::cos(angle));
+				const auto linePoint=[&](float t) {
+					const auto p=hand.lerp(pos,t)-Vec3(0,.55f*t*(1.f-t),0);
+					const auto v=viewAt(p.x,p.y,p.z);
+					return WorldVertex{v[3],v[7],v[11],0,0,.10f,.10f,.10f};
+				};
+				for (int i=0;i<16;++i) {
+					fishingLines.push_back(linePoint(i/16.f));
+					fishingLines.push_back(linePoint((i+1)/16.f));
+				}
+				break;
+			}
 			continue;
 		}
 		if (const auto* thrown=dynamic_cast<const ThrownItem*>(entity); thrown && !thrown->removed && !thrown->isRemoved) {
@@ -1458,6 +1595,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	if (!drops[0].empty()) context.drawWorld("terrain-atlas.tga", drops[0]);
 	if (!drops[1].empty()) context.drawWorld("items-opaque.png", drops[1]);
+	if (!arrows.empty()) context.drawWorld("item/arrows.png",arrows);
+	if (!bobbers.empty()) context.drawWorld("entity/fishhook.png",bobbers);
+	if (!fishingLines.empty()) context.drawWorld({},fishingLines,true);
 	if (selection.type == TILE) {
 		const int x = selection.x, y = selection.y, z = selection.z;
 		if (auto* tile = source.getTilePtr(x,y,z)) {

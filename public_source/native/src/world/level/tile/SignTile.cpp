@@ -2,18 +2,19 @@
 
 #include "../TileSource.h"
 #include "../../phys/Vec3.h"
+#include "entity/TileEntity.h"
 
 // _ZN8SignTileC2Eib @ 0x177098
-SignTile::SignTile(int id, bool isWallSign_)
+SignTile::SignTile(int id, bool standing_)
 	: EntityTile(id, Material::wood),
-	  isWallSign(isWallSign_)
+	  standing(standing_)
 {
 	tex = getTextureUVCoordinateSet("planks", 0);
 	setShape(0.1f, 0.0f, 0.1f, 0.9f, 1.0f, 0.9f);
 	Tile::solid[id] = false;
 	Tile::lightBlock[id] = Brightness::MIN;
 	renderShape = -1;
-	tileEntityType = 4;
+	tileEntityType = TILE_ENTITY_SIGN;
 }
 
 // _ZN8SignTile11getResourceEiP6Random @ 0x15cd0c
@@ -34,9 +35,15 @@ AABB* SignTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
 {
 	if (!unknown2) return const_cast<AABB*>(&AABB::EMPTY);
 
-	int data = level->getData(x, y, z);
-	if (isWallSign) {
-		out.set(Vec3::ZERO, Vec3::ONE);
+	getShape(level->getData(x,y,z),out,false);
+	out.move((float)x, (float)y, (float)z);
+	return &out;
+}
+
+AABB* SignTile::getShape(uint8_t data, AABB& out, bool)
+{
+	if (standing) {
+		out.set(.08f,0.f,.08f,.92f,1.f,.92f);
 	} else {
 		out.set(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
 		switch (data) {
@@ -47,7 +54,6 @@ AABB* SignTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
 		default: break;
 		}
 	}
-	out.move((float)x, (float)y, (float)z);
 	return &out;
 }
 
@@ -58,7 +64,7 @@ void SignTile::neighborChanged(TileSource* level, int x, int y, int z,
 	EntityTile::neighborChanged(level, x, y, z, tileId, a, b);
 
 	bool supported = false;
-	if (isWallSign) {
+	if (standing) {
 		const Material* below = level->getMaterial(x, y - 1, z);
 		supported = below && below->isSolid();
 	} else {

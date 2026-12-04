@@ -4,6 +4,8 @@
 #include "../gui/GuiRenderContext.h"
 #include "../../platform/AppPlatform.h"
 #include "../../world/item/Item.h"
+#include "../../world/item/BowItem.h"
+#include "../../world/item/FishingRodItem.h"
 #include <algorithm>
 #include <cmath>
 
@@ -111,7 +113,7 @@ void ItemInHandRenderer::itemPlaced()
 	raise = previousRaise = 0.f;
 }
 
-void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded) const
+void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded, int bowTicks, bool lineCast) const
 {
 	if (width <= 0 || height <= 0) return;
 	const float alpha = std::clamp(partialTick, 0.f, 1.f);
@@ -179,6 +181,13 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 		}
 	} else {
 		const auto* uv = held.getIcon();
+		if (lineCast) if (const auto* rod=dynamic_cast<const FishingRodItem*>(held.item)) {
+			if (rod->texB.u1>rod->texB.u0 && rod->texB.v1>rod->texB.v0) uv=&rod->texB;
+		}
+		if (bowTicks>0) if (const auto* bow=dynamic_cast<const BowItem*>(held.item)) {
+			const auto& pull=bow->getPullIcon(bowTicks);
+			if (pull.u1>pull.u0 && pull.v1>pull.v0) uv=&pull;
+		}
 		if (uv && uv->u1 > uv->u0 && uv->v1 > uv->v0) {
 			const bool itemTexture = uv->file == TextureUVCoordinateSet::ITEM;
 			const auto& image = itemTexture ? itemAtlas : terrainAtlas;

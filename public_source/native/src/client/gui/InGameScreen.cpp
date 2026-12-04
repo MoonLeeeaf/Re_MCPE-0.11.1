@@ -77,7 +77,7 @@ void InGameScreen::tick()
 	if (auto* player=minecraft->getPlayer(); player && lookPointer>=0 && !turned && !mined && !heldUse &&
 	    now-lookDown>=std::chrono::milliseconds(250)) {
 		auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
-		if (held && !held->isNull() && (dynamic_cast<FoodItem*>(held->item) ||
+		if (held && !held->isNull() && (held->item==Item::bow || dynamic_cast<FoodItem*>(held->item) ||
 		    (held->item==Item::bucket && held->getAuxValue()==1))) heldUse=held->use(*player)!=0;
 	}
 	// After a hold starts mining, re-pick at the current touch position even

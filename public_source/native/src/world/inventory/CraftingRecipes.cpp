@@ -52,6 +52,12 @@ const std::vector<Recipe>& recipes(Station station)
 	if (station == Station::Hand) return hand;
 	static const auto table = [] {
 		auto result = hand;
+		// WeaponRecipes @ 0.11.1: sticks and string form the bow; flint, stick and feather make four arrows.
+		result.push_back({ItemInstance(Item::bow), {{Item::stick->id,3},{Item::string->id,3}}, " AB" "A B" " AB"});
+		result.push_back({ItemInstance(Item::arrow,4), {{Item::flint->id,1},{Item::stick->id,1},{Item::feather->id,1}}, "A  " "B  " "C  "});
+		result.push_back({ItemInstance(Item::fishingRod), {{Item::stick->id,3},{Item::string->id,2}}, "  A" " AB" "A B"});
+		result.push_back({ItemInstance(Item::sign,3), {{Tile::wood->id,6},{Item::stick->id,1}}, "AAA" "AAA" " B "});
+		result.push_back({ItemInstance(Item::bed), {{Tile::cloth->id,3},{Tile::wood->id,3}}, "AAA" "BBB" "   "});
 		result.push_back({ItemInstance(Item::repeater), {{Tile::redstoneTorch->id,2},{Item::redStone->id,1},{Tile::rock->id,3,0}}, "   " "ABA" "CCC"});
 		result.push_back({ItemInstance(Item::comparator), {{Tile::redstoneTorch->id,3},{Item::netherQuartz->id,1},{Tile::rock->id,3,0}}, " A " "ABA" "CCC"});
 		result.push_back({ItemInstance(Item::door_iron,3), {{Item::ironIngot->id,6}}, "AA " "AA " "AA "});

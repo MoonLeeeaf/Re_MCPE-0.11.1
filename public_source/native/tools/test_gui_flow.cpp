@@ -5,6 +5,8 @@
 #include "client/player/LocalPlayer.h"
 #include "client/gui/Button.h"
 #include "client/gui/ChatScreen.h"
+#include "client/gui/TextBox.h"
+#include "client/gui/SignEditScreen.h"
 #include "client/gui/ChestScreen.h"
 #include "client/gui/CreativeInventoryScreen.h"
 #include "client/gui/FurnaceScreen.h"
@@ -39,6 +41,8 @@
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/PrimedTnt.h"
 #include "world/entity/item/ThrownItem.h"
+#include "world/entity/item/Arrow.h"
+#include "world/entity/item/FishingHook.h"
 #include "world/entity/FallingTile.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/level/storage/LevelStorageSource.h"
@@ -48,6 +52,9 @@
 #include "world/level/tile/entity/DropperTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/tile/entity/MobSpawnerTileEntity.h"
+#include "world/level/tile/entity/SignTileEntity.h"
+#include "world/Facing.h"
+#include "world/level/tile/BedTile.h"
 #include "nbt/CompoundTag.h"
 
 #include <algorithm>
@@ -107,6 +114,7 @@ void verifyOriginalTerrain(const std::filesystem::path& world)
 	const auto idx = LevelChunk::index(1, 5, 2);
 	terrain[idx] = 53;
 	terrain[LevelChunk::index(2, 5, 2)] = 54;
+	terrain[LevelChunk::index(3, 5, 2)] = 63;
 	terrain[LevelChunk::BLOCK_COUNT + idx / 2] = char(6 << 4);
 	std::string header(4096, '\0');
 	const auto length = terrain.size() + 4;
@@ -130,6 +138,13 @@ void verifyOriginalTerrain(const std::filesystem::path& world)
 	auto legacyChest = std::make_unique<CompoundTag>();
 	legacyChest->copyFrom(chestTag);
 	entities->add(std::move(legacyChest));
+	auto legacySign=std::make_unique<CompoundTag>();
+	legacySign->putString("id","Sign");
+	legacySign->putInt("x",19);
+	legacySign->putInt("y",5);
+	legacySign->putInt("z",34);
+	legacySign->putString("Text1","旧世界");
+	entities->add(std::move(legacySign));
 	legacyEntities.put("TileEntities", std::move(entities));
 	const auto oldNbt = StorageNbt::write(legacyEntities);
 	{ std::ofstream out(world / "entities.dat", std::ios::binary); out << little(0, 4) << little(1, 4) << little(oldNbt.size(), 4) << oldNbt; }
@@ -139,6 +154,8 @@ void verifyOriginalTerrain(const std::filesystem::path& world)
 	assert(legacy.getTile(1, 5, 2) == 53 && legacy.getData(1, 5, 2) == 6);
 	auto* oldChest = dynamic_cast<ChestTileEntity*>(legacy.getTileEntity(2, 5, 2));
 	assert(oldChest && oldChest->getItem(4) && oldChest->getItem(4)->count == 9);
+	const auto* oldSign=dynamic_cast<SignTileEntity*>(legacy.getTileEntity(3,5,2));
+	assert(oldSign && oldSign->getLines()[0]=="旧世界");
 
 	// A closed original-style LevelDB whose most recent terrain is in a
 	// WriteBatch spanning multiple log blocks, at a signed chunk coordinate.
@@ -315,6 +332,45 @@ void verifyRandomTerrain(const std::string& path)
 	assert(restored.getTileSource().getTilePtr(4096,3,4096)==Tile::grass);
 	const LevelData flat(settings,"flat",GeneratorType::FLAT,nullptr);
 	assert(flat.getGeneratorVersionLock()==LevelData::LegacyGeneratorVersion);
+}
+
+void verifyInlineTextInput()
+{
+	Screen screen;
+	Recorder render;
+	screen.setRenderContext(&render);
+	auto* name=new TextBox(0,10,50,100,20,"世界");
+	auto* seed=new TextBox(1,120,50,100,20);
+	screen.textBoxes={name,seed};
+	Screen::TextInputArea area{};
+	assert(!screen.getTextInputArea(area));
+	name->setFocus(true);
+	assert(screen.getTextInputArea(area) && area.field==0 && area.x==name->x);
+	screen.setPreedit("ming");
+	name->render(render,0,0);
+	assert(render.drew("世界ming") && name->getText()=="世界");
+	screen.setPreedit("");
+	screen.typeText("名");
+	assert(name->getText()=="世界名");
+	screen.typeText("\b");
+	assert(name->getText()=="世界");
+	screen.editTextCaret(TextCaret::Key::Left);
+	screen.setPreedit("ming");
+	name->render(render,0,0);
+	assert(render.drew("世ming界") && name->getText()=="世界");
+	screen.editTextCaret(TextCaret::Key::Home); // Composition owns navigation until it ends.
+	screen.setPreedit("");
+	screen.typeText("名");
+	assert(name->getText()=="世名界");
+	screen.editTextCaret(TextCaret::Key::Delete);
+	assert(name->getText()=="世名");
+	screen.setTextCaret(1); // An external caret inside a UTF-8 sequence snaps to its start.
+	screen.typeText("新");
+	assert(name->getText()=="新世名");
+	screen.typeText("\n");
+	assert(!screen.getTextInputArea(area));
+	seed->setFocus(true);
+	assert(screen.getTextInputArea(area) && area.field==1);
 }
 
 void verifyEmptyHandPose()
@@ -1240,6 +1296,217 @@ void verifyThrownItems()
 	}
 }
 
+void verifyBowAndArrows()
+{
+	using namespace CraftingRecipes;
+	const auto& recipesAtTable=recipes(Station::Workbench);
+	const auto recipeFor=[&](const Item* item) {
+		return std::find_if(recipesAtTable.begin(),recipesAtTable.end(),[&](const Recipe& recipe) { return recipe.output.item==item; });
+	};
+	assert(recipeFor(Item::bow)!=recipesAtTable.end());
+	const auto arrowRecipe=recipeFor(Item::arrow);
+	assert(arrowRecipe!=recipesAtTable.end() && arrowRecipe->output.count==4);
+	Level world(false);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,8.5f);
+	player.setRot(180.f,0.f);
+	auto& inventory=*player.inventory;
+	ItemInstance bow(Item::bow), ammo(Item::arrow,3);
+	inventory.setItem(0,&bow);
+	const auto draw=[&] { return inventory.getSelectedItem()->use(player); };
+	const auto charge=[&](int ticks) { for (int i=0;i<ticks;++i) player.tickUsingItem(); };
+	assert(!draw());
+	inventory.setItem(1,&ammo);
+	assert(draw());
+	charge(2);
+	player.releaseUsingItem();
+	assert(world.getEntities().empty() && inventory.getItem(1)->count==3 && inventory.getItem(0)->getAuxValue()==0);
+	assert(draw());
+	charge(20);
+	inventory.selectSlot(1);
+	player.releaseUsingItem();
+	assert(world.getEntities().empty() && inventory.getItem(1)->count==3);
+	inventory.selectSlot(0);
+	assert(source.setTile(8,5,6,static_cast<TileID>(Tile::rock->id),3));
+	assert(draw());
+	charge(20);
+	player.releaseUsingItem();
+	assert(!player.isUsingItem() && world.getEntities().size()==1);
+	assert(inventory.getItem(1)->count==2 && inventory.getItem(0)->getAuxValue()==1);
+	auto* arrow=dynamic_cast<Arrow*>(world.getEntities().front());
+	assert(arrow && arrow->motionZ< -2.f);
+	arrow->motionX=arrow->motionY=0.f;
+	world.tickEntities();
+	assert(arrow->isEmbedded());
+	arrow->playerTouch(&player);
+	assert(inventory.getItem(1)->count==2);
+	for (int i=0;i<7;++i) world.tickEntities();
+	arrow->playerTouch(&player);
+	world.tickEntities();
+	assert(world.getEntities().empty() && inventory.getItem(1)->count==3);
+
+	assert(source.removeTile(8,5,6));
+	assert(SpawnedAnimal::spawn(source,12,8.5f,5.f,6.5f));
+	auto* pig=static_cast<SpawnedAnimal*>(world.getEntities().front());
+	const int health=pig->health;
+	assert(draw());
+	charge(10);
+	player.releaseUsingItem();
+	arrow=dynamic_cast<Arrow*>(world.getEntities().back());
+	assert(arrow && arrow->motionZ<0.f && arrow->motionZ> -2.f);
+	arrow->motionX=arrow->motionY=0.f;
+	for (int i=0;i<3;++i) world.tickEntities();
+	assert(pig->health<health && world.getEntities().size()==1);
+
+	ItemInstance wornBow(Item::bow,1,Item::bow->getMaxDamage());
+	inventory.setItem(0,&wornBow);
+	assert(draw());
+	charge(20);
+	inventory.clearSlot(1);
+	player.releaseUsingItem();
+	assert(world.getEntities().size()==1 && inventory.getItem(0)->getAuxValue()==Item::bow->getMaxDamage());
+	inventory.setItem(1,&ammo);
+	assert(draw());
+	charge(20);
+	player.releaseUsingItem();
+	assert(!inventory.getItem(0) && inventory.getItem(1)->count==2 && dynamic_cast<Arrow*>(world.getEntities().back()));
+
+	LocalPlayer creative(world,true);
+	creative.inventory->setItem(0,&bow);
+	assert(creative.inventory->getSelectedItem()->use(creative));
+	for (int i=0;i<20;++i) creative.tickUsingItem();
+	creative.releaseUsingItem();
+	assert(dynamic_cast<Arrow*>(world.getEntities().back()) && creative.inventory->getItem(0)->getAuxValue()==0);
+}
+
+void verifySkeleton()
+{
+	constexpr int type=SpawnedAnimal::SkeletonType;
+	Level world(false);
+	world.setTime(14400);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,8.5f);
+	world.addEntity(&player);
+	ItemInstance egg(Item::mobPlacer,2,type);
+	assert(egg.useOn(&player,8,3,3,1,.5f,1.f,.5f) && egg.count==1);
+	auto* skeleton=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
+	assert(skeleton && skeleton->getEntityTypeId()==type && skeleton->health==20);
+	assert(source.setTile(8,4,6,static_cast<TileID>(Tile::rock->id),3));
+	assert(source.setTile(8,5,6,static_cast<TileID>(Tile::rock->id),3));
+	const auto countShots=[&] {
+		return std::count_if(world.getEntities().begin(),world.getEntities().end(),[&](Entity* entity) {
+			return dynamic_cast<Arrow*>(entity) && entity->getOwnerID()==skeleton->uniqueID;
+		});
+	};
+	for (int i=0;i<10;++i) skeleton->tick(source);
+	assert(countShots()==0 && !skeleton->isAimingBow());
+	assert(source.removeTile(8,4,6) && source.removeTile(8,5,6));
+	skeleton->tick(source);
+	assert(countShots()==1 && skeleton->isAimingBow() && world.getEntities().back()->motionZ>0.f);
+	for (int i=0;i<59;++i) skeleton->tick(source);
+	assert(countShots()==1);
+	skeleton->tick(source);
+	assert(countShots()==2);
+	auto* hostileArrow=static_cast<Arrow*>(world.getEntities().back());
+	assert(source.setTile(10,5,6,static_cast<TileID>(Tile::rock->id),3));
+	hostileArrow->setPos(10.5f,5.5f,5.5f);
+	hostileArrow->motionX=hostileArrow->motionY=0.f;
+	hostileArrow->motionZ=1.f;
+	hostileArrow->tick(source);
+	assert(hostileArrow->isEmbedded());
+	for (int i=0;i<7;++i) hostileArrow->tick(source);
+	hostileArrow->playerTouch(&player);
+	assert(!hostileArrow->removed && !player.hasResource(Item::arrow->getId()));
+
+	assert(source.setTile(4,4,4,static_cast<TileID>(Tile::mobSpawner->id),3));
+	assert(egg.useOn(&player,4,4,4,1,.5f,1.f,.5f));
+	const auto* spawner=dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(4,4,4));
+	assert(spawner && spawner->getEntityId()==type);
+
+	world.setTime(4800);
+	const int beforeSun=skeleton->health;
+	for (int i=0;i<21;++i) skeleton->tick(source);
+	assert(skeleton->health<beforeSun);
+	CompoundTag saved;
+	skeleton->saveLocal(saved);
+	auto restored=SpawnedAnimal::loadLocal(source,saved);
+	assert(restored && restored->getEntityTypeId()==type && restored->health==skeleton->health);
+	assert(restored->fire==skeleton->fire && restored->fire>0);
+
+	unsigned seed=0;
+	for (;;++seed) {
+		Random random(seed);
+		if (random.nextInt(3)>0 && random.nextInt(3)>0) break;
+	}
+	world.getRandom().setSeed(seed);
+	auto damage=EntityDamageSource(&player);
+	assert(restored->hurt(damage,20));
+	const auto hasDrop=[&](const Item* item) {
+		return std::any_of(world.getEntities().begin(),world.getEntities().end(),[&](Entity* entity) {
+			const auto* drop=dynamic_cast<ItemEntity*>(entity);
+			return drop && drop->item.item==item && drop->item.count>=1 && drop->item.count<=2;
+		});
+	};
+	assert(hasDrop(Item::arrow) && hasDrop(Item::bone));
+}
+
+void verifyFishing()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,8.5f);
+	world.addEntity(&player);
+	ItemInstance rod(Item::fishingRod);
+	auto& inventory=*player.inventory;
+	inventory.setItem(0,&rod);
+	const auto use=[&] { return inventory.getSelectedItem()->use(player); };
+	assert(use());
+	assert(FishingHook::find(player) && use());
+	assert(!FishingHook::find(player) && inventory.getItem(0)->getAuxValue()==0);
+	assert(use());
+	auto* hook=FishingHook::find(player);
+	assert(hook);
+	assert(source.setTile(8,5,10,static_cast<TileID>(Tile::rock->id),3));
+	hook->setPos(8.5f,5.5f,9.5f);
+	hook->motionX=hook->motionY=0.f; hook->motionZ=1.f;
+	hook->tick(source);
+	assert(use() && !FishingHook::find(player) && inventory.getItem(0)->getAuxValue()==2);
+	assert(use());
+	hook=FishingHook::find(player);
+	assert(hook);
+	assert(source.setTileAndDataNoUpdate(8,4,11,static_cast<TileID>(Tile::calmWater->id),0));
+	hook->setPos(8.5f,5.25f,11.5f);
+	hook->motionX=hook->motionZ=0.f; hook->motionY=-1.f;
+	int splashes=0;
+	world.setSoundListener([&](float,float,float,const std::string& name,float,float) { if (name=="random.splash") ++splashes; });
+	for (int i=0;i<1000 && !hook->hasBite();++i) hook->tick(source);
+	assert(hook->hasBite() && splashes==1);
+	assert(use() && !FishingHook::find(player) && inventory.getItem(0)->getAuxValue()==3);
+	const auto* reward=dynamic_cast<ItemEntity*>(world.getEntities().back());
+	assert(reward && !reward->item.isNull() && reward->motionZ<0.f);
+	assert(SpawnedAnimal::spawn(source,12,10.5f,4.f,8.5f));
+	auto* pig=static_cast<SpawnedAnimal*>(world.getEntities().back());
+	assert(use());
+	hook=FishingHook::find(player);
+	assert(hook);
+	hook->setPos(9.3f,4.5f,8.5f);
+	hook->motionX=1.f; hook->motionY=hook->motionZ=0.f;
+	hook->tick(source);
+	assert(use() && inventory.getItem(0)->getAuxValue()==6 && pig->motionX<0.f);
+	const float oldX=pig->posX;
+	pig->tick(source);
+	assert(pig->posX<oldX);
+	assert(use());
+	hook=FishingHook::find(player);
+	assert(hook);
+	inventory.selectSlot(1);
+	hook->tick(source);
+	assert(!FishingHook::find(player));
+}
+
 void verifyFoodAndMilk()
 {
 	Level world(false);
@@ -2062,6 +2329,86 @@ void verifyMobSpawner(const std::string& path)
 	restored.removeEntity(&player);
 }
 
+void verifySigns(const std::string& path)
+{
+	const TilePos post(8,4,8), wall(11,4,8);
+	{
+		Level world(false,path);
+		auto& source=world.getTileSource();
+		LocalPlayer player(world,false);
+		player.setRot(0.f,0.f);
+		ItemInstance signs(Item::sign,3);
+		assert(!signs.useOn(&player,8,3,8,Facing::DOWN,.5f,0.f,.5f));
+		assert(signs.useOn(&player,8,3,8,Facing::UP,.5f,1.f,.5f));
+		assert(source.getTilePtr(post)==Tile::sign && source.getData(post)==8 && signs.count==2);
+		assert(!signs.useOn(&player,8,3,8,Facing::UP,.5f,1.f,.5f) && signs.count==2);
+		assert(source.setTile(10,4,8,static_cast<TileID>(Tile::rock->id),3));
+		assert(signs.useOn(&player,10,4,8,Facing::EAST,1.f,.5f,.5f));
+		assert(source.getTilePtr(wall)==Tile::wallSign && source.getData(wall)==Facing::EAST && signs.count==1);
+		auto* sign=dynamic_cast<SignTileEntity*>(source.getTileEntity(post));
+		assert(sign && world.saveDirtyChunks());
+		sign->setLines({"第一行","123456789012345超","a\nb","第四行"});
+		assert(world.saveDirtyChunks()); // Changing only text must dirty the chunk.
+	}
+	Level world(false,path);
+	auto& source=world.getTileSource();
+	const auto* sign=dynamic_cast<SignTileEntity*>(source.getTileEntity(post));
+	const SignTileEntity::Lines expected={"第一行","123456789012345","ab","第四行"};
+	assert(sign && sign->getLines()==expected);
+	assert(source.getData(post)==8 && source.getData(wall)==Facing::EAST);
+	assert(source.removeTile(10,4,8) && source.isEmptyTile(wall.x,wall.y,wall.z) && !source.getTileEntity(wall));
+	assert(source.removeTile(8,3,8) && source.isEmptyTile(post.x,post.y,post.z) && !source.getTileEntity(post));
+}
+
+void verifyBed()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	LocalPlayer player(world,false);
+	player.setPos(7.5f,4.f+player.yOffset-player.stepHeight,8.5f);
+	player.setRot(0.f,0.f);
+	world.addEntity(&player);
+	ItemInstance bed(Item::bed,2);
+	const auto place=[&] { return bed.useOn(&player,8,3,8,Facing::UP,.5f,1.f,.5f); };
+	assert(source.setTile(8,4,9,static_cast<TileID>(Tile::rock->id),3));
+	assert(!place() && bed.count==2 && source.isEmptyTile(8,4,8));
+	assert(source.removeTile(8,4,9) && place() && bed.count==1);
+	const TilePos foot(8,4,8), head(8,4,9);
+	TilePos resolved;
+	assert(BedTile::getHead(source,foot,resolved) && resolved.x==head.x && resolved.z==head.z);
+	assert(source.getData(foot)==0 && source.getData(head)==8);
+	const char* failure=nullptr;
+	world.setTime(4800);
+	assert(!player.startSleepInBed(8,4,8,&failure) && std::string(failure)=="tile.bed.noSleep");
+	world.setTime(14400);
+	assert(SpawnedAnimal::spawn(source,32,12.5f,4.f,8.5f));
+	assert(!player.startSleepInBed(8,4,8,&failure) && std::string(failure)=="tile.bed.notSafe");
+	world.getEntities().back()->remove();
+	assert(player.startSleepInBed(8,4,8) && BedTile::isOccupied(source.getData(head)));
+	player.stopSleepInBed(true,false);
+	assert(!player.isSleeping() && !player.hasBedSpawn && !BedTile::isOccupied(source.getData(head)));
+	assert(player.startSleepInBed(8,4,9));
+	for (int i=0;i<99;++i) world.tick();
+	assert(player.isSleeping() && !world.isDay());
+	world.tick();
+	assert(!player.isSleeping() && world.isDay() && player.hasBedSpawn && !BedTile::isOccupied(source.getData(head)));
+	assert(player.findBedRespawn(resolved));
+	player.respawn();
+	assert(player.posX==resolved.x+.5f && player.posZ==resolved.z+.5f);
+	for (int x=7;x<=9;++x) for (int z=7;z<=10;++z) {
+		if (source.getTilePtr(x,4,z)==Tile::bed) continue;
+		assert(source.setTile(x,4,z,static_cast<TileID>(Tile::rock->id),3));
+	}
+	assert(!player.findBedRespawn(resolved));
+	assert(source.removeTile(8,4,9) && source.isEmptyTile(8,4,8));
+	assert(!player.findBedRespawn(resolved));
+	int drops=0;
+	for (auto* entity : world.getEntities()) if (auto* drop=dynamic_cast<ItemEntity*>(entity); drop && drop->item.item==Item::bed) drops+=drop->item.count;
+	assert(drops==1);
+	player.respawn();
+	assert(!player.hasBedSpawn && player.getSpawnPosition().x==world.getSharedSpawnPos().x);
+}
+
 void verifyBuildingRecipes(const std::string& path)
 {
 	using namespace CraftingRecipes;
@@ -2147,6 +2494,14 @@ int main()
 		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v2";
 		std::filesystem::create_directory(terrainFixture);
 		verifyRandomTerrain(terrainFixture.string());
+		verifyInlineTextInput();
+		verifyBowAndArrows();
+		verifySkeleton();
+		verifyFishing();
+		const auto signFixture=std::filesystem::path(temp)/"signs";
+		std::filesystem::create_directory(signFixture);
+		verifySigns(signFixture.string());
+		verifyBed();
 		verifyEmptyHandPose();
 		verifyItemVariants();
 		verifyAnimalSpawning();
@@ -2212,6 +2567,24 @@ int main()
 		click(client, language.get("createWorldScreen.gameMode.survival"));
 		click(client, language.get("createWorldScreen.action.local"));
 		assert(!client.getScreen() && client.getPlayer());
+		{
+			auto& source=client.getLevel()->getTileSource();
+			const TilePos where(9,6,9);
+			assert(source.setTile(where.x,where.y,where.z,static_cast<TileID>(Tile::sign->id),3));
+			auto* sign=dynamic_cast<SignTileEntity*>(source.getTileEntity(where));
+			assert(sign);
+			client.setScreen(new SignEditScreen(*sign));
+			auto* editor=client.getScreen();
+			const auto* row=editor->buttons[1];
+			editor->onMouseDown(row->x+2,row->y+2,0);
+			editor->onMouseUp(row->x+2,row->y+2,0);
+			client.setTextboxText("第二行");
+			const auto* done=editor->buttons[4];
+			editor->onMouseDown(done->x+2,done->y+2,0);
+			editor->onMouseUp(done->x+2,done->y+2,0);
+			assert(!client.getScreen() && sign->getLines()[1]=="第二行");
+			assert(source.removeTile(where.x,where.y,where.z));
+		}
 		LevelStorageSource storage(platform.root);
 		std::vector<LevelSummary> list;
 		assert(storage.getLevelList(list) && list.size() == 1);
@@ -2256,6 +2629,12 @@ int main()
 		}
 		const int inset = std::max(1, 4 / client.guiScale);
 		touch(client, client.width - inset - 1, inset);
+		assert(dynamic_cast<PauseScreen*>(client.getScreen()));
+		client.handleBack(false);
+		const float dpadScale=3.f+(client.displayHeight/96.f-3.f)*client.getDpadSize();
+		const int actionSize=std::clamp(int(dpadScale*10/client.guiScale),1,18);
+		const int chatX=client.width-2*inset-actionSize-1;
+		touch(client,chatX,inset);
 		assert(dynamic_cast<ChatScreen*>(client.getScreen()));
 		touch(client, 4, client.height - 10);
 		client.handleBack(false); // Keyboard closes before the chat screen.
@@ -2274,11 +2653,14 @@ int main()
 		client.tickCounter += 200;
 		client.renderFrame();
 		assert(!render.drew(chatLine));
-		touch(client, client.width - inset - 1, inset);
+		touch(client,chatX,inset);
 		client.renderFrame();
 		assert(render.drew(chatLine));
 		client.handleBack(false);
 		assert(!client.getScreen());
+		const auto bedNotice=language.get("tile.bed.noSleep");
+		client.showSystemMessage(bedNotice);
+		assert(client.getChatMessages().back().text==bedNotice);
 		Player* player = client.getPlayer();
 		for (int i = 0; i < 30; ++i) client.update();
 		assert(player->bb.y0 >= 3.999f && player->bb.y0 < 4.01f);
@@ -2586,6 +2968,10 @@ int main()
 		assert(std::filesystem::exists(chunks / "1.2.bin"));
 		assert(region.setTileAndData(0, 4, 32, static_cast<TileID>(44), 11, 4));
 		// Leave from another chunk with a different view after the suspend save.
+		assert(region.setTileAndData(5,4,36,static_cast<TileID>(Tile::bed->id),0,3));
+		assert(region.setTileAndData(5,4,37,static_cast<TileID>(Tile::bed->id),8,3));
+		player->setRespawnPosition(TilePos(5,4,37));
+		player->hasBedSpawn=true;
 		player->setPos(-2.5f, 4.f + player->yOffset - player->stepHeight, 34.5f);
 		player->setRot(72.f, -18.f);
 		client.handleBack(false);
@@ -2595,6 +2981,8 @@ int main()
 		const auto* returning = client.getPlayer();
 		assert(returning && returning->posX == -2.5f && returning->bb.y0 == 4.f && returning->posZ == 34.5f);
 		assert(returning->yRot == 72.f && returning->xRot == -18.f);
+		TilePos wake;
+		assert(returning->hasBedSpawn && returning->getSpawnPosition().z==37 && client.getPlayer()->findBedRespawn(wake));
 		assert(client.getPlayer()->getArmor(static_cast<ArmorItem*>(Item::helmet_iron)->slot));
 		auto& restored = client.getLevel()->getTileSource();
 		assert(restored.getTile(6, 4, 33) == Tile::cobbleWall->id);

@@ -89,8 +89,9 @@ private:
 	void drawBitmapText(const std::string& text, int x, int y, unsigned color,
 	                    int scale, bool shadow);
 	bool ensureFont();
+	void drawWorldText(const std::string&,const WorldVertex&,const WorldVertex&,const WorldVertex&,float,float) override;
 	void drawTextPass(const std::string& text, int x, int y, unsigned color,
-	                  int scale);
+	                  int scale, std::map<std::string,std::vector<float>>* worldGlyphs=nullptr);
 	void drawTexturedQuads(const std::vector<float>& vertices, GLuint texture,
 	                       unsigned color);
 

@@ -57,6 +57,7 @@ public:
 	void openInventory();
 	void openChat();
 	void sendLocalChat(const std::string& message);
+	void showSystemMessage(const std::string& message);
 	struct ChatMessage { std::string text; unsigned tick; };
 	const std::deque<ChatMessage>& getChatMessages() const { return chatMessages; }
 	int hotbarItemSlots() const;

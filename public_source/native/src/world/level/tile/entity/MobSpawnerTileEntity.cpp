@@ -55,7 +55,7 @@ void MobSpawnerTileEntity::tick(TileSource& source)
 		const float z = pos.z + (random.nextFloat() - random.nextFloat()) * spawnRange;
 		if (y <= 0 || y >= 128) continue;
 		const int bx = int(std::floor(x)), bz = int(std::floor(z));
-		if (entityId == 32) {
+		if (entityId == 32 || entityId == SpawnedAnimal::SkeletonType) {
 			if (!source.isSolidBlockingTile(bx,y-1,bz) || source.getRawBrightness(bx,y,bz,true)>7) continue;
 		} else if (entityId == 17) {
 			if (source.getMaterial(bx,y,bz)!=Material::water) continue;

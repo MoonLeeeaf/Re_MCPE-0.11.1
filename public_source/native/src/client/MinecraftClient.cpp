@@ -6,6 +6,7 @@
 #include "gui/InGameScreen.h"
 #include "gui/PauseScreen.h"
 #include "gui/ChatScreen.h"
+#include "gui/SignEditScreen.h"
 #include "gui/CreativeInventoryScreen.h"
 #include "gui/SurvivalInventoryScreen.h"
 #include "gui/ChestScreen.h"
@@ -23,6 +24,7 @@
 #include "../world/level/material/Material.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/item/Item.h"
+#include "../world/entity/item/FishingHook.h"
 #include "../world/item/ArmorItem.h"
 #include "../world/item/ItemInstance.h"
 #include "../world/entity/player/Inventory.h"
@@ -33,6 +35,7 @@
 #include "../world/level/tile/entity/ChestTileEntity.h"
 #include "../world/level/tile/entity/DropperTileEntity.h"
 #include "../world/level/tile/entity/FurnaceTileEntity.h"
+#include "../world/level/tile/entity/SignTileEntity.h"
 #include "../world/ContainerNbt.h"
 #include "../world/level/TileSource.h"
 #include "../world/entity/player/Player.h"
@@ -96,9 +99,12 @@ class DeathScreen : public Screen {
 		}
 		auto* player = minecraft->getPlayer();
 		auto& source = minecraft->getLevel()->getTileSource();
-		const auto spawn = player->getSpawnPosition();
-		TilePos safe = spawn;
-		for (int r = 0; r <= 4; ++r) {
+		TilePos safe;
+		const bool bed=player->findBedRespawn(safe);
+		const bool missingBed=player->hasBedSpawn && !bed;
+		const auto spawn=missingBed ? minecraft->getLevel()->getSharedSpawnPos() : player->getSpawnPosition();
+		if (!bed) safe=spawn;
+		for (int r = 0; !bed && r <= 4; ++r) {
 			bool found = false;
 			for (int x = -r; x <= r && !found; ++x) for (int z = -r; z <= r && !found; ++z) {
 				if (std::max(std::abs(x), std::abs(z)) != r) continue;
@@ -118,7 +124,38 @@ class DeathScreen : public Screen {
 		player->hurtTime = 0;
 		player->setPos(safe.x + 0.5f, safe.y + player->yOffset - player->stepHeight + 0.02f, safe.z + 0.5f);
 		minecraft->setScreen(nullptr);
+		if (missingBed) minecraft->showSystemMessage(Language::instance().get("tile.bed.notValid"));
 	}
+};
+
+class InBedScreen final : public Screen {
+	void init() override {
+		auto* button=new Button(1,Language::instance().get("multiplayer.stopSleeping"));
+		button->setTextScale(1);
+		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+		button->setNinePatch(factory.createSymmetrical({8,32,8,8},2,2));
+		button->setPressedNinePatch(factory.createSymmetrical({0,32,8,8},2,2));
+		buttons.push_back(button);
+	}
+	void setupPositions() override {
+		if (buttons.empty()) return;
+		auto* button=buttons[0];
+		button->width=std::max(66,renderContext ? renderContext->getTextWidth(Language::instance().get("multiplayer.stopSleeping"),1)+10 : 66);
+		button->height=std::max(1,int(height*.15f));
+		button->x=(width-button->width)/2;
+		button->y=height-int(button->height*1.5f);
+	}
+	bool renderGameBehind() override { return true; }
+	bool isPauseScreen() override { return false; }
+	void render(GuiRenderContext& context,int x,int y,float) override {
+		renderBackground(context);
+		buttons[0]->render(context,x,y);
+	}
+	void buttonClicked(Button*) override {
+		if (auto* player=minecraft->getPlayer()) player->stopSleepInBed(true,false);
+		minecraft->setScreen(nullptr);
+	}
+	bool handleBackEvent(bool down) override { if (!down) buttonClicked(nullptr); return true; }
 };
 }
 
@@ -200,6 +237,7 @@ void MinecraftClient::tick(int, int)
 		if (inGame && !screen) inGame->tick();
 		level->tick();
 		if (player && !player->isAlive() && (!screen || !screen->isPauseScreen())) setScreen(new DeathScreen());
+		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
 		if (player && player->inventory)
 			handRenderer.tick(player->inventory->getSelectedItem(), !screen && miningTile != 0);
@@ -309,7 +347,11 @@ void MinecraftClient::renderFrame(float partialTick)
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
-			if (!screen && player->isAlive()) handRenderer.render(*renderer, width, height, partialTick, leftHanded);
+			if (!screen && player->isAlive()) {
+				const auto* usingItem=player->getItemInUse();
+				const int bowTicks=usingItem && usingItem->item==Item::bow ? player->getTicksUsingItem() : 0;
+				handRenderer.render(*renderer, width, height, partialTick, leftHanded, bowTicks, FishingHook::find(*player)!=nullptr);
+			}
 			inGame->renderHud(*renderer, screen != nullptr);
 			if (!screen && !usesDesktopInput()) inGame->renderTouchControls(*renderer);
 		}
@@ -455,6 +497,14 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	savedInventory = std::move(inventoryBytes);
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
+		if (const auto* bed=inventoryTag->getCompound("BedSpawn")) {
+			const int x=bed->getInt("x"), y=bed->getInt("y"), z=bed->getInt("z");
+			if (bed->contains("x",Tag::TAG_Int) && bed->contains("y",Tag::TAG_Int) && bed->contains("z",Tag::TAG_Int) &&
+			    x>=-30000000 && x<=30000000 && z>=-30000000 && z<=30000000 && y>0 && y<127) {
+				player->setRespawnPosition(TilePos(x,y,z));
+				player->hasBedSpawn=true;
+			}
+		}
 		player->inventory->selectSlot(inventoryTag->getInt("SelectedSlot"));
 		for (int slot = 0; slot < 4; ++slot) {
 			if (const auto* tag = inventoryTag->getCompound("Armor" + std::to_string(slot))) {
@@ -496,11 +546,12 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 
 bool MinecraftClient::stopLocalGame()
 {
+	if (player && player->isSleeping()) player->stopSleepInBed(true,false);
 	if (!saveLocalGame()) return false;
 	cancelMining();
 	handRenderer.reset(nullptr);
 	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen) ||
-	    dynamic_cast<SurvivalInventoryScreen*>(screen)) setScreen(nullptr);
+	    dynamic_cast<SurvivalInventoryScreen*>(screen) || dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 	chatMessages.clear();
 	localInventoryPath.clear();
 	localWorldPath.clear();
@@ -530,10 +581,16 @@ bool MinecraftClient::saveLocalGame()
 	ContainerNbt::save(*player->inventory, tag);
 	tag.putInt64("WorldTime",level->getTime());
 	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
+	if (player->hasBedSpawn) {
+		const auto& pos=player->getSpawnPosition();
+		auto bed=std::make_unique<CompoundTag>();
+		bed->putInt("x",pos.x); bed->putInt("y",pos.y); bed->putInt("z",pos.z);
+		tag.putCompound("BedSpawn",std::move(bed));
+	}
 	for (int slot = 0; slot < 4; ++slot)
 		if (const auto* armor = player->getArmor(slot))
 			tag.putCompound("Armor" + std::to_string(slot), std::make_unique<CompoundTag>(armor->save()));
-	if (player->isAlive()) {
+	if (player->isAlive() && !player->isSleeping()) {
 		auto location = std::make_unique<CompoundTag>();
 		location->putFloat("X", player->posX);
 		location->putFloat("FeetY", player->bb.y0);
@@ -619,7 +676,13 @@ void MinecraftClient::sendLocalChat(const std::string& message)
 {
 	if (!player || message.empty()) return;
 	const auto& name = player->getName();
-	chatMessages.push_back({"<" + (name.empty() ? "Steve" : name) + "> " + message, unsigned(tickCounter)});
+	showSystemMessage("<" + (name.empty() ? "Steve" : name) + "> " + message);
+}
+
+void MinecraftClient::showSystemMessage(const std::string& message)
+{
+	if (message.empty()) return;
+	chatMessages.push_back({message, unsigned(tickCounter)});
 	// Gui::addMessage @ 0x186af8 caps the visible history at 0x1e entries.
 	if (chatMessages.size() > 30) chatMessages.pop_front();
 }
@@ -813,6 +876,8 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	else if (name == "random.glass") variants = 3;
 	else if (name == "random.fallbig") variants = 2;
 	else if (name == "random.eat") variants = 3;
+	else if (name == "random.bowhit") variants = 4;
+	else if (name == "mob.skeletonhurt") variants = 4;
 	else if (name == "liquid.swim") variants = 4;
 	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&
 	         name != "random.door_open" && name != "random.door_close" &&
@@ -867,8 +932,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	auto& source = level->getTileSource();
 	auto* item = player->inventory->getSelectedItem();
 	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall);
-	const auto useDesktopItem=[&] {
-		if (!destroy && usesDesktopInput() && item && !item->isNull() && item->use(*player)) handRenderer.swing();
+	const auto useHeldItem=[&] {
+		if (!destroy && item && !item->isNull() && (usesDesktopInput() || item->item==Item::fishingRod) && item->use(*player)) handRenderer.swing();
 	};
 	if (repeatThrow || (destroy && throwable && !usesDesktopInput())) {
 		if (repeatThrow && !destroy && throwable && item->use(*player)) handRenderer.swing();
@@ -901,14 +966,14 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 				handRenderer.swing();
 				return;
 			}
-			if (item->item != Item::dye_powder) { useDesktopItem(); return; }
+			if (item->item != Item::dye_powder) { useHeldItem(); return; }
 			ItemInstance copy;
 			if (creative) { copy = *item; item = &copy; }
 			item->interactEnemy(mob, player);
 		}
 		return;
 	}
-	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useDesktopItem(); return; }
+	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
 	if (!block) { cancelMining(); return; }
 	if (destroy) {
@@ -1008,15 +1073,28 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			block == Tile::stonecutterBench ? CraftingType::Stonecutter : CraftingType::Workbench));
 		return;
 	}
+	if (block==Tile::bed) {
+		const char* failure=nullptr;
+		if (player->startSleepInBed(hit.x,hit.y,hit.z,&failure)) {
+			captureCameraPosition();
+			setScreen(new InBedScreen());
+		} else if (failure) showSystemMessage(Language::instance().get(failure));
+		return;
+	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
-	if (throwable) { useDesktopItem(); return; }
+	if (throwable || (item && item->item==Item::fishingRod)) { useHeldItem(); return; }
 	if (!item || item->isNull()) return;
+	const bool placingSign=item->item==Item::sign;
 	ItemInstance copy;
 	if (creative) { copy = *item; item = &copy; }
 	if (item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz)) {
 		handRenderer.itemPlaced();
 		handRenderer.swing();
-	} else useDesktopItem();
+		if (placingSign) {
+			const TilePos pos(hit.x+Facing::STEP_X[hit.f],hit.y+Facing::STEP_Y[hit.f],hit.z+Facing::STEP_Z[hit.f]);
+			if (auto* sign=dynamic_cast<SignTileEntity*>(source.getTileEntity(pos))) setScreen(new SignEditScreen(*sign));
+		}
+	} else useHeldItem();
 }
 
 Screen* MinecraftClient::inputScreen() const

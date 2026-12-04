@@ -72,6 +72,8 @@ public:
 	}
 	virtual void releaseWorldMesh(uint64_t) {}
 	virtual void drawWorld(const std::string&, const std::vector<WorldVertex>&, bool = false, bool = false) {}
+	// Camera-space origin, horizontal axis and vertical axis of a text line.
+	virtual void drawWorldText(const std::string&,const WorldVertex&,const WorldVertex&,const WorldVertex&,float,float) {}
 	virtual void drawCelestial(const std::string& texture, const std::vector<WorldVertex>& vertices) {
 		drawWorld(texture,vertices,false,true);
 	}
