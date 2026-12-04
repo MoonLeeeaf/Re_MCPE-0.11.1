@@ -40,6 +40,7 @@ public:
 	void tick() override;
 	void lostFocus() override;
 	void mouseMoved(int x, int y) override;
+	void mouseScrolled(int x, int y, double steps) override;
 	void setupPositions() override;
 	bool isPauseScreen() override { return false; }
 	bool renderGameBehind() override { return false; }

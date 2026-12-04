@@ -15,3 +15,13 @@ target_include_directories(remcpe PRIVATE "${SHARED}/native/src")
 target_compile_definitions(remcpe PRIVATE MCPE_GLES2 GLFW_INCLUDE_NONE
     MCPE_ASSET_DIR="${SHARED}/assets")
 target_link_libraries(remcpe PRIVATE glfw PkgConfig::GLES2 ZLIB::ZLIB Threads::Threads)
+
+option(MCPE_LINUX_AUDIO "Enable OpenAL playback of Ogg Vorbis assets" ON)
+if(MCPE_LINUX_AUDIO)
+    find_package(OpenAL REQUIRED)
+    pkg_check_modules(VORBISFILE REQUIRED IMPORTED_TARGET vorbisfile)
+    target_sources(remcpe PRIVATE LinuxAudio.cpp)
+    target_compile_definitions(remcpe PRIVATE MCPE_LINUX_AUDIO)
+    target_include_directories(remcpe PRIVATE "${OPENAL_INCLUDE_DIR}")
+    target_link_libraries(remcpe PRIVATE "${OPENAL_LIBRARY}" PkgConfig::VORBISFILE)
+endif()

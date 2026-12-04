@@ -22,6 +22,7 @@ public:
 	void lostFocus() override;
 	void mouseClicked(int x, int y, int button) override;
 	void mouseMoved(int x, int y) override;
+	void mouseScrolled(int x, int y, double steps) override;
 	void mouseReleased(int x, int y, int button) override;
 	void buttonClicked(Button* button) override;
 

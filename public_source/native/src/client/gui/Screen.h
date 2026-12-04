@@ -57,6 +57,7 @@ public:
 	virtual void toGUICoordinate(int& x, int& y);
 	virtual void setTextboxText(const std::string& text);
 	virtual void mouseMoved(int x, int y);
+	virtual void mouseScrolled(int, int, double) {}
 	virtual void mouseDragged(int x, int y);
 	void typeText(const std::string& text) { keyboardNewChar(text, false); }
 

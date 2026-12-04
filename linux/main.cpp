@@ -2,10 +2,16 @@
 
 #include "client/MinecraftClient.h"
 #include "client/gui/GLGuiRenderContext.h"
+#include "client/gui/CreativeInventoryScreen.h"
+#include "client/gui/SurvivalInventoryScreen.h"
+#include "client/gui/BaseContainerScreen.h"
 #include "client/player/LocalPlayer.h"
 #include "platform/AppPlatform.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/Item.h"
+#ifdef MCPE_LINUX_AUDIO
+#include "LinuxAudio.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -46,6 +52,11 @@ public:
 	void swapBuffers() override { glfwSwapBuffers(window); }
 	void finish() override { glfwSetWindowShouldClose(window, GLFW_TRUE); }
 	std::string getDataPath() const override { return data.string(); }
+#ifdef MCPE_LINUX_AUDIO
+	void playSoundAsset(const std::string& name,float left,float right,float pitch) override {
+		audio.play(assets/name,left,right,pitch);
+	}
+#endif
 	std::string readAssetFile(const std::string& name) override {
 		const fs::path path(name);
 		if (path.is_absolute()) return {};
@@ -57,6 +68,9 @@ public:
 private:
 	GLFWwindow* window;
 	fs::path assets, data;
+#ifdef MCPE_LINUX_AUDIO
+	LinuxAudio audio;
+#endif
 };
 
 std::string utf8(unsigned int c)
@@ -196,6 +210,16 @@ private:
 		if (action==GLFW_RELEASE) return;
 		if (key==GLFW_KEY_ESCAPE && action==GLFW_PRESS) { client.handleBack(false); return; }
 		if (client.getScreen()) {
+			auto* screen=client.getScreen();
+			const bool inventory=dynamic_cast<CreativeInventoryScreen*>(screen) || dynamic_cast<SurvivalInventoryScreen*>(screen);
+			if (action==GLFW_PRESS && key==GLFW_KEY_E && (inventory || dynamic_cast<TouchContainerScreen*>(screen))) {
+				client.handleBack(false);
+				return;
+			}
+			if (action==GLFW_PRESS && inventory && key>=GLFW_KEY_1 && key<=GLFW_KEY_9) {
+				client.selectHotbarSlot(key-GLFW_KEY_1);
+				return;
+			}
 			if (key==GLFW_KEY_BACKSPACE) client.typeCharacter("\b");
 			if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) client.typeCharacter("\n");
 			return;
@@ -208,6 +232,15 @@ private:
 		if (key>=GLFW_KEY_1 && key<=GLFW_KEY_9) client.selectHotbarSlot(key-GLFW_KEY_1);
 	}
 	void scroll(double y) {
+		if (client.getScreen()) {
+			double x,z;
+			int w,h,fw,fh;
+			glfwGetCursorPos(window,&x,&z);
+			glfwGetWindowSize(window,&w,&h);
+			glfwGetFramebufferSize(window,&fw,&fh);
+			if (w>0 && h>0 && fw>0 && fh>0) client.handleScroll(float(x*fw/w),float(z*fh/h),y);
+			return;
+		}
 		const auto* player=client.getPlayer();
 		const int slots=client.hotbarItemSlots();
 		if (playing() && player->inventory && slots>0 && y!=0.)

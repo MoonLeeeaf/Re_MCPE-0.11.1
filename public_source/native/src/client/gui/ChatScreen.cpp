@@ -146,6 +146,11 @@ void ChatScreen::mouseClicked(int x, int y, int button)
 	scrolling = !clickedButton && y >= 0 && y < inputY();
 }
 
+void ChatScreen::mouseScrolled(int,int y,double steps)
+{
+	if (y>=0 && y<inputY()) scroll=std::clamp(scroll+int(steps*3*lineHeight),0,maxScroll);
+}
+
 void ChatScreen::mouseMoved(int, int y)
 {
 	if (!scrolling) return;

@@ -220,6 +220,19 @@ void TouchContainerScreen::mouseClicked(int x, int y, int)
 	             slotAt(containerPane, x, y) >= 0 ? &containerPane : nullptr;
 }
 
+void TouchContainerScreen::mouseScrolled(int x,int y,double steps)
+{
+	if (!player || !player->inventory || !container) return;
+	for (auto* pane : {&inventoryPane,&containerPane}) {
+		if (x<pane->x || x>=pane->x+pane->width || y<pane->y || y>=pane->y+pane->height) continue;
+		const int cols=std::max(1,pane->width/cell);
+		const int count=pane==&inventoryPane ? inventoryPaneSize() : container->getContainerSize();
+		const int maxScroll=std::max(0,(count+cols-1)/cols*cell-pane->height);
+		pane->scroll=std::clamp(pane->scroll-int(steps*cell),0,maxScroll);
+		break;
+	}
+}
+
 void TouchContainerScreen::mouseMoved(int x, int y)
 {
 	dragged = dragged || std::abs(x - downX) > 4 || std::abs(y - downY) > 4;

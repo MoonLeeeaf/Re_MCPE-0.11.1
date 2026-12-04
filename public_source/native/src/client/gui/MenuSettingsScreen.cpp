@@ -17,6 +17,7 @@ constexpr int Game = 10, Skins = 11, Controls = 12, Graphics = 13;
 constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22, RenderDistance = 23;
 constexpr int AsyncChunks = 24, SmoothLighting = 25;
 constexpr int CrosshairAim = 26;
+constexpr int GuiScale = 27;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 }
@@ -54,6 +55,7 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getAsyncChunks(); }, [this](bool v) { minecraft->setAsyncChunks(v); }));
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
+			if (minecraft->usesDesktopInput()) buttons.push_back(new Button(GuiScale, ""));
 			// TODO sound volume once the audio engine is connected.
 		}
 	}
@@ -78,7 +80,7 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Game && id == 4) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale));
 		button->selected = id == pane;
 	}
 }
@@ -102,7 +104,8 @@ void MenuSettingsScreen::setupPositions()
 				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
 				            id == LeftHanded ? controlsTop+(minecraft->usesDesktopInput() ? 1 : 2)*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
 				            id == Sensitivity ? controlsTop : id == RenderDistance ? 48 + graphicsSwitchHeight :
-				            id == AsyncChunks ? 78 + graphicsSwitchHeight : id == SmoothLighting ? 78 + 2 * graphicsSwitchHeight : 48;
+				            id == AsyncChunks ? 78 + graphicsSwitchHeight : id == SmoothLighting ? 78 + 2 * graphicsSwitchHeight :
+				            id == GuiScale ? 78 + 3 * graphicsSwitchHeight : 48;
 				button->width = std::max(1, width - button->x - 15);
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance ? 30 : 22;
 				if (id == 5 || id == AsyncChunks || id == SmoothLighting) button->height = graphicsSwitchHeight;
@@ -123,6 +126,10 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 {
 	for (auto* button : buttons) if (button->id == RenderDistance)
 		button->msg = Language::instance().get("options.renderDistance") + ": " + std::to_string(minecraft->getRenderDistance());
+	else if (button->id == GuiScale) {
+		const char* levels[]={"options.guiScale.small","options.guiScale.medium","options.guiScale.large"};
+		button->msg=Language::instance().get("options.desktopGuiScale") + ": " + Language::instance().get(levels[minecraft->getGuiScaleLevel()-1]);
+	}
 	if (!inGame) renderMenuPanorama(context);
 	else renderBackground(context);
 	drawGuiTitleBar(context, width, 0);
@@ -163,6 +170,10 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		minecraft->setGameLanguage(codes[button->id - 1]);
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
+	else if (button->id == GuiScale) {
+		minecraft->setGuiScaleLevel(minecraft->getGuiScaleLevel()%3+1);
+		minecraft->saveGameOptions();
+	}
 	else if (auto* control = dynamic_cast<OptionSwitch*>(button)) {
 		control->toggle();
 		minecraft->saveGameOptions();

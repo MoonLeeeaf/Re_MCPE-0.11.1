@@ -177,6 +177,12 @@ void PlayScreen::mouseClicked(int x, int y, int button)
 	Screen::mouseClicked(x, y, button);
 }
 
+void PlayScreen::mouseScrolled(int x,int y,double steps)
+{
+	if (x>=listX && x<listX+listWidth && y>=listY && y<listY+listHeight)
+		scroll=std::clamp(scroll-int(steps*rowHeight),0,maxScroll());
+}
+
 void PlayScreen::mouseMoved(int, int y)
 {
 	if (pressedRow < 0) return;

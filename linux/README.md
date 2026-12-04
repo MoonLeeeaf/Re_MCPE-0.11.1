@@ -7,7 +7,7 @@
 Debian / Ubuntu 依赖：
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config libglfw3-dev libegl-dev libgles-dev zlib1g-dev
+sudo apt install build-essential cmake ninja-build pkg-config libglfw3-dev libegl-dev libgles-dev zlib1g-dev libopenal-dev libvorbis-dev
 ```
 
 从仓库根目录运行：
@@ -28,6 +28,8 @@ cmake --build linux/build
 
 - 鼠标转向，左键攻击／挖掘，右键交互／放置／使用物品。
 - `WASD` 移动，`Space` 跳跃，`Shift` 潜行，`Ctrl` 疾跑。创造模式双击 `Space` 切换飞行，飞行时 `Space` / `Shift` 升降。
-- `E` 打开背包，`T` 打开聊天，`Esc` 返回或暂停，`F1` 切换 HUD。数字键或滚轮选择快捷栏槽位。
+- `E` 打开／关闭背包，也可以关闭箱子、熔炉等容器；`T` 打开聊天，`Esc` 返回或暂停，`F1` 切换 HUD。
+- `1`–`9` 选择快捷栏槽位，在背包中也可以选择当前操作的槽位。打开界面时滚轮滚动鼠标下的列表；在游戏画面中滚轮切换快捷栏。
+- 「设置 → 图形 → GUI 缩放」有小、中、大三档，默认中档。配置会保存，窗口太小时会限制实际缩放以保留可用的界面空间。
 
-第一版暂未接入 Linux 音频后端，菜单和背包沿用公共界面。
+Linux 使用 OpenAL 和 libvorbisfile 播放公共 Ogg 音效。没有可用音频设备时仍可游玩；如需不带音频依赖的构建，在配置 CMake 时加 `-DMCPE_LINUX_AUDIO=OFF`。

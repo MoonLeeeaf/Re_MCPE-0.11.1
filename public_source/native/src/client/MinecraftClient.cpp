@@ -224,6 +224,8 @@ void MinecraftClient::syncScreenLayout()
 		if (displayWidth >= 1000) scale = 4;
 		else if (displayWidth >= 800) scale = 3;
 		else if (displayWidth >= 400) scale = 2;
+		if (usesDesktopInput())
+			scale = std::min(guiScaleLevel, std::max(1, std::min(displayWidth / 320, displayHeight / 180)));
 		guiScale = scale;
 
 		width = displayWidth / guiScale;
@@ -710,6 +712,8 @@ void MinecraftClient::loadGameOptions()
 			float size;
 			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
 				(key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
+		} else if (key == "gui_scale" && (value == "1" || value == "2" || value == "3")) {
+			guiScaleLevel = value[0] - '0';
 		} else if (key == "render_distance") {
 			std::istringstream input(value);
 			int chunks;
@@ -755,6 +759,12 @@ bool MinecraftClient::getCrosshairAim() const
 	return crosshairAim || usesDesktopInput();
 }
 
+void MinecraftClient::setGuiScaleLevel(int value)
+{
+	value = std::clamp(value, 1, 3);
+	if (guiScaleLevel != value) { guiScaleLevel = value; gameOptionsDirty = true; }
+}
+
 void MinecraftClient::saveGameOptions()
 {
 	if (!gameOptionsDirty || !platform) return;
@@ -769,6 +779,7 @@ void MinecraftClient::saveGameOptions()
 	file << "dpad_size:" << dpadSize << '\n'
 	     << "sensitivity:" << sensitivity << '\n'
 	     << "render_distance:" << renderDistance << '\n'
+	     << "gui_scale:" << guiScaleLevel << '\n'
 	     << "async_chunks:" << asyncChunks << '\n'
 	     << "smooth_lighting:" << smoothLighting << '\n'
 	     << "left_handed:" << leftHanded << '\n'
@@ -1010,6 +1021,15 @@ void MinecraftClient::handleTouch(int action, float x, float y, int pointer)
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (suspended) return;
 	dispatchTouch({action, {pointer, x, y}, std::chrono::steady_clock::now()});
+}
+
+void MinecraftClient::handleScroll(float x, float y, double steps)
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (suspended || !screen || !std::isfinite(steps) || steps == 0.) return;
+	syncScreenLayout();
+	screen->mouseScrolled(int(std::floor(x*width/std::max(1,displayWidth))),
+	                      int(std::floor(y*height/std::max(1,displayHeight))), std::clamp(steps,-100.,100.));
 }
 
 void MinecraftClient::enqueueTouch(int action, const TouchPoint* points, std::size_t count)

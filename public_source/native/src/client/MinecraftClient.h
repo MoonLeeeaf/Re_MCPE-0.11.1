@@ -51,6 +51,7 @@ public:
 
 	void handleBack(bool isDown);
 	void handleTouch(int action, float x, float y, int pointer = 0);
+	void handleScroll(float x, float y, double steps);
 	struct TouchPoint { int id; float x, y; };
 	void enqueueTouch(int action, const TouchPoint* points, std::size_t count);
 	void openInventory();
@@ -88,6 +89,8 @@ public:
 	void setDpadSize(float value);
 	int getRenderDistance() const { return renderDistance; }
 	void setRenderDistance(int value);
+	int getGuiScaleLevel() const { return guiScaleLevel; }
+	void setGuiScaleLevel(int value);
 	bool getAsyncChunks() const { return asyncChunks; }
 	bool getSmoothLighting() const { return smoothLighting; }
 	void setAsyncChunks(bool value);
@@ -154,6 +157,7 @@ private:
 	std::atomic<bool> hideGui{false};
 	float dpadSize = 0.5f;
 	int renderDistance = 6;
+	int guiScaleLevel = 2;
 	bool asyncChunks = false, smoothLighting = true;
 	float sensitivity = 0.5f;
 	bool leftHanded = false;

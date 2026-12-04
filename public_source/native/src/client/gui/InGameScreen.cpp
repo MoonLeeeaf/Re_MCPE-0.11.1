@@ -215,7 +215,8 @@ InGameScreen::Layout InGameScreen::layout() const
 	const int size = std::clamp(int(dpadScale * 10 / scale), 1, 18);
 	const int inset = std::max(1, 4 / scale);
 	int slots = 6;
-	if (physicalWidth > 480) while (slots < 8 && width - 20 * slots >= 80) ++slots;
+	if (minecraft && minecraft->usesDesktopInput()) slots=Inventory::MAX_SELECTION_SIZE+1;
+	else if (physicalWidth > 480) while (slots < 8 && width - 20 * slots >= 80) ++slots;
 	const int barX = width / 2 - 10 * slots;
 	const int bottom = margin + 3 * cell > barX ? std::max(margin, 22) : margin;
 	const int padX = minecraft && minecraft->getLeftHanded() ? width - margin - 3 * cell : margin;
@@ -252,7 +253,11 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
 	const auto l = layout();
 	const int barWidth = l.slots * 20;
 	const unsigned tint = (opacity << 24) | 0xFFFFFFu;
-	sprite(context, "gui/gui.png", l.barX, l.barY, barWidth, 22, 0, 0, barWidth, 22, tint);
+	// The atlas has nine slot tiles; the inventory button uses one more.
+	const int atlasWidth=std::min(barWidth,180);
+	sprite(context, "gui/gui.png", l.barX, l.barY, atlasWidth, 22, 0, 0, atlasWidth, 22, tint);
+	if (barWidth>atlasWidth)
+		sprite(context,"gui/gui.png",l.barX+atlasWidth,l.barY,barWidth-atlasWidth,22,20,0,barWidth-atlasWidth,22,tint);
 	sprite(context, "gui/gui.png", l.barX + barWidth, l.barY, 2, 22, 180, 0, 2, 22, tint);
 	const int selected = std::clamp(player->inventory->getSelectedSlot(), 0, l.slots - 2);
 	sprite(context, "gui/gui.png", l.barX - 1 + selected * 20, l.barY - 1, 24, 22, 0, 22, 24, 22);

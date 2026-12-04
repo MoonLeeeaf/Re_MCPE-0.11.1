@@ -139,6 +139,12 @@ void CreativeInventoryScreen::mouseClicked(int x, int y, int button)
 	Screen::mouseClicked(x, y, button);
 }
 
+void CreativeInventoryScreen::mouseScrolled(int x,int y,double steps)
+{
+	if (x>=gridX && x<gridX+columns*cell && y>=gridY && y<gridY+gridHeight)
+		scroll=std::clamp(scroll-int(steps*cell),0,maxScroll());
+}
+
 void CreativeInventoryScreen::mouseMoved(int, int y)
 {
 	if (!gridPointer) return;

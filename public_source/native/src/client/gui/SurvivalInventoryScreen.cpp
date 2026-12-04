@@ -277,6 +277,14 @@ void SurvivalInventoryScreen::mouseClicked(int x, int y, int button)
 	Screen::mouseClicked(x, y, button);
 }
 
+void SurvivalInventoryScreen::mouseScrolled(int x,int y,double steps)
+{
+	const int cols=selectedTab==1 ? recipeColumns : columns;
+	if (x<gridX || x>=gridX+cols*cell || y<gridY || y>=gridY+gridHeight) return;
+	const int maxScroll=std::max(0,(gridCount()+cols-1)/cols*cell-gridHeight);
+	scroll=std::clamp(scroll-int(steps*cell),0,maxScroll);
+}
+
 void SurvivalInventoryScreen::mouseMoved(int x, int y)
 {
 	if (!scrolling || !player || !player->inventory) return;
