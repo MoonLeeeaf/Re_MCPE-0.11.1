@@ -1,0 +1,3 @@
+#!/bin/bash
+cmake -S linux -B ./build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build ./build
