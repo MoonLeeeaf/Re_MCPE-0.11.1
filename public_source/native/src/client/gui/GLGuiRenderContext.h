@@ -1,14 +1,14 @@
 #ifndef NET_MINECRAFT_CLIENT_GUI__GLGUIRENDERCONTEXT_H__
 #define NET_MINECRAFT_CLIENT_GUI__GLGUIRENDERCONTEXT_H__
 
-// Android GLES2 implementation of GuiRenderContext.
+// GLES2 implementation of GuiRenderContext.
 
 #include "GuiRenderContext.h"
 #include "../renderer/WaterTextureAnimation.h"
 #include "../renderer/LavaTextureAnimation.h"
 #include "../renderer/FireTextureAnimation.h"
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(MCPE_GLES2)
 
 #include <GLES2/gl2.h>
 
@@ -147,6 +147,6 @@ private:
 	unsigned char asciiWidths[256];
 };
 
-#endif /*__ANDROID__*/
+#endif /* GLES2 backend */
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__GLGUIRENDERCONTEXT_H__*/

@@ -1,6 +1,6 @@
 #include "GLGuiRenderContext.h"
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(MCPE_GLES2)
 
 #include "../../world/item/ItemInstance.h"
 #include "../../world/item/Item.h"
@@ -1325,4 +1325,4 @@ void GLGuiRenderContext::drawColorTriangle(const float* xs, const float* ys, con
 	drawVertices(vertices);
 }
 
-#endif /*__ANDROID__*/
+#endif /* GLES2 backend */

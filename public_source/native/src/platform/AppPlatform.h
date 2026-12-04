@@ -14,6 +14,7 @@ public:
 
 	virtual int getScreenWidth() const { return 854; }
 	virtual int getScreenHeight() const { return 480; }
+	virtual bool usesDesktopInput() const { return false; }
 	virtual bool hasSurface() const { return false; }
 	virtual bool consumeContextReset() { return false; }
 	virtual bool makeCurrent() { return false; }

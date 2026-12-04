@@ -17,6 +17,6 @@
 
 Android: `./android/gradlew -p android :app:assembleDebug`
 
-Linux: (WIP)
+Linux: [构建和操作说明](./linux/README.md)
 
 ### 这个项目应该不会有 License 的, 仅供学习和分享使用, 禁止用于商业用途, 否则后果由您自行承担

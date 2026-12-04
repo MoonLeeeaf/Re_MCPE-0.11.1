@@ -60,6 +60,7 @@ void InGameScreen::tick()
 		}
 		lastHealth = player->health;
 	}
+	if (minecraft->usesDesktopInput()) { Screen::tick(); return; }
 	updateMovement();
 	const auto now = std::chrono::steady_clock::now();
 	// UnifiedTurnBuild enters hold-use at .4 s. Keep repeat pacing local to throwables.

@@ -294,9 +294,10 @@ void MinecraftClient::renderFrame(float partialTick)
 		HitResult selection;
 		if (!screen && !hideGui && inGame) {
 			int tx = width / 2, ty = height / 2;
-			if (!crosshairAim) inGame->targetPoint(tx, ty);
+			const bool centerAim=getCrosshairAim();
+			if (!centerAim) inGame->targetPoint(tx, ty);
 			const auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
-			const bool pickWater=crosshairAim && held && held->item==Item::bucket && held->getAuxValue()==0;
+			const bool pickWater=centerAim && held && held->item==Item::bucket && held->getAuxValue()==0;
 			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f,pickWater);
 		}
 		const int stage = miningTile && selection.type == TILE && selection.x == miningX &&
@@ -308,7 +309,7 @@ void MinecraftClient::renderFrame(float partialTick)
 		if (!hideGui && inGame) {
 			if (!screen && player->isAlive()) handRenderer.render(*renderer, width, height, partialTick, leftHanded);
 			inGame->renderHud(*renderer, screen != nullptr);
-			if (!screen) inGame->renderTouchControls(*renderer);
+			if (!screen && !usesDesktopInput()) inGame->renderTouchControls(*renderer);
 		}
 	}
 	if (screen) {
@@ -744,6 +745,16 @@ void MinecraftClient::setCrosshairAim(bool value)
 	if (crosshairAim != value) { crosshairAim = value; gameOptionsDirty = true; cancelMining(); }
 }
 
+bool MinecraftClient::usesDesktopInput() const
+{
+	return platform && platform->usesDesktopInput();
+}
+
+bool MinecraftClient::getCrosshairAim() const
+{
+	return crosshairAim || usesDesktopInput();
+}
+
 void MinecraftClient::saveGameOptions()
 {
 	if (!gameOptionsDirty || !platform) return;
@@ -826,7 +837,7 @@ void MinecraftClient::cancelMining()
 
 void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 {
-	if (crosshairAim) { x=width/2; y=height/2; }
+	if (getCrosshairAim()) { x=width/2; y=height/2; }
 	if (screen || !worldRenderer || !level || !player || !player->isAlive() || !player->inventory ||
 	    x < 0 || y < 0 || x >= width || y >= height) { cancelMining(); return; }
 	if (!destroy && !repeatThrow) handRenderer.swing();
@@ -837,7 +848,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	auto& source = level->getTileSource();
 	auto* item = player->inventory->getSelectedItem();
 	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall);
-	if (repeatThrow || (destroy && throwable)) {
+	const auto useDesktopItem=[&] {
+		if (!destroy && usesDesktopInput() && item && !item->isNull() && item->use(*player)) handRenderer.swing();
+	};
+	if (repeatThrow || (destroy && throwable && !usesDesktopInput())) {
 		if (repeatThrow && !destroy && throwable && item->use(*player)) handRenderer.swing();
 		return;
 	}
@@ -868,14 +882,14 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 				handRenderer.swing();
 				return;
 			}
-			if (item->item != Item::dye_powder) return;
+			if (item->item != Item::dye_powder) { useDesktopItem(); return; }
 			ItemInstance copy;
 			if (creative) { copy = *item; item = &copy; }
 			item->interactEnemy(mob, player);
 		}
 		return;
 	}
-	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); return; }
+	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useDesktopItem(); return; }
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
 	if (!block) { cancelMining(); return; }
 	if (destroy) {
@@ -976,14 +990,14 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	if (block->use(player, hit.x, hit.y, hit.z)) return;
-	if (throwable) return;
+	if (throwable) { useDesktopItem(); return; }
 	if (!item || item->isNull()) return;
 	ItemInstance copy;
 	if (creative) { copy = *item; item = &copy; }
 	if (item->useOn(player, hit.x, hit.y, hit.z, hit.f, fx, fy, fz)) {
 		handRenderer.itemPlaced();
 		handRenderer.swing();
-	}
+	} else useDesktopItem();
 }
 
 Screen* MinecraftClient::inputScreen() const
@@ -1033,11 +1047,12 @@ void MinecraftClient::dispatchTouch(const TouchEvent& event)
 	const float y = event.point.y * height / std::max(1, displayHeight);
 	const int sx = int(std::floor(x)), sy = int(std::floor(y));
 	if (!screen && inGame) {
-		inGame->touch(action, pointer, x, y, event.time);
+		if (!usesDesktopInput()) inGame->touch(action, pointer, x, y, event.time);
 		return;
 	}
 	if (action == 0 && menuPointer == -1) menuPointer = pointer;
-	if (action != 3 && menuPointer != pointer) return;
+	const bool hovering=usesDesktopInput() && action==AMOTION_EVENT_ACTION_MOVE && menuPointer==-1;
+	if (action != 3 && menuPointer != pointer && !hovering) return;
 	pointerX = sx;
 	pointerY = sy;
 	if (action == AMOTION_EVENT_ACTION_DOWN) {

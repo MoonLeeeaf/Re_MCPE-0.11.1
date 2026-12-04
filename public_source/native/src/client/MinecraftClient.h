@@ -97,7 +97,8 @@ public:
 	float getLookGain() const;
 	bool getLeftHanded() const { return leftHanded; }
 	void setLeftHanded(bool value);
-	bool getCrosshairAim() const { return crosshairAim; }
+	bool getCrosshairAim() const;
+	bool usesDesktopInput() const;
 	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
 	void saveGameOptions();

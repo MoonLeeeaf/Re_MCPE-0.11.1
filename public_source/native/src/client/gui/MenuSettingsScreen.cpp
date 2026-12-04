@@ -76,7 +76,8 @@ void MenuSettingsScreen::updateCategory()
 		const int id = button->id;
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
 			(pane == Game && id == 4) ||
-			(pane == Controls && (id == Sensitivity || id == Dpad || id == LeftHanded || id == CrosshairAim)) ||
+			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
+			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting));
 		button->selected = id == pane;
 	}
@@ -99,7 +100,7 @@ void MenuSettingsScreen::setupPositions()
 				const int inputSliderHeight = std::clamp((height-controlsTop-34)/2, 25, 30);
 				const int graphicsSwitchHeight = std::clamp((height - 79) / 3, 12, 18);
 				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
-				            id == LeftHanded ? controlsTop+2*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
+				            id == LeftHanded ? controlsTop+(minecraft->usesDesktopInput() ? 1 : 2)*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
 				            id == Sensitivity ? controlsTop : id == RenderDistance ? 48 + graphicsSwitchHeight :
 				            id == AsyncChunks ? 78 + graphicsSwitchHeight : id == SmoothLighting ? 78 + 2 * graphicsSwitchHeight : 48;
 				button->width = std::max(1, width - button->x - 15);
