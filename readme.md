@@ -1,13 +1,22 @@
-## MCPE 0.11.1 Reconstructed
+## Re: MCPE
 
-感谢马达科技与天跑提供的 Token 支持!
+一个基于 Minecraft PE 0.11.1 反汇编伪代码的修复及修改版本, 添加了高版本物品, 以及一些新的特性, 未来还会添加模组功能和跨平台支持
 
-这是一个非常经典的版本, 我非常喜欢, 这也是我入坑的版本
 
-因此, 我着手用工具开始从 0 开始反汇编, 以及进行代码的还原
+### 灵感来源
 
-### [进度](./public_source/native/README-reconstruction.md)
+既然现在 AI 如此发达, 我们为何不尝试用 AI 还原反汇编的伪代码呢
 
-`public_source/assets/` 存放游戏资源，`public_source/native/` 存放 C/C++ 工程、反汇编参考和测试工具。Android 模块直接从这两个目录打包资源和构建原生库。
+尤其是我看到了 0.6.1 的泄漏源代码 (万恶之源) 之后, 我就更希望能复刻一个经典的时代
 
-### 这个项目应该不会有 License 的
+因此, 就有了这个项目
+
+### [伪代码修复进度](./public_source/native/README-reconstruction.md)
+
+### 编译这个项目
+
+Android: `./android/gradlew -p android :app:assembleDebug`
+
+Linux: (WIP)
+
+### 这个项目应该不会有 License 的, 仅供学习和分享使用, 禁止用于商业用途, 否则后果由您自行承担
