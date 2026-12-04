@@ -1,7 +1,9 @@
-#include <GLFW/glfw3.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 #include "client/MinecraftClient.h"
 #include "client/gui/GLGuiRenderContext.h"
+#include "client/gui/Screen.h"
 #include "client/gui/CreativeInventoryScreen.h"
 #include "client/gui/SurvivalInventoryScreen.h"
 #include "client/gui/BaseContainerScreen.h"
@@ -42,16 +44,17 @@ fs::path dataDirectory()
 
 class LinuxPlatform final : public AppPlatform {
 public:
-	LinuxPlatform(GLFWwindow* window, fs::path assets, fs::path data)
-		: window(window), assets(std::move(assets)), data(std::move(data)) {}
+	LinuxPlatform(SDL_Window* window, SDL_GLContext context, fs::path assets, fs::path data)
+		: window(window), context(context), assets(std::move(assets)), data(std::move(data)) {}
 
 	bool usesDesktopInput() const override { return true; }
-	int getScreenWidth() const override { int w, h; glfwGetFramebufferSize(window, &w, &h); return w; }
-	int getScreenHeight() const override { int w, h; glfwGetFramebufferSize(window, &w, &h); return h; }
-	bool hasSurface() const override { return getScreenWidth() > 0 && getScreenHeight() > 0; }
-	bool makeCurrent() override { glfwMakeContextCurrent(window); return glfwGetCurrentContext() == window; }
-	void swapBuffers() override { glfwSwapBuffers(window); }
-	void finish() override { glfwSetWindowShouldClose(window, GLFW_TRUE); }
+	int getScreenWidth() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return w; }
+	int getScreenHeight() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return h; }
+	bool hasSurface() const override { return !(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED) && getScreenWidth()>0 && getScreenHeight()>0; }
+	bool makeCurrent() override { return SDL_GL_MakeCurrent(window,context); }
+	void swapBuffers() override { SDL_GL_SwapWindow(window); }
+	void finish() override { closing=true; }
+	bool closing=false;
 	std::string getDataPath() const override { return data.string(); }
 #ifdef MCPE_LINUX_AUDIO
 	void playSoundAsset(const std::string& name,float left,float right,float pitch) override {
@@ -67,49 +70,63 @@ public:
 	}
 
 private:
-	GLFWwindow* window;
+	SDL_Window* window;
+	SDL_GLContext context;
 	fs::path assets, data;
 #ifdef MCPE_LINUX_AUDIO
 	LinuxAudio audio;
 #endif
 };
 
-std::string utf8(unsigned int c)
-{
-	std::string s;
-	if (c <= 0x7f) s += char(c);
-	else if (c <= 0x7ff) s = {char(0xc0 | (c >> 6)), char(0x80 | (c & 63))};
-	else if (c <= 0xffff) s = {char(0xe0 | (c >> 12)), char(0x80 | ((c >> 6) & 63)), char(0x80 | (c & 63))};
-	else if (c <= 0x10ffff) s = {char(0xf0 | (c >> 18)), char(0x80 | ((c >> 12) & 63)),
-	                            char(0x80 | ((c >> 6) & 63)), char(0x80 | (c & 63))};
-	return s;
-}
-
 class DesktopInput {
 public:
-	DesktopInput(GLFWwindow* window, MinecraftClient& client) : window(window), client(client)
-	{
-		glfwSetWindowUserPointer(window, this);
-		glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) { self(w).cursor(x,y); });
-		glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int button, int action, int) { self(w).mouse(button,action); });
-		glfwSetKeyCallback(window, [](GLFWwindow* w,int key,int,int action,int) { self(w).key(key,action); });
-		glfwSetCharCallback(window, [](GLFWwindow* w,unsigned int c) { self(w).client.typeCharacter(utf8(c)); });
-		glfwSetScrollCallback(window, [](GLFWwindow* w,double,double y) { self(w).scroll(y); });
-		glfwSetWindowFocusCallback(window, [](GLFWwindow* w,int focused) {
-			auto& input=self(w);
-			if (focused) input.client.onAppFocusGained();
-			else { input.clearButtons(); input.client.onAppFocusLost(); }
-		});
-	}
+	DesktopInput(SDL_Window* window, MinecraftClient& client) : window(window), client(client) {}
 
-	~DesktopInput() {
-		glfwSetCursorPosCallback(window,nullptr);
-		glfwSetMouseButtonCallback(window,nullptr);
-		glfwSetKeyCallback(window,nullptr);
-		glfwSetCharCallback(window,nullptr);
-		glfwSetScrollCallback(window,nullptr);
-		glfwSetWindowFocusCallback(window,nullptr);
-		glfwSetWindowUserPointer(window,nullptr);
+	void poll(LinuxPlatform& platform) {
+		imeChanged=false;
+		SDL_Event event;
+		while (SDL_PollEvent(&event)) {
+			switch (event.type) {
+			case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: platform.finish(); break;
+			case SDL_EVENT_WINDOW_FOCUS_GAINED: client.onAppFocusGained(); break;
+			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				chatShortcutHeld=false;
+				pendingEditKey=SDL_SCANCODE_UNKNOWN;
+				clearButtons(); client.onAppFocusLost(); break;
+			case SDL_EVENT_MOUSE_MOTION: cursor(event.motion); break;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: mouse(event.button); break;
+			case SDL_EVENT_MOUSE_WHEEL:
+				scroll(event.wheel.direction==SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y); break;
+			case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: key(event.key); break;
+			case SDL_EVENT_TEXT_EDITING:
+				if (hasTextTarget()) {
+					if (composing || (event.edit.text && *event.edit.text)) {
+						imeChanged=true;
+						pendingEditKey=SDL_SCANCODE_UNKNOWN;
+					}
+					composing=event.edit.text && *event.edit.text;
+					client.getScreen()->setPreedit(composing ? event.edit.text : "");
+				}
+				break;
+			case SDL_EVENT_TEXT_INPUT:
+				if (hasTextTarget() && event.text.text) {
+					imeChanged|=composing;
+					pendingEditKey=SDL_SCANCODE_UNKNOWN;
+					composing=false;
+					client.getScreen()->setPreedit("");
+					client.typeCharacter(event.text.text);
+				}
+				break;
+			}
+			syncCapture();
+			syncTextInput(false);
+		}
+		const auto edit=std::exchange(pendingEditKey,SDL_SCANCODE_UNKNOWN);
+		if (edit==SDL_SCANCODE_ESCAPE) client.handleBack(false);
+		else if (edit==SDL_SCANCODE_BACKSPACE) client.typeCharacter("\b");
+		else if (edit!=SDL_SCANCODE_UNKNOWN) client.typeCharacter("\n");
+		syncCapture();
+		syncTextInput(true);
 	}
 
 	void syncCapture()
@@ -118,19 +135,18 @@ public:
 		if (captured==capture) return;
 		captured=capture;
 		clearButtons();
-		haveCursor=false;
-		glfwSetInputMode(window,GLFW_CURSOR,captured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+		SDL_SetWindowRelativeMouseMode(window,captured);
 	}
 
 	void tick()
 	{
 		if (!playing()) return;
 		if (auto* player=dynamic_cast<LocalPlayer*>(client.getPlayer())) {
-			const bool jump=down(GLFW_KEY_SPACE) || jumpPressed;
-			const bool sneak=down(GLFW_KEY_LEFT_SHIFT) || down(GLFW_KEY_RIGHT_SHIFT);
-			player->setInput(float(down(GLFW_KEY_W))-float(down(GLFW_KEY_S)),
-			                 float(down(GLFW_KEY_D))-float(down(GLFW_KEY_A)),jump,sneak,
-			                 float(jump)-float(sneak),doubleTapSprint || down(GLFW_KEY_LEFT_CONTROL) || down(GLFW_KEY_RIGHT_CONTROL));
+			const bool jump=down(SDL_SCANCODE_SPACE) || jumpPressed;
+			const bool sneak=down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT);
+			player->setInput(float(down(SDL_SCANCODE_W))-float(down(SDL_SCANCODE_S)),
+			                 float(down(SDL_SCANCODE_D))-float(down(SDL_SCANCODE_A)),jump,sneak,
+			                 float(jump)-float(sneak),doubleTapSprint || down(SDL_SCANCODE_LCTRL) || down(SDL_SCANCODE_RCTRL));
 		}
 		jumpPressed=false;
 		if (minePressed || (mining && (!client.isCreativeGame() || Clock::now()>=nextMine))) {
@@ -143,11 +159,35 @@ public:
 	}
 
 private:
-	static DesktopInput& self(GLFWwindow* w) { return *static_cast<DesktopInput*>(glfwGetWindowUserPointer(w)); }
-	bool playing() const {
-		return glfwGetWindowAttrib(window,GLFW_FOCUSED) && client.getPlayer() && client.getPlayer()->isAlive() && !client.getScreen();
+	bool hasTextTarget() const { return textScreen && textScreen==client.getScreen() && SDL_TextInputActive(window); }
+	void syncTextInput(bool allowStart) {
+		Screen::TextInputArea area{};
+		auto* screen=client.getScreen();
+		const bool active=(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS) && screen && screen->getTextInputArea(area);
+		if (!active || screen!=textScreen || area.field!=textField || !SDL_TextInputActive(window)) {
+			if (textScreen==screen && screen) screen->setPreedit("");
+			if (SDL_TextInputActive(window)) SDL_StopTextInput(window);
+			composing=false;
+			pendingEditKey=SDL_SCANCODE_UNKNOWN;
+			textScreen=nullptr;
+			lastCursor=-1;
+			if (!active || !allowStart || chatShortcutHeld) return;
+			if (!SDL_StartTextInput(window)) return;
+			textScreen=screen; textField=area.field;
+		}
+		int w=0,h=0;
+		if (!SDL_GetWindowSize(window,&w,&h) || screen->width<=0 || screen->height<=0) return;
+		const float sx=float(w)/screen->width, sy=float(h)/screen->height;
+		const SDL_Rect rect{int(area.x*sx),int(area.y*sy),std::max(1,int(area.w*sx)),std::max(1,int(area.h*sy))};
+		const int cursor=int(area.cursor*sx);
+		if (cursor!=lastCursor || rect.x!=lastArea.x || rect.y!=lastArea.y || rect.w!=lastArea.w || rect.h!=lastArea.h) {
+			if (SDL_SetTextInputArea(window,&rect,cursor)) { lastArea=rect; lastCursor=cursor; }
+		}
 	}
-	bool down(int key) const { return glfwGetKey(window,key)==GLFW_PRESS; }
+	bool playing() const {
+		return (SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS) && client.getPlayer() && client.getPlayer()->isAlive() && !client.getScreen();
+	}
+	bool down(SDL_Scancode key) const { return SDL_GetKeyboardState(nullptr)[key]; }
 	void clearButtons() {
 		mining=minePressed=usingItem=jumpPressed=false;
 		doubleTapSprint=false;
@@ -159,25 +199,21 @@ private:
 		}
 	}
 	void menuPointer(int action,double x,double y) {
-		int w,h,fw,fh;
-		glfwGetWindowSize(window,&w,&h);
-		glfwGetFramebufferSize(window,&fw,&fh);
-		if (w>0 && h>0 && fw>0 && fh>0) {
-			const MinecraftClient::TouchPoint point{0,float(x*fw/w),float(y*fh/h)};
-			client.enqueueTouch(action,&point,1);
-		}
+		int w=0,h=0,fw=0,fh=0;
+		SDL_GetWindowSize(window,&w,&h);
+		SDL_GetWindowSizeInPixels(window,&fw,&fh);
+		if (w>0 && h>0 && fw>0 && fh>0) client.handleTouch(action,float(x*fw/w),float(y*fh/h));
 	}
-	void cursor(double x,double y) {
+	void cursor(const SDL_MouseMotionEvent& motion) {
 		if (!captured) {
-			if (client.getScreen()) menuPointer(2,x,y);
+			if (client.getScreen()) menuPointer(2,motion.x,motion.y);
 			return;
 		}
-		if (haveCursor && playing()) {
+		if (playing()) {
 			auto* player=client.getPlayer();
 			const float gain=client.getLookGain();
-			player->setRot(player->yRot+float(x-lastX)*gain,std::clamp(player->xRot+float(y-lastY)*gain,-90.f,90.f));
+			player->setRot(player->yRot+motion.xrel*gain,std::clamp(player->xRot+motion.yrel*gain,-90.f,90.f));
 		}
-		lastX=x; lastY=y; haveCursor=true;
 	}
 	bool holdsThrowable() const {
 		const auto* player=client.getPlayer();
@@ -188,65 +224,74 @@ private:
 		client.buildAt(client.width/2,client.height/2,false,true);
 		nextUse=Clock::now()+200ms;
 	}
-	void mouse(int button,int action) {
+	void mouse(const SDL_MouseButtonEvent& event) {
+		const bool pressed=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
 		if (client.getScreen()) {
-			if (button==GLFW_MOUSE_BUTTON_LEFT && !captured) {
-				double x,y; glfwGetCursorPos(window,&x,&y);
-				menuPointer(action==GLFW_PRESS ? 0 : 1,x,y);
-			}
+			if (event.button==SDL_BUTTON_LEFT && !captured) menuPointer(pressed ? 0 : 1,event.x,event.y);
 			return;
 		}
 		if (!playing() || !captured) return;
-		if (button==GLFW_MOUSE_BUTTON_LEFT) {
-			mining=action==GLFW_PRESS;
+		if (event.button==SDL_BUTTON_LEFT) {
+			mining=pressed;
 			if (mining) minePressed=true;
 			else client.cancelMining();
-		} else if (button==GLFW_MOUSE_BUTTON_RIGHT) {
-			usingItem=action==GLFW_PRESS;
+		} else if (event.button==SDL_BUTTON_RIGHT) {
+			usingItem=pressed;
 			if (usingItem) {
 				client.buildAt(client.width/2,client.height/2,false);
 				nextUse=Clock::now()+400ms;
 			} else client.getPlayer()->releaseUsingItem();
 		}
 	}
-	void key(int key,int action) {
-		if (key==GLFW_KEY_W && action==GLFW_RELEASE) doubleTapSprint=false;
-		if (action==GLFW_RELEASE) return;
-		if (key==GLFW_KEY_ESCAPE && action==GLFW_PRESS) { client.handleBack(false); return; }
+	void key(const SDL_KeyboardEvent& event) {
+		const auto key=event.scancode;
+		if (event.type==SDL_EVENT_KEY_UP) {
+			if (key==SDL_SCANCODE_T) chatShortcutHeld=false;
+			if (key==SDL_SCANCODE_W) doubleTapSprint=false;
+			return;
+		}
+		const bool first=!event.repeat;
+		if (hasTextTarget() && (key==SDL_SCANCODE_BACKSPACE || key==SDL_SCANCODE_RETURN ||
+		    key==SDL_SCANCODE_KP_ENTER || key==SDL_SCANCODE_ESCAPE)) {
+			// Some backends report the key and the IME commit in the same event batch.
+			if (!composing && !imeChanged && (key==SDL_SCANCODE_BACKSPACE || first)) pendingEditKey=key;
+			return;
+		}
+		if (key==SDL_SCANCODE_ESCAPE && first) { client.handleBack(false); return; }
 		if (client.getScreen()) {
 			auto* screen=client.getScreen();
 			const bool inventory=dynamic_cast<CreativeInventoryScreen*>(screen) || dynamic_cast<SurvivalInventoryScreen*>(screen);
-			if (action==GLFW_PRESS && key==GLFW_KEY_E && (inventory || dynamic_cast<TouchContainerScreen*>(screen))) {
+			if (first && key==SDL_SCANCODE_E && (inventory || dynamic_cast<TouchContainerScreen*>(screen))) {
 				client.handleBack(false);
 				return;
 			}
-			if (action==GLFW_PRESS && inventory && key>=GLFW_KEY_1 && key<=GLFW_KEY_9) {
-				client.selectHotbarSlot(key-GLFW_KEY_1);
+			if (first && inventory && key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_9) {
+				client.selectHotbarSlot(key-SDL_SCANCODE_1);
 				return;
 			}
-			if (key==GLFW_KEY_BACKSPACE) client.typeCharacter("\b");
-			if (key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) client.typeCharacter("\n");
+			if (key==SDL_SCANCODE_BACKSPACE) client.typeCharacter("\b");
+			if (first && (key==SDL_SCANCODE_RETURN || key==SDL_SCANCODE_KP_ENTER)) client.typeCharacter("\n");
 			return;
 		}
-		if (!playing() || action!=GLFW_PRESS) return;
-		if (key==GLFW_KEY_W) {
+		if (!playing() || !first) return;
+		if (key==SDL_SCANCODE_W) {
 			const auto now=Clock::now();
 			doubleTapSprint=lastForwardPress!=Clock::time_point{} && now-lastForwardPress<=250ms;
 			lastForwardPress=doubleTapSprint ? Clock::time_point{} : now;
 		}
-		if (key==GLFW_KEY_SPACE) jumpPressed=true;
-		if (key==GLFW_KEY_E) client.openInventory();
-		if (key==GLFW_KEY_T) client.openChat();
-		if (key==GLFW_KEY_F1) client.setHideGui(!client.getHideGui());
-		if (key>=GLFW_KEY_1 && key<=GLFW_KEY_9) client.selectHotbarSlot(key-GLFW_KEY_1);
+		if (key==SDL_SCANCODE_SPACE) jumpPressed=true;
+		if (key==SDL_SCANCODE_E) client.openInventory();
+		if (key==SDL_SCANCODE_T) { client.openChat(); chatShortcutHeld=true; }
+		if (key==SDL_SCANCODE_F1) client.setHideGui(!client.getHideGui());
+		if (key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_9) client.selectHotbarSlot(key-SDL_SCANCODE_1);
 	}
 	void scroll(double y) {
 		if (client.getScreen()) {
-			double x,z;
-			int w,h,fw,fh;
-			glfwGetCursorPos(window,&x,&z);
-			glfwGetWindowSize(window,&w,&h);
-			glfwGetFramebufferSize(window,&fw,&fh);
+			float x,z;
+			int w=0,h=0,fw=0,fh=0;
+			SDL_GetMouseState(&x,&z);
+			SDL_GetWindowSize(window,&w,&h);
+			SDL_GetWindowSizeInPixels(window,&fw,&fh);
 			if (w>0 && h>0 && fw>0 && fh>0) client.handleScroll(float(x*fw/w),float(z*fh/h),y);
 			return;
 		}
@@ -256,11 +301,16 @@ private:
 			client.selectHotbarSlot((player->inventory->getSelectedSlot()+(y>0 ? slots-1 : 1))%slots);
 	}
 
-	GLFWwindow* window;
+	SDL_Window* window;
 	MinecraftClient& client;
-	bool captured=false, haveCursor=false, mining=false, minePressed=false, usingItem=false, jumpPressed=false;
+	Screen* textScreen=nullptr;
+	int textField=0;
+	SDL_Rect lastArea{};
+	int lastCursor=-1;
+	SDL_Scancode pendingEditKey=SDL_SCANCODE_UNKNOWN;
+	bool captured=false, mining=false, minePressed=false, usingItem=false, jumpPressed=false;
 	bool doubleTapSprint=false;
-	double lastX=0., lastY=0.;
+	bool chatShortcutHeld=false, composing=false, imeChanged=false;
 	Clock::time_point nextMine{},nextUse{};
 	Clock::time_point lastForwardPress{};
 };
@@ -287,30 +337,38 @@ int main(int argc,char** argv)
 		if (!fs::is_regular_file(assets/"images/terrain-atlas.tga"))
 			throw std::runtime_error("Game assets not found in " + assets.string());
 		fs::create_directories(data);
-		glfwSetErrorCallback([](int,const char* message) { std::cerr << "GLFW: " << message << '\n'; });
-		if (!glfwInit()) return 1;
-		struct GlfwLifetime { ~GlfwLifetime() { glfwTerminate(); } } glfw;
-		glfwWindowHint(GLFW_CLIENT_API,GLFW_OPENGL_ES_API);
-		glfwWindowHint(GLFW_CONTEXT_CREATION_API,GLFW_EGL_CONTEXT_API);
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,2);
-		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,0);
-		glfwWindowHint(GLFW_DEPTH_BITS,24);
-		auto* window=glfwCreateWindow(960,540,"Re: MCPE",nullptr,nullptr);
-		if (!window) return 1;
-		LinuxPlatform platform(window,assets,data);
-		if (!platform.makeCurrent()) return 1;
-		glfwSwapInterval(1);
+		SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
+		SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL,"1");
+		if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+		struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
+		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
+		struct WindowLifetime {
+			SDL_Window* window;
+			SDL_GLContext context=nullptr;
+			~WindowLifetime() { if (context) SDL_GL_DestroyContext(context); if (window) SDL_DestroyWindow(window); }
+		} display{SDL_CreateWindow("Re: MCPE",960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)};
+		if (!display.window) throw std::runtime_error(SDL_GetError());
+		display.context=SDL_GL_CreateContext(display.window);
+		if (!display.context) throw std::runtime_error(SDL_GetError());
+		LinuxPlatform platform(display.window,display.context,assets,data);
+		if (!platform.makeCurrent()) throw std::runtime_error(SDL_GetError());
+		SDL_GL_SetSwapInterval(1);
+		std::clog << "SDL video driver: " << SDL_GetCurrentVideoDriver() << '\n';
 		GLGuiRenderContext renderer(&platform);
 		MinecraftClient client;
 		client.setPlatform(&platform);
 		client.setRenderer(&renderer);
 		client.init();
-		DesktopInput input(window,client);
+		DesktopInput input(display.window,client);
 		constexpr auto step=50ms;
 		auto previous=Clock::now();
 		auto budget=Clock::duration::zero();
-		while (!glfwWindowShouldClose(window)) {
-			glfwPollEvents();
+		while (!platform.closing) {
+			input.poll(platform);
+			if (platform.closing) break;
 			const auto now=Clock::now();
 			budget+=std::min(now-previous,Clock::duration(5*step));
 			previous=now;
@@ -323,7 +381,7 @@ int main(int argc,char** argv)
 			if (platform.hasSurface()) {
 				client.renderFrame(std::chrono::duration<float>(budget).count()/std::chrono::duration<float>(step).count());
 				platform.swapBuffers();
-			} else glfwWaitEventsTimeout(.05);
+			} else SDL_Delay(20);
 			std::this_thread::sleep_until(now+4ms);
 		}
 		const bool saved=client.stopLocalGame();

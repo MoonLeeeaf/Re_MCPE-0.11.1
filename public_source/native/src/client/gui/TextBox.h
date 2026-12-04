@@ -30,12 +30,15 @@ public:
 	void backspace();
 	void setText(const std::string& value) { text = value; }
 	const std::string& getText() const { return text; }
+	void setPreedit(const std::string& value) { preedit=value; }
 
 	int id;
 	int maxLength;
 	std::string text;
 	std::string placeholder;
 	bool focused;
+private:
+	std::string preedit;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__TEXTBOX_H__*/

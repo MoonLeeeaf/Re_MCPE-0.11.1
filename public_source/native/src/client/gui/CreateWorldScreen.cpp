@@ -259,7 +259,7 @@ void CreateWorldScreen::updateControls()
 
 void CreateWorldScreen::render(GuiRenderContext& context, int x, int y, float partialTick)
 {
-	if (nameBox->isFocused() || seedBox->isFocused()) {
+	if (!minecraft->usesDesktopInput() && (nameBox->isFocused() || seedBox->isFocused())) {
 		// CreateWorldScreen::render @ 0x285898: text entry hides the form.
 		renderBackground(context);
 		for (TextBox* box : textBoxes) if (box->visible) box->render(context, x, y);
@@ -340,7 +340,7 @@ void CreateWorldScreen::mouseClicked(int x, int y, int button)
 	if ((nameBox->isFocused() || seedBox->isFocused()) &&
 	    !nameBox->pointInside(x, y) && !(seedBox->visible && seedBox->pointInside(x, y))) {
 		clearTextFocus();
-		return;
+		if (!minecraft->usesDesktopInput()) return;
 	}
 	Screen::mouseClicked(x, y, button);
 }

@@ -56,6 +56,9 @@ public:
 	virtual void lostFocus();
 	virtual void toGUICoordinate(int& x, int& y);
 	virtual void setTextboxText(const std::string& text);
+	struct TextInputArea { int x,y,w,h,cursor,field; };
+	virtual bool getTextInputArea(TextInputArea& area) const;
+	virtual void setPreedit(const std::string& text);
 	virtual void mouseMoved(int x, int y);
 	virtual void mouseScrolled(int, int, double) {}
 	virtual void mouseDragged(int x, int y);
@@ -80,6 +83,7 @@ public:
 	Button* clickedButton;
 
 protected:
+	std::string preedit;
 	virtual void updateTabButtonSelection();
 	virtual void buttonClicked(Button* button);
 	virtual void guiElementClicked(GuiElement* element);

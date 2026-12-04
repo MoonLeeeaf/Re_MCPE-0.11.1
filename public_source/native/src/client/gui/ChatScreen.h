@@ -14,6 +14,7 @@ public:
 	void removed() override;
 	void lostFocus() override;
 	void setTextboxText(const std::string& text) override;
+	bool getTextInputArea(TextInputArea& area) const override;
 	void mouseMoved(int x, int y) override;
 	void mouseScrolled(int x, int y, double steps) override;
 	static void renderRecent(GuiRenderContext& context, const MinecraftClient& client, int width, int height);

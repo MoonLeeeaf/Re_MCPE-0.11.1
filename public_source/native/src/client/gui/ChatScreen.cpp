@@ -66,10 +66,15 @@ void ChatScreen::setupPositions()
 		button.y = id == Back ? 0 : inputY();
 	}
 	buttons[Send]->visible = buttons[Send]->active = keyboard || !draft.empty();
+	if (minecraft->usesDesktopInput()) {
+		buttons[Edit]->visible=buttons[Edit]->active=false;
+		buttons[Send]->x=width-inputHeight;
+	}
 }
 
 void ChatScreen::setKeyboard(bool visible)
 {
+	if (minecraft->usesDesktopInput()) return;
 	if (keyboard == visible) return;
 	keyboard = visible;
 	setupPositions();
@@ -77,6 +82,15 @@ void ChatScreen::setKeyboard(bool visible)
 		if (visible) platform->showKeyboard(draft, maxLength);
 		else platform->hideKeyboard();
 	}
+}
+
+bool ChatScreen::getTextInputArea(TextInputArea& area) const
+{
+	if (!minecraft || !minecraft->usesDesktopInput() || buttons.empty()) return false;
+	const int w=std::max(1,buttons[Send]->visible ? buttons[Send]->x : width);
+	const int cursor=renderContext ? renderContext->getTextWidth(draft,1)+2 : 2;
+	area={0,inputY(),w,inputHeight,std::min(cursor,w-1),0};
+	return true;
 }
 
 bool ChatScreen::handleBackEvent(bool down)
@@ -187,9 +201,9 @@ void ChatScreen::render(GuiRenderContext& context, int x, int y, float)
 		}
 		context.clearClip();
 	} else maxScroll = scroll = 0;
-	const int inputWidth = std::max(1, buttons[buttons[Send]->visible ? Send : Edit]->x);
+	const int inputWidth=std::max(1,buttons[Send]->visible ? buttons[Send]->x : buttons[Edit]->visible ? buttons[Edit]->x : width);
 	context.fill(0, bottom, width, inputHeight, 0xff101010u);
-	std::string shown = draft + (keyboard ? "_" : "");
+	std::string shown = draft + preedit + (keyboard || minecraft->usesDesktopInput() ? "_" : "");
 	size_t start = 0;
 	while (start < shown.size() && context.getTextWidth(shown.substr(start), 1) > inputWidth - 4) start = nextChar(shown, start);
 	context.drawTextScaled(shown.substr(start), 2, bottom + 6, 0xffffffffu, 1, true);
