@@ -96,6 +96,8 @@ public:
 	void setAsyncChunks(bool value);
 	void setSmoothLighting(bool value);
 	float getSensitivity() const { return sensitivity; }
+	float getSoundVolume() const { return soundVolume; }
+	void setSoundVolume(float value);
 	void setSensitivity(float value);
 	float getLookGain() const;
 	bool getLeftHanded() const { return leftHanded; }
@@ -160,6 +162,7 @@ private:
 	int guiScaleLevel = 2;
 	bool asyncChunks = false, smoothLighting = true;
 	float sensitivity = 0.5f;
+	float soundVolume = 1.f;
 	bool leftHanded = false;
 	bool crosshairAim = false;
 	bool gameOptionsDirty = false;

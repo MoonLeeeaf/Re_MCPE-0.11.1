@@ -672,6 +672,13 @@ void MinecraftClient::setSensitivity(float value)
 	if (sensitivity != value) { sensitivity = value; gameOptionsDirty = true; }
 }
 
+void MinecraftClient::setSoundVolume(float value)
+{
+	if (!std::isfinite(value)) return;
+	value = std::clamp(value, 0.f, 1.f);
+	if (soundVolume != value) { soundVolume = value; gameOptionsDirty = true; }
+}
+
 float MinecraftClient::getLookGain() const
 {
 	// Options::updateGameSensitivity -> GameRenderer::render -> Entity::turn.
@@ -706,12 +713,12 @@ void MinecraftClient::loadGameOptions()
 		const auto split = line.find(':');
 		if (split == std::string::npos) continue;
 		const auto key = line.substr(0, split), value = line.substr(split + 1);
-		if (key == "dpad_size" || key == "sensitivity") {
+		if (key == "dpad_size" || key == "sensitivity" || key == "sound_volume") {
 			std::istringstream input(value);
 			input.imbue(std::locale::classic());
 			float size;
 			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
-				(key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
+				(key == "sound_volume" ? soundVolume : key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
 		} else if (key == "gui_scale" && (value == "1" || value == "2" || value == "3")) {
 			guiScaleLevel = value[0] - '0';
 		} else if (key == "render_distance") {
@@ -778,6 +785,7 @@ void MinecraftClient::saveGameOptions()
 	file.precision(std::numeric_limits<float>::max_digits10);
 	file << "dpad_size:" << dpadSize << '\n'
 	     << "sensitivity:" << sensitivity << '\n'
+	     << "sound_volume:" << soundVolume << '\n'
 	     << "render_distance:" << renderDistance << '\n'
 	     << "gui_scale:" << guiScaleLevel << '\n'
 	     << "async_chunks:" << asyncChunks << '\n'
@@ -797,7 +805,7 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 		playSound("random."+name.substr(7),volume,pitch,pan);
 		return;
 	}
-	if (!platform || suspended || volume <= 0.f) return;
+	if (!platform || suspended || volume <= 0.f || soundVolume <= 0.f) return;
 	// SoundEngine's event families use numbered variations from the bundled bank.
 	int variants = 0;
 	if (name == "step.cloth" || name == "step.grass" || name == "step.gravel" ||
@@ -819,7 +827,7 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 		auto& counter = name == "random.fallbig" ? fallBigVariant : soundVariant;
 		path += std::to_string(1 + counter++ % variants);
 	}
-	volume = std::min(1.f, volume);
+	volume = std::min(1.f, volume) * soundVolume;
 	pan = std::clamp(pan, -1.f, 1.f);
 	platform->playSoundAsset(path + ".ogg", volume * (1.f - std::max(0.f, pan)),
 	                         volume * (1.f + std::min(0.f, pan)), std::clamp(pitch, .5f, 2.f));
