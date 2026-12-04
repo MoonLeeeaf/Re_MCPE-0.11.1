@@ -352,13 +352,13 @@ void CreateWorldScreen::createWorld()
 	std::string name = Util::stringTrim(nameBox->text);
 	if (name.empty()) name = "Level";
 	unsigned int seed = defaultSeed;
-	if (advanced && seedBox->text.size() > 1) {
+	if (advanced && !seedBox->text.empty()) {
 		const auto text = Util::stringTrim(seedBox->text);
 		if (!text.empty()) {
 			char* end = nullptr;
 			errno = 0;
 			const long value = std::strtol(text.c_str(), &end, 10);
-			seed = end != text.c_str() && errno != ERANGE && value >= std::numeric_limits<int>::min() &&
+			seed = end != text.c_str() && *end == '\0' && errno != ERANGE && value >= std::numeric_limits<int>::min() &&
 			       value <= std::numeric_limits<int>::max() ? static_cast<unsigned>(value) : static_cast<unsigned>(Util::hashCode(text));
 		}
 	}

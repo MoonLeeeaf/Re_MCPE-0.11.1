@@ -43,6 +43,7 @@ private:
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
 	bool generatorSupported = false;
+	bool randomTerrain = false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__*/

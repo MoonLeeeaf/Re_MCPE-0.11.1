@@ -20,6 +20,7 @@
 #include "util/StringUtils.h"
 #include "world/level/Level.h"
 #include "world/level/FlatLevelSource.h"
+#include "world/level/RandomTerrain.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/level/TileTickingQueue.h"
@@ -269,6 +270,52 @@ struct Recorder : GuiRenderContext {
 	void clearClip() override { assert(clipping); clipping = false; }
 	bool drew(const std::string& name) const { return std::find(draws.begin(), draws.end(), name) != draws.end(); }
 };
+
+void verifyRandomTerrain(const std::string& path)
+{
+	const LevelSettings settings(12345,GameType::Survival);
+	const LevelData data(settings,"terrain-v2",GeneratorType::NORMAL,nullptr);
+	assert(data.getGeneratorVersionLock()==LevelData::RandomTerrainVersion);
+	const auto spawn=data.getSpawn();
+	{
+		Level world(false,path,&data);
+		auto& source=world.getTileSource();
+		assert(source.getTilePtr(spawn.x,spawn.y-1,spawn.z)==Tile::grass);
+		assert(source.isEmptyTile(spawn) && source.isEmptyTile(spawn.x,spawn.y+1,spawn.z));
+		LevelChunk first(world,ChunkPos(-1,0),false), neighbor(world,ChunkPos(0,0),false);
+		LevelChunk repeated(world,ChunkPos(-1,0),false), different(world,ChunkPos(-1,0),false);
+		RandomTerrain generator(12345);
+		generator.generate(first);
+		generator.generate(neighbor);
+		generator.generate(repeated);
+		RandomTerrain(54321).generate(different);
+		assert(std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(repeated.tileData)));
+		assert(std::equal(std::begin(first.dataArray),std::end(first.dataArray),std::begin(repeated.dataArray)));
+		assert(!std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(different.tileData)));
+		const auto* loaded=world.getChunkAt(-1,0);
+		assert(loaded && std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(loaded->tileData)));
+		for (int z=0;z<16;++z) {
+			assert(first.getTile(15,0,z)==Tile::unbreakable->id && neighbor.getTile(0,0,z)==Tile::unbreakable->id);
+			const auto terrainTop=[](const LevelChunk& chunk,int x,int z) {
+				for (int y=127;y>=0;--y) {
+					const int id=chunk.getTile(x,y,z);
+					if (id==Tile::grass->id || id==Tile::sand->id || id==Tile::gravel->id) return y;
+				}
+				return 0;
+			};
+			assert(std::abs(terrainTop(first,15,z)-terrainTop(neighbor,0,z))<8);
+		}
+		assert(source.setTile(spawn.x,spawn.y,spawn.z,static_cast<TileID>(Tile::rock->id),3));
+		assert(world.saveDirtyChunks());
+	}
+	LevelData legacy=data;
+	legacy.setGeneratorVersionLock(LevelData::LegacyGeneratorVersion);
+	Level restored(false,path,&legacy);
+	assert(restored.getTileSource().getTilePtr(spawn)==Tile::rock);
+	assert(restored.getTileSource().getTilePtr(4096,3,4096)==Tile::grass);
+	const LevelData flat(settings,"flat",GeneratorType::FLAT,nullptr);
+	assert(flat.getGeneratorVersionLock()==LevelData::LegacyGeneratorVersion);
+}
 
 void verifyEmptyHandPose()
 {
@@ -2097,6 +2144,9 @@ int main()
 		client.setPlatform(&platform);
 		client.setRenderer(&render);
 		client.init();
+		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v2";
+		std::filesystem::create_directory(terrainFixture);
+		verifyRandomTerrain(terrainFixture.string());
 		verifyEmptyHandPose();
 		verifyItemVariants();
 		verifyAnimalSpawning();
@@ -2157,6 +2207,8 @@ int main()
 		touch(client, client.width / 2 + 20, 53);
 		client.setTextboxText("seed words");
 		client.handleBack(false);
+		// This scenario uses fixed flat-world coordinates for its interaction fixtures.
+		click(client, language.get("generator.old"));
 		click(client, language.get("createWorldScreen.gameMode.survival"));
 		click(client, language.get("createWorldScreen.action.local"));
 		assert(!client.getScreen() && client.getPlayer());
@@ -2166,7 +2218,7 @@ int main()
 		LevelData data;
 		assert(storage.getLevelData(list[0].id, data));
 		assert(data.getGameType() == GameType::Survival && data.getSeed() == Util::hashCode("seed words"));
-		assert(data.getGeneratorVersionLock() == LevelData::LatestGeneratorVersion);
+		assert(data.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
 		const LevelData legacyData(CompoundTag{});
 		assert(legacyData.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
 		LevelData unsupported = data;
@@ -2582,7 +2634,7 @@ int main()
 		touch(client, client.width - 20, 40);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		click(client, language.get("reconstruction.lockGenerator"));
-		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::LatestGeneratorVersion);
+		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
 		touch(client, 24, 56);
 		client.setTextboxText("Renamed world");
 		client.handleBack(false);

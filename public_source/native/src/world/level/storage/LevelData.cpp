@@ -1,4 +1,5 @@
 #include "LevelData.h"
+#include "../RandomTerrain.h"
 
 // _ZN9LevelDataC2Ev @ 0x234260
 LevelData::LevelData()
@@ -42,17 +43,16 @@ LevelData::LevelData(const LevelSettings& settings,
 	levelName = levelName_;
 	storageVersion = 4;
 	seed = settings.getSeed();
-	generatorVersionLock = LatestGeneratorVersion;
+	generatorVersionLock = generatorType == GeneratorType::NORMAL ? LatestGeneratorVersion : LegacyGeneratorVersion;
 	generator = generatorType;
 	gameType = settings.getGameType();
 	spawnMobs = (gameType == GameType::Survival);
 
 	if (spawnPos) {
 		setSpawn(*spawnPos);
+	} else if (generator == GeneratorType::NORMAL) {
+		setSpawn(RandomTerrain(seed).findSpawn());
 	} else {
-		// The original asks BiomeSource::getSpawnPosition() here. BiomeSource
-		// is not reconstructed yet, so fall back to the default spawn used by
-		// the other constructors. TODO(reconstruction).
 		setSpawn(TilePos(128, 64, 128));
 	}
 }
