@@ -129,7 +129,7 @@ public:
 			const bool sneak=down(GLFW_KEY_LEFT_SHIFT) || down(GLFW_KEY_RIGHT_SHIFT);
 			player->setInput(float(down(GLFW_KEY_W))-float(down(GLFW_KEY_S)),
 			                 float(down(GLFW_KEY_D))-float(down(GLFW_KEY_A)),jump,sneak,
-			                 float(jump)-float(sneak),down(GLFW_KEY_LEFT_CONTROL) || down(GLFW_KEY_RIGHT_CONTROL));
+			                 float(jump)-float(sneak),doubleTapSprint || down(GLFW_KEY_LEFT_CONTROL) || down(GLFW_KEY_RIGHT_CONTROL));
 		}
 		jumpPressed=false;
 		if (minePressed || (mining && (!client.isCreativeGame() || Clock::now()>=nextMine))) {
@@ -149,6 +149,8 @@ private:
 	bool down(int key) const { return glfwGetKey(window,key)==GLFW_PRESS; }
 	void clearButtons() {
 		mining=minePressed=usingItem=jumpPressed=false;
+		doubleTapSprint=false;
+		lastForwardPress={};
 		client.cancelMining();
 		if (auto* player=dynamic_cast<LocalPlayer*>(client.getPlayer())) {
 			player->clearInput();
@@ -207,6 +209,7 @@ private:
 		}
 	}
 	void key(int key,int action) {
+		if (key==GLFW_KEY_W && action==GLFW_RELEASE) doubleTapSprint=false;
 		if (action==GLFW_RELEASE) return;
 		if (key==GLFW_KEY_ESCAPE && action==GLFW_PRESS) { client.handleBack(false); return; }
 		if (client.getScreen()) {
@@ -225,6 +228,11 @@ private:
 			return;
 		}
 		if (!playing() || action!=GLFW_PRESS) return;
+		if (key==GLFW_KEY_W) {
+			const auto now=Clock::now();
+			doubleTapSprint=lastForwardPress!=Clock::time_point{} && now-lastForwardPress<=250ms;
+			lastForwardPress=doubleTapSprint ? Clock::time_point{} : now;
+		}
 		if (key==GLFW_KEY_SPACE) jumpPressed=true;
 		if (key==GLFW_KEY_E) client.openInventory();
 		if (key==GLFW_KEY_T) client.openChat();
@@ -250,8 +258,10 @@ private:
 	GLFWwindow* window;
 	MinecraftClient& client;
 	bool captured=false, haveCursor=false, mining=false, minePressed=false, usingItem=false, jumpPressed=false;
+	bool doubleTapSprint=false;
 	double lastX=0., lastY=0.;
 	Clock::time_point nextMine{},nextUse{};
+	Clock::time_point lastForwardPress{};
 };
 }
 
