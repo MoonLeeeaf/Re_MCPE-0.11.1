@@ -18,10 +18,12 @@ cmake --build linux/build
 ./linux/build/remcpe
 ```
 
-默认使用源码树中的公共资源。存档和选项写到 `$XDG_DATA_HOME/remcpe`，未设置时用 `~/.local/share/remcpe`。也可以指定资源目录及独立的存档目录：
+构建会将公共资源复制到可执行文件旁的 `assets/`。默认从 `remcpe` 所在目录读取这份资源，因此可将 `remcpe` 和 `assets/` 一起移动，无需保留源码目录，也不要求从可执行文件所在目录启动。修改公共资源后再次构建即可更新输出中的副本。
+
+存档和选项写到 `$XDG_DATA_HOME/remcpe`，未设置时用 `~/.local/share/remcpe`。可以单独使用 `--assets-dir=路径` 或 `--data-dir=路径` 覆盖默认目录；相对路径以启动时的工作目录为准：
 
 ```sh
-./linux/build/remcpe ./public_source/assets /tmp/remcpe-worlds
+./linux/build/remcpe --assets-dir=./public_source/assets --data-dir=/tmp/remcpe-worlds
 ```
 
 ## 操作

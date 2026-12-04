@@ -22,6 +22,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -267,10 +268,22 @@ private:
 
 int main(int argc,char** argv)
 {
-	if (argc>3) { std::cerr << "Usage: remcpe [asset-directory [data-directory]]\n"; return 1; }
 	try {
-		const auto assets=fs::absolute(argc>1 ? fs::path(argv[1]) : fs::path(MCPE_ASSET_DIR));
-		const auto data=fs::absolute(argc>2 ? fs::path(argv[2]) : dataDirectory());
+		constexpr std::string_view assetsOption="--assets-dir=";
+		constexpr std::string_view dataOption="--data-dir=";
+		constexpr auto usage="Usage: remcpe [--assets-dir=PATH] [--data-dir=PATH]\n";
+		fs::path assetsOverride, dataOverride;
+		for (int i=1; i<argc; ++i) {
+			const std::string_view arg=argv[i];
+			if (arg=="--help") { std::cout << usage; return 0; }
+			if (arg.size()>assetsOption.size() && arg.substr(0,assetsOption.size())==assetsOption)
+				assetsOverride=arg.substr(assetsOption.size());
+			else if (arg.size()>dataOption.size() && arg.substr(0,dataOption.size())==dataOption)
+				dataOverride=arg.substr(dataOption.size());
+			else { std::cerr << "Invalid argument: " << arg << '\n' << usage; return 1; }
+		}
+		const auto assets=assetsOverride.empty() ? fs::read_symlink("/proc/self/exe").parent_path()/"assets" : fs::absolute(assetsOverride);
+		const auto data=fs::absolute(dataOverride.empty() ? dataDirectory() : dataOverride);
 		if (!fs::is_regular_file(assets/"images/terrain-atlas.tga"))
 			throw std::runtime_error("Game assets not found in " + assets.string());
 		fs::create_directories(data);
