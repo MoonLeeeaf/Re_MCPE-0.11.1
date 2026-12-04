@@ -1,6 +1,7 @@
 #include "RandomTerrain.h"
 #include "LevelChunk.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace {
@@ -18,7 +19,13 @@ int mix(int a,int b,int t) { return a+(b-a)*t/unit; }
 // 0.11.1 block IDs, also used by the local chunk format.
 enum Block { Air=0, Stone=1, Grass=2, Dirt=3, Bedrock=7, Water=9, Sand=12,
 	Gravel=13, Gold=14, Iron=15, Coal=16, Log=17, Leaves=18, Lapis=21,
-	Sandstone=24, TallGrass=31, Flower=37, Diamond=56, Redstone=73 };
+	Sandstone=24, TallGrass=31, DeadBush=32, Flower=37, Diamond=56, Redstone=73,
+	SnowLayer=78, Ice=79, Cactus=81 };
+}
+
+RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), version(version)
+{
+	if (version==Version::Perlin) perlin.emplace(seed);
 }
 
 uint32_t RandomTerrain::hash(int x,int y,int z,uint32_t salt) const
@@ -48,57 +55,229 @@ int RandomTerrain::height(int x,int z) const
 	return std::clamp(mix(SeaLevel-4,elevation,std::min(unit,river*unit/145)),36,113);
 }
 
+RandomTerrain::Column RandomTerrain::region(int x,int z) const
+{
+	if (version==Version::Legacy) {
+		const int h=height(x,z);
+		return {h,h<=SeaLevel+2 ? Biome::Beach : Biome::Plains,false};
+	}
+	// Like RandomLevelSource, select a region before building its surface.
+	// This is a continuous climate approximation, not the original GenLayer map.
+	const int inland=noise(x,0,z,384,31)+noise(x,0,z,117,32)/3+170;
+	const int warmth=noise(x,0,z,320,33)+noise(x,0,z,100,34)/4;
+	const int moisture=noise(x,0,z,248,35)+noise(x,0,z,88,36)/4;
+	const int relief=noise(x,0,z,208,37)+noise(x,0,z,72,38)/4;
+	const int detail=noise(x,0,z,28,39);
+	const int mountain=std::clamp((relief-170)*2,0,unit);
+	const int dry=std::clamp((warmth-200)*2,0,unit)*std::clamp((-moisture-120)*2,0,unit)/unit;
+	const int land=SeaLevel+4+std::max(0,inland)*13/unit+detail*(5-3*dry/unit)/unit
+	              +mountain*(26+noise(x,0,z,61,40)*13/unit)/unit;
+	const int ocean=SeaLevel-3+std::min(0,inland)*24/unit+detail*3/unit;
+	const int coast=std::clamp((inland+80)*unit/260,0,unit);
+	int h=mix(ocean,land,coast);
+	if (inland<-80) return {std::max(32,h),Biome::Ocean,false};
+	const int channel=std::abs(noise(x,0,z,152,41)+noise(x,0,z,43,42)/6);
+	const bool cold=warmth<-335;
+	if (inland>100 && channel<105) {
+		const int cut=std::clamp((105-channel)*unit/83,0,unit)*std::clamp((inland-100)*unit/120,0,unit)/unit;
+		h=std::min(h,mix(h,SeaLevel-4,cut));
+		if (h<SeaLevel) return {h,Biome::River,cold};
+	}
+	if (h<=SeaLevel+2) return {h,Biome::Beach,cold};
+	if (mountain>520) return {std::min(h,112),Biome::Hills,cold || h>=95};
+	if (warmth>360 && moisture<-280) return {h,Biome::Desert,false};
+	if (cold) return {h,Biome::Taiga,true};
+	return {h,moisture>110 ? Biome::Forest : Biome::Plains,false};
+}
+
+RandomTerrain::DensityColumn RandomTerrain::densityNode(int x,int z) const
+{
+	if (perlin) return perlinNode(x,z);
+	// getHeights @ 0x21fcd0: blend the nearby biome depth/variation,
+	// reducing the influence of higher neighbors. Values here are adapted to our climate map.
+	constexpr int weights[3][3]={{577,707,577},{707,1000,707},{577,707,577}};
+	constexpr int variation[]={6,4,3,5,8,5,9,17};
+	const int center=region(x,z).height;
+	int total=0,depth=0,spread=0;
+	for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+		const auto nearby=region(x+4*dx,z+4*dz);
+		int weight=weights[dx+1][dz+1]*128/(nearby.height+64);
+		if (nearby.height>center) weight/=2;
+		total+=weight;
+		depth+=weight*nearby.height;
+		spread+=weight*variation[static_cast<int>(nearby.biome)];
+	}
+	const int base=depth*16/total, amplitude=spread*16/total;
+	DensityColumn out{};
+	for (int i=0;i<=16;++i) {
+		const int y=i*8;
+		const int low=noise(x,y,z,42,51,true), high=noise(x,y,z,22,52,true);
+		const int selector=(noise(x,y,z,62,53,true)+unit)/2;
+		int slope=base-y*16;
+		if (slope>0) slope*=4;
+		int density=slope+mix(low,high,selector)*amplitude/unit;
+		if (i>13) density=mix(density,-160,(i-13)*unit/3);
+		out.samples[i]=density;
+	}
+	return out;
+}
+
+RandomTerrain::DensityColumn RandomTerrain::perlinNode(int x,int z) const
+{
+	// getHeights @ 0x21fcd0: biome smoothing, asymmetric vertical falloff,
+	// two density banks selected by a third bank, then fade to air at the ceiling.
+	// Profiles are approximated: the dump's HEIGHTS_* static data is uninitialized.
+	struct Profile { double depth,scale; };
+	constexpr Profile profiles[]={{-1.,.1},{0.,.025},{-.5,.0},{.125,.05},
+	                              {.1,.2},{.125,.05},{.2,.2},{1.,.5}};
+	constexpr double weights[3][3]={{5.773502692,7.071067812,5.773502692},
+	                               {7.071067812,10.,7.071067812},
+	                               {5.773502692,7.071067812,5.773502692}};
+	const auto profile=[&](int wx,int wz) { return profiles[static_cast<int>(region(wx,wz).biome)]; };
+	const double center=profile(x,z).depth;
+	double total=0,depth=0,scale=0;
+	for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+		const auto p=profile(x+dx*4,z+dz*4);
+		double weight=weights[dx+1][dz+1]/(p.depth+2);
+		if (p.depth>center) weight*=.5;
+		total+=weight; depth+=p.depth*weight; scale+=p.scale*weight;
+	}
+	const double base=8.5+((depth/total*4-1)*.125+perlin->depth(x/4,z/4)*.2)*4.25;
+	const double vertical=12/(scale/total*.9+.1);
+	DensityColumn out{};
+	for (int y=0;y<=16;++y) {
+		double slope=(y-base)*vertical;
+		if (slope<0) slope*=4;
+		double density=perlin->density(x/4,y,z/4)-slope;
+		if (y>13) { const double t=(y-13)/3.; density=density*(1-t)-10*t; }
+		out.samples[y]=int(std::lround(density*16));
+	}
+	return out;
+}
+
+RandomTerrain::DensityColumn RandomTerrain::interpolate(const DensityColumn& a,const DensityColumn& b,
+	const DensityColumn& c,const DensityColumn& d,int x,int z)
+{
+	DensityColumn out{};
+	for (int i=0;i<=16;++i) out.samples[i]=mix(mix(a.samples[i],b.samples[i],x*unit/4),
+	                                           mix(c.samples[i],d.samples[i],x*unit/4),z*unit/4);
+	return out;
+}
+
+int RandomTerrain::densityAt(const DensityColumn& column,int y)
+{
+	return mix(column.samples[y/8],column.samples[y/8+1],(y%8)*unit/8);
+}
+
+int RandomTerrain::surfaceHeight(const DensityColumn& column)
+{
+	for (int y=127;y>0;--y) if (densityAt(column,y)>0) return y;
+	return 0;
+}
+
+RandomTerrain::Column RandomTerrain::column(int x,int z) const
+{
+	auto result=region(x,z);
+	if (usesDensity()) {
+		const int px=cell(x,4)*4,pz=cell(z,4)*4;
+		result.height=surfaceHeight(interpolate(densityNode(px,pz),densityNode(px+4,pz),
+		                                        densityNode(px,pz+4),densityNode(px+4,pz+4),x-px,z-pz));
+	}
+	return result;
+}
+
 int RandomTerrain::treeHeight(int x,int z) const
 {
-	const int h=height(x,z);
+	const auto surface=column(x,z);
+	const int h=surface.height;
 	if (h<=SeaLevel+2 || h>96) return 0;
-	if (std::abs(h-height(x+1,z))>2 || std::abs(h-height(x,z+1))>2) return 0;
+	if (std::abs(h-column(x+1,z).height)>2 || std::abs(h-column(x,z+1).height)>2) return 0;
+	if (version!=Version::Legacy) {
+		if (surface.biome==Biome::Desert || (surface.cold && surface.biome==Biome::Hills)) return 0;
+		const unsigned chance=surface.biome==Biome::Forest ? 92 : surface.biome==Biome::Taiga ? 72 : surface.biome==Biome::Hills ? 18 : 8;
+		return hash(x,0,z,7)%100<chance ? 4+int(hash(x,0,z,8)%3)+(surface.biome==Biome::Taiga) : 0;
+	}
 	const int woodland=noise(x,0,z,71,6);
 	return hash(x,0,z,7)%100 < (woodland>0 ? 80u : 17u) ? 4+int(hash(x,0,z,8)%3) : 0;
 }
 
 TilePos RandomTerrain::findSpawn() const
 {
+	TilePos fallback(128,std::max(SeaLevel,column(128,128).height)+1,128);
+	bool foundLand=false;
 	const auto suitable=[&](int x,int z) {
-		const int h=height(x,z);
-		if (h<=SeaLevel+2 || h>98 || std::abs(h-height(x+1,z))>2 || std::abs(h-height(x,z+1))>2) return false;
+		if (usesDensity()) {
+			const auto candidate=region(x,z);
+			if (candidate.cold || candidate.biome==Biome::Desert ||
+			    (perlin ? candidate.biome==Biome::Ocean || candidate.biome==Biome::River : candidate.height<=SeaLevel+2)) return false;
+		}
+		const auto surface=column(x,z);
+		const int h=surface.height;
+		if (h<=SeaLevel+2 || h>98 || std::abs(h-column(x+1,z).height)>2 || std::abs(h-column(x,z+1).height)>2) return false;
+		if (version!=Version::Legacy && (surface.cold || surface.biome==Biome::Desert)) return false;
 		if (hash(x,0,z,14)%96<8) return false;
 		for (int gx=cell(x-2,5);gx<=cell(x+2,5);++gx) for (int gz=cell(z-2,5);gz<=cell(z+2,5);++gz) {
 			const auto roll=hash(gx,0,gz,9);
 			const int tx=gx*5+int(roll%5),tz=gz*5+int((roll>>8)%5);
 			if (std::abs(tx-x)<=2 && std::abs(tz-z)<=2 && treeHeight(tx,tz)) return false;
 		}
-		return true;
+		if (version==Version::Legacy || surface.biome==Biome::Plains) return true;
+		if (!foundLand) { fallback=TilePos(x,h+1,z); foundLand=true; }
+		return false;
 	};
-	if (suitable(128,128)) return TilePos(128,height(128,128)+1,128);
+	if (suitable(128,128)) return TilePos(128,column(128,128).height+1,128);
 	// Scan square perimeters rather than rescanning their interiors.
 	for (int r=4;r<=1024;r+=4) for (int d=-r;d<r;d+=4) {
 		const int dx[]={d,r,-d,-r}, dz[]={-r,d,r,-d};
 		for (int i=0;i<4;++i) {
 			const int x=128+dx[i],z=128+dz[i];
-			if (suitable(x,z)) return TilePos(x,height(x,z)+1,z);
+			if (suitable(x,z)) return TilePos(x,column(x,z).height+1,z);
 		}
+		// Prefer nearby open land to a plain hundreds of blocks farther away.
+		if (r>=256 && foundLand) return fallback;
 	}
-	return TilePos(128,std::max(SeaLevel,height(128,128))+1,128);
+	return fallback;
 }
 
 void RandomTerrain::generate(LevelChunk& chunk) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
+	const bool useDensity=usesDensity();
+	const int waterTop=useDensity ? SeaLevel-1 : SeaLevel;
+	// prepareHeights @ 0x24e8d0: 5×17×5 shared samples, expanded in 4×8×4 cells.
+	DensityColumn grid[5][5];
+	if (useDensity) for (int x=0;x<=4;++x) for (int z=0;z<=4;++z) grid[x][z]=densityNode(ox+4*x,oz+4*z);
 	const auto get=[&](int x,int y,int z) -> uint8_t& { return chunk.tileData[LevelChunk::index(x,y,z)]; };
+	const auto setData=[&](int x,int y,int z,int data) {
+		const int i=LevelChunk::index(x,y,z),shift=(i&1)*4;
+		chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15u<<shift))|(unsigned(data)<<shift);
+	};
 	for (int x=0;x<16;++x) for (int z=0;z<16;++z) {
-		const int wx=ox+x,wz=oz+z,h=height(wx,wz);
+		const int wx=ox+x,wz=oz+z;
+		auto surface=region(wx,wz);
+		DensityColumn density{};
+		if (useDensity) {
+			density=interpolate(grid[x/4][z/4],grid[x/4+1][z/4],grid[x/4][z/4+1],grid[x/4+1][z/4+1],x%4,z%4);
+			surface.height=surfaceHeight(density);
+		}
+		const int h=surface.height;
 		const bool beach=h<=SeaLevel+2;
-		const int soil=3+int(hash(wx,0,wz,10)%2);
+		const bool desert=surface.biome==Biome::Desert && (!perlin || h>waterTop);
+		const bool rocky=version!=Version::Legacy && surface.biome==Biome::Hills && h>=87 && noise(wx,0,wz,23,43)>-200;
+		const int top=rocky ? Stone : desert ? Sand : beach ? (h<SeaLevel-4 ? Gravel : Sand) : Grass;
+		const int filler=top==Grass ? Dirt : top;
+		int soil=useDensity ? std::clamp(3+noise(wx,0,wz,27,54)/384,1,5) : 3+int(hash(wx,0,wz,10)%2);
 		const auto bedrock=hash(wx,0,wz,11);
 		get(x,0,z)=Bedrock;
-		for (int y=1;y<=std::max(h,SeaLevel);++y) {
+		if (useDensity) while (soil>0 && (h<=soil || densityAt(density,h-soil)<=0)) --soil;
+		for (int y=1;y<=std::max(h,waterTop);++y) {
 			int block=Stone;
-			if (y>h) block=Water;
+			if (y>h || (useDensity && y>=4 && densityAt(density,y)<=0))
+				block=y>waterTop ? Air : surface.cold && y==waterTop && y>h ? Ice : Water;
 			else if (y<4 && (bedrock>>(y*4)&15u)<unsigned(12-3*y)) block=Bedrock;
-			else if (y==h) block=beach ? (h<SeaLevel-4 ? Gravel : Sand) : Grass;
-			else if (y>=h-soil) block=beach ? (h<SeaLevel-4 ? Gravel : Sand) : Dirt;
-			else if (beach && h>=SeaLevel-4 && y==h-soil-1) block=Sandstone;
+			else if (y==h) block=top;
+			else if (y>=h-soil) block=filler;
+			else if (top==Sand && y==h-soil-1) block=Sandstone;
 			else if (y>5 && y<h-5) {
 				// Intersect two noise bands for winding pockets/tunnels. Leave a roof
 				// under the ocean and loose surface blocks rather than flooding caves.
@@ -107,13 +286,19 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 			}
 			get(x,y,z)=static_cast<uint8_t>(block);
 		}
-		if (!beach) {
+		if (desert) {
+			const auto plant=hash(wx,0,wz,44)%192;
+			if (plant==0 && wx%3==0 && wz%3==0 && column(wx+1,wz).height<=h && column(wx-1,wz).height<=h &&
+			    column(wx,wz-1).height<=h && column(wx,wz+1).height<=h) {
+				for (int y=h+1;y<=h+1+int(hash(wx,0,wz,45)%3);++y) get(x,y,z)=Cactus;
+			} else if (plant<4) get(x,h+1,z)=DeadBush;
+		} else if (!beach && surface.cold) get(x,h+1,z)=SnowLayer;
+		else if (top==Grass) {
 			const auto plant=hash(wx,0,wz,14)%96;
 			if (plant==0) get(x,h+1,z)=Flower;
 			else if (plant<8) {
 				get(x,h+1,z)=TallGrass;
-				const int i=LevelChunk::index(x,h+1,z);
-				chunk.dataArray[i/2]|=1u<<((i&1)*4);
+				setData(x,h+1,z,1);
 			}
 		}
 	}
@@ -144,19 +329,21 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 		const auto roll=hash(gx,0,gz,9);
 		const int x=gx*5+int(roll%5),z=gz*5+int((roll>>8)%5), trunk=treeHeight(x,z);
 		if (!trunk) continue;
-		const int base=height(x,z)+1,top=base+trunk-1;
+		const auto surface=column(x,z);
+		const bool spruce=surface.biome==Biome::Taiga;
+		const int wood=spruce ? 1 : surface.biome==Biome::Forest && (roll&3)==0 ? 2 : 0;
+		const int base=surface.height+1,top=base+trunk-1;
 		for (int dx=-2;dx<=2;++dx) for (int dz=-2;dz<=2;++dz) {
 			const int lx=x+dx-ox,lz=z+dz-oz;
 			if (lx<0 || lx>=16 || lz<0 || lz>=16) continue;
-			for (int y=top-2;y<=top+1;++y) {
-				const int r=y>=top ? 1 : 2;
-				if (std::max(std::abs(dx),std::abs(dz))>r || (std::abs(dx)==r && std::abs(dz)==r && y==top+1)) continue;
-				if (get(lx,y,lz)==Air) get(lx,y,lz)=Leaves;
+			for (int y=top-(spruce ? 3 : 2);y<=top+1;++y) {
+				const int r=spruce ? (y==top+1 ? 0 : (top-y)%2==0 ? 1 : 2) : y>=top ? 1 : 2;
+				if (std::max(std::abs(dx),std::abs(dz))>r || (r>0 && std::abs(dx)==r && std::abs(dz)==r && y==top+1)) continue;
+				if (get(lx,y,lz)==Air) { get(lx,y,lz)=Leaves; setData(lx,y,lz,wood); }
 			}
 			if (!dx && !dz) for (int y=base;y<=top;++y) {
 				get(lx,y,lz)=Log;
-				const int i=LevelChunk::index(lx,y,lz);
-				chunk.dataArray[i/2]&=~(15u<<((i&1)*4));
+				setData(lx,y,lz,wood);
 			}
 		}
 	}

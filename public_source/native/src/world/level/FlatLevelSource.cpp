@@ -21,8 +21,16 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	// stable until an original-compatible generator can fill missing regions.
 	const int version = original.hasOriginalTerrain() ? LevelData::LegacyGeneratorVersion : requestedVersion;
 	switch (version) {
+	case LevelData::PerlinTerrainVersion:
+	case LevelData::DensityTerrainVersion:
+	case LevelData::BiomeTerrainVersion:
 	case LevelData::RandomTerrainVersion:
-		randomTerrain = level && level->getLevelData()->getGenerator() == GeneratorType::NORMAL;
+		if (level && level->getLevelData()->getGenerator()==GeneratorType::NORMAL) {
+			const auto mode=version==LevelData::PerlinTerrainVersion ? RandomTerrain::Version::Perlin :
+			                version==LevelData::DensityTerrainVersion ? RandomTerrain::Version::Density :
+			                version==LevelData::BiomeTerrainVersion ? RandomTerrain::Version::Biomes : RandomTerrain::Version::Legacy;
+			terrain=std::make_unique<RandomTerrain>(static_cast<uint32_t>(level->getLevelData()->getSeed()),mode);
+		}
 		[[fallthrough]];
 	case LevelData::LegacyGeneratorVersion: {
 		// flat-v1: preserve the exact historical layers as newer generators are added.
@@ -123,8 +131,9 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 		std::fprintf(stderr, "Unable to read terrain for chunk (%d, %d); using read-only fallback\n", chunk->chunkX, chunk->chunkZ);
 	}
 
-	if (randomTerrain && result==LocalChunkStorage::LoadResult::Missing)
-		RandomTerrain(static_cast<uint32_t>(level->getLevelData()->getSeed())).generate(*chunk);
+	if (terrain && result==LocalChunkStorage::LoadResult::Missing) {
+		terrain->generate(*chunk);
+	}
 	else for (int x = 0; x < LevelChunk::WIDTH; ++x) {
 		for (int z = 0; z < LevelChunk::DEPTH; ++z) {
 			for (int y = 0; y < LevelChunk::HEIGHT; ++y) {

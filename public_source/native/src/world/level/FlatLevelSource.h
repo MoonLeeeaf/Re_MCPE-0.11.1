@@ -8,6 +8,7 @@
 // the same layer array and uses the standard flat-world defaults.
 
 #include <map>
+#include <memory>
 #include <string>
 
 #include "ChunkSource.h"
@@ -16,6 +17,7 @@
 
 class Level;
 class LevelChunk;
+class RandomTerrain;
 
 class FlatLevelSource : public ChunkSource
 {
@@ -43,7 +45,7 @@ private:
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
 	bool generatorSupported = false;
-	bool randomTerrain = false;
+	std::unique_ptr<RandomTerrain> terrain;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__FLATLEVELSOURCE_H__*/

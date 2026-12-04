@@ -133,7 +133,10 @@ public:
 	// Separate from the original Generator tag, which identifies the world type.
 	static constexpr int LegacyGeneratorVersion = 1;
 	static constexpr int RandomTerrainVersion = 2;
-	static constexpr int LatestGeneratorVersion = RandomTerrainVersion;
+	static constexpr int BiomeTerrainVersion = 3;
+	static constexpr int DensityTerrainVersion = 4;
+	static constexpr int PerlinTerrainVersion = 5;
+	static constexpr int LatestGeneratorVersion = PerlinTerrainVersion;
 	static constexpr int FollowLatestGenerator = 0;
 	static constexpr char GeneratorVersionKey[] = "ReconstructedGeneratorVersion";
 	int getGeneratorVersionLock() const { return generatorVersionLock; }

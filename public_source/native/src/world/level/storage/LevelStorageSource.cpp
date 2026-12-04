@@ -5,7 +5,9 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string_view>
+#include <utility>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -76,6 +78,31 @@ bool fileExists(const std::string& path)
 {
 	struct stat st;
 	return ::stat(path.c_str(), &st) == 0;
+}
+
+long long worldDirectorySize(const std::string& path)
+{
+	long long size=0;
+	std::vector<std::string> pending{path};
+	while (!pending.empty()) {
+		const auto current=std::move(pending.back());
+		pending.pop_back();
+		DIR* dir=::opendir(current.c_str());
+		if (!dir) continue;
+		while (auto* entry=::readdir(dir)) {
+			if (!std::strcmp(entry->d_name,".") || !std::strcmp(entry->d_name,"..")) continue;
+			const auto child=current+"/"+entry->d_name;
+			struct stat st;
+			if (::lstat(child.c_str(),&st)!=0) continue;
+			if (S_ISDIR(st.st_mode)) pending.push_back(child);
+			else if (S_ISREG(st.st_mode) && st.st_size>0) {
+				const auto remaining=std::numeric_limits<long long>::max()-size;
+				size+=std::min(remaining,static_cast<long long>(st.st_size));
+			}
+		}
+		::closedir(dir);
+	}
+	return size;
 }
 
 bool makeDir(const std::string& path)
@@ -329,8 +356,7 @@ bool LevelStorageSource::addLevelSummaryIfExists(
 	std::string levelPath = dir + "/level.dat";
 
 	LevelData data;
-	long long size = 0;
-	if (!readLevelFile(levelPath, data, &size)) return false;
+	if (!readLevelFile(levelPath, data, nullptr)) return false;
 
 	std::string name = data.getLevelName();
 	if (name.empty()) {
@@ -347,7 +373,14 @@ bool LevelStorageSource::addLevelSummaryIfExists(
 	if (name.empty()) name = dirName;
 
 	out.push_back(LevelSummary(dirName, name, data.getLastPlayed(),
-	                           data.getGameType(), data.getSeed(), size));
+	                           data.getGameType(), data.getSeed(), worldDirectorySize(dir)));
+	auto& summary=out.back();
+	summary.importedTerrain=fileExists(dir+"/chunks.dat") || fileExists(dir+"/db");
+	const int version=data.getEffectiveGeneratorVersion();
+	summary.generatorVersion=summary.importedTerrain || (data.getGenerator()!=GeneratorType::NORMAL &&
+	    version>=LevelData::LegacyGeneratorVersion && version<=LevelData::LatestGeneratorVersion)
+	    ? LevelData::LegacyGeneratorVersion : version;
+	summary.followsLatestGenerator=!summary.importedTerrain && data.getGeneratorVersionLock()==LevelData::FollowLatestGenerator;
 	return true;
 }
 
@@ -366,7 +399,7 @@ bool LevelStorageSource::getLevelList(std::vector<LevelSummary>& out) const
 		std::string name(entry->d_name);
 		std::string full = getFullPath(name);
 		struct stat st;
-		if (::stat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+		if (::lstat(full.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 			continue;
 		addLevelSummaryIfExists(name, out);
 	}

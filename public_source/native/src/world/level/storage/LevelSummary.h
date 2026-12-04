@@ -35,6 +35,9 @@ public:
 	int gameType;
 	int seed;
 	long long size;
+	int generatorVersion=1;
+	bool followsLatestGenerator=false;
+	bool importedTerrain=false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_STORAGE__LEVELSUMMARY_H__*/

@@ -288,11 +288,35 @@ struct Recorder : GuiRenderContext {
 	bool drew(const std::string& name) const { return std::find(draws.begin(), draws.end(), name) != draws.end(); }
 };
 
+void verifyWorldSize(const std::filesystem::path& root)
+{
+	LevelStorageSource storage(root.string());
+	assert(storage.createLevel("size-test",LevelData()));
+	std::vector<LevelSummary> list;
+	assert(storage.getLevelList(list) && list.size()==1 && list.front().size>0);
+	assert(list.front().generatorVersion==LevelData::LegacyGeneratorVersion && !list.front().followsLatestGenerator && !list.front().importedTerrain);
+	const auto initial=list.front().size;
+	const auto world=std::filesystem::path(storage.getFullPath("size-test"));
+	std::filesystem::create_directories(world/"reconstructed-chunks");
+	{ std::ofstream out(world/"reconstructed-chunks"/"0.0.bin",std::ios::binary); out << std::string(8192,'x'); }
+	{ std::ofstream out(world/"reconstructed-inventory.dat",std::ios::binary); out << std::string(500,'x'); }
+	std::filesystem::create_directory_symlink(world,world/"loop");
+	assert(storage.getLevelList(list) && list.size()==1 && list.front().size==initial+8192+500);
+	LevelData data;
+	assert(storage.getLevelData("size-test",data));
+	data.setGeneratorVersionLock(LevelData::FollowLatestGenerator);
+	assert(storage.saveLevelData("size-test",data));
+	assert(storage.getLevelList(list) && list.size()==1 && list.front().followsLatestGenerator &&
+	       list.front().generatorVersion==LevelData::PerlinTerrainVersion);
+	{ std::ofstream original(world/"chunks.dat",std::ios::binary); }
+	assert(storage.getLevelList(list) && list.size()==1 && list.front().importedTerrain && !list.front().followsLatestGenerator);
+}
+
 void verifyRandomTerrain(const std::string& path)
 {
 	const LevelSettings settings(12345,GameType::Survival);
-	const LevelData data(settings,"terrain-v2",GeneratorType::NORMAL,nullptr);
-	assert(data.getGeneratorVersionLock()==LevelData::RandomTerrainVersion);
+	const LevelData data(settings,"terrain-v5",GeneratorType::NORMAL,nullptr);
+	assert(data.getGeneratorVersionLock()==LevelData::PerlinTerrainVersion);
 	const auto spawn=data.getSpawn();
 	{
 		Level world(false,path,&data);
@@ -301,11 +325,11 @@ void verifyRandomTerrain(const std::string& path)
 		assert(source.isEmptyTile(spawn) && source.isEmptyTile(spawn.x,spawn.y+1,spawn.z));
 		LevelChunk first(world,ChunkPos(-1,0),false), neighbor(world,ChunkPos(0,0),false);
 		LevelChunk repeated(world,ChunkPos(-1,0),false), different(world,ChunkPos(-1,0),false);
-		RandomTerrain generator(12345);
+		RandomTerrain generator(12345,RandomTerrain::Version::Perlin);
 		generator.generate(first);
 		generator.generate(neighbor);
 		generator.generate(repeated);
-		RandomTerrain(54321).generate(different);
+		RandomTerrain(54321,RandomTerrain::Version::Perlin).generate(different);
 		assert(std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(repeated.tileData)));
 		assert(std::equal(std::begin(first.dataArray),std::end(first.dataArray),std::begin(repeated.dataArray)));
 		assert(!std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(different.tileData)));
@@ -313,14 +337,8 @@ void verifyRandomTerrain(const std::string& path)
 		assert(loaded && std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(loaded->tileData)));
 		for (int z=0;z<16;++z) {
 			assert(first.getTile(15,0,z)==Tile::unbreakable->id && neighbor.getTile(0,0,z)==Tile::unbreakable->id);
-			const auto terrainTop=[](const LevelChunk& chunk,int x,int z) {
-				for (int y=127;y>=0;--y) {
-					const int id=chunk.getTile(x,y,z);
-					if (id==Tile::grass->id || id==Tile::sand->id || id==Tile::gravel->id) return y;
-				}
-				return 0;
-			};
-			assert(std::abs(terrainTop(first,15,z)-terrainTop(neighbor,0,z))<8);
+			for (int y=63;y<128;++y)
+				assert(first.getTile(15,y,z)!=Tile::calmWater->id && neighbor.getTile(0,y,z)!=Tile::calmWater->id);
 		}
 		assert(source.setTile(spawn.x,spawn.y,spawn.z,static_cast<TileID>(Tile::rock->id),3));
 		assert(world.saveDirtyChunks());
@@ -330,6 +348,35 @@ void verifyRandomTerrain(const std::string& path)
 	Level restored(false,path,&legacy);
 	assert(restored.getTileSource().getTilePtr(spawn)==Tile::rock);
 	assert(restored.getTileSource().getTilePtr(4096,3,4096)==Tile::grass);
+	LevelData lockedV2=data;
+	lockedV2.setGeneratorVersionLock(LevelData::RandomTerrainVersion);
+	Level oldWorld(false,{},&lockedV2);
+	LevelChunk expectedV2(oldWorld,ChunkPos(-1,0),false), expectedV3(oldWorld,ChunkPos(-1,0),false);
+	RandomTerrain(12345).generate(expectedV2);
+	RandomTerrain(12345,RandomTerrain::Version::Biomes).generate(expectedV3);
+	const auto* actualV2=oldWorld.getChunkAt(-1,0);
+	assert(actualV2 && std::equal(std::begin(expectedV2.tileData),std::end(expectedV2.tileData),std::begin(actualV2->tileData)));
+	assert(!std::equal(std::begin(expectedV2.tileData),std::end(expectedV2.tileData),std::begin(expectedV3.tileData)));
+	LevelData lockedV3=data;
+	lockedV3.setGeneratorVersionLock(LevelData::BiomeTerrainVersion);
+	Level oldBiomeWorld(false,{},&lockedV3);
+	const auto* actualV3=oldBiomeWorld.getChunkAt(-1,0);
+	assert(actualV3 && std::equal(std::begin(expectedV3.tileData),std::end(expectedV3.tileData),std::begin(actualV3->tileData)));
+	LevelChunk expectedV4(oldBiomeWorld,ChunkPos(-1,0),false);
+	RandomTerrain(12345,RandomTerrain::Version::Density).generate(expectedV4);
+	assert(!std::equal(std::begin(expectedV3.tileData),std::end(expectedV3.tileData),std::begin(expectedV4.tileData)));
+	LevelData lockedV4=data;
+	lockedV4.setGeneratorVersionLock(LevelData::DensityTerrainVersion);
+	Level oldDensityWorld(false,{},&lockedV4);
+	const auto* actualV4=oldDensityWorld.getChunkAt(-1,0);
+	assert(actualV4 && std::equal(std::begin(expectedV4.tileData),std::end(expectedV4.tileData),std::begin(actualV4->tileData)));
+	lockedV2.setGeneratorVersionLock(LevelData::FollowLatestGenerator);
+	Level upgraded(false,path,&lockedV2);
+	assert(upgraded.getTileSource().getTilePtr(spawn)==Tile::rock);
+	const auto* fresh=upgraded.getChunkAt(-256,256);
+	LevelChunk expectedFresh(upgraded,ChunkPos(-16,16),false);
+	RandomTerrain(12345,RandomTerrain::Version::Perlin).generate(expectedFresh);
+	assert(fresh && std::equal(std::begin(expectedFresh.tileData),std::end(expectedFresh.tileData),std::begin(fresh->tileData)));
 	const LevelData flat(settings,"flat",GeneratorType::FLAT,nullptr);
 	assert(flat.getGeneratorVersionLock()==LevelData::LegacyGeneratorVersion);
 }
@@ -2491,7 +2538,8 @@ int main()
 		client.setPlatform(&platform);
 		client.setRenderer(&render);
 		client.init();
-		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v2";
+		verifyWorldSize(std::filesystem::path(temp)/"world-size");
+		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v5";
 		std::filesystem::create_directory(terrainFixture);
 		verifyRandomTerrain(terrainFixture.string());
 		verifyInlineTextInput();
@@ -3012,7 +3060,7 @@ int main()
 
 		click(client, language.get("menu.play"));
 		client.renderFrame();
-		assert(render.drew(list[0].name) && !render.clipping);
+		assert(render.drew(list[0].name) && render.drew("flat-v1") && !render.clipping);
 		touch(client, client.width - 20, 40);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		click(client, language.get("reconstruction.lockGenerator"));

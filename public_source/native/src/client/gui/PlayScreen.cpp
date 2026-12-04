@@ -10,6 +10,7 @@
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
 #include "../../world/level/storage/LevelStorageSource.h"
+#include "../../world/level/storage/LevelData.h"
 
 #include <algorithm>
 #include <cmath>
@@ -143,14 +144,21 @@ void PlayScreen::renderList(GuiRenderContext& context, int x, int y)
 			"createWorldScreen.gameMode.creative" : "createWorldScreen.gameMode.survival");
 		char size[32];
 		const double mb = double(world.size) / (1024 * 1024);
-		if (mb < 1) std::snprintf(size, sizeof(size), "%.2f MB", mb);
+		if (world.size < 1024) std::snprintf(size, sizeof(size), "%lld B", world.size);
+		else if (mb < 1) std::snprintf(size, sizeof(size), "%.1f KB", double(world.size) / 1024);
 		else if (mb < 1024) std::snprintf(size, sizeof(size), "%.1f MB", mb);
 		else std::snprintf(size, sizeof(size), "%.3f GB", mb / 1024);
 		const int sizeWidth = context.getTextWidth(size, 1);
 		context.drawTextScaled(fit(context, world.name, bodyWidth - sizeWidth - 15), listX + 5, top + 5, 0xFFFFFFFFu, 1, true);
 		context.drawTextScaled(size, editX - sizeWidth - 5, top + 5, 0xFFBBBBBBu, 1, true);
-		context.drawTextScaled(fit(context, mode + "  " + lastPlayed(world.lastPlayed), bodyWidth - 10),
+		const std::string version=world.generatorVersion==LevelData::LegacyGeneratorVersion ? "flat-v1" : "terrain-v"+std::to_string(world.generatorVersion);
+		const auto label=world.importedTerrain ? Language::instance().get("reconstruction.generatorImported") :
+		    world.followsLatestGenerator ? Language::instance().get("reconstruction.generatorLatest")+" "+version : version;
+		const auto generator=fit(context,label,bodyWidth-10);
+		const int genWidth=context.getTextWidth(generator,1);
+		context.drawTextScaled(fit(context, mode + "  " + lastPlayed(world.lastPlayed), bodyWidth - genWidth - 14),
 		                       listX + 5, top + 16, 0xFFBBBBBBu, 1, true);
+		context.drawTextScaled(generator,std::max(listX+5,editX-genWidth-5),top+16,0xFFBBBBBBu,1,true);
 	}
 	context.clearClip();
 }
