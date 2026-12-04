@@ -221,7 +221,7 @@ struct Platform : AppPlatform {
 	bool hasSurface() const override { return true; }
 	std::string getDataPath() const override { return root; }
 	std::string readAssetFile(const std::string& path) override {
-		std::ifstream file("app/src/main/assets/" + path, std::ios::binary);
+		std::ifstream file("public_source/assets/" + path, std::ios::binary);
 		return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 	}
 };

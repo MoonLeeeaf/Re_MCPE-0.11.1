@@ -6,6 +6,8 @@
 
 因此, 我着手用工具开始从 0 开始反汇编, 以及进行代码的还原
 
-### [进度](./app/src/main/jni/README-reconstruction.md)
+### [进度](./public_source/native/README-reconstruction.md)
+
+`public_source/assets/` 存放游戏资源，`public_source/native/` 存放 C/C++ 工程、反汇编参考和测试工具。Android 模块直接从这两个目录打包资源和构建原生库。
 
 ### 这个项目应该不会有 License 的
