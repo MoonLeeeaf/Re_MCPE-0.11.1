@@ -1,7 +1,7 @@
 #ifndef NET_MINECRAFT_PLATFORM__APPPLATFORM_ANDROID_H__
 #define NET_MINECRAFT_PLATFORM__APPPLATFORM_ANDROID_H__
 
-#include "AppPlatform.h"
+#include "platform/AppPlatform.h"
 
 #if defined(__ANDROID__)
 

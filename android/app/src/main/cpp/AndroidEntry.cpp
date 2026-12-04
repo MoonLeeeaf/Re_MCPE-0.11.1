@@ -13,9 +13,9 @@
 #include <thread>
 
 #include "AndroidRuntime.h"
-#include "../client/MinecraftClient.h"
-#include "../client/gui/GLGuiRenderContext.h"
-#include "../platform/AppPlatform_android.h"
+#include "client/MinecraftClient.h"
+#include "client/gui/GLGuiRenderContext.h"
+#include "AppPlatform_android.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MCPE", __VA_ARGS__)
 

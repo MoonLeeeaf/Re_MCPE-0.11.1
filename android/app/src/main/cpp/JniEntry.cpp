@@ -11,8 +11,8 @@
 #include <mutex>
 #include <string>
 
-#include "../client/MinecraftClient.h"
-#include "../platform/AppPlatform_android.h"
+#include "client/MinecraftClient.h"
+#include "AppPlatform_android.h"
 #include "AndroidRuntime.h"
 
 namespace {
