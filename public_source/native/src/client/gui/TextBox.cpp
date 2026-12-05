@@ -26,7 +26,7 @@ void TextBox::render(GuiRenderContext& context, int, int)
 	auto shown=line.text;
 	if (shown.empty() && !placeholder.empty() && !focused)
 		shown = placeholder;
-	int color = shown.empty() || text.empty() ? 0xFF808080u : 0xFFFFFFFFu;
+	unsigned color = !active ? 0xFFB0B0B0u : shown.empty() || text.empty() ? 0xFF808080u : 0xFFFFFFFFu;
 	context.drawTextScaled(shown, x + 4, y + (height - 7) / 2, color, 1, false);
 
 	if (focused && width>6) context.fill(x+4+line.cursor,y+3,1,height-6,0xFFFFFFFFu);

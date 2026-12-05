@@ -23,6 +23,7 @@
 #include "world/level/Level.h"
 #include "world/level/FlatLevelSource.h"
 #include "world/level/RandomTerrain.h"
+#include "world/level/BiomeLayers.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/level/TileTickingQueue.h"
@@ -307,16 +308,36 @@ void verifyWorldSize(const std::filesystem::path& root)
 	data.setGeneratorVersionLock(LevelData::FollowLatestGenerator);
 	assert(storage.saveLevelData("size-test",data));
 	assert(storage.getLevelList(list) && list.size()==1 && list.front().followsLatestGenerator &&
-	       list.front().generatorVersion==LevelData::PerlinTerrainVersion);
+	       list.front().generatorVersion==LevelData::SurfaceTerrainVersion);
 	{ std::ofstream original(world/"chunks.dat",std::ios::binary); }
 	assert(storage.getLevelList(list) && list.size()==1 && list.front().importedTerrain && !list.front().followsLatestGenerator);
+}
+
+void verifyBiomeLayers()
+{
+	const BiomeLayers layers(12345), otherSeed(54321);
+	for (bool surface : {false,true}) {
+		const auto area=layers.sample(-37,-19,64,48,surface);
+		const auto west=layers.sample(-37,-19,31,48,surface);
+		const auto east=layers.sample(-6,-19,33,48,surface);
+		assert(area==layers.sample(-37,-19,64,48,surface));
+		for (int z=0;z<48;++z) {
+			assert(std::equal(west.begin()+z*31,west.begin()+(z+1)*31,area.begin()+z*64));
+			assert(std::equal(east.begin()+z*33,east.begin()+(z+1)*33,area.begin()+z*64+31));
+		}
+		assert(std::all_of(area.begin(),area.end(),[](int id){return id>=0 && id<=167;}));
+	}
+	const auto broad=layers.sample(-256,-256,512,512,false);
+	assert(broad!=otherSeed.sample(-256,-256,512,512,false));
+	assert(std::find(broad.begin(),broad.end(),7)!=broad.end());
+	assert(std::find(broad.begin(),broad.end(),24)!=broad.end());
 }
 
 void verifyRandomTerrain(const std::string& path)
 {
 	const LevelSettings settings(12345,GameType::Survival);
-	const LevelData data(settings,"terrain-v5",GeneratorType::NORMAL,nullptr);
-	assert(data.getGeneratorVersionLock()==LevelData::PerlinTerrainVersion);
+	const LevelData data(settings,"terrain-v7",GeneratorType::NORMAL,nullptr);
+	assert(data.getGeneratorVersionLock()==LevelData::SurfaceTerrainVersion);
 	const auto spawn=data.getSpawn();
 	{
 		Level world(false,path,&data);
@@ -325,17 +346,22 @@ void verifyRandomTerrain(const std::string& path)
 		assert(source.isEmptyTile(spawn) && source.isEmptyTile(spawn.x,spawn.y+1,spawn.z));
 		LevelChunk first(world,ChunkPos(-1,0),false), neighbor(world,ChunkPos(0,0),false);
 		LevelChunk repeated(world,ChunkPos(-1,0),false), different(world,ChunkPos(-1,0),false);
-		RandomTerrain generator(12345,RandomTerrain::Version::Perlin);
+		RandomTerrain generator(12345,RandomTerrain::Version::Surface);
 		generator.generate(first);
 		generator.generate(neighbor);
 		generator.generate(repeated);
-		RandomTerrain(54321,RandomTerrain::Version::Perlin).generate(different);
+		RandomTerrain(54321,RandomTerrain::Version::Surface).generate(different);
 		assert(std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(repeated.tileData)));
 		assert(std::equal(std::begin(first.dataArray),std::end(first.dataArray),std::begin(repeated.dataArray)));
 		assert(!std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(different.tileData)));
 		const auto* loaded=world.getChunkAt(-1,0);
 		assert(loaded && std::equal(std::begin(first.tileData),std::end(first.tileData),std::begin(loaded->tileData)));
 		for (int z=0;z<16;++z) {
+			for (int x=0;x<16;++x) {
+				int y=0;
+				while (first.getTile(x,y,z)==Tile::unbreakable->id) ++y;
+				assert(y>=2 && y<=5);
+			}
 			assert(first.getTile(15,0,z)==Tile::unbreakable->id && neighbor.getTile(0,0,z)==Tile::unbreakable->id);
 			for (int y=63;y<128;++y)
 				assert(first.getTile(15,y,z)!=Tile::calmWater->id && neighbor.getTile(0,y,z)!=Tile::calmWater->id);
@@ -370,12 +396,26 @@ void verifyRandomTerrain(const std::string& path)
 	Level oldDensityWorld(false,{},&lockedV4);
 	const auto* actualV4=oldDensityWorld.getChunkAt(-1,0);
 	assert(actualV4 && std::equal(std::begin(expectedV4.tileData),std::end(expectedV4.tileData),std::begin(actualV4->tileData)));
+	LevelData lockedV5=data;
+	lockedV5.setGeneratorVersionLock(LevelData::PerlinTerrainVersion);
+	Level oldPerlinWorld(false,{},&lockedV5);
+	LevelChunk expectedV5(oldPerlinWorld,ChunkPos(-1,0),false);
+	RandomTerrain(12345,RandomTerrain::Version::Perlin).generate(expectedV5);
+	const auto* actualV5=oldPerlinWorld.getChunkAt(-1,0);
+	assert(actualV5 && std::equal(std::begin(expectedV5.tileData),std::end(expectedV5.tileData),std::begin(actualV5->tileData)));
+	LevelData lockedV6=data;
+	lockedV6.setGeneratorVersionLock(LevelData::LayeredTerrainVersion);
+	Level oldLayeredWorld(false,{},&lockedV6);
+	LevelChunk expectedV6(oldLayeredWorld,ChunkPos(-1,0),false);
+	RandomTerrain(12345,RandomTerrain::Version::Layered).generate(expectedV6);
+	const auto* actualV6=oldLayeredWorld.getChunkAt(-1,0);
+	assert(actualV6 && std::equal(std::begin(expectedV6.tileData),std::end(expectedV6.tileData),std::begin(actualV6->tileData)));
 	lockedV2.setGeneratorVersionLock(LevelData::FollowLatestGenerator);
 	Level upgraded(false,path,&lockedV2);
 	assert(upgraded.getTileSource().getTilePtr(spawn)==Tile::rock);
 	const auto* fresh=upgraded.getChunkAt(-256,256);
 	LevelChunk expectedFresh(upgraded,ChunkPos(-16,16),false);
-	RandomTerrain(12345,RandomTerrain::Version::Perlin).generate(expectedFresh);
+	RandomTerrain(12345,RandomTerrain::Version::Surface).generate(expectedFresh);
 	assert(fresh && std::equal(std::begin(expectedFresh.tileData),std::end(expectedFresh.tileData),std::begin(fresh->tileData)));
 	const LevelData flat(settings,"flat",GeneratorType::FLAT,nullptr);
 	assert(flat.getGeneratorVersionLock()==LevelData::LegacyGeneratorVersion);
@@ -2539,7 +2579,8 @@ int main()
 		client.setRenderer(&render);
 		client.init();
 		verifyWorldSize(std::filesystem::path(temp)/"world-size");
-		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v5";
+		verifyBiomeLayers();
+		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v7";
 		std::filesystem::create_directory(terrainFixture);
 		verifyRandomTerrain(terrainFixture.string());
 		verifyInlineTextInput();
@@ -3063,14 +3104,38 @@ int main()
 		assert(render.drew(list[0].name) && render.drew("flat-v1") && !render.clipping);
 		touch(client, client.width - 20, 40);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
-		click(client, language.get("reconstruction.lockGenerator"));
-		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::FollowLatestGenerator);
+		{
+			const auto seed = std::to_string(data.getSeed());
+			const auto* box = client.getScreen()->textBoxes.at(1);
+			assert(box->visible && !box->active && box->getText() == seed);
+			client.renderFrame();
+			assert(render.drew(seed));
+			touch(client, box->x + 2, box->y + 2);
+			client.typeCharacter("9");
+			assert(!box->isFocused() && box->getText() == seed);
+		}
+		for (const auto* button : client.getScreen()->buttons)
+			if (button->msg.find(language.get("reconstruction.generatorVersion")) == 0) assert(!button->visible);
+		// Use the same fixture's metadata to exercise the infinite-world picker.
+		data.setGenerator(GeneratorType::NORMAL);
+		assert(storage.saveLevelData(list[0].id, data));
 		client.handleBack(false);
 		assert(dynamic_cast<PlayScreen*>(client.getScreen()));
 		touch(client, client.width - 20, 40);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
-		click(client, language.get("reconstruction.lockGenerator"));
-		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
+		const auto generatorLabel = language.get("reconstruction.generatorVersion") + ": ";
+		click(client, generatorLabel + "flat-v1");
+		click(client, "terrain-v4");
+		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::DensityTerrainVersion);
+		click(client, generatorLabel + "terrain-v4");
+		click(client, language.get("reconstruction.generatorFollowLatest"));
+		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::FollowLatestGenerator);
+		client.handleBack(false);
+		assert(storage.getLevelList(list) && list[0].followsLatestGenerator);
+		touch(client, client.width - 20, 40);
+		click(client, generatorLabel + language.get("reconstruction.generatorFollowLatest"));
+		client.handleBack(false);
+		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		touch(client, 24, 56);
 		client.setTextboxText("Renamed world");
 		client.handleBack(false);
