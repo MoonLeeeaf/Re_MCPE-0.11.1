@@ -36,6 +36,7 @@ public:
 	void setWorldFog(float red, float green, float blue, float distance) override;
 	void setWorldDistanceFade(float start, float end) override;
 	void setWorldLight(float light) override;
+	void setWorldBrightness(float value) override { worldBrightnessValue = value; }
 	void updateWaterTextures(unsigned tick) override;
 	void drawCelestial(const std::string& texture, const std::vector<WorldVertex>& vertices) override;
 	void setWorldDecalOffset(bool enabled) override;
@@ -115,6 +116,8 @@ private:
 	GLint worldView = -1;
 	GLint worldFog = -1;
 	GLint worldDistanceFade = -1, worldLight = -1;
+	GLint worldBrightness = -1;
+	float worldBrightnessValue = 0.f;
 	GLint worldWater = -1;
 	WaterTextureAnimation waterAnimation;
 	LavaTextureAnimation lavaAnimation;

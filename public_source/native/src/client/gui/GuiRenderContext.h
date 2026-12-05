@@ -41,6 +41,7 @@ public:
 	virtual void setWorldFog(float, float, float, float) {}
 	virtual void setWorldDistanceFade(float, float) {}
 	virtual void setWorldLight(float) {}
+	virtual void setWorldBrightness(float) {}
 	virtual void updateWaterTextures(unsigned) {}
 	virtual void setWorldDecalOffset(bool) {}
 	// Three row-major rotation rows, each with its camera-relative translation.

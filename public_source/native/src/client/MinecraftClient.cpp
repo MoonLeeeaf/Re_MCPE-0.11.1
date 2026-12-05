@@ -326,6 +326,7 @@ void MinecraftClient::renderFrame(float partialTick)
 	if (platform->consumeContextReset()) renderer->onContextReset();
 
 	renderer->beginFrame(displayWidth, displayHeight, width, height);
+	renderer->setWorldBrightness(brightness);
 	renderer->clear(0xFF87CEEBu);
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
@@ -769,6 +770,13 @@ float MinecraftClient::getLookGain() const
 	return 0.5f * 4.f * (8.f * factor * factor * factor) * 0.15f;
 }
 
+void MinecraftClient::setBrightness(float value)
+{
+	if (!std::isfinite(value)) return;
+	value = std::clamp(value, 0.f, 1.f);
+	if (brightness != value) { brightness = value; gameOptionsDirty = true; }
+}
+
 void MinecraftClient::setHideGui(bool hide)
 {
 	if (hideGui.exchange(hide) != hide) gameOptionsDirty = true;
@@ -794,12 +802,12 @@ void MinecraftClient::loadGameOptions()
 		const auto split = line.find(':');
 		if (split == std::string::npos) continue;
 		const auto key = line.substr(0, split), value = line.substr(split + 1);
-		if (key == "dpad_size" || key == "sensitivity" || key == "sound_volume") {
+		if (key == "dpad_size" || key == "sensitivity" || key == "sound_volume" || key == "brightness") {
 			std::istringstream input(value);
 			input.imbue(std::locale::classic());
 			float size;
 			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
-				(key == "sound_volume" ? soundVolume : key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
+				(key == "brightness" ? brightness : key == "sound_volume" ? soundVolume : key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
 		} else if (key == "perspective" && (value == "0" || value == "1" || value == "2")) {
 			perspective=value[0]-'0';
 		} else if (key == "gui_scale" && (value == "1" || value == "2" || value == "3")) {
@@ -906,6 +914,7 @@ void MinecraftClient::saveGameOptions()
 	file << "dpad_size:" << dpadSize << '\n'
 	     << "sensitivity:" << sensitivity << '\n'
 	     << "sound_volume:" << soundVolume << '\n'
+	     << "brightness:" << brightness << '\n'
 	     << "render_distance:" << renderDistance << '\n'
 	     << "gui_scale:" << guiScaleLevel << '\n'
 	     << "perspective:" << perspective << '\n'

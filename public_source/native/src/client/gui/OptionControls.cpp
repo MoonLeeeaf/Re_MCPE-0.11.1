@@ -38,14 +38,16 @@ void OptionSlider::render(GuiRenderContext& context, int, int)
 {
 	if (!visible) return;
 	context.drawTextScaled(msg, x, y + 1, 0xFFFFFFFFu, 1, true);
-	const int trackY = y + 12;
+	const int thumbHeight = std::clamp(height - 10, 10, 17);
+	const int trackY = y + (height >= 29 ? 12 : 10);
+	const int centerY = trackY + thumbHeight / 2;
 	const int span = std::max(1, width - 10);
-	context.fill(x + 5, trackY + 7, span, 3, 0xFF606060u);
-	for (int i=0;i<steps && steps>1;++i) context.fill(x+5+span*i/(steps-1),trackY+5,1,7,0xffb0b0b0u);
+	context.fill(x + 5, centerY - 1, span, 3, 0xFF606060u);
+	for (int i=0;i<steps && steps>1;++i) context.fill(x+5+span*i/(steps-1),centerY-3,1,7,0xffb0b0b0u);
 	constexpr float s = 1.f / 256;
 	const float position=steps>1 && currentlyDown ? preview : read();
 	context.drawTexturePart("gui/touchgui.png", x + int(position * span + 0.5f), trackY,
-	                        11, 17, 225*s, 125*s, 236*s, 142*s);
+	                        11, thumbHeight, 225*s, 125*s, 236*s, 142*s);
 }
 
 OptionSwitch::OptionSwitch(int id, const std::string& label, std::function<bool()> read,

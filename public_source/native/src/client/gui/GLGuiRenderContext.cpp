@@ -73,6 +73,7 @@ const char* WORLD_FRAGMENT_SHADER =
 	"uniform sampler2D uTex; uniform bool uTextured; uniform bool uTranslucent;\n"
 	"uniform vec4 uFog; uniform bool uWater; varying mediump float vDepth;\n"
 	"uniform vec2 uDistanceFade; uniform float uLight; varying mediump vec3 vWorldOffset;\n"
+	"uniform float uBrightness;\n"
 	"void main() {\n"
 	"  vec4 c = uTextured ? texture2D(uTex, vTex) : vec4(1.0);\n"
 	"  if (c.a < (uTranslucent ? 0.01 : 0.5)) discard;\n"
@@ -105,7 +106,10 @@ const char* WORLD_FRAGMENT_SHADER =
 	"    vec3 block = vec3(b,b*(0.6*g+0.4)*g,b*(0.6*b*b+0.4));\n"
 	"    float ambient = 0.95*uLight+0.05;\n"
 	"    vec3 sky = s*ambient*vec3(0.65*uLight+0.35,0.65*uLight+0.35,1.0);\n"
-	"    light = clamp((block+sky)*0.96+0.03,0.0,1.0)*0.96+0.03;\n"
+	"    vec3 base = clamp((block+sky)*0.96+0.03,0.0,1.0);\n"
+	"    vec3 dark = vec3(1.0)-base;\n"
+	"    dark *= dark;\n"
+	"    light = mix(base, vec3(1.0)-dark*dark, uBrightness)*0.96+0.03;\n"
 	"  }\n"
 	"  gl_FragColor = vec4(mix(mix(c.rgb * tint.rgb * light, vec3(1.0), vLight.z), uFog.rgb, fog), c.a * tint.a);\n"
 	"}\n";
@@ -326,6 +330,7 @@ void GLGuiRenderContext::initGL()
 		worldFog = glGetUniformLocation(worldProgram, "uFog");
 		worldDistanceFade = glGetUniformLocation(worldProgram, "uDistanceFade");
 		worldLight = glGetUniformLocation(worldProgram, "uLight");
+		worldBrightness = glGetUniformLocation(worldProgram, "uBrightness");
 		worldWater = glGetUniformLocation(worldProgram, "uWater");
 		worldSampler = glGetUniformLocation(worldProgram, "uTex");
 		worldTextured = glGetUniformLocation(worldProgram, "uTextured");
@@ -470,6 +475,7 @@ void GLGuiRenderContext::beginWorld(float xScale, float yScale, float nearPlane,
 	setWorldFog(0.f,0.f,0.f,0.f);
 	setWorldDistanceFade(0.f,0.f);
 	setWorldLight(1.f);
+	glUniform1f(worldBrightness,worldBrightnessValue);
 }
 
 void GLGuiRenderContext::setWorldDistanceFade(float start,float end)

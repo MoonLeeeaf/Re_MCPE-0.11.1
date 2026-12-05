@@ -21,6 +21,7 @@ constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
 constexpr int MeshThreads = 30;
+constexpr int BrightnessOption = 31;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 }
@@ -60,6 +61,8 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getAsyncChunks(); }, [this](bool v) { minecraft->setAsyncChunks(v); }));
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
+			buttons.push_back(new OptionSlider(BrightnessOption, "",
+				[this] { return minecraft->getBrightness(); }, [this](float v) { minecraft->setBrightness(v); }));
 			buttons.push_back(new OptionSlider(GuiScale,"",[this] { return (minecraft->getGuiScaleLevel()-1)*.5f; },
 				[this](float v) { minecraft->setGuiScaleLevel(1+int(std::round(v*2))); },3));
 			buttons.push_back(new OptionSlider(Perspective,"",[this] { return minecraft->getPerspective()*.5f; },
@@ -91,7 +94,7 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Game && (id == 4 || id == SoundVolume)) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
 		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
 #ifdef MCPE_SINGLE_THREADED
 		if (id==AsyncChunks) button->active=false;
@@ -115,7 +118,6 @@ void MenuSettingsScreen::setupPositions()
 				button->x = 56;
 				const int controlsTop = std::clamp(height - 96, 45, 54);
 				const int inputSliderHeight = std::clamp((height-controlsTop-34)/2, 25, 30);
-				const int graphicsSwitchHeight = std::clamp((height - 79) / 3, 12, 18);
 				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
 				            id == LeftHanded ? controlsTop+(minecraft->usesDesktopInput() ? 1 : 2)*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
 				            id == Sensitivity ? controlsTop : id == SoundVolume ? 76 : 48;
@@ -123,15 +125,16 @@ void MenuSettingsScreen::setupPositions()
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance || id == SoundVolume ? 30 : 22;
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
-				if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads) {
-					const int ordered[]={Perspective,GuiScale,RenderDistance,MeshThreads,AsyncChunks,SmoothLighting,5};
+				if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
+					const int ordered[]={BrightnessOption,RenderDistance,Perspective,GuiScale,MeshThreads,5,AsyncChunks,SmoothLighting};
 					const int index=int(std::find(std::begin(ordered),std::end(ordered),id)-std::begin(ordered));
 					const int column=(width-71)/2;
 					button->x=56+(index%2)*(column+4);
 					button->width=std::max(1,column-4);
 					const int top=height<150 ? 46 : 48;
-					button->y=index<4 ? top+(index/2)*29 : top+58+(index/2-2)*graphicsSwitchHeight;
-					button->height=index<4 ? 30 : graphicsSwitchHeight;
+					const int rowHeight=std::clamp((height-top-16)/3, 20, 30);
+					button->y=top+(index/2)*rowHeight;
+					button->height=index<6 ? rowHeight : 14;
 				}
 			}
 			continue;
@@ -150,6 +153,8 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 		button->msg = Language::instance().get("options.renderDistance") + ": " + std::to_string(minecraft->getRenderDistance());
 	else if (button->id == SoundVolume)
 		button->msg = Language::instance().get("options.sound") + ": " + std::to_string(int(std::round(minecraft->getSoundVolume()*100.f))) + "%";
+	else if (button->id == BrightnessOption)
+		button->msg = Language::instance().get("options.gamma") + ": " + std::to_string(int(std::round(minecraft->getBrightness()*100.f))) + "%";
 	else if (button->id == GuiScale) {
 		const char* levels[]={"options.guiScale.small","options.guiScale.medium","options.guiScale.large"};
 		button->msg=Language::instance().get("options.desktopGuiScale") + ": " + Language::instance().get(levels[minecraft->getGuiScaleLevel()-1]);

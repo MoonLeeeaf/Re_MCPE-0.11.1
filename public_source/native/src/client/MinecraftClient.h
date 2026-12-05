@@ -112,6 +112,8 @@ public:
 	float getSensitivity() const { return sensitivity; }
 	float getSoundVolume() const { return soundVolume; }
 	void setSoundVolume(float value);
+	float getBrightness() const { return brightness; }
+	void setBrightness(float value);
 	void setSensitivity(float value);
 	float getLookGain() const;
 	bool getLeftHanded() const { return leftHanded; }
@@ -179,6 +181,7 @@ private:
 	int meshThreads = maxMeshThreads()<2 ? 1 : 2;
 	float sensitivity = 0.5f;
 	float soundVolume = 1.f;
+	float brightness = 0.f;
 	bool leftHanded = false;
 	bool crosshairAim = false;
 	bool gameOptionsDirty = false;
