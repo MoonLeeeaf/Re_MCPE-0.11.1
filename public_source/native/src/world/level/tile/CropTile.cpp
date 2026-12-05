@@ -1,6 +1,8 @@
 #include "CropTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../../item/ItemInstance.h"
 #include "../../phys/Vec3.h"
 
 int CropTile::onFertilized(TileSource* level, int x, int y, int z)
@@ -25,7 +27,7 @@ CropTile::CropTile(int id, const std::string& name)
 // _ZN8CropTile11getResourceEiP6Random @ 0x195d88
 int CropTile::getResource(int data, Random*)
 {
-	if (data == 7) return getBaseSeed();
+	if (data >= 7) return getBasePlantId();
 	return -1;
 }
 
@@ -33,6 +35,31 @@ int CropTile::getResource(int data, Random*)
 int CropTile::getResourceCount(Random*)
 {
 	return 1;
+}
+
+// CropTile::spawnResources @ 0x19e960; beetroot has its own harvest counts.
+void CropTile::spawnResources(TileSource* source, int x, int y, int z, int data, float odds)
+{
+	auto* level = source ? source->getLevel() : nullptr;
+	if (!level || level->isClientSide || level->getLevelData()->getGameType() == GameType::Creative) return;
+	auto& random = level->getRandom();
+	const int seed = getBaseSeed();
+	const auto drop = [&](int item, int count) {
+		if (item > 0 && count > 0) popResource(source, x, y, z, ItemInstance(item, count, 0));
+	};
+	if (this == Tile::beetroot) {
+		if (data < 7) {
+			if (random.nextFloat() < odds) drop(seed, 1);
+			return;
+		}
+		if (random.nextFloat() < odds) drop(getBasePlantId(), 1 + random.nextInt(2));
+	} else {
+		Tile::spawnResources(source, x, y, z, data, odds);
+	}
+	int seeds = 0;
+	for (int i=0; i<3; ++i)
+		if (random.genrand_int32()%15 <= unsigned(data) && (odds >= 1.f || random.nextFloat() < odds)) ++seeds;
+	drop(seed, seeds);
 }
 
 // _ZN8CropTile10mayPlaceOnEi @ 0x195da4

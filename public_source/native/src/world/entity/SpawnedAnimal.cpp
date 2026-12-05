@@ -187,6 +187,12 @@ void SpawnedAnimal::tick(TileSource& source)
 	for (const auto& obstacle : solidBoxes(source, area)) dy=obstacle.clipYCollide(bb,dy);
 	onGround = dy != motionY && motionY<0.f;
 	setPos(posX,posY+dy,posZ);
+	if (dy < 0.f) fallDistance -= dy;
+	if (onGround && fallDistance > 0.f) {
+		const TilePos support(int(std::floor(posX)),int(std::floor(bb.y0-.01f)),int(std::floor(posZ)));
+		if (auto* tile = source.getTilePtr(support)) tile->fallOn(&source,support.x,support.y,support.z,this,fallDistance);
+		fallDistance = 0.f;
+	}
 	if (dy!=motionY) motionY=0.f;
 	if (posY < -40.f) remove();
 }

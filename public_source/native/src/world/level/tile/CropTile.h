@@ -20,6 +20,7 @@ public:
 
 	int getResource(int data, Random* random) override;
 	int getResourceCount(Random* random) override;
+	void spawnResources(TileSource* level, int x, int y, int z, int data, float odds) override;
 	bool mayPlaceOn(int tileId) override;
 	virtual int getBaseSeed();
 	virtual int getBasePlantId();

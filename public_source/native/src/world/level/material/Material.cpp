@@ -120,7 +120,7 @@ void Material::initMaterials()
 	sand      = new Material(TYPE_NORMAL, 0.0f);
 	decoration= new Material(TYPE_DECORATION, 1.0f);
 	glass     = (new Material(TYPE_NORMAL, 1.0f))->setNeverBuildable();
-	explosive = (new Material(TYPE_NORMAL, 0.0f))->setFlammable()->setNeverBuildable();
+	explosive = (new Material(TYPE_NORMAL, 0.0f))->setFlammable();
 	coral     = new Material(TYPE_NORMAL, 0.0f);
 	ice       = (new Material(TYPE_NORMAL, 0.0f))->setNeverBuildable();
 	topSnow   = (new Material(TYPE_DECORATION, 0.89f))->setReplaceable()->setNeverBuildable()->setNotAlwaysDestroyable();

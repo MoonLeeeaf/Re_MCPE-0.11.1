@@ -1,6 +1,7 @@
 #include "FarmTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
 
 // _ZN8FarmTileC1Ei @ 0x2cd908
 FarmTile::FarmTile(int id)
@@ -54,8 +55,11 @@ void FarmTile::neighborChanged(TileSource* level, int x, int y, int z,
 }
 
 // _ZN8FarmTile6fallOnEP10TileSourceiiiP6Entityf @ 0x2b86a0
-void FarmTile::fallOn(TileSource*, int, int, int, Entity*, float)
+void FarmTile::fallOn(TileSource* source, int x, int y, int z, Entity*, float distance)
 {
+	if (distance <= .5f || source->getLevel()->isClientSide || source->getTile(x,y,z) != id) return;
+	if (source->getLevel()->getRandom().nextFloat() < distance - .5f)
+		source->setTile(x,y,z,static_cast<TileID>(Tile::dirt->id),3);
 }
 
 // _ZN8FarmTile12isUnderCropsEP10TileSourceiii @ 0x2cdad4

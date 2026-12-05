@@ -1678,6 +1678,70 @@ void verifyDroppedItems()
 	assert(collect->removed && survival.inventory->hasResource(Item::stick->id));
 }
 
+void verifyWallAttachments()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer player(world, false);
+	player.setPos(4.5f, 5.f, 4.5f);
+	for (auto* tile : {Tile::lever, Tile::stoneButton, Tile::woodButton, Tile::redstoneTorch, Tile::torch}) {
+		assert(source.setTile(8, 6, 8, static_cast<TileID>(Tile::tnt->id), 3));
+		ItemInstance stack(tile);
+		assert(stack.useOn(&player, 8, 6, 8, Facing::EAST, 1.f, .5f, .5f));
+		assert(source.getTilePtr(9, 6, 8) == tile);
+		assert(source.removeTile(8, 6, 8) && source.isEmptyTile(9, 6, 8));
+	}
+}
+
+void verifyDeadBushHarvest()
+{
+	Level world(false);
+	world.getLevelData()->setGameType(GameType::Survival);
+	LocalPlayer player(world, false);
+	Tile::deadBush->playerDestroy(&player, 8, 4, 8, 0);
+	assert(world.getEntities().empty());
+	ItemInstance shears(Item::shears);
+	player.inventory->setItem(player.inventory->getSelectedSlot(), &shears);
+	Tile::deadBush->playerDestroy(&player, 8, 4, 8, 0);
+	assert(world.getEntities().size() == 1);
+	const auto* drop = dynamic_cast<const ItemEntity*>(world.getEntities().front());
+	assert(drop && drop->item.getId() == Tile::deadBush->id && drop->item.count == 1);
+}
+
+void verifyCropHarvestAndTrampling()
+{
+	Level world(false);
+	world.getLevelData()->setGameType(GameType::Survival);
+	auto& source = world.getTileSource();
+	auto countDrops = [&](Item* type) {
+		int count = 0;
+		for (const auto* entity : world.getEntities())
+			if (const auto* drop = dynamic_cast<const ItemEntity*>(entity); drop && drop->item.item == type)
+				count += drop->item.count;
+		return count;
+	};
+	Tile::crops->spawnResources(&source, 8, 4, 8, 7);
+	assert(countDrops(Item::wheat) == 1 && countDrops(Item::seeds_wheat) <= 3);
+	Tile::beetroot->spawnResources(&source, 8, 4, 8, 0);
+	assert(countDrops(Item::seeds_beetroot) == 1 && countDrops(Item::beetroot) == 0);
+	Tile::beetroot->spawnResources(&source, 8, 4, 8, 7);
+	assert(countDrops(Item::beetroot) >= 1 && countDrops(Item::beetroot) <= 2);
+	for (int i=0; i<16; ++i) Tile::carrots->spawnResources(&source, 8, 4, 8, 7);
+	assert(countDrops(Item::carrot) > 16 && countDrops(Item::carrot) <= 64);
+	for (int i=0; i<16; ++i) Tile::potatoes->spawnResources(&source, 8, 4, 8, 7);
+	assert(countDrops(Item::potato) > 16 && countDrops(Item::potato) <= 64);
+
+	LocalPlayer player(world, false);
+	assert(source.setTileAndData(8, 3, 8, static_cast<TileID>(Tile::farmland->id), 7, 3));
+	assert(source.setTileAndData(8, 4, 8, static_cast<TileID>(Tile::crops->id), 7, 3));
+	Tile::farmland->fallOn(&source, 8, 3, 8, &player, .5f);
+	assert(source.getTilePtr(8, 3, 8) == Tile::farmland);
+	player.setPos(8.5f, 8.f, 8.5f);
+	player.onGround = false;
+	for (int i=0; i<30 && !player.onGround; ++i) player.tick(source);
+	assert(player.onGround && source.getTilePtr(8, 3, 8) == Tile::dirt && source.isEmptyTile(8, 4, 8));
+}
+
 void verifyTnt()
 {
 	Level world(false);
@@ -2618,6 +2682,9 @@ int main()
 		verifyHeldThrow();
 		verifyMyceliumTextures();
 		verifyFallingSand();
+		verifyWallAttachments();
+		verifyDeadBushHarvest();
+		verifyCropHarvestAndTrampling();
 		verifyTnt();
 		verifyWaterFlow();
 		verifyLavaFlow();

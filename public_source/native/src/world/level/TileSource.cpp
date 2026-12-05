@@ -185,7 +185,6 @@ bool TileSource::isSolidRenderTile(const TilePos& pos) const
 static bool isTopSolidBlockingTile(Tile* tile, int data)
 {
 	if (!tile) return false;
-	if (tile == Tile::tnt) return true;
 	const Material* material = tile->material;
 	if (material && material->isSolidBlocking() && Tile::solid[tile->id]) {
 		return true;

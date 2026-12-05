@@ -1,6 +1,9 @@
 #include "DeadBush.h"
 
 #include "../../entity/player/Player.h"
+#include "../../item/Item.h"
+#include "../../item/ItemInstance.h"
+#include "../Level.h"
 #include "../material/Material.h"
 
 // _ZN8DeadBushC1EiRKSs @ 0x26b3cc
@@ -27,8 +30,10 @@ bool DeadBush::mayPlaceOn(int tileId)
 }
 
 // _ZN8DeadBush13playerDestroyEP6Playeriiii @ 0x26d480
-void DeadBush::playerDestroy(Player*, int, int, int, int)
+void DeadBush::playerDestroy(Player* player, int x, int y, int z, int data)
 {
-	// TODO(reconstruction): shears drop the bush itself (Player::getSelectedItem
-	// + Item::shears check + popResource); needs the full Player item API.
+	if (!player || !player->region || player->getLevel()->isClientSide || player->abilities.instabuild) return;
+	const auto* held = player->getCarriedItem();
+	if (held && !held->isNull() && held->item == Item::shears)
+		popResource(player->region, x, y, z, ItemInstance(this, 1, data));
 }
