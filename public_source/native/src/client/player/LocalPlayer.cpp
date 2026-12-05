@@ -70,7 +70,7 @@ void LocalPlayer::clearInput()
 
 bool LocalPlayer::isSprinting() const
 {
-	return inputSprint && inputForward > 0.f && !inputSneak && !isUsingItem();
+	return inputSprint && inputForward > 0.f && (abilities.flying || !inputSneak) && !isUsingItem();
 }
 
 // Entity::move @ 0x2d03fc: clip Y, X, Z, then try a raised path if blocked.
@@ -220,7 +220,7 @@ void LocalPlayer::tick(TileSource& region)
 	} else air = airCapacity;
 	// Entity::moveRelative normalizes diagonal input but preserves sub-unit
 	// input. Mob::aiStep damps it before applying the travel acceleration.
-	float inputScale = 0.98f * (inputSneak ? 0.3f : 1.f);
+	float inputScale = 0.98f * (inputSneak && !abilities.flying ? 0.3f : 1.f);
 	if (isUsingItem()) inputScale *= 0.35f;
 	const float forward = inputForward * inputScale, strafe = inputStrafe * inputScale;
 	const float length = std::sqrt(forward*forward + strafe*strafe);

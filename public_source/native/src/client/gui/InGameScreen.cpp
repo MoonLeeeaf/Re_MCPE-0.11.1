@@ -364,13 +364,15 @@ void InGameScreen::updateMovement()
 	float strafe = (keyRight ? 1.0f : 0.0f) - (keyLeft ? 1.0f : 0.0f);
 	const bool vertical = local->abilities.flying && flightGesture;
 	if (vertical) {
-		forwardTap = sprintHeld = false;
+		forwardTap = false;
 		lastForwardTap = {};
 	} else if (!keyUp && !centerHeld) sprintHeld = false;
 	// Sliding the same finger from forward to jump keeps forward input
-	// for a sprint jump. Releasing that pointer clears the sprint as usual.
-	const float forward = (keyUp || (sprintHeld && centerHeld) ? 1.0f : 0.0f) - (keyDown ? 1.0f : 0.0f);
-	local->setInput(vertical ? 0.f : forward, strafe, jumpHeld, local->isSneaking(), vertical ? forward : 0.f, sprintHeld, !vertical && keyUp);
+	// for a sprint jump or flight while the pad controls altitude.
+	// Releasing that pointer clears the sprint as usual.
+	const float direction = float(keyUp) - float(keyDown);
+	const float forward = vertical ? float(sprintHeld) : sprintHeld && centerHeld ? 1.f : direction;
+	local->setInput(forward, strafe, jumpHeld, local->isSneaking(), vertical ? direction : 0.f, sprintHeld, !vertical && keyUp);
 }
 
 void InGameScreen::cancelInput()

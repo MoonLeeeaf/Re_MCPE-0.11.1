@@ -762,6 +762,28 @@ void verifyReportedInteractions()
 	assert(cooked.getId() == Item::fish_cooked->id && cooked.getAuxValue() == 1);
 }
 
+void verifyFlightSprintDescent()
+{
+	Level world(false);
+	auto& source = world.getTileSource();
+	LocalPlayer levelFlight(world, true), descent(world, true);
+	for (auto* player : {&levelFlight, &descent}) {
+		player->abilities.flying = true;
+		player->setPos(8.5f, 64.f, 8.5f);
+		player->setRot(0, 0);
+	}
+	levelFlight.setInput(1.f, 0.f, false, false, 0.f, true);
+	descent.setInput(1.f, 0.f, false, true, -1.f, true);
+	for (int i = 0; i < 8; ++i) {
+		assert(descent.isSprinting());
+		levelFlight.tick(source);
+		descent.tick(source);
+	}
+	assert(descent.posY < levelFlight.posY && std::abs(descent.posZ - levelFlight.posZ) < .001f);
+	descent.abilities.flying = false;
+	assert(!descent.isSprinting());
+}
+
 void verifyClimbing()
 {
 	for (auto* tile : {Tile::ladder, Tile::vine}) {
@@ -2854,6 +2876,7 @@ int main()
 		verifyRestoredWorldDetails();
 		verifyCropTextures();
 		verifySnowyGrass();
+		verifyFlightSprintDescent();
 		verifyClimbing();
 		verifyLadderApproach();
 		verifyRailAndWoodVariants();
