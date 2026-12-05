@@ -1,5 +1,6 @@
 #include "GrassPathTile.h"
 
+#include "../Level.h"
 #include "../TileSource.h"
 
 // _ZN13GrassPathTileC1Ei @ 0x2f2c50
@@ -47,9 +48,11 @@ AABB* GrassPathTile::getAABB(TileSource*, int x, int y, int z, AABB& out,
 
 // _ZN13GrassPathTile15neighborChangedEP10TileSourceiiiiii @ 0x2dfcb0
 void GrassPathTile::neighborChanged(TileSource* level, int x, int y, int z,
-                                    int, int, int)
+                                    int changedTile, int extra1, int extra2)
 {
-	// TODO(reconstruction): drop the path block when the supporting tile is
-	// removed (original checks the tile below and turns into air/dirt).
-	(void)level; (void)x; (void)y; (void)z;
+	Tile::neighborChanged(level, x, y, z, changedTile, extra1, extra2);
+	if (level->getLevel()->isClientSide) return;
+	const auto* above = level->getMaterial(x, y + 1, z);
+	if (above && above->isSolid())
+		level->setTile(x, y, z, static_cast<TileID>(Tile::dirt->id), 3);
 }
