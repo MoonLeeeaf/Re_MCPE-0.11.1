@@ -28,6 +28,7 @@ public:
 	GrassTile(int id);
 
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
+	TextureUVCoordinateSet* getTexture(TileSource* source, int x, int y, int z, int face) override;
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	int getResource(int data, Random* random) override;
 	int onFertilized(TileSource* level, int x, int y, int z) override;
@@ -37,6 +38,7 @@ public:
 	TextureUVCoordinateSet topTex;
 	std::vector<TextureUVCoordinateSet> sideTextures;
 	TextureUVCoordinateSet sideTex;
+	TextureUVCoordinateSet snowySideTex;
 	TextureUVCoordinateSet carriedTex;
 	std::vector<Color> grassColors;
 };

@@ -106,6 +106,7 @@ options.crosshairAim=準心瞄準
 options.smoothLighting=平滑光照
 options.desktopGuiScale=GUI 縮放
 options.guiScale.small=小
+tile.observer.name=偵測器
 options.guiScale.medium=中
 options.guiScale.large=大
 options.graphics=精美影像

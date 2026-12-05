@@ -72,6 +72,7 @@
 #include "RedstoneDeviceTile.h"
 #include "DiodeTile.h"
 #include "RedstoneMachineTile.h"
+#include "ObserverTile.h"
 #include "PumpkinTile.h"
 #include "QuartzBlockTile.h"
 #include "RailTile.h"
@@ -177,6 +178,7 @@ Tile* Tile::repeaterOff = nullptr; Tile* Tile::repeaterOn = nullptr;
 Tile* Tile::comparatorOff = nullptr; Tile* Tile::comparatorOn = nullptr;
 Tile* Tile::piston = nullptr; Tile* Tile::stickyPiston = nullptr;
 Tile* Tile::pistonHead = nullptr; Tile* Tile::dropper = nullptr;
+Tile* Tile::observer = nullptr;
 Tile* Tile::stonePressurePlate = nullptr; Tile* Tile::woodPressurePlate = nullptr; Tile* Tile::ironTrapdoor = nullptr;
 Tile* Tile::redStoneOre = 0; Tile* Tile::redStoneOre_lit = 0; Tile* Tile::reeds = 0;
 Tile* Tile::rock = 0; Tile* Tile::sand = 0; Tile* Tile::sandStone = 0;
@@ -2097,6 +2099,7 @@ void Tile::initTiles()
 	Tile::stickyPiston = (new PistonTile(29,PistonTile::Part::Sticky))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pistonStickyBase");
 	Tile::pistonHead = (new PistonTile(34,PistonTile::Part::Head))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setNameId("pistonBase");
 	Tile::dropper = (new DropperTile(125))->init()->setDestroyTime(3.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("dropper");
+	Tile::observer = (new ObserverTile(251))->init()->setDestroyTime(3.f)->setSoundType(SOUND_METAL)->setCategory(3)->setNameId("observer");
 	Tile::stonePressurePlate = (new PressurePlateTile(70,false))->init()->setDestroyTime(.5f)->setSoundType(SOUND_STONE)->setCategory(3)->setNameId("pressurePlateStone");
 	Tile::woodPressurePlate = (new PressurePlateTile(72,true))->init()->setDestroyTime(.5f)->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("pressurePlateWood");
 	Tile::ironTrapdoor = (new TrapDoorTile(167,Material::metal))->init()->setDestroyTime(5.f)->setSoundType(SOUND_METAL)->setCategory(Tile::trapdoor->category)->setNameId("ironTrapdoor");

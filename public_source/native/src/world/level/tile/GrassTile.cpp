@@ -2,6 +2,7 @@
 #include "GrassTile.h"
 #include "../Level.h"
 #include "../TileSource.h"
+#include "../../Facing.h"
 
 // The decompiler's v85[0..63] block is 64 floats = 16 Color entries. Each
 // entry is (r, g, b, 0); getGrassSide() compares only the first three floats.
@@ -32,6 +33,9 @@ GrassTile::GrassTile(int id)
 	  topTex(),
 	  sideTextures(),
 	  sideTex(),
+	  // Dedicated terrain atlas cell (30, 10), following the existing atlas inset convention.
+	  snowySideTex(480.0625f/512.f,160.0625f/256.f,495.9375f/512.f,175.9375f/256.f,
+	               512,256,10*32+30,TextureUVCoordinateSet::TERRAIN),
 	  carriedTex(),
 	  grassColors()
 {
@@ -60,6 +64,15 @@ TextureUVCoordinateSet* GrassTile::getTexture(int face, int)
 	if (face == 0) return &bottomTex;
 	if (!sideTextures.empty()) return &sideTextures[0];
 	return &sideTex;
+}
+
+TextureUVCoordinateSet* GrassTile::getTexture(TileSource* source, int x, int y, int z, int face)
+{
+	if (source && face >= Facing::NORTH && face <= Facing::EAST) {
+		const auto* above = source->getTilePtr(x, y+1, z);
+		if (above && (above == Tile::topSnow || above == Tile::snow)) return &snowySideTex;
+	}
+	return getTexture(face, 0);
 }
 
 // _ZN9GrassTile17getCarriedTextureEai @ 0x1c642c

@@ -12,6 +12,7 @@
 #include "tile/PoweredRailTile.h"
 #include "tile/RedStoneWireTile.h"
 #include "tile/RedstoneDeviceTile.h"
+#include "tile/ObserverTile.h"
 #include "tile/DiodeTile.h"
 #include "../Facing.h"
 #include "../../util/Mth.h"
@@ -507,6 +508,9 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 	                      fire ? this : 0, oldTile, oldData);
 
 	if (oldTile == (int)id && oldData == data) return false;
+	if (Tile::observer && oldTile==Tile::observer->id && oldTile!=id && !fire)
+		Tile::observer->onRemove(this,x,y,z);
+	ObserverTile::notifyChange(*this,TilePos(x,y,z));
 	if (oldTile != id) {
 		poweredOpenables.erase({x,y,z});
 		if (Tile::tiles[oldTile] == Tile::comparatorOn || Tile::tiles[oldTile] == Tile::comparatorOff)

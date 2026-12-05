@@ -1085,6 +1085,24 @@ void verifyDirectionalRedstone()
 	assert(source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
 }
 
+void verifySnowyGrass()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	assert(source.setTile(8,15,8,static_cast<TileID>(Tile::grass->id),3));
+	const auto* bare=Tile::grass->getTexture(&source,8,15,8,Facing::NORTH);
+	const auto* top=Tile::grass->getTexture(&source,8,15,8,Facing::UP);
+	const auto* carried=Tile::grass->getCarriedTexture(Facing::EAST,0);
+	for (auto* snow : {Tile::topSnow,Tile::snow}) {
+		assert(source.setTile(8,16,8,static_cast<TileID>(snow->id),3));
+		assert(Tile::grass->getTexture(&source,8,15,8,Facing::EAST)!=bare);
+		assert(Tile::grass->getTexture(&source,8,15,8,Facing::UP)==top);
+		assert(Tile::grass->getCarriedTexture(Facing::EAST,0)==carried);
+		assert(source.removeTile(8,16,8));
+		assert(Tile::grass->getTexture(&source,8,15,8,Facing::NORTH)==bare);
+	}
+}
+
 void verifyCropTextures()
 {
 	Level world(false);
@@ -1859,6 +1877,35 @@ void verifyTnt()
 	assert(std::count_if(circuit.getParticles().begin(),circuit.getParticles().end(),[](const auto& p) {
 		return p.kind==Level::ParticleKind::Debris;
 	})==64);
+}
+
+void verifyObserver()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	const TilePos pos(8,5,8);
+	const auto observer=static_cast<TileID>(Tile::observer->id);
+	const auto stone=static_cast<TileID>(Tile::rock->id);
+	assert(source.setTileAndData(pos.x,pos.y,pos.z,observer,Facing::NORTH,3));
+	auto* queue=source.getTickQueue(pos);
+	assert(queue && !queue->contains(pos,observer));
+	assert(source.setTile(9,5,8,stone,3));
+	assert(!queue->contains(pos,observer));
+	assert(source.setTile(8,5,7,stone,3));
+	assert(queue->contains(pos,observer));
+	world.tick();
+	assert(!(source.getData(pos)&8));
+	world.tick();
+	assert(source.getData(pos)&8);
+	assert(source.getRedstoneInput(TilePos(8,5,9),Facing::NORTH,true)==15);
+	assert(source.getRedstoneInput(TilePos(8,5,7),Facing::SOUTH,true)==0);
+	world.tick();
+	assert(source.getData(pos)&8);
+	world.tick();
+	assert(!(source.getData(pos)&8));
+	assert(source.setTileAndDataNoUpdate(8,5,7,stone,1));
+	assert(queue->contains(pos,observer));
+	assert(source.removeTile(pos.x,pos.y,pos.z) && !queue->contains(pos,observer));
 }
 
 void verifyDiodes()
@@ -2693,6 +2740,7 @@ int main()
 		verifyReportedInteractions();
 		verifyRestoredWorldDetails();
 		verifyCropTextures();
+		verifySnowyGrass();
 		verifyClimbing();
 		verifyLadderApproach();
 		verifyRailAndWoodVariants();
@@ -2707,6 +2755,7 @@ int main()
 		verifyLighting();
 		verifyGraphicsOptions();
 		verifyDiodes();
+		verifyObserver();
 		verifyBasicItemInteractions();
 		verifyDroppedItems();
 		verifyFoodAndMilk();

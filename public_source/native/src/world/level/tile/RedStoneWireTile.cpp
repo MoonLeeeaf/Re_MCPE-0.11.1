@@ -3,6 +3,7 @@
 #include "PoweredRailTile.h"
 #include "RedstoneDeviceTile.h"
 #include "DiodeTile.h"
+#include "ObserverTile.h"
 #include "RedstoneMachineTile.h"
 #include "../Level.h"
 #include "../TileSource.h"
@@ -121,6 +122,7 @@ bool RedStoneWireTile::connectsHorizontally(const TileSource& source, const Tile
 	if (tile && (tile == Tile::piston || tile == Tile::stickyPiston))
 		return (source.getData(next) & 7) != Facing::OPPOSITE_FACING[face];
 	if (tile && tile == Tile::tnt) return true;
+	if (tile && tile==Tile::observer) return face==ObserverTile::front(source.getData(next));
 	return tile && tile != Tile::redStoneDust && tile->isSignalSource();
 }
 

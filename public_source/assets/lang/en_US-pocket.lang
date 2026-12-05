@@ -129,6 +129,7 @@ options.crosshairAim=Crosshair aiming
 options.smoothLighting=Smooth Lighting
 options.desktopGuiScale=GUI Scale
 options.guiScale.small=Small
+tile.observer.name=Observer
 options.guiScale.medium=Medium
 options.guiScale.large=Large
 options.graphics=Fancy Graphics

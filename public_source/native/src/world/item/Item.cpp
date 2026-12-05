@@ -545,6 +545,7 @@ void Item::initCreativeItems()
 	addCreativeItem(Tile::piston, 0);
 	addCreativeItem(Tile::stickyPiston, 0);
 	addCreativeItem(Tile::dropper, 0);
+	addCreativeItem(Tile::observer, 0);
 	addCreativeItem(Tile::obsidian, 0);
 	addCreativeItem(Tile::ice, 0);
 	addCreativeItem(Tile::snow, 0);

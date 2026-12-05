@@ -374,6 +374,7 @@ public:
 	static Tile* repeaterOff; static Tile* repeaterOn;
 	static Tile* comparatorOff; static Tile* comparatorOn;
 	static Tile* piston; static Tile* stickyPiston; static Tile* pistonHead; static Tile* dropper;
+	static Tile* observer;
 	static Tile* stonePressurePlate; static Tile* woodPressurePlate; static Tile* ironTrapdoor;
 	static Tile* redStoneOre; static Tile* redStoneOre_lit; static Tile* reeds;
 	static Tile* rock; static Tile* sand; static Tile* sandStone;
