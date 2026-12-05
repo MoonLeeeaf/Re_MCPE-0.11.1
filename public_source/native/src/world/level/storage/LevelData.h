@@ -53,7 +53,7 @@ public:
 	          const std::string& levelName,
 	          int generatorType,
 	          const TilePos* spawnPos,
-	          int generatorVersion = LatestGeneratorVersion);
+	          int generatorVersion = DefaultGeneratorVersion);
 
 	// _ZN9LevelDataC2ERK11CompoundTag @ 0x24cde4
 	explicit LevelData(const CompoundTag& tag);
@@ -139,14 +139,17 @@ public:
 	static constexpr int PerlinTerrainVersion = 5;
 	static constexpr int LayeredTerrainVersion = 6;
 	static constexpr int SurfaceTerrainVersion = 7;
-	static constexpr int LatestGeneratorVersion = SurfaceTerrainVersion;
+	// Legacy zero-valued locks resolve to the last Re: MCPE default.
+	static constexpr int JavaTerrainVersion = 8;
+	static constexpr int DefaultGeneratorVersion = JavaTerrainVersion;
+	static std::string getGeneratorVersionName(int version);
 	static constexpr int FollowLatestGenerator = 0;
 	static constexpr char GeneratorVersionKey[] = "ReconstructedGeneratorVersion";
 	int getGeneratorVersionLock() const { return generatorVersionLock; }
 	void setGeneratorVersionLock(int version) { generatorVersionLock = version; }
 	int getEffectiveGeneratorVersion() const {
 		return generatorVersionLock == FollowLatestGenerator
-		    ? (generator == GeneratorType::NORMAL ? LatestGeneratorVersion : LegacyGeneratorVersion)
+		    ? (generator == GeneratorType::NORMAL ? SurfaceTerrainVersion : LegacyGeneratorVersion)
 		    : generatorVersionLock;
 	}
 

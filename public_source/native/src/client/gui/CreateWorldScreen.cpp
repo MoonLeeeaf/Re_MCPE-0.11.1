@@ -61,9 +61,7 @@ int wrapped(GuiRenderContext& context, const std::string& text, int x, int y, in
 
 std::string versionLabel(int version)
 {
-	if (version == LevelData::FollowLatestGenerator) return tr("reconstruction.generatorFollowLatest");
-	if (version == LevelData::LegacyGeneratorVersion) return "flat-v1";
-	return "terrain-v" + std::to_string(version);
+	return LevelData::getGeneratorVersionName(version == LevelData::FollowLatestGenerator ? LevelData::SurfaceTerrainVersion : version);
 }
 
 class GeneratorVersionScreen final : public Screen
@@ -77,27 +75,34 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::LatestGeneratorVersion; ++version) {
+		for (int version = -1; version <= LevelData::JavaTerrainVersion; ++version) {
+			if (version == LevelData::FollowLatestGenerator) continue;
 			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical({8, 32, 8, 8}, 2, 2));
 			button->setPressedNinePatch(factory.createSymmetrical({0, 32, 8, 8}, 2, 2));
-			button->selected = version == current;
+			button->selected = version == (current == LevelData::FollowLatestGenerator ? LevelData::SurfaceTerrainVersion : current);
 			buttons.push_back(button);
 		}
 	}
 	void setupPositions() override
 	{
-		const int rows = (LevelData::LatestGeneratorVersion + 2) / 2;
-		const int rowHeight = std::clamp((height - 74) / rows, 12, 24);
+		constexpr int rows = 4;
+		const int rowHeight = std::clamp((height - 91) / rows, 11, 22);
 		const int w = std::clamp(width / 2 - 8, 1, 128);
+		const int javaY = 40 + rows * rowHeight;
 		for (auto* button : buttons) {
 			button->width = button->id < 0 ? 10 + (renderContext ? renderContext->getTextWidth(button->msg, 1) : 28) : w;
 			button->height = button->id < 0 ? 18 : rowHeight - 2;
-			button->x = button->id < 0 ? 4 : width / 2 + (button->id % 2 ? 2 : -w - 2);
-			button->y = button->id < 0 ? 4 : 30 + (button->id / 2) * rowHeight;
+			if (button->id == LevelData::JavaTerrainVersion) {
+				button->x = (width - w) / 2;
+				button->y = javaY;
+				continue;
+			}
+			button->x = button->id < 0 ? 4 : width / 2 + (button->id % 2 ? -w - 2 : 2);
+			button->y = button->id < 0 ? 4 : 37 + ((button->id - 1) / 2) * rowHeight;
 		}
-		messageY = 32 + rows * rowHeight;
+		messageY = javaY + rowHeight + 1;
 	}
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override
 	{
@@ -105,6 +110,7 @@ private:
 		context.fill(0, 24, width, height - 24, 0xAA000000u);
 		drawGuiTitleBar(context, width, 0);
 		centered(context, tr("reconstruction.generatorVersion"), width, 9);
+		centered(context, "Re: MCPE", width, 26);
 		wrapped(context, tr(failed ? "reconstruction.generatorSaveFailed" : "reconstruction.generatorNewChunks"),
 		        width / 2, messageY, width - 16, true);
 		for (auto* button : buttons) button->render(context, x, y);
@@ -203,7 +209,7 @@ private:
 }
 
 CreateWorldScreen::CreateWorldScreen()
-	: generatorVersion(LevelData::LatestGeneratorVersion), defaultSeed(static_cast<unsigned>(std::time(nullptr))) {}
+	: generatorVersion(LevelData::DefaultGeneratorVersion), defaultSeed(static_cast<unsigned>(std::time(nullptr))) {}
 CreateWorldScreen::CreateWorldScreen(const LevelSummary& summary)
 	: world(summary), editing(true), gameMode(summary.gameType) {}
 CreateWorldScreen::~CreateWorldScreen() = default;
@@ -440,7 +446,7 @@ void CreateWorldScreen::createWorld()
 	}
 	const int type = advanced ? generator : GeneratorType::NORMAL;
 	const int mode = type == GeneratorType::FLAT ? GameType::Creative : gameMode;
-	const int version = advanced ? generatorVersion : LevelData::LatestGeneratorVersion;
+	const int version = advanced ? generatorVersion : LevelData::DefaultGeneratorVersion;
 	LevelData data(LevelSettings(seed, mode), name, type, nullptr, version);
 	data.setLastPlayed(static_cast<int>(std::time(nullptr)));
 	data.setSpawnMobs(mode == GameType::Survival);

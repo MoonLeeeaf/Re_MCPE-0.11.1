@@ -13,7 +13,7 @@ class Random;
 
 class RandomTerrain {
 public:
-	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface };
+	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java };
 	static std::optional<Version> fromGeneratorVersion(int version);
 	explicit RandomTerrain(uint32_t seed, Version version=Version::Legacy);
 	void generate(LevelChunk&) const;
@@ -21,7 +21,7 @@ public:
 private:
 	enum class Biome { Ocean, Beach, River, Plains, Forest, Desert, Taiga, Hills };
 	struct Column { int height; Biome biome; bool cold; };
-	struct DensityColumn { int samples[17]; };
+	struct DensityColumn { double samples[17]; };
 	static constexpr int SeaLevel=63;
 	uint32_t hash(int x,int y,int z,uint32_t salt) const;
 	int noise(int x,int y,int z,int scale,uint32_t salt,bool volume=false) const;
@@ -33,10 +33,11 @@ private:
 	DensityColumn computeDensityNode(int x,int z) const;
 	DensityColumn perlinNode(int x,int z) const;
 	bool usesDensity() const { return version==Version::Density || perlin.has_value(); }
-	static DensityColumn interpolate(const DensityColumn&,const DensityColumn&,const DensityColumn&,const DensityColumn&,int x,int z);
-	static int densityAt(const DensityColumn&,int y);
-	static int surfaceHeight(const DensityColumn&);
+	DensityColumn interpolate(const DensityColumn&,const DensityColumn&,const DensityColumn&,const DensityColumn&,int x,int z) const;
+	double densityAt(const DensityColumn&,int y) const;
+	int surfaceHeight(const DensityColumn&) const;
 	void buildSurface(LevelChunk&,int x,int z,int biome,bool cold,Random&) const;
+	void buildJavaSurface(LevelChunk&,int x,int z,int biome,bool cold,class JavaTerrainRandom&) const;
 	int treeHeight(int x,int z) const;
 	uint32_t seed;
 	Version version;

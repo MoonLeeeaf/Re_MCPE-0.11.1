@@ -33,6 +33,13 @@ void LevelData::initDefaults()
 	generatorVersionLock = LegacyGeneratorVersion;
 }
 
+std::string LevelData::getGeneratorVersionName(int version)
+{
+	if (version == JavaTerrainVersion) return "Java 1.12.2";
+	if (version == LegacyGeneratorVersion) return "flat-v1";
+	return "terrain-v" + std::to_string(version);
+}
+
 // _ZN9LevelDataC2ERK13LevelSettingsRKSs13GeneratorTypePK7TilePos @ 0x2342e0
 LevelData::LevelData(const LevelSettings& settings,
                      const std::string& levelName_,

@@ -1,5 +1,6 @@
 #include "RandomTerrain.h"
 #include "LevelChunk.h"
+#include "JavaTerrainRandom.h"
 #include "storage/LevelData.h"
 #include "../../util/Random.h"
 #include <algorithm>
@@ -22,7 +23,7 @@ int mix(int a,int b,int t) { return a+(b-a)*t/unit; }
 enum Block { Air=0, Stone=1, Grass=2, Dirt=3, Bedrock=7, Water=9, Sand=12,
 	Gravel=13, Gold=14, Iron=15, Coal=16, Log=17, Leaves=18, Lapis=21,
 	Sandstone=24, TallGrass=31, DeadBush=32, Flower=37, Diamond=56, Redstone=73,
-	SnowLayer=78, Ice=79, Cactus=81 };
+	SnowLayer=78, Ice=79, Cactus=81, LilyPad=111 };
 }
 
 std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int version)
@@ -34,6 +35,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::PerlinTerrainVersion: return Version::Perlin;
 	case LevelData::LayeredTerrainVersion: return Version::Layered;
 	case LevelData::SurfaceTerrainVersion: return Version::Surface;
+	case LevelData::JavaTerrainVersion: return Version::Java;
 	default: return std::nullopt;
 	}
 }
@@ -41,7 +43,9 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), version(version)
 {
 	if (version==Version::Perlin || version==Version::Layered || version==Version::Surface) perlin.emplace(seed);
-	if (version==Version::Layered || version==Version::Surface) biomeLayers.emplace(seed);
+	if (version==Version::Java) perlin.emplace(seed,true);
+	if (version==Version::Layered || version==Version::Surface || version==Version::Java)
+		biomeLayers.emplace(version==Version::Java ? uint64_t(int64_t(int32_t(seed))) : seed,version==Version::Java);
 }
 
 uint32_t RandomTerrain::hash(int x,int y,int z,uint32_t salt) const
@@ -190,6 +194,35 @@ RandomTerrain::DensityColumn RandomTerrain::perlinNode(int x,int z) const
 		if (!biomeLayers) return profiles[static_cast<int>(region(wx,wz).biome)];
 		// BiomeSource::fillRawBiomeData uses quarter-block coordinates.
 		const int id=biomeId(wx/4,wz/4,false);
+		if (version==Version::Java) {
+			// Overworld base height and height variation from Biome.registerBiomes.
+			switch (id) {
+			case 0: case 10: return {-1.,.1};
+			case 24: return {-1.8,.1};
+			case 6: return {-.2,.1};
+			case 7: case 11: return {-.5,0.};
+			case 15: case 16: case 26: return {0.,.025};
+			case 25: return {.1,.8};
+			case 1: case 2: case 12: case 35: case 129: return {.125,.05};
+			case 3: case 34: case 131: case 162: return {1.,.5};
+			case 13: case 17: case 18: case 19: case 22: case 28: case 31: case 33:
+			case 166: case 167: return {.45,.3};
+			case 20: return {.8,.3};
+			case 5: case 30: case 32: case 160: case 161: return {.2,.2};
+			case 36: case 38: case 39: return {1.5,.025};
+			case 14: return {.2,.3};
+			case 130: return {.225,.25};
+			case 132: return {.1,.4};
+			case 133: case 158: return {.3,.4};
+			case 134: return {-.1,.3};
+			case 140: return {.425,.45};
+			case 149: case 151: case 155: case 157: return {.2,.4};
+			case 156: return {.55,.5};
+			case 163: return {.3625,1.225};
+			case 164: return {1.05,1.2125};
+			default: return {.1,.2};
+			}
+		}
 		Profile p{.1,.2};
 		switch (id&127) {
 		case 0: case 10: p={-1.,.1}; break;
@@ -210,41 +243,55 @@ RandomTerrain::DensityColumn RandomTerrain::perlinNode(int x,int z) const
 		return p;
 	};
 	const double center=profile(x,z).depth;
+	const bool java=version==Version::Java;
+	const int radius=java ? 2 : 1;
 	double total=0,depth=0,scale=0;
-	for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+	for (int dx=-radius;dx<=radius;++dx) for (int dz=-radius;dz<=radius;++dz) {
 		const auto p=profile(x+dx*4,z+dz*4);
-		double weight=weights[dx+1][dz+1]/(p.depth+2);
+		double weight=(java ? 10.f/std::sqrt(float(dx*dx+dz*dz)+.2f) : weights[dx+1][dz+1])/(p.depth+2);
 		if (p.depth>center) weight*=.5;
 		total+=weight; depth+=p.depth*weight; scale+=p.scale*weight;
 	}
-	const double base=8.5+((depth/total*4-1)*.125+perlin->depth(x/4,z/4)*.2)*4.25;
-	const double vertical=12/(scale/total*.9+.1);
+	const double depthNoise=java ? perlin->javaDepth(x/4,z/4) : perlin->depth(x/4,z/4);
+	const double base=8.5+((depth/total*4-1)*.125+depthNoise*.2)*4.25;
+	const double vertical=(java ? 6 : 12)/(scale/total*.9+.1);
+	const auto javaColumn=java ? perlin->javaDensityColumn(x/4,z/4) : std::array<double,17>{};
 	DensityColumn out{};
 	for (int y=0;y<=16;++y) {
 		double slope=(y-base)*vertical;
 		if (slope<0) slope*=4;
-		double density=perlin->density(x/4,y,z/4)-slope;
-		if (y>13) { const double t=(y-13)/3.; density=density*(1-t)-10*t; }
-		out.samples[y]=int(std::lround(density*16));
+		double density=(java ? javaColumn[y] : perlin->density(x/4,y,z/4))-slope;
+		if (!java && y>13) { const double t=(y-13)/3.; density=density*(1-t)-10*t; }
+		out.samples[y]=java ? density : int(std::lround(density*16));
 	}
 	return out;
 }
 
 RandomTerrain::DensityColumn RandomTerrain::interpolate(const DensityColumn& a,const DensityColumn& b,
-	const DensityColumn& c,const DensityColumn& d,int x,int z)
+	const DensityColumn& c,const DensityColumn& d,int x,int z) const
 {
 	DensityColumn out{};
-	for (int i=0;i<=16;++i) out.samples[i]=mix(mix(a.samples[i],b.samples[i],x*unit/4),
-	                                           mix(c.samples[i],d.samples[i],x*unit/4),z*unit/4);
+	for (int i=0;i<=16;++i) {
+		if (version==Version::Java) {
+			const double near=a.samples[i]+(b.samples[i]-a.samples[i])*(x*.25);
+			const double far=c.samples[i]+(d.samples[i]-c.samples[i])*(x*.25);
+			out.samples[i]=near+(far-near)*(z*.25);
+		} else out.samples[i]=mix(mix(a.samples[i],b.samples[i],x*unit/4),
+		                         mix(c.samples[i],d.samples[i],x*unit/4),z*unit/4);
+	}
 	return out;
 }
 
-int RandomTerrain::densityAt(const DensityColumn& column,int y)
+double RandomTerrain::densityAt(const DensityColumn& column,int y) const
 {
+	if (version==Version::Java) {
+		const double lower=column.samples[y/8];
+		return lower+(column.samples[y/8+1]-lower)*((y%8)*.125);
+	}
 	return mix(column.samples[y/8],column.samples[y/8+1],(y%8)*unit/8);
 }
 
-int RandomTerrain::surfaceHeight(const DensityColumn& column)
+int RandomTerrain::surfaceHeight(const DensityColumn& column) const
 {
 	for (int y=127;y>0;--y) if (densityAt(column,y)>0) return y;
 	return 0;
@@ -374,14 +421,68 @@ void RandomTerrain::buildSurface(LevelChunk& chunk,int x,int z,int biome,bool co
 	}
 }
 
+void RandomTerrain::buildJavaSurface(LevelChunk& chunk,int x,int z,int biome,bool cold,JavaTerrainRandom& random) const
+{
+	const float noise=perlin->javaSurface(chunk.pos.x+x,chunk.pos.z+z);
+	if ((biome&127)==6) {
+		const double pool=TerrainNoise::javaSwampNoise(chunk.pos.x+x,chunk.pos.z+z);
+		if (pool>0.) {
+			for (int y=127;y>=0;--y) {
+				auto& block=chunk.tileData[LevelChunk::index(x,y,z)];
+				if (block==Air) continue;
+				if (y==SeaLevel-1 && block!=Water) {
+					block=Water;
+					if (pool<.12) chunk.tileData[LevelChunk::index(x,y+1,z)]=LilyPad;
+				}
+				break;
+			}
+		}
+	}
+	int biomeTop=Grass,biomeFiller=Dirt;
+	switch (biome&127) {
+	case 2: case 16: case 17: case 26: case 37: case 38: case 39: biomeTop=biomeFiller=Sand; break;
+	case 25: biomeTop=biomeFiller=Stone; break;
+	case 14: case 15: biomeTop=110; break;
+	case 3: case 34: if (noise>1.f) biomeTop=biomeFiller=Stone; break;
+	case 32: case 33: if (noise>-.95f) biomeTop=243; break;
+	}
+	int top=biomeTop,filler=biomeFiller,remaining=-1;
+	const int thickness=int(noise/3.+3.+random.nextDouble()*.25);
+	for (int y=255;y>=0;--y) {
+		const bool bedrock=y<=random.nextInt(5);
+		if (y>=128) continue; // Consume the Java surface draws above our storage limit.
+		auto& block=chunk.tileData[LevelChunk::index(x,y,z)];
+		if (bedrock) { block=Bedrock; continue; }
+		if (block==Air) { remaining=-1; continue; }
+		if (block!=Stone) continue;
+		if (remaining==-1) {
+			if (thickness<=0) { top=Air; filler=Stone; }
+			else if (y>=SeaLevel-4 && y<=SeaLevel+1) { top=biomeTop; filler=biomeFiller; }
+			if (y<SeaLevel && top==Air) top=cold ? Ice : Water;
+			remaining=thickness;
+			if (y>=SeaLevel-1) block=top;
+			else if (y<SeaLevel-7-thickness) { block=Gravel; top=Air; filler=Stone; }
+			else block=filler;
+		} else if (remaining>0) {
+			block=filler;
+			if (--remaining==0 && filler==Sand && thickness>1) {
+				remaining=random.nextInt(4)+std::max(0,y-SeaLevel);
+				filler=Sandstone;
+			}
+		}
+	}
+}
+
 void RandomTerrain::generate(LevelChunk& chunk) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const bool useDensity=usesDensity();
 	const int waterTop=useDensity ? SeaLevel-1 : SeaLevel;
-	const bool surfacePass=version==Version::Surface;
+	const bool java=version==Version::Java;
+	const bool surfacePass=version==Version::Surface || java;
 	// RandomLevelSource::loadChunk seeds the surface RNG from chunk coordinates.
 	Random surfaceRandom(static_cast<int32_t>(341872712u*uint32_t(chunk.chunkX)+132899541u*uint32_t(chunk.chunkZ)));
+	JavaTerrainRandom javaRandom(uint64_t(chunk.chunkX)*341873128712ULL+uint64_t(chunk.chunkZ)*132897987541ULL);
 	// prepareHeights @ 0x24e8d0: 5×17×5 shared samples, expanded in 4×8×4 cells.
 	DensityColumn grid[5][5];
 	if (useDensity) for (int x=0;x<=4;++x) for (int z=0;z<=4;++z) grid[x][z]=densityNode(ox+4*x,oz+4*z);
@@ -412,7 +513,8 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 		if (surfacePass) {
 			for (int y=0;y<128;++y)
 				get(x,y,z)=densityAt(density,y)>0 ? Stone : y<=waterTop ? Water : Air;
-			buildSurface(chunk,x,z,biome,surface.cold,surfaceRandom);
+			if (java) buildJavaSurface(chunk,x,z,biome,surface.cold,javaRandom);
+			else buildSurface(chunk,x,z,biome,surface.cold,surfaceRandom);
 			if (surface.cold && get(x,waterTop,z)==Water && get(x,waterTop+1,z)==Air) get(x,waterTop,z)=Ice;
 			while (h>waterTop && get(x,h,z)==Air) --h;
 			// Keep the existing cave approximation after the surface pass, as
@@ -437,11 +539,12 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 				get(x,y,z)=static_cast<uint8_t>(block);
 			}
 		}
+		if (h>=127) continue; // No room for surface decoration at the storage ceiling.
 		if (desert && (!surfacePass || get(x,h,z)==Sand)) {
 			const auto plant=hash(wx,0,wz,44)%192;
 			if (plant==0 && wx%3==0 && wz%3==0 && column(wx+1,wz).height<=h && column(wx-1,wz).height<=h &&
 			    column(wx,wz-1).height<=h && column(wx,wz+1).height<=h) {
-				for (int y=h+1;y<=h+1+int(hash(wx,0,wz,45)%3);++y) get(x,y,z)=Cactus;
+				for (int y=h+1;y<128 && y<=h+1+int(hash(wx,0,wz,45)%3);++y) get(x,y,z)=Cactus;
 			} else if (plant<4) get(x,h+1,z)=DeadBush;
 		} else if (!beach && surface.cold) get(x,h+1,z)=SnowLayer;
 		else if (surfacePass ? get(x,h,z)==Grass : top==Grass) {

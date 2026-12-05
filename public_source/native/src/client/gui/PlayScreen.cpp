@@ -151,9 +151,8 @@ void PlayScreen::renderList(GuiRenderContext& context, int x, int y)
 		const int sizeWidth = context.getTextWidth(size, 1);
 		context.drawTextScaled(fit(context, world.name, bodyWidth - sizeWidth - 15), listX + 5, top + 5, 0xFFFFFFFFu, 1, true);
 		context.drawTextScaled(size, editX - sizeWidth - 5, top + 5, 0xFFBBBBBBu, 1, true);
-		const std::string version=world.generatorVersion==LevelData::LegacyGeneratorVersion ? "flat-v1" : "terrain-v"+std::to_string(world.generatorVersion);
 		const auto label=world.importedTerrain ? Language::instance().get("reconstruction.generatorImported") :
-		    world.followsLatestGenerator ? Language::instance().get("reconstruction.generatorLatest")+" "+version : version;
+		    LevelData::getGeneratorVersionName(world.generatorVersion);
 		const auto generator=fit(context,label,bodyWidth-10);
 		const int genWidth=context.getTextWidth(generator,1);
 		context.drawTextScaled(fit(context, mode + "  " + lastPlayed(world.lastPlayed), bodyWidth - genWidth - 14),

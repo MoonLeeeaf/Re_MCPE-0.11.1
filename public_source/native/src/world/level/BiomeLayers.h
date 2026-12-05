@@ -5,7 +5,7 @@
 
 class BiomeLayers {
 public:
-	explicit BiomeLayers(uint32_t seed);
+	explicit BiomeLayers(uint64_t seed,bool java=false);
 	// The raw layer uses quarter-block coordinates; the surface layer uses blocks.
 	std::vector<int> sample(int x,int z,int width,int height,bool surface) const;
 private:
@@ -15,6 +15,7 @@ private:
 	int add(Rule,int salt,int parent=-1,int other=-1);
 	std::vector<int> read(int layer,int x,int z,int w,int h) const;
 	uint64_t seed;
+	bool java;
 	std::vector<Layer> layers;
 	int raw,surface;
 };

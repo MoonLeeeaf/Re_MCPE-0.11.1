@@ -52,6 +52,35 @@ bool sameBiome(int a,int b)
 	return family(a)==family(b);
 }
 
+// GenLayer compares biome classes, with a directional exception for mesa plateaus.
+int javaBiomeClass(int b)
+{
+	switch (b) {
+	case 0: case 10: case 24: return 0;
+	case 1: case 129: return 1;
+	case 2: case 17: case 130: return 2;
+	case 3: case 20: case 34: case 131: case 162: return 3;
+	case 4: case 18: case 27: case 28: case 29: case 132: case 157: return 4;
+	case 5: case 19: case 30: case 31: case 32: case 33: case 133: case 158: case 160: case 161: return 5;
+	case 6: case 134: return 6;
+	case 7: case 11: return 7;
+	case 12: case 13: case 140: return 12;
+	case 14: case 15: return 14;
+	case 16: case 26: return 16;
+	case 21: case 22: case 23: case 149: case 151: return 21;
+	case 35: case 36: return 35;
+	case 37: case 38: case 39: case 165: case 166: case 167: return 37;
+	case 155: case 156: return 155;
+	case 163: case 164: return 163;
+	default: return b;
+	}
+}
+
+bool sameJavaBiome(int a,int b)
+{
+	return a==38 || a==39 ? b==38 || b==39 : javaBiomeClass(a)==javaBiomeClass(b);
+}
+
 int mutation(int b)
 {
 	switch (b) {
@@ -82,7 +111,7 @@ int BiomeLayers::add(Rule rule,int salt,int parent,int other)
 	return int(layers.size())-1;
 }
 
-BiomeLayers::BiomeLayers(uint32_t seed) : seed(seed)
+BiomeLayers::BiomeLayers(uint64_t seed,bool java) : seed(seed),java(java)
 {
 	// Layer::getDefaultLayers: GeneratorType::NORMAL uses four final zooms.
 	int land=add(Rule::Island,1);
@@ -210,13 +239,28 @@ std::vector<int> BiomeLayers::read(int index,int x,int z,int w,int h) const
 			const bool special=c!=climate;
 			if (ocean(climate) || climate==14) result=climate;
 			else if (climate==1) result=special ? (random.next(3)==0 ? 39 : 38) : std::array<int,6>{2,2,2,35,35,1}[random.next(6)];
-			else if (climate==2) result=special ? 21 : std::array<int,8>{4,29,3,1,1,1,27,6}[random.next(8)];
+			else if (climate==2) {
+				if (special) result=21;
+				else if (java) result=std::array<int,6>{4,29,3,1,27,6}[random.next(6)];
+				else result=std::array<int,8>{4,29,3,1,1,1,27,6}[random.next(8)];
+			}
 			else if (climate==3) result=special ? 32 : std::array<int,4>{4,3,5,1}[random.next(4)];
 			else if (climate==4) result=std::array<int,4>{12,12,12,30}[random.next(4)];
 			else result=14;
 			break;
 		}
 		case Rule::Edge:
+			if (java) {
+				// Extreme Hills is temperate; all registered neighbor climates are compatible.
+				if ((c==38 || c==39) && any([](int b){return b!=38 && b!=39;})) result=37;
+				else if (c==32 && any([](int b){return !sameJavaBiome(b,32);})) result=5;
+				else if (c==2 && has(12)) result=34;
+				else if (c==6) {
+					if (has(2) || has(30) || has(12)) result=1;
+					else if (has(21)) result=23;
+				}
+				break;
+			}
 			// Temperature compatibility accepts an exact match or a temperate
 			// neighbor. The reconstructed table groups hot and snowy variants.
 			if (family(c)==3 && any([](int b){return cold(b) || b==2 || b==17 || b==35 || b==36 || mesa(b);})) result=20;
@@ -242,8 +286,9 @@ std::vector<int> BiomeLayers::read(int index,int x,int z,int w,int h) const
 			case 3: hill=34; break; case 35: hill=36; break; case 38: case 39: hill=37; break;
 			case 24: if (random.next(3)==0) hill=random.next(2)==0 ? 1 : 4; break;
 			}
+			if (java && hill==c && sameJavaBiome(c,38)) hill=37;
 			if (r%29==0 && hill!=c) { const int m=mutation(hill); hill=m==hill ? c : m; }
-			if (hill!=c && std::count_if(n.begin(),n.end(),[&](int b){return sameBiome(b,c);})>=3) result=hill;
+			if (hill!=c && std::count_if(n.begin(),n.end(),[&](int b){return java ? sameJavaBiome(b,c) : sameBiome(b,c);})>=3) result=hill;
 			break;
 		}
 		case Rule::River: {

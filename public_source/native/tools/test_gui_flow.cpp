@@ -24,6 +24,7 @@
 #include "world/level/FlatLevelSource.h"
 #include "world/level/RandomTerrain.h"
 #include "world/level/BiomeLayers.h"
+#include "world/level/JavaTerrainRandom.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/level/TileTickingQueue.h"
@@ -336,7 +337,7 @@ void verifyBiomeLayers()
 void verifyRandomTerrain(const std::string& path)
 {
 	const LevelSettings settings(12345,GameType::Survival);
-	const LevelData data(settings,"terrain-v7",GeneratorType::NORMAL,nullptr);
+	const LevelData data(settings,"terrain-v7",GeneratorType::NORMAL,nullptr,LevelData::SurfaceTerrainVersion);
 	assert(data.getGeneratorVersionLock()==LevelData::SurfaceTerrainVersion);
 	const auto spawn=data.getSpawn();
 	{
@@ -419,6 +420,36 @@ void verifyRandomTerrain(const std::string& path)
 	assert(fresh && std::equal(std::begin(expectedFresh.tileData),std::end(expectedFresh.tileData),std::begin(fresh->tileData)));
 	const LevelData flat(settings,"flat",GeneratorType::FLAT,nullptr);
 	assert(flat.getGeneratorVersionLock()==LevelData::LegacyGeneratorVersion);
+}
+
+void verifyJavaTerrain()
+{
+	// Known java.util.Random(0) outputs for independent instances.
+	assert(JavaTerrainRandom(0).nextInt(100) == 60);
+	assert(JavaTerrainRandom(0).nextDouble() == .730967787376657);
+	const TerrainNoise noise(12345,true);
+	const auto heights=noise.javaDensityColumn(-7500000,7499999);
+	assert(std::all_of(heights.begin(),heights.end(),[](double sample){return std::isfinite(sample);}));
+	assert(std::isfinite(noise.javaDepth(-7500000,7499999)));
+	constexpr uint32_t seed = 12345;
+	const LevelData data(LevelSettings(seed,GameType::Survival),"java",GeneratorType::NORMAL,nullptr);
+	assert(data.getGeneratorVersionLock() == LevelData::JavaTerrainVersion);
+	Level world(false,{},&data);
+	const auto* west = world.getChunkAt(-16,0);
+	const auto* east = world.getChunkAt(0,0);
+	assert(west && east);
+	RandomTerrain java(seed,RandomTerrain::Version::Java);
+	LevelChunk repeatedEast(world,ChunkPos(0,0),false), repeatedWest(world,ChunkPos(-1,0),false);
+	java.generate(repeatedEast);
+	java.generate(repeatedWest);
+	assert(std::equal(std::begin(east->tileData),std::end(east->tileData),std::begin(repeatedEast.tileData)));
+	assert(std::equal(std::begin(west->tileData),std::end(west->tileData),std::begin(repeatedWest.tileData)));
+	assert(std::equal(std::begin(west->dataArray),std::end(west->dataArray),std::begin(repeatedWest.dataArray)));
+	for (int x=0;x<16;++x) for (int z=0;z<16;++z)
+		assert(west->getTile(x,0,z) == Tile::unbreakable->id);
+	LevelChunk v7(world,ChunkPos(-1,0),false);
+	RandomTerrain(seed,RandomTerrain::Version::Surface).generate(v7);
+	assert(!std::equal(std::begin(v7.tileData),std::end(v7.tileData),std::begin(repeatedWest.tileData)));
 }
 
 void verifyInlineTextInput()
@@ -2647,6 +2678,7 @@ int main()
 		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v7";
 		std::filesystem::create_directory(terrainFixture);
 		verifyRandomTerrain(terrainFixture.string());
+		verifyJavaTerrain();
 		verifyInlineTextInput();
 		verifyBowAndArrows();
 		verifySkeleton();
@@ -2720,7 +2752,9 @@ int main()
 		client.handleBack(false);
 		// Use flat-v1 terrain in an infinite survival world for the interaction fixtures.
 		for (const auto* button : client.getScreen()->buttons) assert(button->msg != language.get("generator.old"));
-		click(client, "terrain-v" + std::to_string(LevelData::LatestGeneratorVersion));
+		click(client, "Java 1.12.2");
+		client.renderFrame();
+		assert(render.drew("Re: MCPE"));
 		click(client, "flat-v1");
 		assert(client.getScreen()->textBoxes.at(1)->getText() == "seed words");
 		click(client, language.get("createWorldScreen.gameMode.survival"));
@@ -3193,12 +3227,12 @@ int main()
 		click(client, "terrain-v4");
 		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::DensityTerrainVersion);
 		click(client, generatorLabel + "terrain-v4");
-		click(client, language.get("reconstruction.generatorFollowLatest"));
-		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::FollowLatestGenerator);
+		click(client, "Java 1.12.2");
+		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::JavaTerrainVersion);
 		client.handleBack(false);
-		assert(storage.getLevelList(list) && list[0].followsLatestGenerator);
+		assert(storage.getLevelList(list) && list[0].generatorVersion == LevelData::JavaTerrainVersion);
 		touch(client, client.width - 20, 40);
-		click(client, generatorLabel + language.get("reconstruction.generatorFollowLatest"));
+		click(client, generatorLabel + "Java 1.12.2");
 		client.handleBack(false);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		touch(client, 24, 56);
