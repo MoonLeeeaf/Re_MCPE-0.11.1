@@ -438,15 +438,26 @@ void RandomTerrain::buildJavaSurface(LevelChunk& chunk,int x,int z,int biome,boo
 			}
 		}
 	}
-	int biomeTop=Grass,biomeFiller=Dirt;
-	switch (biome&127) {
-	case 2: case 16: case 17: case 26: case 37: case 38: case 39: biomeTop=biomeFiller=Sand; break;
+	int biomeTop=Grass,biomeFiller=Dirt,biomeAux=0;
+	switch (biome) {
+	case 2: case 16: case 17: case 26: case 37: case 38: case 39:
+	case 130: case 165: case 166: case 167: biomeTop=biomeFiller=Sand; break;
 	case 25: biomeTop=biomeFiller=Stone; break;
 	case 14: case 15: biomeTop=110; break;
-	case 3: case 34: if (noise>1.f) biomeTop=biomeFiller=Stone; break;
-	case 32: case 33: if (noise>-.95f) biomeTop=243; break;
+	case 131: case 162:
+		if (noise < -1.f || noise > 2.f) { biomeTop=biomeFiller=Gravel; break; }
+		[[fallthrough]];
+	case 3: if (noise>1.f) biomeTop=biomeFiller=Stone; break;
+	case 32: case 33: case 160: case 161:
+		if (noise>1.75f) { biomeTop=Dirt; biomeAux=1; }
+		else if (noise>-.95f) biomeTop=243;
+		break;
+	case 163: case 164:
+		if (noise>1.75f) biomeTop=biomeFiller=Stone;
+		else if (noise>-.5f) { biomeTop=Dirt; biomeAux=1; }
+		break;
 	}
-	int top=biomeTop,filler=biomeFiller,remaining=-1;
+	int top=biomeTop,filler=biomeFiller,aux=biomeAux,remaining=-1;
 	const int thickness=int(noise/3.+3.+random.nextDouble()*.25);
 	for (int y=255;y>=0;--y) {
 		const bool bedrock=y<=random.nextInt(5);
@@ -456,12 +467,15 @@ void RandomTerrain::buildJavaSurface(LevelChunk& chunk,int x,int z,int biome,boo
 		if (block==Air) { remaining=-1; continue; }
 		if (block!=Stone) continue;
 		if (remaining==-1) {
-			if (thickness<=0) { top=Air; filler=Stone; }
-			else if (y>=SeaLevel-4 && y<=SeaLevel+1) { top=biomeTop; filler=biomeFiller; }
-			if (y<SeaLevel && top==Air) top=cold ? Ice : Water;
+			if (thickness<=0) { top=Air; filler=Stone; aux=0; }
+			else if (y>=SeaLevel-4 && y<=SeaLevel+1) { top=biomeTop; filler=biomeFiller; aux=biomeAux; }
+			if (y<SeaLevel && top==Air) { top=cold ? Ice : Water; aux=0; }
 			remaining=thickness;
-			if (y>=SeaLevel-1) block=top;
-			else if (y<SeaLevel-7-thickness) { block=Gravel; top=Air; filler=Stone; }
+			if (y>=SeaLevel-1) {
+				block=top;
+				const int i=LevelChunk::index(x,y,z),shift=(i&1)*4;
+				chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15u<<shift))|(unsigned(aux)<<shift);
+			} else if (y<SeaLevel-7-thickness) { block=Gravel; top=Air; filler=Stone; aux=0; }
 			else block=filler;
 		} else if (remaining>0) {
 			block=filler;
@@ -501,6 +515,7 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 		}
 		int h=surface.height;
 		const int biome=biomeLayers ? biomeId(wx,wz,true) : -1;
+		if (biome>=0) chunk.setBiomeId(x,z,static_cast<uint8_t>(biome));
 		const bool beach=h<=SeaLevel+2;
 		const bool desert=surface.biome==Biome::Desert && (!perlin || h>waterTop);
 		const bool rocky=version!=Version::Legacy && surface.biome==Biome::Hills && h>=87 && noise(wx,0,wz,23,43)>-200;

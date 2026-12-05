@@ -72,6 +72,8 @@ public:
 
 	virtual int getTile(const TilePos& pos) const;
 	virtual int getTile(int x, int y, int z) const;
+	// Returns 255 when no biome data is available; never loads a chunk.
+	uint8_t getBiomeId(int x,int z) const;
 
 	virtual Tile* getTilePtr(const TilePos& pos) const;
 	virtual Tile* getTilePtr(int x, int y, int z) const;

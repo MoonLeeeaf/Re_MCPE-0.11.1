@@ -72,6 +72,12 @@ LevelChunk* TileSource::getChunkAt(const TilePos& pos)
 }
 
 // _ZN10TileSource7getTileERK7TilePos @ 0x1e7c10
+uint8_t TileSource::getBiomeId(int x,int z) const
+{
+	const auto* chunk=chunkSource ? chunkSource->getExistingChunk(ChunkPos(x>>4,z>>4)) : nullptr;
+	return chunk ? chunk->getBiomeId(x,z) : LevelChunk::UnknownBiome;
+}
+
 int TileSource::getTile(const TilePos& pos) const
 {
 	return getTile(pos.x, pos.y, pos.z);

@@ -447,6 +447,14 @@ void verifyJavaTerrain()
 	assert(std::equal(std::begin(east->tileData),std::end(east->tileData),std::begin(repeatedEast.tileData)));
 	assert(std::equal(std::begin(west->tileData),std::end(west->tileData),std::begin(repeatedWest.tileData)));
 	assert(std::equal(std::begin(west->dataArray),std::end(west->dataArray),std::begin(repeatedWest.dataArray)));
+	LevelChunk restored(world,ChunkPos(-1,0),false);
+	assert(restored.getBiomeId(0,0)==LevelChunk::UnknownBiome);
+	assert(restored.loadContainerData(west->saveContainerData()));
+	for (int z=0;z<16;++z) for (int x=0;x<16;++x) {
+		const auto id=west->getBiomeId(x,z);
+		assert(id!=LevelChunk::UnknownBiome && id==repeatedWest.getBiomeId(x,z) && id==restored.getBiomeId(x,z));
+		assert(id==world.getTileSource().getBiomeId(x-16,z));
+	}
 	for (int x=0;x<16;++x) for (int z=0;z<16;++z)
 		assert(west->getTile(x,0,z) == Tile::unbreakable->id);
 	LevelChunk v7(world,ChunkPos(-1,0),false);
@@ -2906,7 +2914,7 @@ int main()
 		client.handleBack(false);
 		// Use flat-v1 terrain in an infinite survival world for the interaction fixtures.
 		for (const auto* button : client.getScreen()->buttons) assert(button->msg != language.get("generator.old"));
-		click(client, "Java 1.12.2");
+		click(client, "Java 1.12.2 like");
 		client.renderFrame();
 		assert(render.drew("Re: MCPE"));
 		click(client, "flat-v1");
@@ -3391,12 +3399,12 @@ int main()
 		click(client, "terrain-v4");
 		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::DensityTerrainVersion);
 		click(client, generatorLabel + "terrain-v4");
-		click(client, "Java 1.12.2");
+		click(client, "Java 1.12.2 like");
 		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::JavaTerrainVersion);
 		client.handleBack(false);
 		assert(storage.getLevelList(list) && list[0].generatorVersion == LevelData::JavaTerrainVersion);
 		touch(client, client.width - 20, 40);
-		click(client, generatorLabel + "Java 1.12.2");
+		click(client, generatorLabel + "Java 1.12.2 like");
 		client.handleBack(false);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		touch(client, 24, 56);

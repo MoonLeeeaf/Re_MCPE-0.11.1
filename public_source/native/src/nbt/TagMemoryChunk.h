@@ -17,7 +17,7 @@ public:
 
 	explicit TagMemoryChunk(int size)
 		: size(size),
-		  data(size > 0 ? new unsigned char[(size_t)size] : NULL)
+		  data(size > 0 ? new unsigned char[(size_t)size] : nullptr, std::default_delete<unsigned char[]>())
 	{
 	}
 

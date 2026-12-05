@@ -11,6 +11,7 @@
 #include "renderer/BlockItemGeometry.h"
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
+#include "../world/level/tile/GrassTile.h"
 #include "../world/level/tile/BaseRailTile.h"
 #include "../world/level/tile/RedStoneWireTile.h"
 #include "../world/level/tile/RedstoneDeviceTile.h"
@@ -66,6 +67,7 @@ class MeshSnapshot final : public TileSource {
 	static constexpr int Width=20;
 	struct Cell { unsigned char id=0, data=0, block=0, sky=15, comparator=0; };
 	std::array<Cell,Width*Width*Width> cells{};
+	std::array<std::array<unsigned,2>,Width*Width> colors{};
 	std::map<std::array<int,3>,AABB> chestShapes;
 	int x0,y0,z0;
 	const Cell& at(int x,int y,int z) const {
@@ -75,13 +77,15 @@ class MeshSnapshot final : public TileSource {
 		return cells[(x*Width+z)*Width+y];
 	}
 public:
-	MeshSnapshot(TileSource& source,ChunkSource& chunks,int sx,int sy,int sz) : x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
+	MeshSnapshot(TileSource& source,ChunkSource& chunks,int sx,int sy,int sz,
+	             const std::array<std::array<unsigned,2>,256>& palette) : x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
 		const LevelChunk* neighbors[3][3];
 		for (int dx=0;dx<3;++dx) for (int dz=0;dz<3;++dz)
 			neighbors[dx][dz]=chunks.getExistingChunk(ChunkPos(sx+dx-1,sz+dz-1));
 		for (int dx=0;dx<Width;++dx) for (int dz=0;dz<Width;++dz) {
 			const int x=x0+dx,z=z0+dz;
 			const auto* chunk=neighbors[(x>>4)-sx+1][(z>>4)-sz+1];
+			if (chunk) colors[dx*Width+dz]=palette[chunk->getBiomeId(x,z)];
 			for (int dy=0;dy<Width;++dy) {
 				const int y=y0+dy;
 				auto& c=cells[(dx*Width+dz)*Width+dy];
@@ -112,6 +116,17 @@ public:
 				}
 				chestShapes.emplace(std::array<int,3>{x,y,z},box);
 			}
+	}
+	unsigned biomeColor(int x,int z,bool foliage) const {
+		const unsigned center=colors[(x-x0)*Width+z-z0][foliage];
+		if (!center) return 0;
+		unsigned r=0,g=0,b=0;
+		for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
+			const unsigned neighbor=colors[(x-x0+dx)*Width+z-z0+dz][foliage];
+			const unsigned color=neighbor ? neighbor : center;
+			r+=(color>>16)&255; g+=(color>>8)&255; b+=color&255;
+		}
+		return (r/9<<16)|(g/9<<8)|(b/9);
 	}
 	const AABB* chestShape(int x,int y,int z) const {
 		const auto it=chestShapes.find({x,y,z});
@@ -366,6 +381,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 
 void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Section& section)
 {
+	const auto* biomeSnapshot=dynamic_cast<const MeshSnapshot*>(&source);
 	const TerrainAtlas& atlas = TerrainAtlas::instance();
 	std::vector<AABB> pieces;
 	const int x0 = sx * SECTION_SIZE, y0 = sy * SECTION_SIZE, z0 = sz * SECTION_SIZE;
@@ -394,6 +410,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 
 	for (int bx = x0; bx < x0 + SECTION_SIZE; ++bx) {
 		for (int bz = z0; bz < z0 + SECTION_SIZE; ++bz) {
+			const unsigned grassColor=biomeSnapshot ? biomeSnapshot->biomeColor(bx,bz,false) : 0;
+			const unsigned foliageColor=biomeSnapshot ? biomeSnapshot->biomeColor(bx,bz,true) : 0;
 			for (int by = y0; by < y0 + SECTION_SIZE; ++by) {
 				if (std::find(section.hidden.begin(),section.hidden.end(),SectionPos{bx,by,bz}) != section.hidden.end()) continue;
 				auto* block = source.getTilePtr(bx, by, bz);
@@ -414,6 +432,11 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				const auto texture = [&](int side) {
 					TexUV uv{};
 					const auto* actual = block->getTexture(&source, bx, by, bz, side);
+					if (grassColor && block==Tile::grass && side>=Facing::NORTH && side<=Facing::EAST) {
+						const auto* grass=static_cast<const GrassTile*>(block);
+						if (actual!=&grass->snowySideTex && !grass->sideTextures.empty())
+							actual=&grass->sideTextures[std::min<size_t>(grass->getGrassSide(grassColor),grass->sideTextures.size()-1)];
+					}
 					if (actual && actual->u1 > actual->u0 && actual->v1 > actual->v0)
 						return TexUV{actual->u0, actual->v0, actual->u1, actual->v1, true};
 					tileUV(tile, side == Facing::UP ? FACE_TOP : FACE_POS_X, atlas, uv);
@@ -649,7 +672,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const float u[] = {uv.u0,uv.u0,uv.u1,uv.u1}, v[] = {uv.v0,vEnd,vEnd,uv.v0};
 					const int plantType = data & 8 ? source.getData(bx, by - 1, bz) & 7 : data & 7;
 					const unsigned tint = stem || (block == Tile::tallgrass && data != 0) ||
-					                      ((renderShape == 40 || renderShape == 66) && (plantType == 2 || plantType == 3)) ? 0x80BC52u : 0xFFFFFFu;
+					                      ((renderShape == 40 || renderShape == 66) && (plantType == 2 || plantType == 3)) ? (grassColor ? grassColor : 0x80BC52u) : 0xFFFFFFu;
 					if (renderShape == Tile::SHAPE_ROWS) {
 						for (float offset : {.25f, .75f}) {
 							const Vec3 rowX[] = {{bx+offset,top,float(bz)},{bx+offset,bottom,float(bz)},
@@ -952,7 +975,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 							us[i] = uv.u0 + (uv.u1-uv.u0)*std::clamp(u,inset,1.f-inset);
 							vs[i] = uv.v0 + (uv.v1-uv.v0)*std::clamp(v,inset,1.f-inset);
 						}
-						const unsigned tint = BlockItemGeometry::tint(block,data,side);
+						unsigned tint = BlockItemGeometry::tint(block,data,side);
+						if (grassColor && block==Tile::grass && side==Facing::UP) tint=grassColor;
+						if (foliageColor && (block==Tile::leaves2 || (block==Tile::leaves && (data&3)!=1 && (data&3)!=2))) tint=foliageColor;
 						const bool singleSided = glass || glassPane;
 						const bool reverse = singleSided && (p[1] - p[0]).cross(p[2] - p[0]).dot(Vec3(dx, dy, dz)) < 0.f;
 						const float shade = block == Tile::litRedstoneLamp ? 1.f : shades[side];
@@ -1017,7 +1042,31 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 void WorldRenderer::loadCloudMask(AppPlatform* platform)
 {
 	cloudMask.clear();
+	biomeColors={};
 	if (!platform) return;
+	const auto loadColors=[&](const char* name, unsigned channel) {
+		const auto bytes=platform->readAssetFile(name);
+		PNGImage map;
+		if (!decodePNG(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),map) || map.width!=256 || map.height!=256) return;
+		// Base temperature/rainfall pairs in Java biome-ID order.
+		constexpr float climate[][2]={{.5,.5},{.8,.4},{2,0},{.2,.3},{.7,.8},{.25,.8},{.8,.9},{.5,.5},
+			{2,0},{.5,.5},{0,.5},{0,.5},{0,.5},{0,.5},{.9,1},{.9,1},{.8,.4},{2,0},{.7,.8},{.25,.8},
+			{.2,.3},{.95,.9},{.95,.9},{.95,.8},{.5,.5},{.2,.3},{.05,.3},{.6,.6},{.6,.6},{.7,.8},
+			{-.5,.4},{-.5,.4},{.3,.8},{.3,.8},{.2,.3},{1.2,0},{1,0},{2,0},{2,0},{2,0}};
+		for (unsigned id=0;id<biomeColors.size();++id) {
+			const unsigned base=id&127;
+			if (base>=std::size(climate)) continue;
+			const float t=std::clamp(climate[base][0],0.f,1.f), rain=climate[base][1]*t;
+			const auto* pixel=&map.pixels[4*(int((1.f-t)*255)+256*int((1.f-rain)*255))];
+			unsigned color=(unsigned(pixel[0])<<16)|(unsigned(pixel[1])<<8)|pixel[2];
+			if (base==6) color=0x6a7039;
+			if (base>=37 && base<=39) color=channel ? 0x9e814d : 0x90814d;
+			if (base==29 && !channel) color=((color&0xfefefe)+0x28340a)/2;
+			biomeColors[id][channel]=color;
+		}
+	};
+	loadColors("images/colormap/grass.png",0);
+	loadColors("images/colormap/foliage.png",1);
 	const auto bytes = platform->readAssetFile("images/environment/clouds.png");
 	PNGImage image;
 	if (!decodePNG(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),image) || image.width != 256 || image.height != 256) return;
@@ -1189,7 +1238,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		Section section;
 		section.hidden=std::move(hidden);
 		section.smooth=smoothLighting;
-		MeshSnapshot snapshot(source,chunks,p[0],p[1],p[2]);
+		MeshSnapshot snapshot(source,chunks,p[0],p[1],p[2],biomeColors);
 		section.revisions=readRevisions(p);
 		if (workers && !transition) {
 			pendingMeshes.emplace(p,workers->submit(std::packaged_task<Section()>([p,section=std::move(section),snapshot=std::move(snapshot)]() mutable {

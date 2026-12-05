@@ -69,6 +69,7 @@ private:
 	std::unique_ptr<MeshWorkers> workers;
 	std::map<SectionPos, Section> sections;
 	std::vector<unsigned char> cloudMask;
+	std::array<std::array<unsigned,2>,256> biomeColors{};
 };
 
 #endif /*NET_MINECRAFT_CLIENT__WORLDRENDERER_H__*/
