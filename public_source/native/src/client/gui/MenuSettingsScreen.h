@@ -15,10 +15,14 @@ public:
 	void buttonClicked(Button* button) override;
 	void mouseMoved(int x, int y) override;
 	void mouseReleased(int x, int y, int button) override;
+	void mouseClicked(int x,int y,int button) override;
+	void keyboardNewChar(const std::string& input,bool repeat) override;
 
 private:
 	bool language;
 	bool inGame;
 	int category = 0;
 	void updateCategory();
+	TextBox* announcement=nullptr;
+	void saveAnnouncement();
 };

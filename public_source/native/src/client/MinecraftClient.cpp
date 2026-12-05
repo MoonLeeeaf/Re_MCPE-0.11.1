@@ -1,4 +1,5 @@
 #include "MinecraftClient.h"
+#include "LanProtocol.h"
 #include "../world/entity/SpawnedAnimal.h"
 
 #include "gui/Screen.h"
@@ -824,6 +825,14 @@ void MinecraftClient::loadGameOptions()
 			if (input >> count && (input >> std::ws).eof()) meshThreads=std::clamp(count,1,maxMeshThreads());
 		} else if (key == "smooth_lighting" && (value == "0" || value == "1")) {
 			smoothLighting = value == "1";
+		} else if (key == "local_server_multiplayer" && (value == "0" || value == "1")) {
+			localServerMultiplayer = value == "1";
+		} else if (key == "lan_announcement") {
+			setLanAnnouncement(value);
+		} else if (key == "lan_protocol") {
+			std::istringstream input(value);
+			int protocol;
+			if (input >> protocol && (input >> std::ws).eof()) lanProtocol=LanProtocol::byNumber(protocol).number;
 		} else if (key == "crosshair_aim" && (value == "0" || value == "1")) {
 			crosshairAim = value == "1";
 		} else if (key == "left_handed" && (value == "0" || value == "1")) {
@@ -875,6 +884,33 @@ bool MinecraftClient::usesDesktopInput() const
 	return platform && platform->usesDesktopInput();
 }
 
+bool MinecraftClient::supportsLocalServer() const
+{
+	return platform && platform->supportsLocalServer();
+}
+
+void MinecraftClient::setLocalServerMultiplayer(bool enabled)
+{
+	if (localServerMultiplayer != enabled) { localServerMultiplayer = enabled; gameOptionsDirty = true; }
+}
+
+void MinecraftClient::setLanProtocol(int protocol)
+{
+	protocol=LanProtocol::byNumber(protocol).number;
+	if (lanProtocol!=protocol) { lanProtocol=protocol; gameOptionsDirty=true; }
+}
+
+void MinecraftClient::setLanAnnouncement(std::string value)
+{
+	value.erase(std::remove_if(value.begin(),value.end(),[](unsigned char c){return c<32 || c==127;}),value.end());
+	if (value.size()>96) {
+		size_t end=96;
+		while (end && (static_cast<unsigned char>(value[end])&0xc0)==0x80) --end;
+		value.resize(end);
+	}
+	if (lanAnnouncement!=value) { lanAnnouncement=std::move(value); gameOptionsDirty=true; }
+}
+
 bool MinecraftClient::getCrosshairAim() const
 {
 	return crosshairAim || usesDesktopInput();
@@ -923,6 +959,9 @@ void MinecraftClient::saveGameOptions()
 	     << "smooth_lighting:" << smoothLighting << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "crosshair_aim:" << crosshairAim << '\n'
+	     << "local_server_multiplayer:" << localServerMultiplayer << '\n'
+	     << "lan_protocol:" << lanProtocol << '\n'
+	     << "lan_announcement:" << lanAnnouncement << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
 	file.close();

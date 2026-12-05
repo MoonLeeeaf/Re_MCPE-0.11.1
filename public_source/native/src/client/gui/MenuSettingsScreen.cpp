@@ -7,7 +7,9 @@
 #include "PauseScreen.h"
 #include "StartMenuScreen.h"
 #include "TitleBar.h"
+#include "TextBox.h"
 #include "../MinecraftClient.h"
+#include "../LanProtocol.h"
 #include "../../util/Language.h"
 #include <algorithm>
 #include <cmath>
@@ -22,8 +24,80 @@ constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
 constexpr int MeshThreads = 30;
 constexpr int BrightnessOption = 31;
+constexpr int LocalServerMultiplayer = 32;
+constexpr int LanProtocolOption = 33;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
+
+std::string protocolLabel(LanProtocol::Profile profile)
+{
+	return std::string(profile.version)+" ("+std::to_string(profile.number)+")";
+}
+
+class LanProtocolScreen final : public Screen {
+public:
+	explicit LanProtocolScreen(bool inGame) : inGame(inGame) {}
+	bool renderGameBehind() override { return inGame; }
+	bool handleBackEvent(bool down) override
+	{
+		if (!down && minecraft) minecraft->setScreen(new MenuSettingsScreen(false,inGame));
+		return true;
+	}
+
+private:
+	void init() override
+	{
+		if (!buttons.empty()) return;
+		buttons.push_back(new Button(0,Language::instance().get("gui.back")));
+		for (const auto profile : LanProtocol::Profiles) {
+			auto* button=new Button(profile.number,protocolLabel(profile));
+			button->selected=profile.number==minecraft->getLanProtocol();
+			buttons.push_back(button);
+		}
+		for (auto* button : buttons) button->setTextScale(1);
+		if (!renderContext) return;
+		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+		for (auto* button : buttons) {
+			button->setNinePatch(factory.createSymmetrical({8,32,8,8},2,2));
+			button->setPressedNinePatch(factory.createSymmetrical({0,32,8,8},2,2));
+		}
+	}
+	void setupPositions() override
+	{
+		const int rowHeight=std::clamp((height-36)/4,14,26);
+		const int columnWidth=std::clamp((width-20)/2,1,160);
+		for (size_t i=0;i<buttons.size();++i) {
+			auto* button=buttons[i];
+			if (i==0) {
+				button->x=4; button->y=4; button->height=18;
+				button->width=10+(renderContext ? renderContext->getTextWidth(button->msg,1) : 28);
+			} else {
+				const int slot=int(i)-1;
+				button->x=width/2-columnWidth-2+(slot%2)*(columnWidth+4);
+				button->y=30+(slot/2)*rowHeight;
+				button->width=columnWidth; button->height=rowHeight-2;
+			}
+		}
+	}
+	void render(GuiRenderContext& context,int x,int y,float) override
+	{
+		if (inGame) renderBackground(context);
+		else renderMenuPanorama(context);
+		drawGuiTitleBar(context,width,0);
+		const auto title=Language::instance().get("options.lanProtocol");
+		context.drawTextScaled(title,(width-context.getTextWidth(title,1))/2,9,0xFFFFFFFFu,1,true);
+		for (auto* button : buttons) button->render(context,x,y);
+	}
+	void buttonClicked(Button* button) override
+	{
+		if (button->id!=0) {
+			minecraft->setLanProtocol(button->id);
+			minecraft->saveGameOptions();
+		}
+		handleBackEvent(false);
+	}
+	bool inGame;
+};
 }
 
 void MenuSettingsScreen::init()
@@ -41,6 +115,15 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new Button(4, strings.get("options.language")));
 			buttons.push_back(new OptionSlider(SoundVolume, strings.get("options.sound"),
 				[this] { return minecraft->getSoundVolume(); }, [this](float v) { minecraft->setSoundVolume(v); }));
+			if (minecraft->supportsLocalServer()) {
+				buttons.push_back(new OptionSwitch(LocalServerMultiplayer, strings.get("options.servervisible"),
+					[this] { return minecraft->getLocalServerMultiplayer(); }, [this](bool v) { minecraft->setLocalServerMultiplayer(v); }));
+				buttons.push_back(new Button(LanProtocolOption,""));
+				announcement=new TextBox(0,56,0,100,16,minecraft->getLanAnnouncement());
+				announcement->maxLength=96;
+				announcement->placeholder=strings.get("options.lanAnnouncementDefault");
+				textBoxes.push_back(announcement);
+			}
 			// Skins: TODO connect SkinsPaneStandard and SkinRepository.
 			// Controls: TODO split controls, invert Y, vibration and controller options.
 			buttons.push_back(new OptionSlider(Sensitivity, strings.get("options.sensitivity"),
@@ -88,10 +171,11 @@ void MenuSettingsScreen::updateCategory()
 {
 	if (language) return;
 	const int pane = Game + category;
+	if (announcement) announcement->visible=announcement->active=pane==Game;
 	for (auto* button : buttons) {
 		const int id = button->id;
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
-			(pane == Game && (id == 4 || id == SoundVolume)) ||
+			(pane == Game && (id == 4 || id == SoundVolume || id == LocalServerMultiplayer || id == LanProtocolOption)) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
@@ -123,6 +207,13 @@ void MenuSettingsScreen::setupPositions()
 				            id == Sensitivity ? controlsTop : id == SoundVolume ? 76 : 48;
 				button->width = std::max(1, width - button->x - 15);
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance || id == SoundVolume ? 30 : 22;
+				if (minecraft->supportsLocalServer()) {
+					const bool compact = height < 166;
+					if (id == 4 && compact) { button->y = 48; button->height = 17; }
+					if (id == SoundVolume && compact) { button->y = 65; button->height = 20; }
+					if (id == LocalServerMultiplayer) { button->y = compact ? 85 : 107; button->height = compact ? 13 : 17; }
+					if (id == LanProtocolOption) { button->y = compact ? 98 : 126; button->height = compact ? 14 : 17; }
+				}
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
 				if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
@@ -145,6 +236,13 @@ void MenuSettingsScreen::setupPositions()
 		button->height = row == 0 ? 18 : 20;
 		++row;
 	}
+	if (announcement) {
+		announcement->y=height<166 ? 112 : 146;
+		announcement->height=height<166 ? 14 : 17;
+		const auto label=Language::instance().get("options.lanAnnouncement");
+		announcement->x=56+(renderContext ? renderContext->getTextWidth(label,1) : 68)+6;
+		announcement->width=std::max(1,width-announcement->x-15);
+	}
 }
 
 void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
@@ -153,6 +251,10 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 		button->msg = Language::instance().get("options.renderDistance") + ": " + std::to_string(minecraft->getRenderDistance());
 	else if (button->id == SoundVolume)
 		button->msg = Language::instance().get("options.sound") + ": " + std::to_string(int(std::round(minecraft->getSoundVolume()*100.f))) + "%";
+	else if (button->id == LanProtocolOption) {
+		const auto profile=LanProtocol::byNumber(minecraft->getLanProtocol());
+		button->msg=Language::instance().get("options.lanProtocol")+": "+protocolLabel(profile);
+	}
 	else if (button->id == BrightnessOption)
 		button->msg = Language::instance().get("options.gamma") + ": " + std::to_string(int(std::round(minecraft->getBrightness()*100.f))) + "%";
 	else if (button->id == GuiScale) {
@@ -184,11 +286,41 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 			                        p[0]*s, p[1]*s, (p[0]+28)*s, (p[1]+28)*s);
 		}
 	}
+	if (announcement && announcement->visible) {
+		context.drawTextScaled(Language::instance().get("options.lanAnnouncement"),56,
+		                       announcement->y+(announcement->height-8)/2,0xFFFFFFFFu,1,true);
+		announcement->render(context,x,y);
+	}
+}
+
+void MenuSettingsScreen::saveAnnouncement()
+{
+	if (!announcement || !minecraft) return;
+	minecraft->setLanAnnouncement(announcement->getText());
+	announcement->setText(minecraft->getLanAnnouncement());
+	minecraft->saveGameOptions();
+}
+
+void MenuSettingsScreen::mouseClicked(int x,int y,int button)
+{
+	if (announcement && announcement->isFocused() && !announcement->pointInside(x,y)) {
+		announcement->setFocus(false);
+		setPreedit("");
+		saveAnnouncement();
+	}
+	Screen::mouseClicked(x,y,button);
+}
+
+void MenuSettingsScreen::keyboardNewChar(const std::string& input,bool repeat)
+{
+	Screen::keyboardNewChar(input,repeat);
+	if (input=="\n" || input=="\r") saveAnnouncement();
 }
 
 bool MenuSettingsScreen::handleBackEvent(bool isDown)
 {
 	if (!isDown && minecraft) {
+		saveAnnouncement();
 		minecraft->saveGameOptions();
 		if (inGame && language) minecraft->setScreen(new MenuSettingsScreen(false, true));
 		else if (inGame) minecraft->setScreen(new PauseScreen());
@@ -205,6 +337,10 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		minecraft->setGameLanguage(codes[button->id - 1]);
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
+	else if (button->id == LanProtocolOption) {
+		saveAnnouncement();
+		minecraft->setScreen(new LanProtocolScreen(inGame));
+	}
 	else if (auto* control = dynamic_cast<OptionSwitch*>(button)) {
 		control->toggle();
 		updateCategory();

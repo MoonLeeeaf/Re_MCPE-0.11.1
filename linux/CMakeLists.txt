@@ -9,7 +9,7 @@ find_package(Threads REQUIRED)
 
 set(SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../public_source")
 file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS "${SHARED}/native/src/*.cpp")
-add_executable(remcpe main.cpp ${GAME_SOURCES})
+add_executable(remcpe main.cpp LanDiscovery.cpp ${GAME_SOURCES})
 target_compile_features(remcpe PRIVATE cxx_std_17)
 target_include_directories(remcpe PRIVATE "${SHARED}/native/src")
 target_compile_definitions(remcpe PRIVATE MCPE_GLES2)

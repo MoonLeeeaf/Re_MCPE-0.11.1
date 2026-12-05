@@ -1,0 +1,31 @@
+#pragma once
+
+#include <array>
+
+namespace LanProtocol {
+struct PacketFormat {
+	unsigned char transport, login, status, start, chunk, spawn, time;
+	bool extendedLogin, dimensionInStart, columnOrder, byteTimeFlag, zeroSelfId;
+	int dayLength;
+	unsigned char alternateTransport = 0;
+	unsigned char batch = 0;
+	constexpr bool acceptsTransport(unsigned char version) const
+	{
+		return version==transport || (alternateTransport && version==alternateTransport);
+	}
+};
+inline constexpr PacketFormat legacy{5,130,131,135,175,162,134,false,false,false,false,false,24000};
+// The 0.12.1 phone client observed in testing requests RakNet 7; retain 6 for older builds.
+inline constexpr PacketFormat extended{7,0x8f,0x90,0x95,0xbf,0xb1,0x94,true,true,true,true,true,19200,6,0x92};
+struct Profile { int number; const char* version; const PacketFormat* format=nullptr; };
+// Protocol 27 is from the 0.11.1 dump; later pairs are from period PocketMine builds.
+inline constexpr std::array<Profile,7> Profiles{{
+	{27,"0.11.1",&legacy}, {34,"0.12.1",&extended}, {38,"0.13.1"}, {41,"0.14.0.1"},
+	{70,"0.14.3"}, {81,"0.15.0"}, {84,"0.15.10"}
+}};
+inline constexpr Profile byNumber(int number)
+{
+	for (const auto profile : Profiles) if (profile.number==number) return profile;
+	return Profiles.front();
+}
+}

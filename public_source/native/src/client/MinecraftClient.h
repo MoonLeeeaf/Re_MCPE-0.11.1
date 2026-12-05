@@ -120,6 +120,13 @@ public:
 	void setLeftHanded(bool value);
 	bool getCrosshairAim() const;
 	bool usesDesktopInput() const;
+	bool supportsLocalServer() const;
+	bool getLocalServerMultiplayer() const { return localServerMultiplayer; }
+	void setLocalServerMultiplayer(bool enabled);
+	int getLanProtocol() const { return lanProtocol; }
+	void setLanProtocol(int protocol);
+	const std::string& getLanAnnouncement() const { return lanAnnouncement; }
+	void setLanAnnouncement(std::string value);
 	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
 	void saveGameOptions();
@@ -184,6 +191,9 @@ private:
 	float brightness = 0.f;
 	bool leftHanded = false;
 	bool crosshairAim = false;
+	bool localServerMultiplayer = false;
+	int lanProtocol = 27;
+	std::string lanAnnouncement;
 	bool gameOptionsDirty = false;
 	int pointerX = -9999;
 	int pointerY = -9999;

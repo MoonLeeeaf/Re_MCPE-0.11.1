@@ -11,6 +11,8 @@
 #include "platform/AppPlatform.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/Item.h"
+#include "world/level/Level.h"
+#include "LanDiscovery.h"
 #ifdef MCPE_LINUX_AUDIO
 #include "LinuxAudio.h"
 #endif
@@ -23,8 +25,10 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -48,6 +52,7 @@ public:
 		: window(window), context(context), assets(std::move(assets)), data(std::move(data)) {}
 
 	bool usesDesktopInput() const override { return true; }
+	bool supportsLocalServer() const override { return true; }
 	int getScreenWidth() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return w; }
 	int getScreenHeight() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return h; }
 	bool hasSurface() const override { return !(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED) && getScreenWidth()>0 && getScreenHeight()>0; }
@@ -332,11 +337,14 @@ int main(int argc,char** argv)
 	try {
 		constexpr std::string_view assetsOption="--assets-dir=";
 		constexpr std::string_view dataOption="--data-dir=";
-		constexpr auto usage="Usage: remcpe [--assets-dir=PATH] [--data-dir=PATH]\n";
+		constexpr auto usage="Usage: remcpe [--assets-dir=PATH] [--data-dir=PATH] [--lan-discovery | --lan-ignore-version]\n";
 		fs::path assetsOverride, dataOverride;
+		bool advertiseLan=false, ignoreLanVersion=false;
 		for (int i=1; i<argc; ++i) {
 			const std::string_view arg=argv[i];
 			if (arg=="--help") { std::cout << usage; return 0; }
+			if (arg=="--lan-discovery") { advertiseLan=true; continue; }
+			if (arg=="--lan-ignore-version") { advertiseLan=true; ignoreLanVersion=true; continue; }
 			if (arg.size()>assetsOption.size() && arg.substr(0,assetsOption.size())==assetsOption)
 				assetsOverride=arg.substr(assetsOption.size());
 			else if (arg.size()>dataOption.size() && arg.substr(0,dataOption.size())==dataOption)
@@ -373,6 +381,9 @@ int main(int argc,char** argv)
 		client.setPlatform(&platform);
 		client.setRenderer(&renderer);
 		client.init();
+		std::unique_ptr<LanDiscovery> lan;
+		bool lanRequested=false;
+		int activeLanProtocol=0;
 		DesktopInput input(display.window,client);
 		constexpr auto step=50ms;
 		auto previous=Clock::now();
@@ -380,6 +391,19 @@ int main(int argc,char** argv)
 		while (!platform.closing) {
 			input.poll(platform);
 			if (platform.closing) break;
+			auto* level=client.getLevel();
+			const bool wantLan=level && (advertiseLan || client.getLocalServerMultiplayer());
+			const int protocol=client.getLanProtocol();
+			if (wantLan != lanRequested || (wantLan && protocol!=activeLanProtocol)) {
+				lanRequested=wantLan;
+				activeLanProtocol=protocol;
+				lan.reset();
+				if (wantLan) {
+					try { lan=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol); }
+					catch (const std::system_error& error) { std::cerr << "Re: MCPE: " << error.what() << '\n'; }
+				}
+			}
+			if (lan) lan->poll(level->getLevelData()->getLevelName(),level,client.getLanAnnouncement());
 			const auto now=Clock::now();
 			budget+=std::min(now-previous,Clock::duration(5*step));
 			previous=now;
