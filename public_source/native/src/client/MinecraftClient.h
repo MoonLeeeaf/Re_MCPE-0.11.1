@@ -93,7 +93,13 @@ public:
 	void setRenderDistance(int value);
 	int getGuiScaleLevel() const { return guiScaleLevel; }
 	void setGuiScaleLevel(int value);
-	bool getAsyncChunks() const { return asyncChunks; }
+	bool getAsyncChunks() const {
+#ifdef MCPE_SINGLE_THREADED
+		return false;
+#else
+		return asyncChunks;
+#endif
+	}
 	bool getSmoothLighting() const { return smoothLighting; }
 	void setAsyncChunks(bool value);
 	void setSmoothLighting(bool value);
@@ -109,6 +115,7 @@ public:
 	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
 	void saveGameOptions();
+	bool saveLocalGame();
 
 	Player* getPlayer() const { return player; }
 	Level* getLevel();
@@ -140,7 +147,6 @@ private:
 	int miningSoundTicks = 0;
 	float miningProgress = 0.f;
 	std::deque<ChatMessage> chatMessages;
-	bool saveLocalGame();
 	std::string localInventoryPath;
 	std::string localWorldPath;
 	std::string savedInventory;

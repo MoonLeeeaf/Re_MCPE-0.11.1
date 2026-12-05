@@ -83,6 +83,9 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale));
+#ifdef MCPE_SINGLE_THREADED
+		if (id==AsyncChunks) button->active=false;
+#endif
 		button->selected = id == pane;
 	}
 }

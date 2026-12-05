@@ -1072,6 +1072,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		Section section;
 		section.hidden=std::move(hidden);
 		section.smooth=smoothLighting;
+#ifndef MCPE_SINGLE_THREADED
 		if (asyncChunks && !transition) {
 			if (pendingMesh.valid()) continue;
 			// Terrain acquisition stays on the game thread, outside the mesh worker.
@@ -1083,7 +1084,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				buildSection(snapshot,p[0],p[1],p[2],section);
 				return std::move(section);
 			});
-		} else {
+		} else
+#endif
+		{
 			buildSection(source,p[0],p[1],p[2],section);
 			section.revisions=readRevisions(p);
 			publish(p,std::move(section));

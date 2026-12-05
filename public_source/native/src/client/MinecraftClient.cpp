@@ -221,10 +221,12 @@ void MinecraftClient::init()
 
 void MinecraftClient::start()
 {
+#ifndef MCPE_SINGLE_THREADED
 	if (running) return;
 	shouldRun = true;
 	running = true;
 	loopThread = std::thread(&MinecraftClient::run, this);
+#endif
 }
 
 // _ZN15MinecraftClient9tickEii @ 0x20c82c (skeleton)
@@ -627,7 +629,7 @@ void MinecraftClient::updateLocalPlayer(float partialTick)
 	worldRenderer->hurtRoll = -14.f*std::sin(3.14159265f*hurt*hurt*hurt*hurt);
 	worldRenderer->hurtDirection = player->hurtCameraDirection;
 	worldRenderer->renderChunks = renderDistance;
-	worldRenderer->asyncChunks = asyncChunks;
+	worldRenderer->asyncChunks = getAsyncChunks();
 	worldRenderer->smoothLighting = smoothLighting;
 	worldRenderer->skyPartialTick = level && level->getLevelData()->getStopTime() < 0 ? partialTick : 0.f;
 }
@@ -806,6 +808,9 @@ void MinecraftClient::loadGameOptions()
 
 void MinecraftClient::setAsyncChunks(bool value)
 {
+#ifdef MCPE_SINGLE_THREADED
+	value = false;
+#endif
 	if (asyncChunks != value) { asyncChunks = value; gameOptionsDirty = true; }
 }
 
