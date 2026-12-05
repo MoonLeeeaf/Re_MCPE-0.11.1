@@ -68,9 +68,12 @@ class MeshSnapshot final : public TileSource {
 	}
 public:
 	MeshSnapshot(TileSource& source,ChunkSource& chunks,int sx,int sy,int sz) : x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
+		const LevelChunk* neighbors[3][3];
+		for (int dx=0;dx<3;++dx) for (int dz=0;dz<3;++dz)
+			neighbors[dx][dz]=chunks.getExistingChunk(ChunkPos(sx+dx-1,sz+dz-1));
 		for (int dx=0;dx<Width;++dx) for (int dz=0;dz<Width;++dz) {
 			const int x=x0+dx,z=z0+dz;
-			const auto* chunk=chunks.getExistingChunk(ChunkPos(x>>4,z>>4));
+			const auto* chunk=neighbors[(x>>4)-sx+1][(z>>4)-sz+1];
 			for (int dy=0;dy<Width;++dy) {
 				const int y=y0+dy;
 				auto& c=cells[(dx*Width+dz)*Width+dy];
@@ -989,25 +992,29 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			it = sections.erase(it);
 		} else ++it;
 	}
-	for (int x = minX; x <= maxX; ++x) for (int y = minY; y <= maxY; ++y) for (int z = minZ; z <= maxZ; ++z) {
+	auto* chunkSource = level ? level->getChunkSource() : nullptr;
+	for (int x = minX; x <= maxX; ++x) for (int z = minZ; z <= maxZ; ++z) {
 		const float dx = camX-std::clamp(camX,x*16.f,x*16.f+16.f), dz = camZ-std::clamp(camZ,z*16.f,z*16.f+16.f);
 		if (dx*dx+dz*dz >= distance*distance) continue;
-		if (const auto* chunk = level ? level->getChunkSource()->getExistingChunk(ChunkPos(x,z)) : nullptr; chunk && !chunk->hasSectionTiles(y)) continue;
-		const auto view = viewAt(x*16.f,y*16.f,z*16.f);
-		// Reject only when all corners are outside the same plane. Torch and
-		// special geometry can extend slightly beyond the nominal section.
-		unsigned outside = 63;
-		for (int i = 0; i < 8; ++i) {
-			const float a = i&1 ? 17.f : -1.f, b = i&2 ? 17.f : -1.f, c = i&4 ? 17.f : -1.f;
-			const float px = (view[0]*a+view[1]*b+view[2]*c+view[3])*xs;
-			const float py = (view[4]*a+view[5]*b+view[6]*c+view[7])*ys;
-			const float pz = view[8]*a+view[9]*b+view[10]*c+view[11];
-			outside &= (px < -pz ? 1u : 0u) | (px > pz ? 2u : 0u) | (py < -pz ? 4u : 0u) |
-			           (py > pz ? 8u : 0u) | (pz < NEAR_PLANE ? 16u : 0u) | (pz > farPlane ? 32u : 0u);
-		}
-		if (!outside) {
-			const float dx = x*16.f+8-camX, dy = y*16.f+8-camY, dz = z*16.f+8-camZ;
-			visible.push_back({{x,y,z},view,dx*dx+dy*dy+dz*dz,(dx*sy+dz*cy)*cp-dy*sp});
+		const auto* chunk = chunkSource ? chunkSource->getExistingChunk(ChunkPos(x,z)) : nullptr;
+		for (int y = minY; y <= maxY; ++y) {
+			if (chunk && !chunk->hasSectionTiles(y)) continue;
+			const auto view = viewAt(x*16.f,y*16.f,z*16.f);
+			// Reject only when all corners are outside the same plane. Torch and
+			// special geometry can extend slightly beyond the nominal section.
+			unsigned outside = 63;
+			for (int i = 0; i < 8 && outside; ++i) {
+				const float a = i&1 ? 17.f : -1.f, b = i&2 ? 17.f : -1.f, c = i&4 ? 17.f : -1.f;
+				const float px = (view[0]*a+view[1]*b+view[2]*c+view[3])*xs;
+				const float py = (view[4]*a+view[5]*b+view[6]*c+view[7])*ys;
+				const float pz = view[8]*a+view[9]*b+view[10]*c+view[11];
+				outside &= (px < -pz ? 1u : 0u) | (px > pz ? 2u : 0u) | (py < -pz ? 4u : 0u) |
+				           (py > pz ? 8u : 0u) | (pz < NEAR_PLANE ? 16u : 0u) | (pz > farPlane ? 32u : 0u);
+			}
+			if (!outside) {
+				const float dx = x*16.f+8-camX, dy = y*16.f+8-camY, dz = z*16.f+8-camZ;
+				visible.push_back({{x,y,z},view,dx*dx+dy*dy+dz*dz,(dx*sy+dz*cy)*cp-dy*sp});
+			}
 		}
 	}
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.distance < b.distance; });

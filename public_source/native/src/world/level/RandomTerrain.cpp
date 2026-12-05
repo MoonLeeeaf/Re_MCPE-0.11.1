@@ -1,5 +1,6 @@
 #include "RandomTerrain.h"
 #include "LevelChunk.h"
+#include "../../util/Random.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -25,7 +26,8 @@ enum Block { Air=0, Stone=1, Grass=2, Dirt=3, Bedrock=7, Water=9, Sand=12,
 
 RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), version(version)
 {
-	if (version==Version::Perlin) perlin.emplace(seed);
+	if (version==Version::Perlin || version==Version::Layered || version==Version::Surface) perlin.emplace(seed);
+	if (version==Version::Layered || version==Version::Surface) biomeLayers.emplace(seed);
 }
 
 uint32_t RandomTerrain::hash(int x,int y,int z,uint32_t salt) const
@@ -55,8 +57,36 @@ int RandomTerrain::height(int x,int z) const
 	return std::clamp(mix(SeaLevel-4,elevation,std::min(unit,river*unit/145)),36,113);
 }
 
+int RandomTerrain::biomeId(int x,int z,bool surface) const
+{
+	constexpr int size=32;
+	const int ox=cell(x,size)*size,oz=cell(z,size)*size;
+	auto& cache=biomeCache[surface];
+	const auto key=std::make_pair(ox,oz);
+	auto it=cache.find(key);
+	if (it==cache.end()) {
+		if (cache.size()>=64) cache.clear();
+		it=cache.emplace(key,biomeLayers->sample(ox,oz,size,size,surface)).first;
+	}
+	return it->second[x-ox+(z-oz)*size];
+}
+
 RandomTerrain::Column RandomTerrain::region(int x,int z) const
 {
+	if (biomeLayers) {
+		// Map original IDs onto the terrain skins currently implemented.
+		const int id=biomeId(x,z,true)&127;
+		switch (id) {
+		case 0: case 10: case 24: return {0,Biome::Ocean,id==10};
+		case 7: case 11: return {0,Biome::River,id==11};
+		case 15: case 16: case 25: case 26: return {0,Biome::Beach,id==26};
+		case 2: case 17: case 37: case 38: case 39: return {0,Biome::Desert,false};
+		case 5: case 19: case 30: case 31: case 32: case 33: return {0,Biome::Taiga,id==30 || id==31};
+		case 3: case 20: case 34: return {0,Biome::Hills,false};
+		case 4: case 18: case 21: case 22: case 23: case 27: case 28: case 29: return {0,Biome::Forest,false};
+		default: return {0,Biome::Plains,id==12 || id==13};
+		}
+	}
 	if (version==Version::Legacy) {
 		const int h=height(x,z);
 		return {h,h<=SeaLevel+2 ? Biome::Beach : Biome::Plains,false};
@@ -91,6 +121,15 @@ RandomTerrain::Column RandomTerrain::region(int x,int z) const
 }
 
 RandomTerrain::DensityColumn RandomTerrain::densityNode(int x,int z) const
+{
+	// Chunk edges, decoration and spawn queries share the same four-block lattice.
+	const auto slot=(uint32_t(x/4)&15u)*16+(uint32_t(z/4)&15u);
+	auto& entry=densityCache[slot];
+	if (!entry.valid || entry.x!=x || entry.z!=z) entry={x,z,true,computeDensityNode(x,z)};
+	return entry.density;
+}
+
+RandomTerrain::DensityColumn RandomTerrain::computeDensityNode(int x,int z) const
 {
 	if (perlin) return perlinNode(x,z);
 	// getHeights @ 0x21fcd0: blend the nearby biome depth/variation,
@@ -133,7 +172,29 @@ RandomTerrain::DensityColumn RandomTerrain::perlinNode(int x,int z) const
 	constexpr double weights[3][3]={{5.773502692,7.071067812,5.773502692},
 	                               {7.071067812,10.,7.071067812},
 	                               {5.773502692,7.071067812,5.773502692}};
-	const auto profile=[&](int wx,int wz) { return profiles[static_cast<int>(region(wx,wz).biome)]; };
+	const auto profile=[&](int wx,int wz) -> Profile {
+		if (!biomeLayers) return profiles[static_cast<int>(region(wx,wz).biome)];
+		// BiomeSource::fillRawBiomeData uses quarter-block coordinates.
+		const int id=biomeId(wx/4,wz/4,false);
+		Profile p{.1,.2};
+		switch (id&127) {
+		case 0: case 10: p={-1.,.1}; break;
+		case 24: p={-1.8,.1}; break;
+		case 6: p={-.2,.1}; break;
+		case 7: case 11: p={-.5,0.}; break;
+		case 15: case 16: case 26: p={0.,.025}; break;
+		case 25: p={.1,.8}; break;
+		case 1: case 2: case 12: case 35: p={.125,.05}; break;
+		case 3: case 34: p={1.,.5}; break;
+		case 13: case 17: case 18: case 19: case 22: case 28: case 31: case 33: p={.45,.3}; break;
+		case 20: p={.8,.4}; break;
+		case 5: case 30: case 32: p={.2,.2}; break;
+		case 36: case 38: case 39: p={1.5,.025}; break;
+		case 14: p={.2,.3}; break;
+		}
+		if (id>=128) { p.depth+=.1; p.scale+=.2; }
+		return p;
+	};
 	const double center=profile(x,z).depth;
 	double total=0,depth=0,scale=0;
 	for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
@@ -191,6 +252,8 @@ int RandomTerrain::treeHeight(int x,int z) const
 	const auto surface=column(x,z);
 	const int h=surface.height;
 	if (h<=SeaLevel+2 || h>96) return 0;
+	if (biomeLayers && (surface.biome==Biome::Ocean || surface.biome==Biome::Beach || surface.biome==Biome::River ||
+	                   (surface.cold && surface.biome==Biome::Plains))) return 0;
 	if (std::abs(h-column(x+1,z).height)>2 || std::abs(h-column(x,z+1).height)>2) return 0;
 	if (version!=Version::Legacy) {
 		if (surface.biome==Biome::Desert || (surface.cold && surface.biome==Biome::Hills)) return 0;
@@ -239,11 +302,72 @@ TilePos RandomTerrain::findSpawn() const
 	return fallback;
 }
 
+void RandomTerrain::buildSurface(LevelChunk& chunk,int x,int z,int biome,bool cold,Random& random) const
+{
+	const float patch=perlin->surface(chunk.pos.x+x,chunk.pos.z+z);
+	int top=Grass,filler=Dirt,aux=0;
+	switch (biome) {
+	case 2: case 17: case 16: case 26: case 130:
+	case 37: case 38: case 39: case 165: case 166: case 167: top=filler=Sand; break;
+	case 25: top=filler=Stone; break;
+	case 14: case 15: top=110; break;
+	case 3: case 20: case 34:
+		if (patch>1.f && biome==3) top=filler=Stone;
+		break;
+	case 131: case 162:
+		if (patch<-.1f || patch>.2f) top=filler=Gravel;
+		break;
+	case 32: case 33: case 160: case 161:
+		if (patch>1.75f) { top=Dirt; aux=1; }
+		else if (patch>-.95f) top=243;
+		break;
+	case 163: case 164: // MutatedSavannaBiome::buildSurfaceAt @ 0x15e818
+		if (patch>1.75f) top=filler=Stone;
+		else if (patch>-.5f) { top=Dirt; aux=1; }
+		break;
+	default: break;
+	}
+	const int thickness=int(patch*.33333f+3.f+random.nextFloat()*.25f);
+	const int bedrock=(random.genrand_int32()&3)+2;
+	const auto tile=[&](int y) -> uint8_t& { return chunk.tileData[LevelChunk::index(x,y,z)]; };
+	for (int y=0;y<bedrock;++y) tile(y)=Bedrock;
+	const int defaultTop=top,defaultAux=aux,defaultFiller=filler;
+	int remaining=-1;
+	// Biome::buildSurfaceAtDefault @ 0x2323b8. Air starts a new stone run;
+	// existing water and other non-stone cells do not advance the filler count.
+	for (int y=127;y>=bedrock;--y) {
+		auto& block=tile(y);
+		if (block==Air) { remaining=-1; continue; }
+		if (block!=Stone) continue;
+		if (remaining==-1) {
+			if (thickness<=0) { top=Air; aux=0; filler=Stone; }
+			else if (y>=59 && y<=64) { top=defaultTop; aux=defaultAux; filler=defaultFiller; }
+			if (y<=62 && top==Air) { top=cold ? Ice : Water; aux=0; }
+			remaining=thickness;
+			if (y>=62) {
+				block=top;
+				const int i=LevelChunk::index(x,y,z),shift=(i&1)*4;
+				chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15u<<shift))|(unsigned(aux)<<shift);
+			} else if (y>=56-thickness) block=filler;
+			else { block=Gravel; top=Air; aux=0; filler=Stone; }
+		} else if (remaining>0) {
+			block=filler;
+			if (--remaining==0 && filler==Sand) {
+				remaining=(random.genrand_int32()&3)+std::max(0,y-63);
+				filler=Sandstone;
+			}
+		}
+	}
+}
+
 void RandomTerrain::generate(LevelChunk& chunk) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const bool useDensity=usesDensity();
 	const int waterTop=useDensity ? SeaLevel-1 : SeaLevel;
+	const bool surfacePass=version==Version::Surface;
+	// RandomLevelSource::loadChunk seeds the surface RNG from chunk coordinates.
+	Random surfaceRandom(static_cast<int32_t>(341872712u*uint32_t(chunk.chunkX)+132899541u*uint32_t(chunk.chunkZ)));
 	// prepareHeights @ 0x24e8d0: 5×17×5 shared samples, expanded in 4×8×4 cells.
 	DensityColumn grid[5][5];
 	if (useDensity) for (int x=0;x<=4;++x) for (int z=0;z<=4;++z) grid[x][z]=densityNode(ox+4*x,oz+4*z);
@@ -260,40 +384,53 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 			density=interpolate(grid[x/4][z/4],grid[x/4+1][z/4],grid[x/4][z/4+1],grid[x/4+1][z/4+1],x%4,z%4);
 			surface.height=surfaceHeight(density);
 		}
-		const int h=surface.height;
+		int h=surface.height;
+		const int biome=biomeLayers ? biomeId(wx,wz,true) : -1;
 		const bool beach=h<=SeaLevel+2;
 		const bool desert=surface.biome==Biome::Desert && (!perlin || h>waterTop);
 		const bool rocky=version!=Version::Legacy && surface.biome==Biome::Hills && h>=87 && noise(wx,0,wz,23,43)>-200;
-		const int top=rocky ? Stone : desert ? Sand : beach ? (h<SeaLevel-4 ? Gravel : Sand) : Grass;
-		const int filler=top==Grass ? Dirt : top;
+		const int top=rocky || (biome&127)==25 ? Stone : desert ? Sand :
+		              (biome&127)==14 && h>waterTop ? 110 : (biome&127)==32 && !beach ? 243 :
+		              beach ? (h<SeaLevel-4 ? Gravel : Sand) : Grass;
+		const int filler=(top==Grass || top==110 || top==243) ? Dirt : top;
 		int soil=useDensity ? std::clamp(3+noise(wx,0,wz,27,54)/384,1,5) : 3+int(hash(wx,0,wz,10)%2);
 		const auto bedrock=hash(wx,0,wz,11);
-		get(x,0,z)=Bedrock;
-		if (useDensity) while (soil>0 && (h<=soil || densityAt(density,h-soil)<=0)) --soil;
-		for (int y=1;y<=std::max(h,waterTop);++y) {
-			int block=Stone;
-			if (y>h || (useDensity && y>=4 && densityAt(density,y)<=0))
-				block=y>waterTop ? Air : surface.cold && y==waterTop && y>h ? Ice : Water;
-			else if (y<4 && (bedrock>>(y*4)&15u)<unsigned(12-3*y)) block=Bedrock;
-			else if (y==h) block=top;
-			else if (y>=h-soil) block=filler;
-			else if (top==Sand && y==h-soil-1) block=Sandstone;
-			else if (y>5 && y<h-5) {
-				// Intersect two noise bands for winding pockets/tunnels. Leave a roof
-				// under the ocean and loose surface blocks rather than flooding caves.
-				const int a=noise(wx,y,wz,23,12,true);
-				if (std::abs(a)<110 && std::abs(noise(wx,y,wz,17,13,true))<105) block=Air;
+		if (surfacePass) {
+			for (int y=0;y<128;++y)
+				get(x,y,z)=densityAt(density,y)>0 ? Stone : y<=waterTop ? Water : Air;
+			buildSurface(chunk,x,z,biome,surface.cold,surfaceRandom);
+			if (surface.cold && get(x,waterTop,z)==Water && get(x,waterTop+1,z)==Air) get(x,waterTop,z)=Ice;
+			while (h>waterTop && get(x,h,z)==Air) --h;
+			// Keep the existing cave approximation after the surface pass, as
+			// original carving also runs after surface generation.
+			for (int y=6;y<h-5;++y) if (get(x,y,z)==Stone && std::abs(noise(wx,y,wz,23,12,true))<110 &&
+			    std::abs(noise(wx,y,wz,17,13,true))<105) get(x,y,z)=Air;
+		} else {
+			get(x,0,z)=Bedrock;
+			if (useDensity) while (soil>0 && (h<=soil || densityAt(density,h-soil)<=0)) --soil;
+			for (int y=1;y<=std::max(h,waterTop);++y) {
+				int block=Stone;
+				if (y>h || (useDensity && y>=4 && densityAt(density,y)<=0))
+					block=y>waterTop ? Air : surface.cold && y==waterTop && y>h ? Ice : Water;
+				else if (y<4 && (bedrock>>(y*4)&15u)<unsigned(12-3*y)) block=Bedrock;
+				else if (y==h) block=top;
+				else if (y>=h-soil) block=filler;
+				else if (top==Sand && y==h-soil-1) block=Sandstone;
+				else if (y>5 && y<h-5) {
+					const int a=noise(wx,y,wz,23,12,true);
+					if (std::abs(a)<110 && std::abs(noise(wx,y,wz,17,13,true))<105) block=Air;
+				}
+				get(x,y,z)=static_cast<uint8_t>(block);
 			}
-			get(x,y,z)=static_cast<uint8_t>(block);
 		}
-		if (desert) {
+		if (desert && (!surfacePass || get(x,h,z)==Sand)) {
 			const auto plant=hash(wx,0,wz,44)%192;
 			if (plant==0 && wx%3==0 && wz%3==0 && column(wx+1,wz).height<=h && column(wx-1,wz).height<=h &&
 			    column(wx,wz-1).height<=h && column(wx,wz+1).height<=h) {
 				for (int y=h+1;y<=h+1+int(hash(wx,0,wz,45)%3);++y) get(x,y,z)=Cactus;
 			} else if (plant<4) get(x,h+1,z)=DeadBush;
 		} else if (!beach && surface.cold) get(x,h+1,z)=SnowLayer;
-		else if (top==Grass) {
+		else if (surfacePass ? get(x,h,z)==Grass : top==Grass) {
 			const auto plant=hash(wx,0,wz,14)%96;
 			if (plant==0) get(x,h+1,z)=Flower;
 			else if (plant<8) {
@@ -331,7 +468,8 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 		if (!trunk) continue;
 		const auto surface=column(x,z);
 		const bool spruce=surface.biome==Biome::Taiga;
-		const int wood=spruce ? 1 : surface.biome==Biome::Forest && (roll&3)==0 ? 2 : 0;
+		const int id=biomeLayers ? biomeId(x,z,true)&127 : -1;
+		const int wood=spruce ? 1 : id==27 || id==28 || (surface.biome==Biome::Forest && (roll&3)==0) ? 2 : 0;
 		const int base=surface.height+1,top=base+trunk-1;
 		for (int dx=-2;dx<=2;++dx) for (int dz=-2;dz<=2;++dz) {
 			const int lx=x+dx-ox,lz=z+dz-oz;

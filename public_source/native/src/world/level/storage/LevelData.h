@@ -136,7 +136,9 @@ public:
 	static constexpr int BiomeTerrainVersion = 3;
 	static constexpr int DensityTerrainVersion = 4;
 	static constexpr int PerlinTerrainVersion = 5;
-	static constexpr int LatestGeneratorVersion = PerlinTerrainVersion;
+	static constexpr int LayeredTerrainVersion = 6;
+	static constexpr int SurfaceTerrainVersion = 7;
+	static constexpr int LatestGeneratorVersion = SurfaceTerrainVersion;
 	static constexpr int FollowLatestGenerator = 0;
 	static constexpr char GeneratorVersionKey[] = "ReconstructedGeneratorVersion";
 	int getGeneratorVersionLock() const { return generatorVersionLock; }

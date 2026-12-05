@@ -21,12 +21,16 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	// stable until an original-compatible generator can fill missing regions.
 	const int version = original.hasOriginalTerrain() ? LevelData::LegacyGeneratorVersion : requestedVersion;
 	switch (version) {
+	case LevelData::SurfaceTerrainVersion:
+	case LevelData::LayeredTerrainVersion:
 	case LevelData::PerlinTerrainVersion:
 	case LevelData::DensityTerrainVersion:
 	case LevelData::BiomeTerrainVersion:
 	case LevelData::RandomTerrainVersion:
 		if (level && level->getLevelData()->getGenerator()==GeneratorType::NORMAL) {
-			const auto mode=version==LevelData::PerlinTerrainVersion ? RandomTerrain::Version::Perlin :
+			const auto mode=version==LevelData::SurfaceTerrainVersion ? RandomTerrain::Version::Surface :
+			                version==LevelData::LayeredTerrainVersion ? RandomTerrain::Version::Layered :
+			                version==LevelData::PerlinTerrainVersion ? RandomTerrain::Version::Perlin :
 			                version==LevelData::DensityTerrainVersion ? RandomTerrain::Version::Density :
 			                version==LevelData::BiomeTerrainVersion ? RandomTerrain::Version::Biomes : RandomTerrain::Version::Legacy;
 			terrain=std::make_unique<RandomTerrain>(static_cast<uint32_t>(level->getLevelData()->getSeed()),mode);

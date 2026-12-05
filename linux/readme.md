@@ -36,3 +36,14 @@ SDL_VIDEO_DRIVER=x11 ./linux/build/remcpe  # Wayland 会话下需要 XWayland
 使用原生 Wayland 时，候选框和输入法激活取决于合成器与 Fcitx5 的配置；参见 [Fcitx5 Wayland 指南](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)。如果原生路径在你的桌面不可用，可以用同一程序切至 X11/XWayland；两种驱动均需包含在已安装的 SDL3 中。
 
 验证时，在两个后端分别试一下：按 `T` 后草稿应为空；输入拼音时退格应只修改拼写，确认候选词的回车应只提交文字；再按一次回车才发送。切换世界名称和种子输入框时，未确认的拼写不应带到另一个输入框。
+
+### 区块加载性能复测
+
+用 `RelWithDebInfo` 构建，优化前后固定种子、生成器版本、渲染距离、网格线程数和显示后端。分别采样「走进未生成区域」和「重走已保存区域」；前者每次从同一份干净存档副本开始。
+
+```sh
+perf record -e cpu/cycles/P --call-graph dwarf -- ./linux/build/remcpe --data-dir=/tmp/remcpe-worlds
+perf report --no-children
+```
+
+对照各热点的自身采样占比和帧时间（尤其是 P95/P99）。CPU 周期采样不包含睡眠等待，不能单靠它判断交换缓冲是否阻塞。区块网格可以并行构建；存档读盘、生成和初始光照仍在游戏线程执行。

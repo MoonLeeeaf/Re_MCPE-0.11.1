@@ -40,6 +40,39 @@ double TerrainNoise::Octave::sample(double x,double y,double z,bool plane) const
 	return blend(blend(line(0,0),line(1,0),v),blend(line(0,1),line(1,1),v),w);
 }
 
+float TerrainNoise::Octave::simplex(float x,float z) const
+{
+	constexpr float F=.3660254038f,G=.2113248654f;
+	constexpr int grad[12][2]={{1,1},{-1,1},{1,-1},{-1,-1},{1,0},{-1,0},{1,0},{-1,0},{0,1},{0,-1},{0,1},{0,-1}};
+	x+=xo; z+=yo;
+	const float skew=(x+z)*F;
+	const auto fastFloor=[](float n) { return int(n)-(n<=0.f); };
+	const int i=fastFloor(x+skew),j=fastFloor(z+skew);
+	const float unskew=(i+j)*G;
+	x-=i-unskew; z-=j-unskew;
+	const int dx=x>z,dz=1-dx;
+	const auto corner=[&](int a,int b,float u,float v) {
+		float t=.5f-u*u-v*v;
+		if (t<=0) return 0.f;
+		const auto& g=grad[permutation[(i&255)+a+permutation[(j&255)+b]]%12];
+		t*=t;
+		return t*t*(g[0]*u+g[1]*v);
+	};
+	return 70.f*(corner(0,0,x,z)+corner(dx,dz,x+G-dx,z+G-dz)+corner(1,1,x+2*G-1,z+2*G-1));
+}
+
+float TerrainNoise::surface(int x,int z) const
+{
+	// SimplexNoise::add supplies the kernel; the octave accumulation is
+	// reconstructed because PerlinSimplexNoise::getRegion is absent from the dump.
+	float sum=0, frequency=1, amplitude=1;
+	for (const auto& octave : surfaceBank) {
+		sum+=octave.simplex(x*.0625f*frequency,z*.0625f*frequency)*amplitude;
+		frequency*=2; amplitude*=.5f;
+	}
+	return sum;
+}
+
 template<std::size_t N>
 double TerrainNoise::sum(const std::array<Octave,N>& bank,double x,double y,double z,bool plane)
 {
@@ -59,7 +92,8 @@ TerrainNoise::TerrainNoise(uint32_t seed)
 	for (auto& octave : selector) octave.init(random);
 	// RandomLevelSource constructs 4 simplex and 10 Perlin octaves before depth.
 	// Both initializers consume three offsets and one draw per swap.
-	for (int i=0;i<14*(3+256);++i) random.genrand_int32();
+	for (auto& octave : surfaceBank) octave.init(random);
+	for (int i=0;i<10*(3+256);++i) random.genrand_int32();
 	for (auto& octave : depthBank) octave.init(random);
 }
 

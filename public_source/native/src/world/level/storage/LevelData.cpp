@@ -51,7 +51,7 @@ LevelData::LevelData(const LevelSettings& settings,
 	if (spawnPos) {
 		setSpawn(*spawnPos);
 	} else if (generator == GeneratorType::NORMAL) {
-		setSpawn(RandomTerrain(seed,RandomTerrain::Version::Perlin).findSpawn());
+		setSpawn(RandomTerrain(seed,RandomTerrain::Version::Surface).findSpawn());
 	} else {
 		setSpawn(TilePos(128, 64, 128));
 	}
