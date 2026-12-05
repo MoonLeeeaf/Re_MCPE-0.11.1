@@ -27,14 +27,9 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	case LevelData::DensityTerrainVersion:
 	case LevelData::BiomeTerrainVersion:
 	case LevelData::RandomTerrainVersion:
-		if (level && level->getLevelData()->getGenerator()==GeneratorType::NORMAL) {
-			const auto mode=version==LevelData::SurfaceTerrainVersion ? RandomTerrain::Version::Surface :
-			                version==LevelData::LayeredTerrainVersion ? RandomTerrain::Version::Layered :
-			                version==LevelData::PerlinTerrainVersion ? RandomTerrain::Version::Perlin :
-			                version==LevelData::DensityTerrainVersion ? RandomTerrain::Version::Density :
-			                version==LevelData::BiomeTerrainVersion ? RandomTerrain::Version::Biomes : RandomTerrain::Version::Legacy;
-			terrain=std::make_unique<RandomTerrain>(static_cast<uint32_t>(level->getLevelData()->getSeed()),mode);
-		}
+		if (level && level->getLevelData()->getGenerator()==GeneratorType::NORMAL)
+			if (const auto mode=RandomTerrain::fromGeneratorVersion(version))
+				terrain=std::make_unique<RandomTerrain>(static_cast<uint32_t>(level->getLevelData()->getSeed()),*mode);
 		[[fallthrough]];
 	case LevelData::LegacyGeneratorVersion: {
 		// flat-v1: preserve the exact historical layers as newer generators are added.

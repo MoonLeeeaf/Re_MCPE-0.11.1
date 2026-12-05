@@ -37,21 +37,22 @@ void LevelData::initDefaults()
 LevelData::LevelData(const LevelSettings& settings,
                      const std::string& levelName_,
                      int generatorType,
-                     const TilePos* spawnPos)
+                     const TilePos* spawnPos,
+                     int generatorVersion)
 {
 	initDefaults();
 	levelName = levelName_;
 	storageVersion = 4;
 	seed = settings.getSeed();
-	generatorVersionLock = generatorType == GeneratorType::NORMAL ? LatestGeneratorVersion : LegacyGeneratorVersion;
+	generatorVersionLock = generatorType == GeneratorType::NORMAL ? generatorVersion : LegacyGeneratorVersion;
 	generator = generatorType;
 	gameType = settings.getGameType();
 	spawnMobs = (gameType == GameType::Survival);
 
 	if (spawnPos) {
 		setSpawn(*spawnPos);
-	} else if (generator == GeneratorType::NORMAL) {
-		setSpawn(RandomTerrain(seed,RandomTerrain::Version::Surface).findSpawn());
+	} else if (const auto version = RandomTerrain::fromGeneratorVersion(getEffectiveGeneratorVersion())) {
+		setSpawn(RandomTerrain(seed,*version).findSpawn());
 	} else {
 		setSpawn(TilePos(128, 64, 128));
 	}

@@ -17,10 +17,12 @@
 #include <cerrno>
 #include <cstdlib>
 #include <ctime>
+#include <functional>
 #include <limits>
+#include <utility>
 
 namespace {
-enum Control { Back, AdvancedOrDelete, Action, Survival, Creative, Old, Infinite, Flat,
+enum Control { Back, AdvancedOrDelete, Action, Survival, Creative, Infinite, Flat,
                AlwaysDay, GeneratorVersion };
 
 std::string tr(const char* key) { return Language::instance().get(key); }
@@ -67,7 +69,8 @@ std::string versionLabel(int version)
 class GeneratorVersionScreen final : public Screen
 {
 public:
-	GeneratorVersionScreen(const LevelSummary& world, int current) : world(world), current(current) {}
+	GeneratorVersionScreen(int current, std::function<bool(int)> finish)
+		: finish(std::move(finish)), current(current) {}
 
 private:
 	void init() override
@@ -110,23 +113,14 @@ private:
 	bool isInGameScreen() override { return false; }
 	bool handleBackEvent(bool down) override
 	{
-		if (!down) minecraft->setScreen(new CreateWorldScreen(world));
+		if (!down) finish(current);
 		return true;
 	}
 	void buttonClicked(Button* button) override
 	{
-		if (button->id >= 0 && button->id != current) {
-			auto* platform = minecraft->getPlatform();
-			LevelData data;
-			if (!platform) { failed = true; return; }
-			LevelStorageSource storage(platform->getDataPath());
-			if (!storage.getLevelData(world.id, data) || data.getGenerator() != GeneratorType::NORMAL) { failed = true; return; }
-			data.setGeneratorVersionLock(button->id);
-			if (!storage.saveLevelData(world.id, data)) { failed = true; return; }
-		}
-		handleBackEvent(false);
+		failed = !finish(button->id < 0 ? current : button->id);
 	}
-	LevelSummary world;
+	std::function<bool(int)> finish;
 	int current;
 	int messageY = 0;
 	bool failed = false;
@@ -208,7 +202,8 @@ private:
 };
 }
 
-CreateWorldScreen::CreateWorldScreen() : defaultSeed(static_cast<unsigned>(std::time(nullptr))) {}
+CreateWorldScreen::CreateWorldScreen()
+	: generatorVersion(LevelData::LatestGeneratorVersion), defaultSeed(static_cast<unsigned>(std::time(nullptr))) {}
 CreateWorldScreen::CreateWorldScreen(const LevelSummary& summary)
 	: world(summary), editing(true), gameMode(summary.gameType) {}
 CreateWorldScreen::~CreateWorldScreen() = default;
@@ -228,15 +223,16 @@ void CreateWorldScreen::init()
 			alwaysDay = data.getStopTime() >= 0;
 			generatorVersion = data.getGeneratorVersionLock();
 		}
-		savedName = editing ? world.name : "My World";
+		if (editing) savedName = world.name;
 		nameBox = new TextBox(0, 10, 51, 100, 20, savedName);
-		seedBox = new TextBox(1, 0, 51, 100, 20, loaded ? std::to_string(data.getSeed()) : "");
+		seedBox = new TextBox(1, 0, 51, 100, 20, loaded ? std::to_string(data.getSeed()) : draftSeed);
 		seedBox->active = !editing;
 		textBoxes = {nameBox, seedBox};
 		const char* labels[] = {"gui.back", editing ? "createWorldScreen.delete" : "createWorldScreen.advanced",
 			editing ? "createWorldScreen.action.editLocal" : "createWorldScreen.action.local",
 			"createWorldScreen.gameMode.survival", "createWorldScreen.gameMode.creative",
-			"generator.old", "generator.infinite", "generator.flat"};
+			// "generator.old" is kept in the language files for legacy worlds.
+			"generator.infinite", "generator.flat"};
 		for (int i = Back; i < AlwaysDay; ++i) buttons.push_back(new Button(i, tr(labels[i])));
 		buttons.push_back(new OptionSwitch(AlwaysDay, tr("createWorldScreen.alwaysDay"),
 			[this] { return alwaysDay; }, [this](bool enabled) { setAlwaysDay(enabled); }));
@@ -284,14 +280,14 @@ void CreateWorldScreen::setupPositions()
 	const int modeHeight = advanced || compactEdit ? 20 : 26;
 	const int actionY = std::max(76, std::min(mid + 48, height - 36));
 	const int modeY = editing ? (compactEdit ? 71 : std::clamp(mid + 12, 74, height - 74)) :
-		advanced ? std::max(100, std::min(mid + 50, actionY)) : std::max(74, std::min(mid + 12, actionY - 27));
-	const int typeY = std::max(74, std::min(mid + 12, modeY - 25));
+		advanced ? std::max(105, std::min(mid + 50, actionY)) : std::max(74, std::min(mid + 12, actionY - 27));
+	const int typeY = std::max(74, std::min(mid + 12, modeY - 31));
 	place(Survival, 10, modeY, modeWidth, modeHeight);
 	place(Creative, 12 + modeWidth, modeY, modeWidth, modeHeight);
-	place(Old, 12, typeY, modeWidth + 5, 20);
-	place(Infinite, 22 + modeWidth, typeY, modeWidth + 5, 20);
-	place(Flat, 32 + 2 * modeWidth, typeY, modeWidth + 5, 20);
+	place(Infinite, 10, typeY, modeWidth, 20);
+	place(Flat, 12 + modeWidth, typeY, modeWidth, 20);
 	place(Action, half, actionY, std::max(12, int(width * 0.43478f)), 26);
+	place(GeneratorVersion, half+4, typeY, std::max(1, width - half - 14), 20);
 	if (editing) {
 		const int switchY = modeY + modeHeight + 2;
 		const int rowHeight = std::clamp((height - switchY - 3) / 2, 10, 20);
@@ -321,14 +317,15 @@ void CreateWorldScreen::updateControls()
 	show(Action, !editing || (loaded && generator == GeneratorType::OLD), !editing);
 	show(Survival, true, !flat && (!editing || loaded));
 	show(Creative, true, !flat && (!editing || loaded));
-	for (int id = Old; id <= Flat; ++id) {
+	for (int id : {Infinite, Flat}) {
 		show(id, advanced);
-		buttons[id]->selected = id - Old == generator;
+		buttons[id]->selected = (id == Infinite ? GeneratorType::NORMAL : GeneratorType::FLAT) == generator;
 	}
 	buttons[Survival]->selected = !flat && gameMode == GameType::Survival;
 	buttons[Creative]->selected = flat || gameMode == GameType::Creative;
 	show(AlwaysDay, editing && loaded && gameMode == GameType::Creative);
-	show(GeneratorVersion, editing && loaded && generator == GeneratorType::NORMAL && !world.importedTerrain);
+	show(GeneratorVersion, generator == GeneratorType::NORMAL && (editing ? loaded && !world.importedTerrain : advanced));
+	buttons[GeneratorVersion]->msg = editing ? tr("reconstruction.generatorVersion") + ": " + versionLabel(generatorVersion) : versionLabel(generatorVersion);
 	seedBox->visible = advanced || editing;
 }
 
@@ -354,7 +351,11 @@ void CreateWorldScreen::render(GuiRenderContext& context, int x, int y, float pa
 		label("createWorldScreen.levelName", 11, nameBox->y - 10);
 		if (editing || advanced) {
 			label("createWorldScreen.levelSeed", seedBox->x + 1, seedBox->y - 10);
-			if (!editing) label("createWorldScreen.worldType", 11, buttons[Old]->y - 12);
+			if (!editing) {
+				label("createWorldScreen.worldType", 11, buttons[Infinite]->y - 12);
+				if (buttons[GeneratorVersion]->visible)
+					label("reconstruction.generatorVersion", buttons[GeneratorVersion]->x, buttons[GeneratorVersion]->y - 12);
+			}
 		} else {
 			wrapped(context, tr(gameMode == GameType::Survival ? "createWorldScreen.gameMode.survival.desc" :
 			                    "createWorldScreen.gameMode.creative.desc"), width / 2 + 5,
@@ -439,7 +440,8 @@ void CreateWorldScreen::createWorld()
 	}
 	const int type = advanced ? generator : GeneratorType::NORMAL;
 	const int mode = type == GeneratorType::FLAT ? GameType::Creative : gameMode;
-	LevelData data(LevelSettings(seed, mode), name, type, 0);
+	const int version = advanced ? generatorVersion : LevelData::LatestGeneratorVersion;
+	LevelData data(LevelSettings(seed, mode), name, type, nullptr, version);
 	data.setLastPlayed(static_cast<int>(std::time(nullptr)));
 	data.setSpawnMobs(mode == GameType::Survival);
 	const auto id = storage->makeUniqueLevelId(name);
@@ -464,7 +466,35 @@ void CreateWorldScreen::buttonClicked(Button* button)
 	case GeneratorVersion:
 		clearTextFocus();
 		commitName();
-		minecraft->setScreen(new GeneratorVersionScreen(world, generatorVersion));
+		if (editing) {
+			minecraft->setScreen(new GeneratorVersionScreen(generatorVersion,
+				[client=minecraft, world=world, current=generatorVersion](int version) {
+					if (version != current) {
+						auto* platform = client->getPlatform();
+						if (!platform) return false;
+						LevelStorageSource storage(platform->getDataPath());
+						LevelData data;
+						if (!storage.getLevelData(world.id, data) || data.getGenerator() != GeneratorType::NORMAL) return false;
+						data.setGeneratorVersionLock(version);
+						if (!storage.saveLevelData(world.id, data)) return false;
+					}
+					client->setScreen(new CreateWorldScreen(world));
+					return true;
+				}));
+		} else {
+			minecraft->setScreen(new GeneratorVersionScreen(generatorVersion,
+				[client=minecraft, name=nameBox->text, seed=seedBox->text, fallback=defaultSeed, mode=gameMode](int version) {
+					auto* form = new CreateWorldScreen();
+					form->advanced = true;
+					form->savedName = name;
+					form->draftSeed = seed;
+					form->defaultSeed = fallback;
+					form->gameMode = mode;
+					form->generatorVersion = version;
+					client->setScreen(form);
+					return true;
+				}));
+		}
 		return;
 	case Survival: case Creative: {
 		const int mode = button->id - Survival;
@@ -480,7 +510,8 @@ void CreateWorldScreen::buttonClicked(Button* button)
 		gameMode = mode;
 		break;
 	}
-	case Old: case Infinite: case Flat: generator = button->id - Old; break;
+	case Infinite: generator = GeneratorType::NORMAL; break;
+	case Flat: generator = GeneratorType::FLAT; break;
 	}
 	updateControls();
 	if (editing) setupPositions();

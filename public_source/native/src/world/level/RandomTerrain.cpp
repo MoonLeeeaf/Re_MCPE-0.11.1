@@ -1,5 +1,6 @@
 #include "RandomTerrain.h"
 #include "LevelChunk.h"
+#include "storage/LevelData.h"
 #include "../../util/Random.h"
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,19 @@ enum Block { Air=0, Stone=1, Grass=2, Dirt=3, Bedrock=7, Water=9, Sand=12,
 	Gravel=13, Gold=14, Iron=15, Coal=16, Log=17, Leaves=18, Lapis=21,
 	Sandstone=24, TallGrass=31, DeadBush=32, Flower=37, Diamond=56, Redstone=73,
 	SnowLayer=78, Ice=79, Cactus=81 };
+}
+
+std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int version)
+{
+	switch (version) {
+	case LevelData::RandomTerrainVersion: return Version::Legacy;
+	case LevelData::BiomeTerrainVersion: return Version::Biomes;
+	case LevelData::DensityTerrainVersion: return Version::Density;
+	case LevelData::PerlinTerrainVersion: return Version::Perlin;
+	case LevelData::LayeredTerrainVersion: return Version::Layered;
+	case LevelData::SurfaceTerrainVersion: return Version::Surface;
+	default: return std::nullopt;
+	}
 }
 
 RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), version(version)

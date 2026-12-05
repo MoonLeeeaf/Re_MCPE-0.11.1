@@ -2651,8 +2651,11 @@ int main()
 		touch(client, client.width / 2 + 20, 53);
 		client.setTextboxText("seed words");
 		client.handleBack(false);
-		// This scenario uses fixed flat-world coordinates for its interaction fixtures.
-		click(client, language.get("generator.old"));
+		// Use flat-v1 terrain in an infinite survival world for the interaction fixtures.
+		for (const auto* button : client.getScreen()->buttons) assert(button->msg != language.get("generator.old"));
+		click(client, "terrain-v" + std::to_string(LevelData::LatestGeneratorVersion));
+		click(client, "flat-v1");
+		assert(client.getScreen()->textBoxes.at(1)->getText() == "seed words");
 		click(client, language.get("createWorldScreen.gameMode.survival"));
 		click(client, language.get("createWorldScreen.action.local"));
 		assert(!client.getScreen() && client.getPlayer());
@@ -2680,7 +2683,7 @@ int main()
 		LevelData data;
 		assert(storage.getLevelData(list[0].id, data));
 		assert(data.getGameType() == GameType::Survival && data.getSeed() == Util::hashCode("seed words"));
-		assert(data.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
+		assert(data.getGenerator() == GeneratorType::NORMAL && data.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
 		const LevelData legacyData(CompoundTag{});
 		assert(legacyData.getGeneratorVersionLock() == LevelData::LegacyGeneratorVersion);
 		LevelData unsupported = data;
@@ -3114,11 +3117,6 @@ int main()
 			client.typeCharacter("9");
 			assert(!box->isFocused() && box->getText() == seed);
 		}
-		for (const auto* button : client.getScreen()->buttons)
-			if (button->msg.find(language.get("reconstruction.generatorVersion")) == 0) assert(!button->visible);
-		// Use the same fixture's metadata to exercise the infinite-world picker.
-		data.setGenerator(GeneratorType::NORMAL);
-		assert(storage.saveLevelData(list[0].id, data));
 		client.handleBack(false);
 		assert(dynamic_cast<PlayScreen*>(client.getScreen()));
 		touch(client, client.width - 20, 40);

@@ -44,6 +44,7 @@ private:
 	unsigned int defaultSeed = 0;
 	TextBox* nameBox = nullptr;
 	TextBox* seedBox = nullptr;
-	std::string savedName;
+	std::string savedName = "My World";
+	std::string draftSeed;
 	std::string status;
 };

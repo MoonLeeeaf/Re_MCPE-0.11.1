@@ -52,7 +52,8 @@ public:
 	LevelData(const LevelSettings& settings,
 	          const std::string& levelName,
 	          int generatorType,
-	          const TilePos* spawnPos);
+	          const TilePos* spawnPos,
+	          int generatorVersion = LatestGeneratorVersion);
 
 	// _ZN9LevelDataC2ERK11CompoundTag @ 0x24cde4
 	explicit LevelData(const CompoundTag& tag);

@@ -14,6 +14,7 @@ class Random;
 class RandomTerrain {
 public:
 	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface };
+	static std::optional<Version> fromGeneratorVersion(int version);
 	explicit RandomTerrain(uint32_t seed, Version version=Version::Legacy);
 	void generate(LevelChunk&) const;
 	TilePos findSpawn() const;
