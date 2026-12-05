@@ -8,15 +8,12 @@
 
 #include "Item.h"
 
-class Level;
-class HangingEntity;
 
 class HangingEntityItem : public Item
 {
 public:
 	HangingEntityItem(int id, int type);
 
-	HangingEntity* createEntity(Level* level, int x, int y, int z, int dir);
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;
 

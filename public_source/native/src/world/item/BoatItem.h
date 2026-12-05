@@ -12,6 +12,7 @@ public:
 		: Item(id)
 	{
 		maxStackSize = 1;
+		setStackedByData(true);
 	}
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,

@@ -45,6 +45,8 @@
 #include "world/entity/item/ThrownItem.h"
 #include "world/entity/item/Arrow.h"
 #include "world/entity/item/FishingHook.h"
+#include "world/entity/item/Painting.h"
+#include "world/entity/item/Boat.h"
 #include "world/entity/FallingTile.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/level/storage/LevelStorageSource.h"
@@ -2018,11 +2020,16 @@ void verifyGraphicsOptions()
 		MinecraftClient client;
 		client.setPlatform(&platform);
 		client.init();
-		assert(!client.getAsyncChunks() && client.getSmoothLighting());
+		assert(client.getAsyncChunks() && client.getSmoothLighting());
+		assert(client.getMeshThreads()==std::min(2,MinecraftClient::maxMeshThreads()));
+		client.setMeshThreads(MinecraftClient::maxMeshThreads()+1);
+		assert(client.getMeshThreads()==MinecraftClient::maxMeshThreads());
 		assert(!client.getCrosshairAim());
 		client.setAsyncChunks(true);
 		client.setSmoothLighting(false);
 		client.setCrosshairAim(true);
+		client.setGuiScaleLevel(3);
+		client.setPerspective(2);
 		client.saveGameOptions();
 	}
 	{
@@ -2030,12 +2037,28 @@ void verifyGraphicsOptions()
 		client.setPlatform(&platform);
 		client.init();
 		assert(client.getAsyncChunks() && !client.getSmoothLighting());
+		assert(client.getMeshThreads()==MinecraftClient::maxMeshThreads());
 		assert(client.getCrosshairAim());
+		assert(client.getGuiScaleLevel()==3 && client.getPerspective()==2);
 	}
 	std::filesystem::remove_all(temp);
 
 	Level world(false);
 	auto& source=world.getTileSource();
+	{
+		WorldRenderer camera;
+		assert(world.getChunkAt(8,8));
+		camera.playerEye=Vec3(8.5f,5.5f,8.5f);
+		camera.aimYaw=camera.aimPitch=0.f;
+		camera.offsetCamera(source,1);
+		assert(camera.camZ==4.5f);
+		assert(source.setTile(8,5,7,static_cast<TileID>(Tile::rock->id),3));
+		camera.offsetCamera(source,1);
+		assert(camera.camZ>8.f && camera.camZ<8.5f);
+		camera.offsetCamera(source,2);
+		assert(camera.camZ==12.5f && camera.yaw==180.f);
+		assert(source.removeTile(8,5,7));
+	}
 	assert(source.setTile(8,5,10,static_cast<TileID>(Tile::woodStairsBirch->id),3));
 	assert(source.setTile(9,5,10,static_cast<TileID>(Tile::chest->id),3));
 	struct MeshRecorder : Recorder {
@@ -2558,6 +2581,82 @@ void verifyMobSpawner(const std::string& path)
 	restored.removeEntity(&player);
 }
 
+void verifyBoat(const std::string& path)
+{
+	using namespace CraftingRecipes;
+	const auto& workbench=recipes(Station::Workbench);
+	const auto recipe=std::find_if(workbench.begin(),workbench.end(),[](const Recipe& r) { return r.output.item==Item::boat; });
+	assert(recipe!=workbench.end());
+	assert(std::count_if(workbench.begin(),workbench.end(),[](const Recipe& r) { return r.output.item==Item::boat; })==1);
+	Vec3 saved;
+	{
+		Level world(false,path);
+		auto& source=world.getTileSource();
+		LocalPlayer player(world,false);
+		ItemInstance spruce(Tile::wood,2,1), birch(Tile::wood,3,2), shovel(Item::shovel_wood);
+		player.inventory->setItem(0,&spruce);
+		player.inventory->setItem(1,&birch);
+		player.inventory->setItem(2,&shovel);
+		assert(craft(*player.inventory,*recipe,true));
+		const auto* crafted=player.inventory->getItem(0);
+		assert(crafted && crafted->item==Item::boat && crafted->getAuxValue()==0);
+		player.setPos(5.5f,6.f,8.5f);
+		player.setRot(0.f,0.f);
+		for (int x=7;x<=10;++x) for (int z=7;z<=13;++z)
+			assert(source.setTileAndDataNoUpdate(x,4,z,static_cast<TileID>(Tile::calmWater->id),0));
+		ItemInstance stack(Item::boat,1,2);
+		assert(stack.useOn(&player,8,4,8,Facing::UP,.5f,1.f,.5f) && stack.isNull());
+		auto* boat=dynamic_cast<Boat*>(world.getEntities().front());
+		assert(boat && boat->getWood()==0 && boat->mount(player) && player.riding==boat);
+		const float start=boat->posZ;
+		for (int i=0;i<10;++i) {
+			player.setInput(1.f,0.f,false,false);
+			player.tick(source);
+			world.tickEntities();
+		}
+		assert(boat->posZ>start+.5f && player.posZ==boat->posZ && boat->posY>4.6f);
+		player.setInput(0.f,1.f,false,false);
+		player.tick(source);
+		world.tickEntities();
+		assert(boat->yRot>0.f && player.yRot==boat->yRot);
+		assert(boat->dismount() && !player.riding && !boat->riddenBy);
+		saved=Vec3(boat->posX,boat->posY,boat->posZ);
+		assert(world.saveDirtyChunks() && world.saveLocalAnimals(path));
+	}
+	Level restored(false,path);
+	assert(restored.loadLocalAnimals(path) && restored.getEntities().size()==1);
+	auto* boat=dynamic_cast<Boat*>(restored.getEntities().front());
+	assert(boat && boat->getWood()==0 && boat->posX==saved.x && boat->posY==saved.y && boat->posZ==saved.z);
+	boat->breakBoat(true);
+	assert(boat->removed && restored.getEntities().size()==2);
+	const auto* drop=dynamic_cast<ItemEntity*>(restored.getEntities().back());
+	assert(drop && drop->item.item==Item::boat && drop->item.getAuxValue()==0);
+}
+
+void verifyPainting(const std::string& path)
+{
+	{
+		Level world(false,path);
+		auto& source=world.getTileSource();
+		LocalPlayer player(world,false);
+		ItemInstance stack(Item::painting,2);
+		assert(source.setTile(8,5,8,static_cast<TileID>(Tile::rock->id),3));
+		assert(!stack.useOn(&player,8,5,8,Facing::UP,0.f,0.f,0.f));
+		assert(stack.useOn(&player,8,5,8,Facing::SOUTH,0.f,0.f,0.f) && stack.count==1);
+		assert(!stack.useOn(&player,8,5,8,Facing::SOUTH,0.f,0.f,0.f) && stack.count==1);
+		assert(world.saveDirtyChunks() && world.saveLocalAnimals(path));
+	}
+	Level restored(false,path);
+	assert(restored.loadLocalAnimals(path) && restored.getEntities().size()==1);
+	const auto* painting=dynamic_cast<Painting*>(restored.getEntities().front());
+	assert(painting && painting->getMotive().width==16 && painting->getMotive().height==16);
+	assert(restored.getTileSource().removeTile(8,5,8));
+	for (int i=0;i<100;++i) restored.tickEntities();
+	assert(restored.getEntities().size()==1);
+	const auto* drop=dynamic_cast<ItemEntity*>(restored.getEntities().front());
+	assert(drop && drop->item.item==Item::painting);
+}
+
 void verifySigns(const std::string& path)
 {
 	const TilePos post(8,4,8), wall(11,4,8);
@@ -2733,6 +2832,12 @@ int main()
 		const auto signFixture=std::filesystem::path(temp)/"signs";
 		std::filesystem::create_directory(signFixture);
 		verifySigns(signFixture.string());
+		const auto paintingFixture=std::filesystem::path(temp)/"paintings";
+		std::filesystem::create_directory(paintingFixture);
+		verifyPainting(paintingFixture.string());
+		const auto boatFixture=std::filesystem::path(temp)/"boats";
+		std::filesystem::create_directory(boatFixture);
+		verifyBoat(boatFixture.string());
 		verifyBed();
 		verifyEmptyHandPose();
 		verifyItemVariants();
@@ -2974,6 +3079,16 @@ int main()
 		assert(region.getTile(pitX, 4, pitZ) == 0);
 		liveData->setGameType(GameType::Survival);
 		assert(region.setTileAndData(pitX, 4, pitZ, static_cast<TileID>(3), 0, 4));
+		{
+			ItemInstance sword(Item::sword_wood);
+			const int slot=player->inventory->getSelectedSlot();
+			const auto* current=player->inventory->getSelectedItem();
+			ItemInstance previous=current ? *current : ItemInstance();
+			player->inventory->setItem(slot,&sword);
+			for (int i=0;i<30;++i) client.buildAt(client.width/2,client.height/2,true);
+			assert(region.getTile(pitX,4,pitZ)==3 && player->inventory->getSelectedItem()->getAuxValue()==0);
+			player->inventory->setItem(slot,previous.isNull() ? nullptr : &previous);
+		}
 		platform.playedSounds.clear();
 		for (int i = 0; i < 10; ++i) client.buildAt(client.width / 2, client.height / 2, true);
 		assert(platform.played("sounds/step/gravel"));

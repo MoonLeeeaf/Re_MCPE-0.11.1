@@ -2,11 +2,12 @@
 
 #include "GuiRenderContext.h"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 OptionSlider::OptionSlider(int id, const std::string& label, std::function<float()> read,
-                           std::function<void(float)> write)
-	: Button(id, label), read(std::move(read)), write(std::move(write)) {}
+                           std::function<void(float)> write, int steps)
+	: Button(id, label), read(std::move(read)), write(std::move(write)), steps(steps) {}
 
 bool OptionSlider::clicked(MinecraftClient& client, int px, int py)
 {
@@ -17,7 +18,18 @@ bool OptionSlider::clicked(MinecraftClient& client, int px, int py)
 
 void OptionSlider::dragTo(int px)
 {
-	if (currentlyDown) write(std::clamp(float(px - x - 5) / std::max(1, width - 10), 0.f, 1.f));
+	if (!currentlyDown) return;
+	const float amount=std::clamp(float(px-x-5)/std::max(1,width-10),0.f,1.f);
+	// Slider::updateStepPercentage @ 0x2bbdb0: snap to the nearest of N stops.
+	if (steps>1) preview=std::round(amount*(steps-1))/(steps-1);
+	else write(amount);
+}
+
+void OptionSlider::finishDrag(int px)
+{
+	if (!currentlyDown) return;
+	dragTo(px);
+	if (steps>1) write(preview);
 }
 
 // Slider::render @ 0x2bb274: the track is three pixels high and the
@@ -29,8 +41,10 @@ void OptionSlider::render(GuiRenderContext& context, int, int)
 	const int trackY = y + 12;
 	const int span = std::max(1, width - 10);
 	context.fill(x + 5, trackY + 7, span, 3, 0xFF606060u);
+	for (int i=0;i<steps && steps>1;++i) context.fill(x+5+span*i/(steps-1),trackY+5,1,7,0xffb0b0b0u);
 	constexpr float s = 1.f / 256;
-	context.drawTexturePart("gui/touchgui.png", x + int(read() * span + 0.5f), trackY,
+	const float position=steps>1 && currentlyDown ? preview : read();
+	context.drawTexturePart("gui/touchgui.png", x + int(position * span + 0.5f), trackY,
 	                        11, 17, 225*s, 125*s, 236*s, 142*s);
 }
 

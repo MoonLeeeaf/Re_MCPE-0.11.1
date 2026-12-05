@@ -9,15 +9,19 @@
 #include <chrono>
 #include <map>
 #include <future>
+#include <memory>
 
 class GuiRenderContext;
 class TileSource;
 class AppPlatform;
+class Player;
+class ItemInstance;
 
 class WorldRenderer
 {
 public:
 	WorldRenderer();
+	~WorldRenderer();
 	void clearMeshes(GuiRenderContext& context);
 	void loadCloudMask(AppPlatform* platform);
 
@@ -32,7 +36,16 @@ public:
 	float hurtDirection = 0.f;
 	int renderChunks = 6;
 	bool asyncChunks = false, smoothLighting = true;
+	int meshThreads = 2;
 	float skyPartialTick = 0.f;
+	float entityPartialTick = 1.f;
+	const Player* cameraPlayer = nullptr;
+	Vec3 playerEye;
+	float aimYaw=0.f, aimPitch=0.f;
+	float playerSwing=0.f;
+	const ItemInstance* playerHeld=nullptr;
+	bool playerLeftHanded=false;
+	void offsetCamera(TileSource&,int perspective);
 	void updateSprintFov(bool sprinting);
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
@@ -51,8 +64,9 @@ private:
 		bool smooth = true;
 	};
 	static void buildSection(TileSource& source, int x, int y, int z, Section& section);
-	SectionPos pendingPos{};
-	std::future<Section> pendingMesh;
+	class MeshWorkers;
+	std::map<SectionPos,std::future<Section>> pendingMeshes;
+	std::unique_ptr<MeshWorkers> workers;
 	std::map<SectionPos, Section> sections;
 	std::vector<unsigned char> cloudMask;
 };

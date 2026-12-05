@@ -1,4 +1,8 @@
 #include "HangingEntityItem.h"
+#include "ItemInstance.h"
+#include "../entity/item/Painting.h"
+#include "../entity/player/Player.h"
+#include "../level/Level.h"
 
 // _ZN17HangingEntityItemC1Eii @ 0x297400
 HangingEntityItem::HangingEntityItem(int id, int type)
@@ -7,18 +11,13 @@ HangingEntityItem::HangingEntityItem(int id, int type)
 {
 }
 
-// _ZN17HangingEntityItem12createEntityER10TileSourceiiii @ 0x297428
-HangingEntity* HangingEntityItem::createEntity(Level*, int, int, int, int)
-{
-	// TODO(reconstruction): build a Painting for entityType 83.
-	return 0;
-}
-
 // _ZN17HangingEntityItem5useOnEP12ItemInstanceP6Playeriiiafff @ 0x297468
-int HangingEntityItem::useOn(ItemInstance*, Player*, int, int, int, int,
+int HangingEntityItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, int face,
                              float, float, float)
 {
-	// TODO(reconstruction): choose the wall face, check the space is free,
-	// spawn the painting and consume one item.
-	return 0;
+	if (entityType!=83 || !stack || stack->isNull() || !player || !player->region ||
+	    !player->getLevel() || !player->getLevel()->mayInteract(player,x,y,z) ||
+	    !Painting::place(*player->region,TilePos(x,y,z),face)) return 0;
+	if (!player->abilities.instabuild) stack->remove(1);
+	return 1;
 }

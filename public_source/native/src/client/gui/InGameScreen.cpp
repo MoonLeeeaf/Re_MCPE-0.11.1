@@ -1,4 +1,5 @@
 #include "InGameScreen.h"
+#include "../../world/entity/item/Boat.h"
 #include "ChatScreen.h"
 
 #include <cmath>
@@ -31,6 +32,7 @@ bool holdsThrowable(Player* player)
 namespace {
 constexpr int chatAction = 100;
 constexpr int pauseAction = 101;
+constexpr int dismountAction = 102;
 void sprite(GuiRenderContext& context, const char* texture, int x, int y, int w, int h,
             int u, int v, int tw, int th, unsigned tint = 0xFFFFFFFFu)
 {
@@ -312,11 +314,27 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 	       guiPointer >= 0 && guiAction == chatAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 	const auto& pause=l.pause;
 	const bool paused=guiPointer>=0 && guiAction==pauseAction;
-	context.fill(pause.x,pause.y,pause.w,pause.h,paused ? 0xff767676u : 0xb8404040u);
+	// Keep the chat sprite's bevel; cover only its speech-bubble glyph.
+	const unsigned tint=paused ? 0xffffffffu : 0xb8ffffffu;
+	const int edge=std::max(1,pause.w/6);
+	const int topEdge=std::max(1,pause.h*4/18), bottomEdge=std::max(1,pause.h*4/18);
+	sprite(context,"gui/gui.png",pause.x,pause.y,pause.w,topEdge,200,82,18,4,tint);
+	sprite(context,"gui/gui.png",pause.x,pause.y+pause.h-bottomEdge,pause.w,bottomEdge,200,96,18,4,tint);
+	const int band=pause.h-topEdge-bottomEdge;
+	if (band>0) {
+		sprite(context,"gui/gui.png",pause.x,pause.y+topEdge,edge,band,200,86,3,10,tint);
+		sprite(context,"gui/gui.png",pause.x+pause.w-edge,pause.y+topEdge,edge,band,215,86,3,10,tint);
+		if (pause.w>2*edge) sprite(context,"gui/gui.png",pause.x+edge,pause.y+topEdge,pause.w-2*edge,band,205,85,8,1,tint);
+	}
 	const int bar=std::max(1,pause.w/6), tall=std::max(1,pause.h/2);
 	const int left=pause.x+(pause.w-3*bar)/2, top=pause.y+(pause.h-tall)/2;
 	context.fill(left,top,bar,tall,0xffeeeeeeu);
 	context.fill(left+2*bar,top,bar,tall,0xffeeeeeeu);
+	if (player && dynamic_cast<Boat*>(player->riding)) {
+		const int x=l.chat.x-l.chat.w-2;
+		context.fill(x,l.chat.y,l.chat.w,l.chat.h,0xb8404040u);
+		context.drawTextScaled("X",x+l.chat.w/2-3,l.chat.y+std::max(0,(l.chat.h-8)/2),0xffffffffu,1,true);
+	}
 
 	// Gui::_buildFeedbackCircle @ 0x17ea64: 24 segments around the active
 	// touch. The radius is adapted to the local logical viewport.
@@ -398,8 +416,13 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
 	if (!player) return;
 	const int sx = int(std::floor(x)), sy = int(std::floor(y));
-	const auto guiAt = [&] { return minecraft->getHideGui() ? -1 :
-		(layout().pause.contains(sx, sy) ? pauseAction : layout().chat.contains(sx, sy) ? chatAction : hotbarSlotAt(sx, sy)); };
+	const auto guiAt = [&] {
+		if (minecraft->getHideGui()) return -1;
+		const auto l=layout();
+		const Rect exit{l.chat.x-l.chat.w-2,l.chat.y,l.chat.w,l.chat.h};
+		if (dynamic_cast<Boat*>(player->riding) && exit.contains(sx,sy)) return dismountAction;
+		return l.pause.contains(sx, sy) ? pauseAction : l.chat.contains(sx, sy) ? chatAction : hotbarSlotAt(sx, sy);
+	};
 	const int usableSlots = hotbarItemSlots();
 	if (action == 0) {
 		const int hit = guiAt();
@@ -480,6 +503,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			if (guiAt() != guiAction) return;
 			if (guiAction == chatAction) minecraft->openChat();
 			else if (guiAction == pauseAction) minecraft->openPauseMenu();
+			else if (guiAction == dismountAction) { if (auto* boat=dynamic_cast<Boat*>(player->riding)) boat->dismount(); }
 			else if (guiAction == usableSlots) minecraft->openInventory();
 			else selectHotbarSlot(guiAction);
 		}

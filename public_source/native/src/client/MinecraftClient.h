@@ -93,6 +93,9 @@ public:
 	void setRenderDistance(int value);
 	int getGuiScaleLevel() const { return guiScaleLevel; }
 	void setGuiScaleLevel(int value);
+	int getPerspective() const { return perspective; }
+	void setPerspective(int value);
+	void cyclePerspective();
 	bool getAsyncChunks() const {
 #ifdef MCPE_SINGLE_THREADED
 		return false;
@@ -102,6 +105,9 @@ public:
 	}
 	bool getSmoothLighting() const { return smoothLighting; }
 	void setAsyncChunks(bool value);
+	static int maxMeshThreads();
+	int getMeshThreads() const { return meshThreads; }
+	void setMeshThreads(int value);
 	void setSmoothLighting(bool value);
 	float getSensitivity() const { return sensitivity; }
 	float getSoundVolume() const { return soundVolume; }
@@ -158,7 +164,7 @@ private:
 	std::mutex touchMutex;
 	std::vector<TouchEvent> pendingTouches, frameTouches;
 	void loadGameOptions();
-	void updateLocalPlayer(float partialTick = 1.f);
+	void updateLocalPlayer(float partialTick = 1.f, bool renderCamera = false);
 	void captureCameraPosition();
 	float previousCameraX = 0.f, previousCameraY = 0.f, previousCameraZ = 0.f;
 	Screen* inputScreen() const;
@@ -168,7 +174,9 @@ private:
 	float dpadSize = 0.5f;
 	int renderDistance = 6;
 	int guiScaleLevel = 2;
-	bool asyncChunks = false, smoothLighting = true;
+	int perspective = 0;
+	bool asyncChunks = true, smoothLighting = true;
+	int meshThreads = maxMeshThreads()<2 ? 1 : 2;
 	float sensitivity = 0.5f;
 	float soundVolume = 1.f;
 	bool leftHanded = false;

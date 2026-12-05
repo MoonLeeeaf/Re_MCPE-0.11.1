@@ -40,11 +40,19 @@
 #include "../world/entity/item/ThrownItem.h"
 #include "../world/entity/item/Arrow.h"
 #include "../world/entity/item/FishingHook.h"
+#include "../world/entity/item/Painting.h"
+#include "../world/entity/item/Boat.h"
+#include "../world/entity/player/Player.h"
+#include "../world/level/material/Material.h"
 #include "../world/entity/SpawnedAnimal.h"
 #include "../world/item/Item.h"
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 
 namespace {
 const float DEG2RAD = 0.017453292519943295f;
@@ -89,7 +97,19 @@ public:
 		for (int x=x0+2;x<x0+18;++x) for (int z=z0+2;z<z0+18;++z) for (int y=y0+2;y<y0+18;++y)
 			if (Tile::tiles[at(x,y,z).id]==Tile::chest) {
 				AABB box;
-				Tile::chest->getShape(&source,x,y,z,box,false);
+				Tile::chest->getShape(uint8_t(0),box,false);
+				const auto face=at(x,y,z).data;
+				for (int side : {Facing::WEST,Facing::NORTH,Facing::EAST,Facing::SOUTH}) {
+					const int dx=Facing::STEP_X[side],dz=Facing::STEP_Z[side];
+					if (dx ? face!=Facing::NORTH && face!=Facing::SOUTH : face!=Facing::WEST && face!=Facing::EAST) continue;
+					const auto& neighbor=at(x+dx,y,z+dz);
+					if (Tile::tiles[neighbor.id]!=Tile::chest || neighbor.data!=face) continue;
+					if (dx<0) box.x0=0.f;
+					if (dx>0) box.x1=1.f;
+					if (dz<0) box.z0=0.f;
+					if (dz>0) box.z1=1.f;
+					break;
+				}
 				chestShapes.emplace(std::array<int,3>{x,y,z},box);
 			}
 	}
@@ -184,14 +204,62 @@ unsigned colorForTile(int tileId)
 }
 }
 
+class WorldRenderer::MeshWorkers {
+public:
+#ifdef MCPE_SINGLE_THREADED
+	explicit MeshWorkers(int) = delete;
+	int size() const { return 0; }
+	std::future<Section> submit(std::packaged_task<Section()> task) { auto result=task.get_future(); task(); return result; }
+#else
+	explicit MeshWorkers(int count) {
+		try {
+			for (int i=0;i<count;++i) threads.emplace_back([this] {
+				for (;;) {
+					std::packaged_task<Section()> task;
+					{
+						std::unique_lock<std::mutex> lock(mutex);
+						wake.wait(lock,[&] { return stopping || !queue.empty(); });
+						if (stopping) return;
+						task=std::move(queue.front()); queue.pop_front();
+					}
+					task();
+				}
+			});
+		} catch (...) { stop(); throw; }
+	}
+	~MeshWorkers() { stop(); }
+	int size() const { return int(threads.size()); }
+	std::future<Section> submit(std::packaged_task<Section()> task) {
+		auto result=task.get_future();
+		{ std::lock_guard<std::mutex> lock(mutex); queue.push_back(std::move(task)); }
+		wake.notify_one();
+		return result;
+	}
+private:
+	void stop() {
+		{ std::lock_guard<std::mutex> lock(mutex); stopping=true; queue.clear(); }
+		wake.notify_all();
+		for (auto& thread : threads) thread.join();
+	}
+	std::mutex mutex;
+	std::condition_variable wake;
+	std::deque<std::packaged_task<Section()>> queue;
+	std::vector<std::thread> threads;
+	bool stopping=false;
+#endif
+};
+
 WorldRenderer::WorldRenderer()
 	: camX(0.5f), camY(4.6f), camZ(0.5f), yaw(0.0f), pitch(-20.0f), fov(70.0f)
 {
 }
 
+WorldRenderer::~WorldRenderer() = default;
+
 void WorldRenderer::clearMeshes(GuiRenderContext& context)
 {
-	pendingMesh={}; // Join before swapping worlds or renderer contexts.
+	workers.reset(); // Join before swapping worlds or renderer contexts.
+	pendingMeshes.clear();
 	for (const auto& entry : sections)
 		for (auto handle : entry.second.handles) if (handle) context.releaseWorldMesh(handle);
 	sections.clear();
@@ -212,17 +280,44 @@ void WorldRenderer::updateSprintFov(bool sprinting)
 
 // GameRenderer::pick @ 0x23ac28; traverse the touched ray in voxel order,
 // then use each block's own clip shape rather than its entire voxel.
+void WorldRenderer::offsetCamera(TileSource& source,int perspective)
+{
+	const float a=aimYaw*DEG2RAD,b=aimPitch*DEG2RAD;
+	const Vec3 forward(std::sin(a)*std::cos(b),-std::sin(b),std::cos(a)*std::cos(b));
+	const Vec3 direction=forward*(perspective==2 ? 1.f : -1.f);
+	auto* level=source.getLevel();
+	auto* chunks=level ? level->getChunkSource() : nullptr;
+	float distance=4.f;
+	for (float x : {-.1f,.1f}) for (float y : {-.1f,.1f}) for (float z : {-.1f,.1f}) {
+		const Vec3 start=playerEye+Vec3(x,y,z),end=start+direction*4.f;
+		for (int bx=int(std::floor(std::min(start.x,end.x)));bx<=int(std::floor(std::max(start.x,end.x)));++bx)
+			for (int by=int(std::floor(std::min(start.y,end.y)))-1;by<=int(std::floor(std::max(start.y,end.y)));++by)
+				for (int bz=int(std::floor(std::min(start.z,end.z)));bz<=int(std::floor(std::max(start.z,end.z)));++bz) {
+					if (by<0 || by>=LEVEL_HEIGHT) continue;
+					// Camera probes must not generate terrain beyond the frame's load budget.
+					if (chunks && !chunks->getExistingChunk(ChunkPos(bx>>4,bz>>4))) continue;
+					auto* tile=source.getTilePtr(bx,by,bz);
+					if (!tile || !tile->material->blocksMotion()) continue;
+					const auto hit=tile->clip(&source,bx,by,bz,start,end,false,0);
+					if (hit.isHit()) distance=std::min(distance,std::max(0.f,(hit.pos-start).dot(direction)-.08f));
+				}
+	}
+	const auto camera=playerEye+direction*distance;
+	camX=camera.x; camY=camera.y; camZ=camera.z;
+	if (perspective==2) { yaw=aimYaw+180.f; pitch=-aimPitch; }
+}
+
 HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids) const
 {
 	if (width <= 0 || height <= 0 || range <= 0) return {};
-	const float viewFov = LiquidTile::isWaterAt(source,camX,camY,camZ) ? 60.f : fov;
+	const Vec3 start=cameraPlayer ? playerEye : Vec3(camX,camY,camZ);
+	const float viewFov = LiquidTile::isWaterAt(source,start.x,start.y,start.z) ? 60.f : fov;
 	const float focal = height * 0.5f / std::tan(viewFov * 0.5f * DEG2RAD);
 	const float rx = (x - width * 0.5f) / focal;
 	const float ry = (height * 0.5f - y) / focal;
-	const float cp = std::cos(pitch * DEG2RAD), sp = std::sin(pitch * DEG2RAD);
-	const float cy = std::cos(yaw * DEG2RAD), sy = std::sin(yaw * DEG2RAD);
+	const float b=(cameraPlayer ? aimPitch : pitch)*DEG2RAD, a=(cameraPlayer ? aimYaw : yaw)*DEG2RAD;
+	const float cp=std::cos(b),sp=std::sin(b),cy=std::cos(a),sy=std::sin(a);
 	const float rz = ry * sp + cp;
-	const Vec3 start(camX, camY, camZ);
 	const Vec3 delta = Vec3(rx * cy + rz * sy, ry * cp - sp, -rx * sy + rz * cy) *
 	                   (range / std::sqrt(rx * rx + ry * ry + 1));
 	const Vec3 end = start + delta;
@@ -253,16 +348,17 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	}
 	float closest = result.isHit() ? start.distanceToSqr(result.pos) : range * range;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
-		auto* animal = dynamic_cast<SpawnedAnimal*>(entity);
-		if (!animal || animal->removed || !animal->isAlive()) continue;
-		const auto hit = animal->bb.clip(start, end);
+		if (!entity || entity->removed || entity->isRemoved || !entity->isAlive() ||
+		    (!dynamic_cast<SpawnedAnimal*>(entity) && !dynamic_cast<Painting*>(entity) &&
+		     (!dynamic_cast<Boat*>(entity) || entity->riddenBy))) continue;
+		const auto hit = entity->bb.clip(start, end);
 		if (!hit.isHit()) continue;
 		const float distance = start.distanceToSqr(hit.pos);
 		if (distance >= closest) continue;
 		closest = distance;
 		result = HitResult();
 		result.type = ENTITY;
-		result.entity = animal;
+		result.entity = entity;
 		result.pos = hit.pos;
 	}
 	return result;
@@ -1046,11 +1142,22 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 		previous=std::move(mesh);
 	};
-	Section ready;
-	const bool finished=pendingMesh.valid() && pendingMesh.wait_for(std::chrono::seconds(0))==std::future_status::ready;
-	const auto readyPos=pendingPos;
-	if (finished) ready=pendingMesh.get();
-	int rebuilt = 0;
+	if (workers && (!asyncChunks || workers->size()!=meshThreads)) { workers.reset(); pendingMeshes.clear(); }
+#ifndef MCPE_SINGLE_THREADED
+	if (asyncChunks && !workers) {
+		try { workers=std::make_unique<MeshWorkers>(meshThreads); }
+		catch (const std::system_error&) { asyncChunks=false; }
+	}
+#endif
+	std::map<SectionPos,Section> ready;
+	for (auto it=pendingMeshes.begin();it!=pendingMeshes.end();) {
+		if (it->second.wait_for(std::chrono::seconds(0))!=std::future_status::ready) { ++it; continue; }
+		ready.emplace(it->first,it->second.get());
+		it=pendingMeshes.erase(it);
+	}
+	int rebuilt=0,published=0;
+	bool acquired=false;
+	auto& chunks=*source.getLevel()->getChunkSource();
 	for (const auto& item : visible) {
 		const auto& p = item.pos;
 		std::vector<SectionPos> hidden;
@@ -1062,33 +1169,35 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			hidden.push_back({m->to.x,m->to.y,m->to.z});
 		const auto previous = sections.find(p);
 		const bool transition = previous == sections.end() ? !hidden.empty() : previous->second.hidden != hidden;
-		if (!transition && (rebuilt >= 2 || (rebuilt && Clock::now() >= deadline))) continue;
 		const auto revisions=readRevisions(p);
-		if (asyncChunks && finished && readyPos==p && ready.revisions==revisions && ready.hidden==hidden && ready.smooth==smoothLighting) {
-			publish(p,std::move(ready));
+		if (auto it=ready.find(p); it!=ready.end() && it->second.revisions==revisions && it->second.hidden==hidden && it->second.smooth==smoothLighting) {
+			publish(p,std::move(it->second));
+			++published;
 			continue;
 		}
 		if (previous!=sections.end() && !transition && previous->second.smooth==smoothLighting && previous->second.revisions==revisions) continue;
+		if (!transition && (rebuilt >= (workers ? meshThreads : 2) || ((rebuilt || acquired || published) && Clock::now() >= deadline))) continue;
+		if (!transition && workers && (int(pendingMeshes.size())>=meshThreads || pendingMeshes.count(p))) continue;
+		const ChunkPos chunkPos(p[0],p[2]);
+		if (!chunks.getExistingChunk(chunkPos)) {
+			if (acquired) continue;
+			acquired=true;
+			source.getChunk(chunkPos);
+			// Spend this frame's preparation budget on the terrain itself.
+			continue;
+		}
 		Section section;
 		section.hidden=std::move(hidden);
 		section.smooth=smoothLighting;
-#ifndef MCPE_SINGLE_THREADED
-		if (asyncChunks && !transition) {
-			if (pendingMesh.valid()) continue;
-			// Terrain acquisition stays on the game thread, outside the mesh worker.
-			source.getChunk(ChunkPos(p[0],p[2]));
-			section.revisions=readRevisions(p);
-			MeshSnapshot snapshot(source,*source.getLevel()->getChunkSource(),p[0],p[1],p[2]);
-			pendingPos=p;
-			pendingMesh=std::async(std::launch::async,[p,section=std::move(section),snapshot=std::move(snapshot)]() mutable {
+		MeshSnapshot snapshot(source,chunks,p[0],p[1],p[2]);
+		section.revisions=readRevisions(p);
+		if (workers && !transition) {
+			pendingMeshes.emplace(p,workers->submit(std::packaged_task<Section()>([p,section=std::move(section),snapshot=std::move(snapshot)]() mutable {
 				buildSection(snapshot,p[0],p[1],p[2],section);
 				return std::move(section);
-			});
-		} else
-#endif
-		{
-			buildSection(source,p[0],p[1],p[2],section);
-			section.revisions=readRevisions(p);
+			})));
+		} else {
+			buildSection(snapshot,p[0],p[1],p[2],section);
 			publish(p,std::move(section));
 		}
 		++rebuilt;
@@ -1310,6 +1419,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
+			const bool localPlayer=type==-1;
 			const float angle = yawDegrees * DEG2RAD;
 			const float c = std::cos(angle), s = std::sin(angle);
 			const auto view = viewAt(x, y, z);
@@ -1321,7 +1431,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			// ModelPart cube UVs; quad vertices use the Cube constructor's face order.
 			const auto box = [&](float x, float y, float z, int w, int h, int d, int u, int v,
 				                     unsigned tint = 0xffffff, float inflate = 0.f, bool body = false, bool arms = false,
-				                     bool aimArm = false) {
+				                     bool aimArm = false, float stride = 0.f, float pivot = 0.f) {
 				const int indices[][4] = {{3,2,0,1},{5,4,6,7},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 				const int rects[][4] = {{u+d,v,u+d+w,v+d},{u+d+w,v+d,u+d+2*w,v},
 				                         {u+d,v+d,u+d+w,v+d+h},{u+2*d+w,v+d,u+2*d+2*w,v+d+h},
@@ -1342,6 +1452,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 							pz = -1.f - .479426f * oldY + .877583f * pz;
 						}
 						if (aimArm) { const float oldY=py; py=2.f+pz; pz=2.f-oldY; }
+						if (stride!=0.f) {
+							const float y=py-pivot,z=pz;
+							py=pivot+y*std::cos(stride)-z*std::sin(stride);
+							pz=y*std::sin(stride)+z*std::cos(stride);
+						}
 						const float headingX = (c * px - s * pz) * scale / 16.f;
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
 						py = (24.f - py) * scale / 16.f;
@@ -1349,13 +1464,55 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						mesh.push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
 						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
-						                us[i]/64.f, vs[i]/(sheep || villager ? 64.f : 32.f),
+						                us[i]/64.f, vs[i]/(sheep || villager || localPlayer ? 64.f : 32.f),
 						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f,blockLight,skyLight});
 					}
 				}
 			};
 			const unsigned wool = colors[woolColor];
-			if (squid) {
+			if (localPlayer) {
+				const float stride=cameraPlayer->riding ? .9f :
+				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ));
+				// HumanoidModel attack pose: ease out the swing and lift the active arm.
+				const float swing=std::sin(3.14159265f*(1.f-std::pow(1.f-playerSwing,4.f)))*1.15f;
+				const float rightArm=stride+(playerLeftHanded ? 0.f : swing);
+				const float leftArm=-stride+(playerLeftHanded ? swing : 0.f);
+				box(-4,-8,-4,8,8,8,0,0,0xffffff,0,false,false,false,aimPitch*DEG2RAD);
+				box(-4,-8,-4,8,8,8,32,0,0xffffff,.5f,false,false,false,aimPitch*DEG2RAD);
+				box(-4,0,-2,8,12,4,16,16);
+				box(-8,0,-2,4,12,4,40,16,0xffffff,0,false,false,false,rightArm,2);
+				box(4,0,-2,4,12,4,32,48,0xffffff,0,false,false,false,leftArm,2);
+				box(-4,12,-2,4,12,4,0,16,0xffffff,0,false,false,false,cameraPlayer->riding ? -.9f : -stride,12);
+				box(0,12,-2,4,12,4,16,48,0xffffff,0,false,false,false,-stride*(cameraPlayer->riding ? 1.f : -1.f),12);
+				if (playerHeld && !playerHeld->isNull()) {
+					const float arm=playerLeftHanded ? leftArm : rightArm;
+					const auto hand=[&](Vec3 p) {
+						const float px=p.x+(playerLeftHanded ? 6.f : -6.f);
+						const float py=2.f+(p.y+9.f)*std::cos(arm)-p.z*std::sin(arm);
+						const float pz=(p.y+9.f)*std::sin(arm)+p.z*std::cos(arm);
+						return Vec3(c*px-s*pz,24.f-py,-s*px-c*pz)*(scale/16.f);
+					};
+					std::vector<WorldVertex> held;
+					const auto drawHeldQuad=[&](const Vec3 (&p)[4],const TextureUVCoordinateSet& uv) {
+						quad(held,view,p,uv.u0,uv.v0,uv.u1,uv.v1);
+					};
+					const char* texture="terrain-atlas.tga";
+					if (auto* tile=playerHeld->tile; tile && tile->isCubeShaped()) {
+						const AABB cube(-3,-3,-6,3,3,0);
+						for (int side=0;side<6;++side) if (const auto* uv=tile->getCarriedTexture(side,playerHeld->getAuxValue())) {
+							Vec3 p[4];
+							for (int i=0;i<4;++i) p[i]=hand(BlockItemGeometry::vertex(cube,BlockItemGeometry::corners[side][i]));
+							drawHeldQuad(p,*uv);
+						}
+					} else if (const auto* uv=playerHeld->getIcon()) {
+						const Vec3 p[]={hand(Vec3(-3,3,0)),hand(Vec3(3,3,0)),hand(Vec3(3,-3,-5)),hand(Vec3(-3,-3,-5))};
+						drawHeldQuad(p,*uv);
+						if (uv->file==TextureUVCoordinateSet::ITEM) texture="items-opaque.png";
+					}
+					for (auto& p : held) { p.blockLight=blockLight; p.skyLight=skyLight; }
+					if (!held.empty()) context.drawWorld(texture,held);
+				}
+			} else if (squid) {
 				box(-6,-10,-6,12,16,12,0,0);
 				for (int i=0;i<8;++i) {
 					const float a=i*.785398f;
@@ -1412,16 +1569,17 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!villager && !chicken && !zombie && !squid && !skeleton) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!localPlayer && !villager && !chicken && !zombie && !squid && !skeleton) for (int x : {-5,1}) for (int z : {-7,5}) {
 				box(x,pig ? 18 : 12,z,4,pig ? 6 : 12,4,0,16);
 				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f);
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
-			context.drawWorld(villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
+			context.drawWorld(localPlayer ? "mob/steve.png" : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
 			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
 	};
+	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {
 		const auto* chunk = level->getChunkSource()->getExistingChunk(ChunkPos(item.pos[0], item.pos[2]));
 		if (!chunk) continue;
@@ -1476,7 +1634,68 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
+	std::vector<WorldVertex> paintings;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
+		if (const auto* boat=dynamic_cast<const Boat*>(entity); boat && !boat->removed && !boat->isRemoved) {
+			const float t=entityPartialTick, a=(boat->yRot-boat->getTurnDelta()*(1.f-t))*DEG2RAD;
+			const auto lerp=[&](float from,float to) { return from+(to-from)*t; };
+			const auto view=viewAt(lerp(boat->prevPosX,boat->posX),lerp(boat->prevPosY,boat->posY),lerp(boat->prevPosZ,boat->posZ));
+			const Vec3 right(std::cos(a),0,-std::sin(a)), front(std::sin(a),0,std::cos(a));
+			std::vector<WorldVertex> hull;
+			// Unwrap each BoatModel box before rotating its panel into place.
+			const Vec3 up(0,1,0);
+			const auto panel=[&](const Vec3& center,const Vec3& xAxis,const Vec3& yAxis,const Vec3& zAxis,
+			                     int w,int h,int d,int v) {
+				constexpr int corners[][4]={{3,2,0,1},{5,4,6,7},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
+				const int uv[][4]={{d,v,d+w,v+d},{d+w,v+d,d+2*w,v},
+				                   {d,v+d,d+w,v+d+h},{2*d+w,v+d,2*d+2*w,v+d+h},
+				                   {0,v+d,d,v+d+h},{d+w,v+d,2*d+w,v+d+h}};
+				for (int side=0;side<6;++side) for (int i : {0,1,2,0,2,3}) {
+					const int c=corners[side][i];
+					const auto p=(center+xAxis*((c&1 ? .5f : -.5f)*w)+yAxis*((c&4 ? .5f : -.5f)*h)+
+					              zAxis*((c&2 ? .5f : -.5f)*d))/16.f;
+					const auto* r=uv[side];
+					hull.push_back({view[0]*p.x+view[1]*p.y+view[2]*p.z+view[3],
+					                view[4]*p.x+view[5]*p.y+view[6]*p.z+view[7],
+					                view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],
+					                r[i==0 || i==3 ? 2 : 0]/128.f,r[i<2 ? 1 : 3]/32.f,1,1,1});
+				}
+			};
+			panel(up*1.5f,front,right,up,28,16,3,8);
+			panel(right*-9.f+up*5.f,front,up*-1.f,right,28,6,2,0);
+			panel(right*9.f+up*5.f,front*-1.f,up*-1.f,right*-1.f,28,6,2,0);
+			panel(front*-15.f+up*5.f,right,up*-1.f,front*-1.f,18,6,2,0);
+			panel(front*15.f+up*5.f,right*-1.f,up*-1.f,front,16,6,2,0);
+			const TilePos pos(Vec3(boat->posX,boat->posY+.5f,boat->posZ));
+			const float block=source.getBrightness(LightLayer::Block,pos.x,pos.y,pos.z).value/15.f;
+			const float sky=source.getBrightness(LightLayer::Sky,pos.x,pos.y,pos.z).value/15.f;
+			for (auto& p : hull) { p.blockLight=block; p.skyLight=sky; }
+			// Re-enable the variant textures when material packs can provide matching item icons.
+			// constexpr const char* textures[]={"boat_oak.png","boat_spruce.png","boat_birch.png","boat_jungle.png","boat_acacia.png","boat_darkoak.png"};
+			// context.drawWorld(std::string("entity/boat/")+textures[boat->getWood()],hull);
+			context.drawWorld("entity/boat/boat_oak.png",hull);
+			continue;
+		}
+		if (const auto* painting=dynamic_cast<const Painting*>(entity); painting && !painting->removed && !painting->isRemoved) {
+			const auto& art=painting->getMotive();
+			const Vec3 across=painting->right()*(art.width/32.f), up(0,art.height/32.f,0), front=painting->normal()*.03125f;
+			const auto view=viewAt(painting->posX,painting->posY,painting->posZ);
+			const Vec3 face[]={front-across-up,front+across-up,front+across+up,front-across+up};
+			const auto first=paintings.size();
+			quad(paintings,view,face,art.u/256.f,art.v/256.f,(art.u+art.width)/256.f,(art.v+art.height)/256.f);
+			const Vec3 rear=front*-1.f;
+			const Vec3 back[]={rear+across-up,rear-across-up,rear-across+up,rear+across+up};
+			quad(paintings,view,back,.75f,0.f,.8125f,.0625f);
+			for (int i=0;i<4;++i) {
+				const Vec3 edge[]={face[i],back[(5-i)%4],back[(4-i)%4],face[(i+1)%4]};
+				quad(paintings,view,edge,.75f,0.f,.8125f,.0625f);
+			}
+			const TilePos pos(Vec3(painting->posX,painting->posY,painting->posZ)+painting->normal()*.1f);
+			const float block=source.getBrightness(LightLayer::Block,pos.x,pos.y,pos.z).value/15.f;
+			const float sky=source.getBrightness(LightLayer::Sky,pos.x,pos.y,pos.z).value/15.f;
+			for (auto i=first;i<paintings.size();++i) { paintings[i].blockLight=block; paintings[i].skyLight=sky; }
+			continue;
+		}
 		if (auto* animal = dynamic_cast<SpawnedAnimal*>(entity); animal && !animal->removed && animal->isAlive()) {
 			drawMobModel(animal->getEntityTypeId(), animal->posX, animal->bb.y0, animal->posZ,
 			             animal->yRot, animal->isBabyChicken() ? .5f : 1.f, animal->getWoolColor(), animal->getProfession(),
@@ -1606,6 +1825,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	if (!drops[0].empty()) context.drawWorld("terrain-atlas.tga", drops[0]);
 	if (!drops[1].empty()) context.drawWorld("items-opaque.png", drops[1]);
 	if (!arrows.empty()) context.drawWorld("item/arrows.png",arrows);
+	if (!paintings.empty()) context.drawWorld("art/kz.png",paintings);
 	if (!bobbers.empty()) context.drawWorld("entity/fishhook.png",bobbers);
 	if (!fishingLines.empty()) context.drawWorld({},fishingLines,true);
 	if (selection.type == TILE) {

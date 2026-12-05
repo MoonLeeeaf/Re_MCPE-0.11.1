@@ -107,6 +107,11 @@ void ItemInHandRenderer::swing()
 	if (swingAge < 0) swingAge = 0;
 }
 
+float ItemInHandRenderer::swingProgress(float partialTick) const
+{
+	return swingAge<0 ? 0.f : std::clamp((swingAge+std::clamp(partialTick,0.f,1.f))/swingTicks,0.f,1.f);
+}
+
 void ItemInHandRenderer::itemPlaced()
 {
 	// itemPlaced / itemUsed @ 0x2632c8 / 0x2632d0 reset the raise.
@@ -117,7 +122,7 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 {
 	if (width <= 0 || height <= 0) return;
 	const float alpha = std::clamp(partialTick, 0.f, 1.f);
-	const float f = swingAge < 0 ? 0.f : std::clamp((swingAge + alpha) / swingTicks, 0.f, 1.f);
+	const float f = swingProgress(alpha);
 	const float equipped = previousRaise + (raise - previousRaise) * alpha;
 	const float projectionY = 1.f / std::tan(35.f * pi / 180.f);
 	const float projectionX = projectionY * height / width;

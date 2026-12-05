@@ -58,6 +58,11 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Item::fishingRod), {{Item::stick->id,3},{Item::string->id,2}}, "  A" " AB" "A B"});
 		result.push_back({ItemInstance(Item::sign,3), {{Tile::wood->id,6},{Item::stick->id,1}}, "AAA" "AAA" " B "});
 		result.push_back({ItemInstance(Item::bed), {{Tile::cloth->id,3},{Tile::wood->id,3}}, "AAA" "BBB" "   "});
+		result.push_back({ItemInstance(Item::painting), {{Item::stick->id,8},{Tile::cloth->id,1}}, "AAA" "ABA" "AAA"});
+		// Variant recipes need matching item icons before they can be exposed.
+		// for (int wood=0;wood<6;++wood)
+		// 	result.push_back({ItemInstance(Item::boat,1,wood), {{Tile::wood->id,5,wood},{Item::shovel_wood->id,1}}, "ABA" "AAA" "   "});
+		result.push_back({ItemInstance(Item::boat), {{Tile::wood->id,5},{Item::shovel_wood->id,1}}, "ABA" "AAA" "   "});
 		result.push_back({ItemInstance(Item::repeater), {{Tile::redstoneTorch->id,2},{Item::redStone->id,1},{Tile::rock->id,3,0}}, "   " "ABA" "CCC"});
 		result.push_back({ItemInstance(Item::comparator), {{Tile::redstoneTorch->id,3},{Item::netherQuartz->id,1},{Tile::rock->id,3,0}}, " A " "ABA" "CCC"});
 		result.push_back({ItemInstance(Item::door_iron,3), {{Item::ironIngot->id,6}}, "AA " "AA " "AA "});

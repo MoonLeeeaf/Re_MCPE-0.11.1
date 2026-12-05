@@ -89,6 +89,12 @@ Java_com_mojang_minecraftpe_MainActivity_nativeBackPressed(JNIEnv*, jobject)
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeCyclePerspective(JNIEnv*, jobject)
+{
+	if (auto* client=AndroidRuntime_getClient()) client->cyclePerspective();
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeBackSpacePressed(JNIEnv*, jobject)
 {
 	MinecraftClient* client = AndroidRuntime_getClient();

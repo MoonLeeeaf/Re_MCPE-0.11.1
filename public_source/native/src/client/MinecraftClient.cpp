@@ -24,7 +24,10 @@
 #include "../world/level/material/Material.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/item/Item.h"
+#include "../world/item/WeaponItem.h"
 #include "../world/entity/item/FishingHook.h"
+#include "../world/entity/item/Painting.h"
+#include "../world/entity/item/Boat.h"
 #include "../world/item/ArmorItem.h"
 #include "../world/item/ItemInstance.h"
 #include "../world/entity/player/Inventory.h"
@@ -266,6 +269,7 @@ void MinecraftClient::syncScreenLayout()
 		else if (displayWidth >= 400) scale = 2;
 		if (usesDesktopInput())
 			scale = std::min(guiScaleLevel, std::max(1, std::min(displayWidth / 320, displayHeight / 180)));
+		else scale=std::clamp(scale+guiScaleLevel-2,1,std::max(scale,std::min(displayWidth/240,displayHeight/128)));
 		guiScale = scale;
 
 		width = displayWidth / guiScale;
@@ -326,7 +330,7 @@ void MinecraftClient::renderFrame(float partialTick)
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
 	if (player && level && worldRenderer && (!screen || screen->renderGameBehind())) {
-		updateLocalPlayer(partialTick);
+		updateLocalPlayer(partialTick,true);
 		const auto* local = dynamic_cast<const LocalPlayer*>(player);
 		const bool moving = std::abs(player->motionX) > 0.02f || std::abs(player->motionZ) > 0.02f;
 		worldRenderer->updateSprintFov(!screen && local && local->isSprinting() && moving);
@@ -339,7 +343,7 @@ void MinecraftClient::renderFrame(float partialTick)
 			const bool centerAim=getCrosshairAim();
 			if (!centerAim) inGame->targetPoint(tx, ty);
 			const auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
-			const bool pickWater=centerAim && held && held->item==Item::bucket && held->getAuxValue()==0;
+			const bool pickWater=centerAim && held && (held->item==Item::boat || (held->item==Item::bucket && held->getAuxValue()==0));
 			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f,pickWater);
 		}
 		const int stage = miningTile && selection.type == TILE && selection.x == miningX &&
@@ -349,7 +353,7 @@ void MinecraftClient::renderFrame(float partialTick)
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
-			if (!screen && player->isAlive()) {
+			if (!screen && player->isAlive() && perspective==0) {
 				const auto* usingItem=player->getItemInUse();
 				const int bowTicks=usingItem && usingItem->item==Item::bow ? player->getTicksUsingItem() : 0;
 				handRenderer.render(*renderer, width, height, partialTick, leftHanded, bowTicks, FishingHook::find(*player)!=nullptr);
@@ -617,21 +621,33 @@ void MinecraftClient::captureCameraPosition()
 	previousCameraZ = player->posZ;
 }
 
-void MinecraftClient::updateLocalPlayer(float partialTick)
+void MinecraftClient::updateLocalPlayer(float partialTick,bool renderCamera)
 {
 	if (!worldRenderer || !player) return;
 	worldRenderer->camX = previousCameraX + (player->posX - previousCameraX) * partialTick;
 	worldRenderer->camY = previousCameraY + (player->bb.y0 + 1.62f - previousCameraY) * partialTick;
 	worldRenderer->camZ = previousCameraZ + (player->posZ - previousCameraZ) * partialTick;
 	worldRenderer->yaw = player->yRot;
+	if (const auto* boat=dynamic_cast<const Boat*>(player->riding))
+		worldRenderer->yaw-=boat->getTurnDelta()*(1.f-partialTick);
 	worldRenderer->pitch = player->xRot;
+	worldRenderer->playerEye=Vec3(worldRenderer->camX,worldRenderer->camY,worldRenderer->camZ);
+	worldRenderer->aimYaw=worldRenderer->yaw;
+	worldRenderer->playerSwing=handRenderer.swingProgress(partialTick);
+	worldRenderer->playerHeld=player->inventory ? player->inventory->getSelectedItem() : nullptr;
+	worldRenderer->playerLeftHanded=leftHanded;
+	worldRenderer->aimPitch=player->xRot;
+	worldRenderer->cameraPlayer=perspective && player->isAlive() ? player : nullptr;
+	if (renderCamera && worldRenderer->cameraPlayer && level) worldRenderer->offsetCamera(level->getTileSource(),perspective);
 	const float hurt = player->hurtTime > 0 ? std::clamp((player->hurtTime-partialTick)/10.f,0.f,1.f) : 0.f;
 	worldRenderer->hurtRoll = -14.f*std::sin(3.14159265f*hurt*hurt*hurt*hurt);
 	worldRenderer->hurtDirection = player->hurtCameraDirection;
 	worldRenderer->renderChunks = renderDistance;
 	worldRenderer->asyncChunks = getAsyncChunks();
+	worldRenderer->meshThreads = meshThreads;
 	worldRenderer->smoothLighting = smoothLighting;
 	worldRenderer->skyPartialTick = level && level->getLevelData()->getStopTime() < 0 ? partialTick : 0.f;
+	worldRenderer->entityPartialTick=partialTick;
 }
 
 // _ZN15MinecraftClient9setScreenEP6Screen @ 0x1ee568
@@ -784,6 +800,8 @@ void MinecraftClient::loadGameOptions()
 			float size;
 			if (input >> size && (input >> std::ws).eof() && std::isfinite(size))
 				(key == "sound_volume" ? soundVolume : key == "dpad_size" ? dpadSize : sensitivity) = std::clamp(size, 0.f, 1.f);
+		} else if (key == "perspective" && (value == "0" || value == "1" || value == "2")) {
+			perspective=value[0]-'0';
 		} else if (key == "gui_scale" && (value == "1" || value == "2" || value == "3")) {
 			guiScaleLevel = value[0] - '0';
 		} else if (key == "render_distance") {
@@ -792,6 +810,10 @@ void MinecraftClient::loadGameOptions()
 			if (input >> chunks && (input >> std::ws).eof()) renderDistance = std::clamp(chunks,2,16);
 		} else if (key == "async_chunks" && (value == "0" || value == "1")) {
 			asyncChunks = value == "1";
+		} else if (key == "mesh_threads") {
+			std::istringstream input(value);
+			int count;
+			if (input >> count && (input >> std::ws).eof()) meshThreads=std::clamp(count,1,maxMeshThreads());
 		} else if (key == "smooth_lighting" && (value == "0" || value == "1")) {
 			smoothLighting = value == "1";
 		} else if (key == "crosshair_aim" && (value == "0" || value == "1")) {
@@ -812,6 +834,22 @@ void MinecraftClient::setAsyncChunks(bool value)
 	value = false;
 #endif
 	if (asyncChunks != value) { asyncChunks = value; gameOptionsDirty = true; }
+}
+
+int MinecraftClient::maxMeshThreads()
+{
+#ifdef MCPE_SINGLE_THREADED
+	return 1;
+#else
+	const unsigned logical=std::thread::hardware_concurrency();
+	return logical>1 ? int(logical-1) : 1;
+#endif
+}
+
+void MinecraftClient::setMeshThreads(int value)
+{
+	value=std::clamp(value,1,maxMeshThreads());
+	if (meshThreads!=value) { meshThreads=value; gameOptionsDirty=true; }
 }
 
 void MinecraftClient::setSmoothLighting(bool value)
@@ -840,6 +878,20 @@ void MinecraftClient::setGuiScaleLevel(int value)
 	if (guiScaleLevel != value) { guiScaleLevel = value; gameOptionsDirty = true; }
 }
 
+void MinecraftClient::setPerspective(int value)
+{
+	value=std::clamp(value,0,2);
+	if (perspective!=value) { perspective=value; gameOptionsDirty=true; }
+}
+
+void MinecraftClient::cyclePerspective()
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (!player || screen) return;
+	setPerspective((perspective+1)%3);
+	saveGameOptions();
+}
+
 void MinecraftClient::saveGameOptions()
 {
 	if (!gameOptionsDirty || !platform) return;
@@ -856,7 +908,9 @@ void MinecraftClient::saveGameOptions()
 	     << "sound_volume:" << soundVolume << '\n'
 	     << "render_distance:" << renderDistance << '\n'
 	     << "gui_scale:" << guiScaleLevel << '\n'
+	     << "perspective:" << perspective << '\n'
 	     << "async_chunks:" << asyncChunks << '\n'
+	     << "mesh_threads:" << meshThreads << '\n'
 	     << "smooth_lighting:" << smoothLighting << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "crosshair_aim:" << crosshairAim << '\n'
@@ -931,11 +985,13 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	    x < 0 || y < 0 || x >= width || y >= height) { cancelMining(); return; }
 	if (!destroy && !repeatThrow) handRenderer.swing();
 	const bool creative = isCreativeGame();
+	auto* item = player->inventory->getSelectedItem();
+	const bool swordSwing=destroy && item && !item->isNull() && dynamic_cast<WeaponItem*>(item->item);
 	if (!destroy || creative) cancelMining();
+	if (swordSwing) { cancelMining(); handRenderer.swing(); }
 	if (destroy && !creative && miningCooldown > 0) { --miningCooldown; return; }
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
-	auto* item = player->inventory->getSelectedItem();
 	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall);
 	const auto useHeldItem=[&] {
 		if (!destroy && item && !item->isNull() && (usesDesktopInput() || item->item==Item::fishingRod) && item->use(*player)) handRenderer.swing();
@@ -945,11 +1001,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	const bool pickWater = !destroy && item && !item->isNull() &&
-	                       (item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
+	                       (item->item == Item::boat || item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
 	const auto hit = worldRenderer->pick(source, width, height, x, y, reach, pickWater);
 	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {
-		const Vec3 eye(worldRenderer->camX, worldRenderer->camY, worldRenderer->camZ);
+		const Vec3 eye=worldRenderer->playerEye;
 		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
 		ItemInstance copy;
 		if (creative) { copy = *item; item = &copy; }
@@ -962,6 +1018,15 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	}
 	if (hit.type == ENTITY) {
 		cancelMining();
+		if (auto* boat=dynamic_cast<Boat*>(hit.entity)) {
+			if (destroy) { boat->breakBoat(!creative); handRenderer.swing(); }
+			else if (boat->mount(*player)) { captureCameraPosition(); handRenderer.swing(); }
+			return;
+		}
+		if (auto* painting=dynamic_cast<Painting*>(hit.entity)) {
+			if (destroy) { painting->breakPainting(!creative); handRenderer.swing(); }
+			return;
+		}
 		auto* mob = dynamic_cast<Mob*>(hit.entity);
 		if (!mob) return;
 		if (destroy) {
@@ -982,6 +1047,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
 	if (!block) { cancelMining(); return; }
 	if (destroy) {
+		if (swordSwing) return;
 		// CreativeMode::startDestroyBlock checks the held bow, not block hardness.
 		if (creative && item && item->item == Item::bow) return;
 		// Level::extinguishFire @ 0x2671f0: hit the supporting face to put out fire.

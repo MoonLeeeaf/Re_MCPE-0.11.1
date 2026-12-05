@@ -10,6 +10,8 @@
 #include "../item/Item.h"
 #include "../entity/Mob.h"
 #include "../entity/SpawnedAnimal.h"
+#include "../entity/item/Painting.h"
+#include "../entity/item/Boat.h"
 #include "storage/StorageNbt.h"
 #include "../../nbt/CompoundTag.h"
 #include "../entity/player/Player.h"
@@ -95,13 +97,35 @@ bool Level::loadLocalAnimals(const std::string& worldPath)
 	const auto root = StorageNbt::read(payload);
 	const auto* list = root && root->getInt("Version") == 1 ? root->getList("Animals") : nullptr;
 	if (!list || !payload.empty() || !entities.empty()) return false;
-	std::vector<std::unique_ptr<SpawnedAnimal>> animals;
+	std::vector<std::unique_ptr<Entity>> animals;
 	for (int i = 0; i < list->size(); ++i) {
 		const auto* tag = dynamic_cast<const CompoundTag*>(list->get(i));
 		if (!tag) return false;
 		auto animal = SpawnedAnimal::loadLocal(*tileSource, *tag);
 		if (!animal) return false;
 		animals.push_back(std::move(animal));
+	}
+	if (root->contains("Paintings")) {
+		const auto* paintings=root->getList("Paintings");
+		if (!paintings) return false;
+		for (int i=0;i<paintings->size();++i) {
+			const auto* tag=dynamic_cast<const CompoundTag*>(paintings->get(i));
+			if (!tag) return false;
+			auto painting=Painting::loadLocal(*tileSource,*tag);
+			if (!painting) return false;
+			animals.push_back(std::move(painting));
+		}
+	}
+	if (root->contains("Boats")) {
+		const auto* boats=root->getList("Boats");
+		if (!boats) return false;
+		for (int i=0;i<boats->size();++i) {
+			const auto* tag=dynamic_cast<const CompoundTag*>(boats->get(i));
+			if (!tag) return false;
+			auto boat=Boat::loadLocal(*tileSource,*tag);
+			if (!boat) return false;
+			animals.push_back(std::move(boat));
+		}
 	}
 	for (auto& animal : animals) addOwnedEntity(std::move(animal));
 	return true;
@@ -111,17 +135,33 @@ bool Level::saveLocalAnimals(const std::string& worldPath) const
 {
 	const auto path = worldPath + "/reconstructed-animals.dat";
 	auto list = std::make_unique<ListTag>();
+	auto paintings = std::make_unique<ListTag>();
+	auto boats = std::make_unique<ListTag>();
 	for (auto* entity : entities) {
+		if (auto* boat=dynamic_cast<Boat*>(entity); boat && !boat->removed && !boat->isRemoved) {
+			auto tag=std::make_unique<CompoundTag>();
+			boat->saveLocal(*tag);
+			boats->add(std::move(tag));
+			continue;
+		}
+		if (auto* painting=dynamic_cast<Painting*>(entity); painting && !painting->removed && !painting->isRemoved) {
+			auto tag=std::make_unique<CompoundTag>();
+			painting->saveLocal(*tag);
+			paintings->add(std::move(tag));
+			continue;
+		}
 		auto* animal = dynamic_cast<SpawnedAnimal*>(entity);
 		if (!animal || animal->removed || !animal->isAlive()) continue;
 		auto tag = std::make_unique<CompoundTag>();
 		animal->saveLocal(*tag);
 		list->add(std::move(tag));
 	}
-	if (list->size() == 0 && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
+	if (list->size() == 0 && paintings->size()==0 && boats->size()==0 && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
 	CompoundTag root;
 	root.putInt("Version", 1);
 	root.putList("Animals", std::move(list));
+	if (paintings->size()) root.putList("Paintings",std::move(paintings));
+	if (boats->size()) root.putList("Boats",std::move(boats));
 	const auto bytes = StorageNbt::write(root);
 	std::string previous;
 	if (StorageNbt::readFile(path, previous) && previous == bytes) return true;
@@ -189,6 +229,8 @@ void Level::removeEntity(Entity* entity)
 void Level::forceRemoveEntity(Entity* entity)
 {
 	if (!entity) return;
+	entity->stopRiding(true);
+	if (entity->riddenBy) entity->riddenBy->stopRiding(true);
 	entity->isRemoved = true;
 
 	std::vector<Entity*>::iterator it = std::find(entities.begin(), entities.end(), entity);
@@ -305,6 +347,8 @@ void Level::tickEntities()
 	                              [this](Entity* e) {
 		if (!e) return true;
 		if (!e->isRemoved && !e->removed) return false;
+		e->stopRiding(true);
+		if (e->riddenBy) e->riddenBy->stopRiding(true);
 		entityMap.erase(e->uniqueID);
 		if (e->isPlayer()) players.erase(std::remove(players.begin(), players.end(), static_cast<Player*>(e)), players.end());
 		if (e->isItemEntity() && std::none_of(ownedEntities.begin(), ownedEntities.end(),

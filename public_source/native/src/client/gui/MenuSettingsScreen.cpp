@@ -19,6 +19,8 @@ constexpr int AsyncChunks = 24, SmoothLighting = 25;
 constexpr int CrosshairAim = 26;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
+constexpr int Perspective = 29;
+constexpr int MeshThreads = 30;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 }
@@ -48,7 +50,7 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getLeftHanded(); }, [this](bool v) { minecraft->setLeftHanded(v); }));
 			buttons.push_back(new OptionSwitch(CrosshairAim, strings.get("options.crosshairAim"),
 				[this] { return minecraft->getCrosshairAim(); }, [this](bool v) { minecraft->setCrosshairAim(v); }));
-			// Graphics: TODO fancy graphics, third person, clouds and animated water.
+			// Graphics: TODO fancy graphics, clouds and animated water.
 			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
 				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
 			buttons.push_back(new OptionSlider(RenderDistance, strings.get("options.renderDistance"),
@@ -58,7 +60,14 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getAsyncChunks(); }, [this](bool v) { minecraft->setAsyncChunks(v); }));
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
-			if (minecraft->usesDesktopInput()) buttons.push_back(new Button(GuiScale, ""));
+			buttons.push_back(new OptionSlider(GuiScale,"",[this] { return (minecraft->getGuiScaleLevel()-1)*.5f; },
+				[this](float v) { minecraft->setGuiScaleLevel(1+int(std::round(v*2))); },3));
+			buttons.push_back(new OptionSlider(Perspective,"",[this] { return minecraft->getPerspective()*.5f; },
+				[this](float v) { minecraft->setPerspective(int(std::round(v*2))); },3));
+			const int maxThreads=MinecraftClient::maxMeshThreads();
+			buttons.push_back(new OptionSlider(MeshThreads,"",[this,maxThreads] {
+				return float(minecraft->getMeshThreads()-1)/std::max(1,maxThreads-1);
+			},[this,maxThreads](float v) { minecraft->setMeshThreads(1+int(std::round(v*(maxThreads-1)))); },maxThreads));
 		}
 	}
 	updateCategory();
@@ -82,7 +91,8 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Game && (id == 4 || id == SoundVolume)) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads));
+		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
 #ifdef MCPE_SINGLE_THREADED
 		if (id==AsyncChunks) button->active=false;
 #endif
@@ -108,14 +118,21 @@ void MenuSettingsScreen::setupPositions()
 				const int graphicsSwitchHeight = std::clamp((height - 79) / 3, 12, 18);
 				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
 				            id == LeftHanded ? controlsTop+(minecraft->usesDesktopInput() ? 1 : 2)*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
-				            id == Sensitivity ? controlsTop : id == RenderDistance ? 48 + graphicsSwitchHeight :
-				            id == AsyncChunks ? 78 + graphicsSwitchHeight : id == SmoothLighting ? 78 + 2 * graphicsSwitchHeight :
-				            id == GuiScale ? 78 + 3 * graphicsSwitchHeight : id == SoundVolume ? 76 : 48;
+				            id == Sensitivity ? controlsTop : id == SoundVolume ? 76 : 48;
 				button->width = std::max(1, width - button->x - 15);
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance || id == SoundVolume ? 30 : 22;
-				if (id == 5 || id == AsyncChunks || id == SmoothLighting) button->height = graphicsSwitchHeight;
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
+				if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads) {
+					const int ordered[]={Perspective,GuiScale,RenderDistance,MeshThreads,AsyncChunks,SmoothLighting,5};
+					const int index=int(std::find(std::begin(ordered),std::end(ordered),id)-std::begin(ordered));
+					const int column=(width-71)/2;
+					button->x=56+(index%2)*(column+4);
+					button->width=std::max(1,column-4);
+					const int top=height<150 ? 46 : 48;
+					button->y=index<4 ? top+(index/2)*29 : top+58+(index/2-2)*graphicsSwitchHeight;
+					button->height=index<4 ? 30 : graphicsSwitchHeight;
+				}
 			}
 			continue;
 		}
@@ -137,6 +154,12 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 		const char* levels[]={"options.guiScale.small","options.guiScale.medium","options.guiScale.large"};
 		button->msg=Language::instance().get("options.desktopGuiScale") + ": " + Language::instance().get(levels[minecraft->getGuiScaleLevel()-1]);
 	}
+	else if (button->id==Perspective) {
+		const char* views[]={"options.view.first","options.view.back","options.view.front"};
+		button->msg=Language::instance().get("options.view")+": "+Language::instance().get(views[minecraft->getPerspective()]);
+	}
+	else if (button->id==MeshThreads)
+		button->msg=Language::instance().get("options.meshThreads")+": "+std::to_string(minecraft->getMeshThreads());
 	if (!inGame) renderMenuPanorama(context);
 	else renderBackground(context);
 	drawGuiTitleBar(context, width, 0);
@@ -177,12 +200,9 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		minecraft->setGameLanguage(codes[button->id - 1]);
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
-	else if (button->id == GuiScale) {
-		minecraft->setGuiScaleLevel(minecraft->getGuiScaleLevel()%3+1);
-		minecraft->saveGameOptions();
-	}
 	else if (auto* control = dynamic_cast<OptionSwitch*>(button)) {
 		control->toggle();
+		updateCategory();
 		minecraft->saveGameOptions();
 	}
 	else if (button->id >= Game && button->id <= Graphics) { category = button->id - Game; updateCategory(); }
@@ -199,7 +219,7 @@ void MenuSettingsScreen::mouseMoved(int x, int y)
 void MenuSettingsScreen::mouseReleased(int x, int y, int button)
 {
 	if (auto* slider = dynamic_cast<OptionSlider*>(clickedButton)) {
-		slider->dragTo(x);
+		slider->finishDrag(x);
 		if (minecraft) minecraft->saveGameOptions();
 	}
 	Screen::mouseReleased(x, y, button);

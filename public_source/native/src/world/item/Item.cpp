@@ -626,7 +626,9 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::clock, 0);
 	addCreativeItem(Item::compass, 0);
 	addCreativeItem(Item::minecart, 0);
-	addCreativeItem(Item::boat, 0);
+	// Keep only the standard boat until material packs can supply variant icons.
+	// for (int wood=0;wood<6;++wood) addCreativeItem(Item::boat,wood);
+	addCreativeItem(Item::boat,0);
 	addCreativeItem(Item::bone, 0);
 	addCreativeItem(Item::redStone, 0);
 	addCreativeItem(Item::beef_raw, 0);

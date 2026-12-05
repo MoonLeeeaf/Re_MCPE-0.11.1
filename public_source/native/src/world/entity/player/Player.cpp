@@ -187,6 +187,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 void Player::die(EntityDamageSource&)
 {
 	if (isDead) return;
+	stopRiding(true);
 	if (sleeping) stopSleepInBed(true,false);
 	isDead = true;
 	sleeping = false;

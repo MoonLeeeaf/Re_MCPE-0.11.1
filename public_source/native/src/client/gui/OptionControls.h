@@ -8,14 +8,17 @@ class OptionSlider : public Button
 {
 public:
 	OptionSlider(int id, const std::string& label, std::function<float()> read,
-	             std::function<void(float)> write);
+	             std::function<void(float)> write, int steps = 0);
 	bool clicked(MinecraftClient& client, int x, int y) override;
 	void dragTo(int x);
+	void finishDrag(int x);
 	void render(GuiRenderContext& context, int x, int y) override;
 
 private:
 	std::function<float()> read;
 	std::function<void(float)> write;
+	int steps;
+	float preview=0.f;
 };
 
 class OptionSwitch : public Button

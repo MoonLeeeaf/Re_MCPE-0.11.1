@@ -1,4 +1,5 @@
 #include "LocalPlayer.h"
+#include "../../world/entity/item/Boat.h"
 #include "../../world/level/tile/LiquidTile.h"
 
 #include <cmath>
@@ -163,6 +164,11 @@ void LocalPlayer::tick(TileSource& region)
 {
 	tickUsingItem();
 	if (!isAlive()) return;
+	if (auto* boat=dynamic_cast<Boat*>(riding)) {
+		if (!inputSneak || !boat->dismount()) boat->steer(inputForward,inputStrafe);
+		jumpQueued=false;
+		return;
+	}
 	// Entity::baseTick @ 0x2bf670 checks entity Y (not feet Y).
 	if (hurtTime > 0) --hurtTime;
 	if (tickSleep()) { jumpQueued=false; jumpTriggerTime=0; return; }

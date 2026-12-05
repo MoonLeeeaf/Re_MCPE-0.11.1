@@ -103,10 +103,10 @@
 | 实体辅助类型 | `src/world/entity/{EntityUniqueID,EntityPos,EntityDamageSource,SynchedEntityData}.h`, `src/world/phys/Vec2.h` | 64 位实体 ID、位置包、伤害源、同步数据容器、Vec2 |
 | 工具物品 | `src/world/item/{DiggerItem,HatchetItem,PickaxeItem,ShovelItem,HoeItem,WeaponItem}.{h,cpp}` | 工具/剑基类与等级耐久、材质破坏速度、耐久消耗 |
 | 盔甲/打火石/钟表/指南针 | `src/world/item/{ArmorItem,FlintAndSteelItem,ClockItem,CompassItem}.{h,cpp}` | 盔甲五档材质与槽位耐久/防御、打火石 64 耐久、时钟 64 帧 8x8 贴图、指南针占位 |
-| 鞍/挂画/床 | `src/world/item/{SaddleItem,HangingEntityItem,BedItem}.{h,cpp}` | 鞍交互/攻击接口、挂画类型字段与实体创建桩、双格床放置桩 |
+| 鞍/挂画/床 | `src/world/item/{SaddleItem,HangingEntityItem,BedItem}.{h,cpp}` | 挂画按墙面可用面积随机选图，支持拆除、支撑检测和本地存档；床支持双格放置与睡眠；鞍交互待补 |
 | 方块变体物品 | `src/world/item/{ClothTileItem,LeafTileItem,SaplingTileItem,AuxDataTileItem}.{h,cpp}` | 羊毛/树叶（持久位）/树苗/父方块 aux 变体的按数据堆叠与等级数据映射 |
 | 放置类物品 | `src/world/item/{TilePlanterItem,StoneSlabTileItem,WaterLilyTileItem}.{h,cpp}` | 甘蔗/蛋糕放置字段、半砖合并 useOn、睡莲水面放置桩 |
-| 桶/船/染料/刷怪蛋物品 | `src/world/item/{BucketItem,BoatItem,DyePowderItem,MonsterPlacerItem}.{h,cpp}` | 桶四态贴图与堆叠规则、染料与刷怪蛋按 aux 选图和堆叠、猪牛羊召唤；船放置待接入 |
+| 桶/船/染料/刷怪蛋物品 | `src/world/item/{BucketItem,BoatItem,DyePowderItem,MonsterPlacerItem}.{h,cpp}` | 桶四态贴图与堆叠规则、染料与刷怪蛋按 aux 选图和堆叠；任意五块木板与木铲可合成橡木船，支持水面放置、单人驾驶和船身存档 |
 | 弓/鱼竿/蛋/矿车物品 | `src/world/item/{BowItem,FishingRodItem,EggItem,MinecartItem}.{h,cpp}` | 弓箭和鱼竿可合成；弓用右键或触屏长按蓄力，松开发射。鱼竿用右键或触屏短点抛竿，浮漂下沉并响起水声时再次操作收竿。蛋/雪球可投掷；矿车放置待补 |
 | 剪刀/雪球/门/告示牌物品 | `src/world/item/{ShearsItem,SnowballItem,DoorItem,SignItem}.{h,cpp}` | 剪刀对蛛网/树叶/羊毛速度与耐久、雪球投掷、门材质字段+64 耐久、告示牌地面和墙面放置 |
 | 食物变种 | `src/world/item/{BowlFoodItem,FishItem,SeedFoodItem,CoalItem}.{h,cpp}` | 碗装食物返还碗、鱼随机中毒/饥饿、种子食物种植字段、煤炭物品 |
@@ -349,6 +349,7 @@
 - [ ] 控制器按钮提示
 - [ ] 调试信息 / FPS / 版本号 HUD
 - [x] 隐藏 GUI（hideGui）
+- 图形设置的视角与 GUI 缩放使用三档滑块，参照 `Slider::updateStepPercentage` 在松手时应用选中的档位。F5 在第一人称、背后视角和正面视角间循环；外部镜头会避开方块，交互仍以玩家眼睛为起点。船转向时，玩家视角跟随相同的水平转角。
 - 侦测器使用 0.15.10 `ObserverBlock` 的 ID 251，正面方块 ID 或附加数据变化后，延迟 2 游戏刻从背面输出 2 游戏刻的 15 级脉冲。配方与贴图参考 1.12.2；脉冲由本项目的红石与方块刻队列处理。
 - [ ] 中文 HUD 文本本地化（部分文字仍为英文或硬编码）
 - [x] CJK 文本阴影按 `Font::drawShadow` / `drawCached` 先偏移一像素绘制四分之一亮度，再绘制正文。
@@ -455,7 +456,8 @@
 已注册物品和方块的行为缺口见 [功能盘点](ITEM-TILE-AUDIT.md)。
 
 - 中继器支持四档延迟（2、4、6、8 游戏刻）和侧向锁定；比较器支持比较、减法及容器满度输出。两者都可合成、在创造栏获取，并按朝向输出。比较器的输出强度从周围状态重新计算，不额外写入存档。
-- 静态水和岩浆被邻居唤醒时按 `LiquidTileStatic::_setDynamic @ 0x1a09bc` 无通知切换，避免在递归通知中反复触发光照和区块读取。「启用异步区块渲染」默认关闭；开启后后台从区段及两格邻域的快照构建网格，渲染线程检查版本后发布。区块读盘、解码、生成仍同步。
+- 静态水和岩浆被邻居唤醒时按 `LiquidTileStatic::_setDynamic @ 0x1a09bc` 无通知切换，避免在递归通知中反复触发光照和区块读取。
+- 异步区块网格默认开启，默认 2 个工作线程；上限为系统报告的逻辑 CPU 数减 1，最低 1。工作线程读取区段和两格邻域快照，渲染线程校验版本后上传网格。渲染器每帧最多主动请求一个缺失区块，读盘、生成、初始光照仍同步。已保存的异步开关优先于默认值。
 
 1. ~~`nbt/*`~~：已完成（0.11.1 API 重写完毕，`NbtIo::read/write` 已编译验证）。
 2. ~~`util/StringUtils`、`IntHashMap`~~：已完成。

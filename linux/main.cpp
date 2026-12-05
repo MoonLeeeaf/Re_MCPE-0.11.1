@@ -293,6 +293,7 @@ private:
 		if (key==SDL_SCANCODE_E) client.openInventory();
 		if (key==SDL_SCANCODE_T) { client.openChat(); chatShortcutHeld=true; }
 		if (key==SDL_SCANCODE_F1) client.setHideGui(!client.getHideGui());
+		if (key==SDL_SCANCODE_F5) client.cyclePerspective();
 		if (key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_9) client.selectHotbarSlot(key-SDL_SCANCODE_1);
 	}
 	void scroll(double y) {
