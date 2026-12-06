@@ -1597,7 +1597,10 @@ void verifyHeldThrow()
 	char temp[]="/tmp/mcpe-held-throw-XXXXXX";
 	assert(mkdtemp(temp));
 	{
-		Platform platform;
+		struct HybridPlatform : Platform {
+			bool usesDesktopInput() const override { return true; }
+			bool supportsHybridInput() const override { return true; }
+		} platform;
 		platform.root=temp;
 		LevelData data;
 		data.setGameType(GameType::Survival);
@@ -1605,6 +1608,14 @@ void verifyHeldThrow()
 		MinecraftClient client;
 		client.setPlatform(&platform);
 		client.init();
+		assert(client.usesDesktopInput());
+		client.setLastInputTouch(true);
+		assert(!client.usesDesktopInput() && client.usesDesktopTextInput());
+		client.setInputMode(1);
+		assert(client.usesDesktopInput());
+		client.setInputMode(2);
+		client.setLastInputTouch(false);
+		assert(!client.usesDesktopInput());
 		assert(client.startLocalGame("throw-test"));
 		client.width=client.displayWidth=320;
 		client.height=client.displayHeight=180;
@@ -1659,6 +1670,18 @@ void verifyHeldThrow()
 		assert(inventory.getSelectedItem()->count==1);
 		input.touch(1,0,226,60,Clock::now());
 		input.tick();
+		assert(inventory.getSelectedItem()->count==1);
+		int barX=-1,barY=-1;
+		for (int y=179;y>=0 && barX<0;--y) for (int x=0;x<320;++x)
+			if (input.hotbarSlotAt(x,y)==0) { barX=x; barY=y; break; }
+		assert(barX>=0);
+		inventory.setItem(0,&snow);
+		const auto down=Clock::now()-std::chrono::milliseconds(600);
+		input.touch(0,1,barX,barY,down);
+		input.tick(); input.tick();
+		input.touch(1,1,barX,barY,Clock::now());
+		assert(inventory.getSelectedItem()->count==2);
+		client.dropHotbarItem();
 		assert(inventory.getSelectedItem()->count==1);
 		assert(client.stopLocalGame());
 	}

@@ -164,6 +164,14 @@ int main() {
 					};
 					assert(source.setTileAndData(0,3,0,TileID(id),0,3));
 					assert(health==20);
+					assert(client.sendGame({LanProtocol::DropHotbarItem,2,0,uint8_t(id),0,0}));
+					wait([&]{return counts[2]==1 && visible;});
+					bool dropped=false;
+					for (auto* e:level.getEntities()) if (auto* item=dynamic_cast<ItemEntity*>(e); item && !item->removed && item->item.getId()==id && item->pickupDelay==40) {
+						assert(item->item.count==1);
+						item->remove(); dropped=true;
+					}
+					assert(dropped);
 					move(.5f,11.62f,.5f,false); pump();
 					move(.5f,8.62f,.5f,true); pump(); // The ground bit alone cannot complete a fall.
 					assert(health==20);

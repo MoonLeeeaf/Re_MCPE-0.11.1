@@ -54,7 +54,7 @@ void SignEditScreen::buttonClicked(Button* button)
 	if (button->id==4) { finish(); return; }
 	selected=button->id;
 	if (auto* platform=minecraft->getPlatform()) {
-		if (minecraft->usesDesktopInput()) return;
+		if (minecraft->usesDesktopTextInput()) return;
 		if (keyboard) platform->hideKeyboard();
 		keyboard=true;
 		setupPositions();
@@ -73,7 +73,7 @@ bool SignEditScreen::getTextInputArea(TextInputArea& area) const
 
 void SignEditScreen::setTextboxText(const std::string& text)
 {
-	if (keyboard || minecraft->usesDesktopInput()) {
+	if (keyboard || minecraft->usesDesktopTextInput()) {
 		draft[selected]=SignTileEntity::cleanLine(text);
 		carets[selected]=draft[selected].size();
 	}
@@ -90,11 +90,11 @@ void SignEditScreen::keyboardNewChar(const std::string& text,bool)
 {
 	if (text=="\n" || text=="\r") {
 		if (selected==3) finish();
-		else if (minecraft->usesDesktopInput()) ++selected;
+		else if (minecraft->usesDesktopTextInput()) ++selected;
 		else buttonClicked(buttons[selected+1]);
 	} else if (text=="\b" || text=="\x7f") {
 		TextCaret::backspace(draft[selected],carets[selected]);
-	} else if (keyboard || minecraft->usesDesktopInput()) {
+	} else if (keyboard || minecraft->usesDesktopTextInput()) {
 		TextCaret::insert(draft[selected],carets[selected],SignTileEntity::cleanLine(text),SignTileEntity::MaxLength);
 	}
 }

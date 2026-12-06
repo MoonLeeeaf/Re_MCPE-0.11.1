@@ -42,7 +42,7 @@ void TextBox::mouseClicked(MinecraftClient& minecraft, int mouseX, int mouseY,
 {
 	if (active && visible && pointInside(mouseX, mouseY)) {
 		setFocus(true);
-		if (auto* platform=minecraft.getPlatform(); platform && !minecraft.usesDesktopInput())
+		if (auto* platform=minecraft.getPlatform(); platform && !minecraft.usesDesktopTextInput())
 			platform->showKeyboard(text,maxLength);
 	}
 }

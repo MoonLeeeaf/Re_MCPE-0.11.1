@@ -140,7 +140,15 @@ public:
 	bool getLeftHanded() const { return leftHanded; }
 	void setLeftHanded(bool value);
 	bool getCrosshairAim() const;
+	bool getTouchCrosshairAim() const { return crosshairAim; }
 	bool usesDesktopInput() const;
+	bool supportsHybridInput() const;
+	bool usesDesktopTextInput() const;
+	// 0 = last input device, 1 = keyboard/mouse, 2 = touch.
+	int getInputMode() const { return inputMode; }
+	void setInputMode(int mode);
+	void setLastInputTouch(bool touch);
+	void dropHotbarItem(int slot=-1);
 	bool supportsLocalServer() const;
 	bool getLocalServerMultiplayer() const { return localServerMultiplayer; }
 	void setLocalServerMultiplayer(bool enabled);
@@ -237,6 +245,8 @@ private:
 	float brightness = 0.f;
 	bool leftHanded = false;
 	bool crosshairAim = false;
+	int inputMode=0;
+	bool lastInputTouch=false;
 	bool localServerMultiplayer = false;
 	int lanProtocol = 27;
 	std::string lanAnnouncement;

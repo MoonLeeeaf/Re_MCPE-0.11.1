@@ -340,6 +340,28 @@ void Player::reallyDrop(ItemEntity* entity)
 	if (level && entity) level->addEntity(entity);
 }
 
+bool Player::dropOneFromHotbar(int slot)
+{
+	auto* level=getLevel();
+	if (!level || level->isClientSide || !isAlive() || !inventory || slot<0 || slot>=Inventory::MAX_SELECTION_SIZE) return false;
+	auto* item=inventory->getItem(slot);
+	if (!item || item->isNull()) return false;
+	ItemInstance one=*item;
+	one.count=1;
+	const float yaw=yRot*.0174532925f, pitch=xRot*.0174532925f;
+	auto entity=std::make_unique<ItemEntity>(region,posX,bb.y0+1.32f,posZ,one);
+	entity->motionX=.3f*std::sin(yaw)*std::cos(pitch);
+	entity->motionY=.1f-.3f*std::sin(pitch);
+	entity->motionZ=.3f*std::cos(yaw)*std::cos(pitch);
+	entity->pickupDelay=40;
+	level->addOwnedEntity(std::move(entity));
+	if (!abilities.instabuild) {
+		item->remove(1);
+		if (item->isNull()) inventory->setItem(slot,nullptr);
+	}
+	return true;
+}
+
 // _ZN6Player14startUsingItemE12ItemInstancei @ 0x2ee818
 void Player::startUsingItem(const ItemInstance& item, int duration)
 {

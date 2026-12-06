@@ -42,6 +42,8 @@ private:
 
 	int movePointer = -1, lookPointer = -1, guiPointer = -1;
 	int guiAction = -1;
+	std::chrono::steady_clock::time_point hotbarHeldSince{};
+	bool hotbarDropArmed=false, hotbarDropped=false;
 	float lookX = 0, lookY = 0, lookStartX = 0, lookStartY = 0;
 	bool turned = false, mined = false;
 	bool heldUse = false;

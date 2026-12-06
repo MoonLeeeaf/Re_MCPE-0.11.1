@@ -1092,6 +1092,24 @@ bool MinecraftClient::isRemoteSurvival() const
 #endif
 }
 
+void MinecraftClient::dropHotbarItem(int slot)
+{
+	if (screen || !player || !player->inventory || !player->isAlive() || isCreativeGame()) return;
+	if (slot==-1) slot=player->inventory->getSelectedSlot();
+	if (slot<0 || slot>=Inventory::MAX_SELECTION_SIZE) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (remoteReady && lanClient) {
+		const auto* item=player->inventory->getItem(slot);
+		if (!item || item->isNull()) return;
+		LanClient::Packet request{LanProtocol::DropHotbarItem,uint8_t(slot)};
+		lanPut(request,item->getId(),2); lanPut(request,item->getAuxValue(),2);
+		lanClient->sendGame(request);
+		return;
+	}
+#endif
+	player->dropOneFromHotbar(slot);
+}
+
 bool MinecraftClient::requestRemoteRespawn()
 {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -1297,6 +1315,8 @@ void MinecraftClient::loadGameOptions()
 			std::istringstream input(value);
 			int protocol;
 			if (input >> protocol && (input >> std::ws).eof()) lanProtocol=LanProtocol::byNumber(protocol).number;
+		} else if (key == "input_mode" && (value=="0" || value=="1" || value=="2")) {
+			inputMode=value[0]-'0';
 		} else if (key == "crosshair_aim" && (value == "0" || value == "1")) {
 			crosshairAim = value == "1";
 		} else if (key == "left_handed" && (value == "0" || value == "1")) {
@@ -1345,7 +1365,25 @@ void MinecraftClient::setCrosshairAim(bool value)
 
 bool MinecraftClient::usesDesktopInput() const
 {
+	if (supportsHybridInput()) return inputMode==1 || (inputMode==0 && !lastInputTouch);
 	return platform && platform->usesDesktopInput();
+}
+
+bool MinecraftClient::supportsHybridInput() const { return platform && platform->supportsHybridInput(); }
+
+void MinecraftClient::setInputMode(int mode)
+{
+	if (mode<0 || mode>2 || mode==inputMode) return;
+	if (inGame) inGame->cancelInput();
+	inputMode=mode;
+	gameOptionsDirty=true;
+}
+
+void MinecraftClient::setLastInputTouch(bool touch)
+{
+	if (lastInputTouch==touch) return;
+	if (inputMode==0 && inGame) inGame->cancelInput();
+	lastInputTouch=touch;
 }
 
 bool MinecraftClient::supportsLocalServer() const
@@ -1451,6 +1489,7 @@ void MinecraftClient::saveGameOptions()
 	     << "smooth_lighting:" << smoothLighting << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "crosshair_aim:" << crosshairAim << '\n'
+	     << "input_mode:" << inputMode << '\n'
 	     << "local_server_multiplayer:" << localServerMultiplayer << '\n'
 	     << "lan_protocol:" << lanProtocol << '\n'
 	     << "lan_announcement:" << lanAnnouncement << '\n'

@@ -80,6 +80,7 @@ public:
 	void take(Entity* entity, int count);
 	void drop(const ItemInstance* item);
 	void drop(const ItemInstance* item, bool randomly);
+	bool dropOneFromHotbar(int slot);
 	void reallyDrop(ItemEntity* entity);
 	void startUsingItem(const ItemInstance& item, int duration);
 	void tickUsingItem();

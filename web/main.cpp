@@ -152,6 +152,7 @@ private:
 				else if (key==SDL_SCANCODE_RETURN && !event.key.repeat) client.typeCharacter("\n");
 			} else if (playing() && !event.key.repeat) {
 				if (key==SDL_SCANCODE_E) client.openInventory();
+				else if (key==SDL_SCANCODE_Q) client.dropHotbarItem();
 				else if (key==SDL_SCANCODE_T) client.openChat();
 				else if (key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_9) client.selectHotbarSlot(key-SDL_SCANCODE_1);
 			}

@@ -66,6 +66,12 @@ void InGameScreen::tick()
 	if (minecraft->usesDesktopInput()) { Screen::tick(); return; }
 	updateMovement();
 	const auto now = std::chrono::steady_clock::now();
+	if (hotbarDropArmed && guiPointer>=0 && guiAction>=0 && guiAction<hotbarItemSlots() &&
+	    !minecraft->getHideGui() && now-hotbarHeldSince>=std::chrono::milliseconds(500)) {
+		hotbarDropArmed=false;
+		hotbarDropped=true;
+		minecraft->dropHotbarItem(guiAction);
+	}
 	// UnifiedTurnBuild enters hold-use at .4 s. Keep repeat pacing local to throwables.
 	if (throwCooldown > 0) --throwCooldown;
 	if (lookPointer >= 0 && throwing && (hasThrown || !turned) &&
@@ -384,6 +390,7 @@ void InGameScreen::cancelInput()
 	hasThrown=false;
 	throwCooldown=0;
 	movePointer = lookPointer = guiPointer = -1;
+	hotbarDropArmed=hotbarDropped=false;
 	turned = mined = false;
 	centerHeld = flightGesture = false;
 	forwardTap = sprintHeld = false;
@@ -429,7 +436,12 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 	if (action == 0) {
 		const int hit = guiAt();
 		if (hit >= 0) {
-			if (guiPointer < 0) { guiPointer = pointer; guiAction = hit; }
+			if (guiPointer < 0) {
+				guiPointer=pointer; guiAction=hit;
+				hotbarDropArmed=hit<usableSlots;
+				hotbarDropped=false;
+				hotbarHeldSince=time;
+			}
 		} else if (movePointer < 0 && updateTouchButtons(sx, sy)) {
 			movePointer = pointer;
 			forwardTap = keyUp;
@@ -466,9 +478,13 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 				               std::clamp(player->xRot + dyPixels * gain, -90.0f, 90.0f));
 			}
 			lookX = x; lookY = y;
-		} else if (pointer == guiPointer && guiAction >= 0 && guiAction < usableSlots && guiAt() >= 0 && guiAt() < usableSlots && player->inventory) {
-			guiAction = guiAt();
-			if (guiAction != player->inventory->getSelectedSlot()) selectHotbarSlot(guiAction);
+		} else if (pointer == guiPointer && guiAction >= 0 && guiAction < usableSlots) {
+			const int hit=guiAt();
+			if (hit!=guiAction) hotbarDropArmed=false;
+			if (!hotbarDropped && hit>=0 && hit<usableSlots && player->inventory) {
+				guiAction=hit;
+				if (hit!=player->inventory->getSelectedSlot()) selectHotbarSlot(hit);
+			}
 		}
 	} else if (action == 1) {
 		if (pointer == movePointer) {
@@ -502,6 +518,13 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			}
 		} else if (pointer == guiPointer) {
 			guiPointer = -1;
+			const bool drop=hotbarDropArmed && guiAt()==guiAction && time-hotbarHeldSince>=std::chrono::milliseconds(500);
+			hotbarDropArmed=false;
+			if (hotbarDropped || drop) {
+				if (drop) minecraft->dropHotbarItem(guiAction);
+				hotbarDropped=false;
+				return;
+			}
 			if (guiAt() != guiAction) return;
 			if (guiAction == chatAction) minecraft->openChat();
 			else if (guiAction == pauseAction) minecraft->openPauseMenu();

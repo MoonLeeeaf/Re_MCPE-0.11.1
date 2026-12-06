@@ -592,6 +592,17 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		if (peer.player && !peer.player->isAlive()) return;
+		if (payload[0]==LanProtocol::DropHotbarItem) {
+			if (size!=6 || !peer.nativeClient || !peer.player || payload[1]>=Inventory::MAX_SELECTION_SIZE ||
+			    !acceptInventoryAction(peer,sequence)) return;
+			const int slot=payload[1];
+			const auto* stack=peer.player->inventory->getItem(slot);
+			if (!stack || stack->isNull() || stack->getId()!=getBE(payload+2,2) || uint16_t(stack->getAuxValue())!=getBE(payload+4,2)) return;
+			if (peer.mayFly) return;
+			positionPlayer(peer);
+			if (peer.player->dropOneFromHotbar(slot)) peer.mining={};
+			return;
+		}
 		if (payload[0]==LanProtocol::Armor) {
 			if (size!=6 || !peer.nativeClient || !peer.player || level->getLevelData()->getGameType()!=GameType::Survival ||
 			    payload[1]>=Inventory::INVENTORY_SIZE+4 || !acceptInventoryAction(peer,sequence)) return;

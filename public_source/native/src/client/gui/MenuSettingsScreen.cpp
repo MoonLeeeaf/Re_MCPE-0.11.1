@@ -21,6 +21,7 @@ constexpr int Game = 10, Skins = 11, Controls = 12, Graphics = 13;
 constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22, RenderDistance = 23;
 constexpr int AsyncChunks = 24, SmoothLighting = 25;
 constexpr int CrosshairAim = 26;
+constexpr int InputMode = 40;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
@@ -204,7 +205,8 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new OptionSwitch(LeftHanded, strings.get("options.lefthanded"),
 				[this] { return minecraft->getLeftHanded(); }, [this](bool v) { minecraft->setLeftHanded(v); }));
 			buttons.push_back(new OptionSwitch(CrosshairAim, strings.get("options.crosshairAim"),
-				[this] { return minecraft->getCrosshairAim(); }, [this](bool v) { minecraft->setCrosshairAim(v); }));
+				[this] { return minecraft->getTouchCrosshairAim(); }, [this](bool v) { minecraft->setCrosshairAim(v); }));
+			if (minecraft->supportsHybridInput()) buttons.push_back(new Button(InputMode,""));
 			// Graphics: TODO fancy graphics, clouds and animated water.
 			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
 				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
@@ -250,8 +252,8 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Skins && !inGame && id>=SteveSkin && id<=SaveSkin) ||
 			(pane == Skins && !inGame && id==BrowseSkin && minecraft->getPlatform() && minecraft->getPlatform()->canPickSkin()) ||
 			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
-			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
-			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
+			(pane == Controls && (id == Sensitivity || id == LeftHanded || id==InputMode ||
+			                      ((!minecraft->usesDesktopInput() || minecraft->supportsHybridInput()) && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
 		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
 #ifdef MCPE_SINGLE_THREADED
@@ -305,6 +307,16 @@ void MenuSettingsScreen::setupPositions()
 				}
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
+				if (minecraft->supportsHybridInput() && (id==InputMode || id==Sensitivity || id==Dpad || id==LeftHanded || id==CrosshairAim)) {
+					const int top=47, sliderHeight=std::clamp((height-top-36)/2,20,29);
+					button->height=id==InputMode ? 16 : (id==Sensitivity || id==Dpad) ? sliderHeight : 16;
+					button->y=id==InputMode ? top : id==Sensitivity ? top+17 : id==Dpad ? top+17+sliderHeight : top+17+2*sliderHeight;
+					if (id==LeftHanded || id==CrosshairAim) {
+						const int half=button->width/2;
+						if (id==CrosshairAim) button->x+=half+2;
+						button->width=std::max(1,half-2);
+					}
+				}
 				if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
 					const int ordered[]={BrightnessOption,RenderDistance,Perspective,GuiScale,MeshThreads,5,AsyncChunks,SmoothLighting};
 					const int index=int(std::find(std::begin(ordered),std::end(ordered),id)-std::begin(ordered));
@@ -337,6 +349,10 @@ void MenuSettingsScreen::setupPositions()
 void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 {
 	for (auto* button:buttons) {
+		if (button->id==InputMode) {
+			const char* modes[]={"reconstruction.inputAuto","reconstruction.inputDesktop","reconstruction.inputTouch"};
+			button->msg=Language::instance().get("reconstruction.inputMode")+": "+Language::instance().get(modes[minecraft->getInputMode()]);
+		}
 		if (button->id==SteveSkin) button->msg=customSkin(previewSkin) ? Language::instance().get("reconstruction.skinClassic") : "Steve";
 		if (button->id==AlexSkin) button->msg=customSkin(previewSkin) ? Language::instance().get("reconstruction.skinSlim") : "Alex";
 		if (button->id==CustomSkinOption) button->msg=Language::instance().get(customSkin(previewSkin) ? "reconstruction.skinBuiltIn" : "skins.custom");
@@ -477,6 +493,7 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
+	else if (button->id==InputMode) { minecraft->setInputMode((minecraft->getInputMode()+1)%3); minecraft->saveGameOptions(); }
 	else if (button->id==SteveSkin || button->id==AlexSkin) {
 		previewSkin=customSkin(previewSkin) ? (button->id==AlexSkin ? PlayerSkin::CustomSlim : PlayerSkin::Custom) :
 		                                   (button->id==AlexSkin ? PlayerSkin::Alex : PlayerSkin::Steve);

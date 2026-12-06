@@ -27,6 +27,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <map>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
@@ -53,6 +54,7 @@ public:
 		: window(window), context(context), assets(std::move(assets)), data(std::move(data)) {}
 
 	bool usesDesktopInput() const override { return true; }
+	bool supportsHybridInput() const override { return true; }
 	bool supportsLocalServer() const override { return true; }
 	bool canPickSkin() const override { return true; }
 	bool pickSkin() override {
@@ -116,14 +118,31 @@ public:
 			case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: platform.finish(); break;
 			case SDL_EVENT_WINDOW_FOCUS_GAINED: client.onAppFocusGained(); break;
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				fingers.clear();
 				chatShortcutHeld=false;
 				pendingEditKey=SDL_SCANCODE_UNKNOWN;
 				clearButtons(); client.onAppFocusLost(); break;
-			case SDL_EVENT_MOUSE_MOTION: cursor(event.motion); break;
-			case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: mouse(event.button); break;
+			case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_CANCELED:
+				touch(event.tfinger); break;
+			case SDL_EVENT_MOUSE_MOTION:
+				if (event.motion.which!=SDL_TOUCH_MOUSEID && fingers.empty()) cursor(event.motion);
+				break;
+			case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP:
+				if (event.button.which!=SDL_TOUCH_MOUSEID && fingers.empty()) {
+					if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN) { client.setLastInputTouch(false); syncCapture(); }
+					mouse(event.button);
+				}
+				break;
 			case SDL_EVENT_MOUSE_WHEEL:
-				scroll(event.wheel.direction==SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y); break;
-			case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: key(event.key); break;
+				if (event.wheel.which!=SDL_TOUCH_MOUSEID && fingers.empty()) {
+					client.setLastInputTouch(false);
+					scroll(event.wheel.direction==SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y);
+				}
+				break;
+			case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
+				if (event.type==SDL_EVENT_KEY_DOWN && !fingers.empty()) break;
+				if (event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat && fingers.empty() && !hasTextTarget()) client.setLastInputTouch(false);
+				key(event.key); break;
 			case SDL_EVENT_TEXT_EDITING:
 				if (hasTextTarget()) {
 					if (composing || (event.edit.text && *event.edit.text)) {
@@ -162,7 +181,7 @@ public:
 
 	void syncCapture()
 	{
-		const bool capture=playing();
+		const bool capture=playing() && client.usesDesktopInput() && fingers.empty();
 		if (captured==capture) return;
 		captured=capture;
 		clearButtons();
@@ -171,7 +190,7 @@ public:
 
 	void tick()
 	{
-		if (!playing()) return;
+		if (!playing() || !client.usesDesktopInput() || !fingers.empty()) return;
 		if (auto* player=dynamic_cast<LocalPlayer*>(client.getPlayer())) {
 			const bool jump=down(SDL_SCANCODE_SPACE) || jumpPressed;
 			const bool sneak=down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT);
@@ -190,6 +209,34 @@ public:
 	}
 
 private:
+	void touch(const SDL_TouchFingerEvent& event) {
+		if (event.windowID && event.windowID!=SDL_GetWindowID(window)) return;
+		if (SDL_GetTouchDeviceType(event.touchID)!=SDL_TOUCH_DEVICE_DIRECT) return;
+		const auto key=std::make_pair(event.touchID,event.fingerID);
+		if (event.type==SDL_EVENT_FINGER_CANCELED) {
+			if (!fingers.count(key)) return;
+			fingers.clear();
+			client.handleTouch(3,0,0);
+			return;
+		}
+		if (event.type==SDL_EVENT_FINGER_DOWN) {
+			if (client.getInputMode()==1 || fingers.count(key) || fingers.size()>=16) return;
+			int id=1;
+			while (std::any_of(fingers.begin(),fingers.end(),[&](const auto& pair) { return pair.second==id; })) ++id;
+			client.setLastInputTouch(true);
+			fingers.emplace(key,id);
+			syncCapture();
+		}
+		const auto finger=fingers.find(key);
+		if (finger==fingers.end()) return;
+		int w=0,h=0;
+		SDL_GetWindowSizeInPixels(window,&w,&h);
+		const int action=event.type==SDL_EVENT_FINGER_DOWN ? 0 : event.type==SDL_EVENT_FINGER_UP ? 1 : 2;
+		if (w>0 && h>0 && std::isfinite(event.x) && std::isfinite(event.y))
+			client.handleTouch(action,std::clamp(event.x*w,0.f,float(w-1)),std::clamp(event.y*h,0.f,float(h-1)),finger->second);
+		else { fingers.clear(); client.handleTouch(3,0,0); return; }
+		if (action==1) fingers.erase(finger);
+	}
 	bool hasTextTarget() const { return textScreen && textScreen==client.getScreen() && SDL_TextInputActive(window); }
 	void syncTextInput(bool allowStart) {
 		Screen::TextInputArea area{};
@@ -310,6 +357,7 @@ private:
 			return;
 		}
 		if (!playing() || !first) return;
+		if (key==SDL_SCANCODE_Q) { client.dropHotbarItem(); return; }
 		if (key==SDL_SCANCODE_W) {
 			const auto now=Clock::now();
 			doubleTapSprint=lastForwardPress!=Clock::time_point{} && now-lastForwardPress<=250ms;
@@ -340,6 +388,7 @@ private:
 
 	SDL_Window* window;
 	MinecraftClient& client;
+	std::map<std::pair<SDL_TouchID,SDL_FingerID>,int> fingers;
 	Screen* textScreen=nullptr;
 	int textField=0;
 	SDL_Rect lastArea{};
@@ -381,6 +430,8 @@ int main(int argc,char** argv)
 		fs::create_directories(data);
 		SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
 		SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL,"1");
+		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS,"0");
+		SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS,"0");
 		if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
 		struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);

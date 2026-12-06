@@ -66,7 +66,7 @@ void ChatScreen::setupPositions()
 		button.y = id == Back ? 0 : inputY();
 	}
 	buttons[Send]->visible = buttons[Send]->active = keyboard || !draft.empty();
-	if (minecraft->usesDesktopInput()) {
+	if (minecraft->usesDesktopTextInput()) {
 		buttons[Edit]->visible=buttons[Edit]->active=false;
 		buttons[Send]->x=width-inputHeight;
 	}
@@ -74,7 +74,7 @@ void ChatScreen::setupPositions()
 
 void ChatScreen::setKeyboard(bool visible)
 {
-	if (minecraft->usesDesktopInput()) return;
+	if (minecraft->usesDesktopTextInput()) return;
 	if (keyboard == visible) return;
 	keyboard = visible;
 	setupPositions();
@@ -86,7 +86,7 @@ void ChatScreen::setKeyboard(bool visible)
 
 bool ChatScreen::getTextInputArea(TextInputArea& area) const
 {
-	if (!minecraft || !minecraft->usesDesktopInput() || buttons.empty()) return false;
+	if (!minecraft || !minecraft->usesDesktopTextInput() || buttons.empty()) return false;
 	const int w=std::max(1,buttons[Send]->visible ? buttons[Send]->x : width);
 	const int cursor=renderContext ? TextCaret::layout(draft,caret,preedit,*renderContext,w-4).cursor+2 : 2;
 	area={0,inputY(),w,inputHeight,std::min(cursor,w-1),0};
@@ -221,7 +221,7 @@ void ChatScreen::render(GuiRenderContext& context, int x, int y, float)
 	context.fill(0, bottom, width, inputHeight, 0xff101010u);
 	const auto line=TextCaret::layout(draft,caret,preedit,context,inputWidth-4);
 	context.drawTextScaled(line.text,2,bottom+6,0xffffffffu,1,true);
-	if (keyboard || minecraft->usesDesktopInput()) context.fill(2+line.cursor,bottom+5,1,10,0xffffffffu);
+	if (keyboard || minecraft->usesDesktopTextInput()) context.fill(2+line.cursor,bottom+5,1,10,0xffffffffu);
 	buttons[Back]->render(context, x, y);
 	for (int id : {Edit, Send}) {
 		auto& button = *buttons[id];
