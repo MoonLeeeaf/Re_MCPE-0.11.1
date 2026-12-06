@@ -19,8 +19,14 @@
 #include <cassert>
 #include <cstring>
 #include <filesystem>
+#include <limits>
+#include <map>
 #include <netinet/in.h>
+#include <set>
 #include <thread>
+#include <tuple>
+#include <unistd.h>
+#include <zlib.h>
 
 static uint16_t port;
 extern "C" int __real_bind(int,const sockaddr*,socklen_t);
@@ -32,6 +38,413 @@ extern "C" int __wrap_bind(int fd,const sockaddr*,socklen_t) {
 	if (getsockname(fd,reinterpret_cast<sockaddr*>(&a),&len)) return -1;
 	port=ntohs(a.sin_port);
 	return 0;
+}
+
+// Independent raw game login over the RakNet loopback, without the Re: MCPE marker.
+static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder,bool creative,bool reconnect=false) {
+	using Bytes=std::vector<uint8_t>;
+	Player host(level,false);
+	host.setName("PreviewHost");
+	host.setPos(.5f,5.62f,.5f);
+	server.setVanillaDefaultSkin(std::string(8192,'\xff'));
+	bool hostVisible=true;
+	const auto poll=[&] { server.poll("survival",&level,{},folder,hostVisible ? &host : nullptr); };
+	const int fd=socket(AF_INET,SOCK_DGRAM|SOCK_NONBLOCK,0);
+	assert(fd>=0);
+	sockaddr_in to{};
+	to.sin_family=AF_INET; to.sin_addr.s_addr=htonl(INADDR_LOOPBACK); to.sin_port=htons(port);
+	assert(connect(fd,reinterpret_cast<sockaddr*>(&to),sizeof(to))==0);
+	const auto sendPacket=[&](const Bytes& bytes){ assert(send(fd,bytes.data(),bytes.size(),0)==ssize_t(bytes.size())); };
+	const Bytes magic{0,255,255,0,254,254,254,254,253,253,253,253,0x12,0x34,0x56,0x78};
+	uint8_t seq=0;
+	const auto frame=[&](const Bytes& payload,bool split=false,int part=0,int total=0) {
+		const auto bits=payload.size()*8;
+		Bytes bytes{0x84,seq++,0,0,uint8_t(split?0x70:0),uint8_t(bits>>8),uint8_t(bits)};
+		if (split) bytes.insert(bytes.end(),{uint8_t(part),0,0,0,0,0,0,0,0,0,uint8_t(total),0,1,0,0,0,uint8_t(part)});
+		bytes.insert(bytes.end(),payload.begin(),payload.end()); sendPacket(bytes);
+	};
+	Bytes first{5}; first.insert(first.end(),magic.begin(),magic.end()); first.push_back(5); first.resize(reconnect ? 548 : 1200); sendPacket(first);
+	bool accepted=false,started=false,ready=false;
+	uint64_t entityId=0;
+	int movementStage=0;
+	std::set<std::pair<int,int>> chunks;
+	std::map<std::tuple<int,int,int>,std::pair<int,int>> expectedBlocks;
+	unsigned updatePackets=0;
+	int playerStage=0;
+	uint64_t hostGuid=0, hostId=0;
+	int actionStage=0;
+	int entityStage=0;
+	int inventoryUpdates=0, pickupStage=0;
+	int survivalBlocks=0;
+	int editStage=0;
+	bool dropped=false;
+	int interactionStage=0;
+	uint8_t window=0;
+	ChestTileEntity* testChest=nullptr;
+	std::chrono::steady_clock::time_point finishMining{};
+	uint64_t pickupId=0;
+	ItemEntity* pickup=nullptr;
+	uint64_t skeletonId=0, dropId=0;
+	SpawnedAnimal* skeleton=nullptr;
+	ItemEntity* drop=nullptr;
+	auto& source=level.getTileSource();
+	level.getLevelData()->setGameType(creative ? GameType::Creative : GameType::Survival);
+	if (!reconnect) {
+		assert(source.setTile(-17,4,2,TileID(Tile::rock->id),2));
+		assert(source.setTile(-1,110,0,TileID(Tile::rock->id),2));
+		assert(source.setTileAndData(-2,110,0,TileID(Tile::cloth->id),1,2));
+	} else {
+		assert(source.setTile(-17,4,2,TileID(Tile::chest->id),2));
+		testChest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(-17,4,2));
+		assert(testChest);
+		ItemInstance log(Tile::log,1,0); testChest->setItem(0,&log);
+	}
+	const auto move=[&](uint64_t id,float x,float z) {
+		Bytes packet{0x8f};
+		for (int i=7;i>=0;--i) packet.push_back(uint8_t(id>>(8*i)));
+		for (float value:{x,5.62f,z,90.f,90.f,0.f}) {
+			uint32_t bits; std::memcpy(&bits,&value,sizeof(bits));
+			for (int i=3;i>=0;--i) packet.push_back(uint8_t(bits>>(8*i)));
+		}
+		packet.insert(packet.end(),{0,1});
+		frame(packet);
+	};
+	const auto appendBE=[](Bytes& bytes,uint64_t value,int size) {
+		for (int i=size-1;i>=0;--i) bytes.push_back(uint8_t(value>>(8*i)));
+	};
+	const auto place=[&](int id,int data) {
+		Bytes use{0x9b};
+		for (int value:{-17,4,2}) appendBE(use,uint32_t(value),4);
+		use.push_back(1);
+		appendBE(use,id,2); appendBE(use,data,2); appendBE(use,entityId,8);
+		for (uint32_t bits:{0x3f000000u,0x3f800000u,0x3f000000u,0u,0u,0u}) appendBE(use,bits,4);
+		frame(use);
+	};
+	const auto mine=[&](int action) {
+		Bytes packet{0x9c}; appendBE(packet,entityId,8);
+		for (int value:{action,-17,5,2,1}) appendBE(packet,uint32_t(value),4);
+		frame(packet);
+	};
+	const auto remove=[&](int x,int y,int z) {
+		Bytes packet{0x90};
+		appendBE(packet,entityId,8); appendBE(packet,uint32_t(x),4); appendBE(packet,uint32_t(z),4);
+		packet.push_back(uint8_t(y)); frame(packet);
+	};
+	std::vector<Bytes> fragments;
+	for (int i=0;i<4000 && (reconnect ? interactionStage<5 : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<4 || (!creative && (!dropped || editStage<4)));++i) {
+		poll();
+		uint8_t bytes[1500];
+		for (ssize_t n;(n=recv(fd,bytes,sizeof(bytes),0))>0;) {
+			if (bytes[0]==6) {
+				assert(n==28);
+				Bytes second{7}; second.insert(second.end(),magic.begin(),magic.end());
+				second.insert(second.end(),{4,128,255,255,254,uint8_t(port>>8),uint8_t(port),bytes[26],bytes[27],0,0,0,0,0,0,0,42});
+				sendPacket(second);
+			} else if (bytes[0]==8) {
+				frame({9,0,0,0,0,0,0,0,42,0,0,0,0,0,0,0,1,0});
+			} else if (bytes[0]==0x84 && n>=7) {
+				sendPacket({0xc0,0,1,1,bytes[1],bytes[2],bytes[3]});
+				const bool split=bytes[4]==0x70;
+				auto* payload=bytes+(bytes[4]==0 ? 7 : split ? 24 : 14);
+				assert(payload<bytes+n);
+				Bytes packet(payload,bytes+n);
+				if (split) {
+					const unsigned count=bytes[17], index=bytes[23];
+					assert(count>1 && index<count);
+					if (fragments.empty()) fragments.resize(count);
+					assert(fragments.size()==count);
+					fragments[index]=std::move(packet);
+					if (std::any_of(fragments.begin(),fragments.end(),[](const Bytes& p){return p.empty();})) continue;
+					packet.clear();
+					for (const auto& part:fragments) packet.insert(packet.end(),part.begin(),part.end());
+					fragments.clear();
+				}
+				if (packet[0]==16 && !accepted) {
+					assert(packet.size()==96);
+					accepted=true;
+					Bytes confirm(94); confirm[0]=19; confirm[1]=4; confirm[85]=1;
+					frame(confirm);
+					Bytes login{0x82,0,6,'L','e','g','a','c','y',0,0,0,27,0,0,0,27,0,0,0,42,0,32,0};
+					login.resize(login.size()+8192);
+					if (reconnect) {
+						// Use a nonuniform skin so the compressed login still needs RakNet fragmentation.
+						uint32_t random=103;
+						for (size_t i=login.size()-8192;i<login.size();++i) {
+							random=random*1664525u+1013904223u;
+							login[i]=uint8_t(random>>24);
+						}
+						uLongf length=compressBound(login.size());
+						Bytes batch(5+length);
+						assert(compress2(batch.data()+5,&length,login.data(),login.size(),1)==Z_OK);
+						batch.resize(5+length); batch[0]=0xb1;
+						for (int j=0;j<4;++j) batch[1+j]=uint8_t(length>>(24-8*j));
+						login=std::move(batch);
+					}
+					const int size=reconnect ? 500 : 1000, total=(login.size()+size-1)/size;
+					for (int part=0;part<total;++part)
+						frame(Bytes(login.begin()+part*size,login.begin()+std::min(login.size(),size_t((part+1)*size))),true,part,total);
+				} else if (packet[0]==0x83) {
+					assert(packet.size()==5);
+					if (packet[4]==3) ready=true;
+					else assert(packet[4]==0);
+				} else if (packet[0]==0xb1) {
+					const auto be=[](const uint8_t* p){return uint32_t(p[0])<<24 | uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3];};
+					const auto be64=[&](const uint8_t* p){return uint64_t(be(p))<<32 | be(p+4);};
+					Bytes plain(100000); uLongf len=plain.size();
+					assert(packet.size()>5 && be(packet.data()+1)==packet.size()-5);
+					assert(uncompress(plain.data(),&len,packet.data()+5,packet.size()-5)==Z_OK);
+					if (plain[0]==0x87) {
+						assert(len==45); started=true;
+						entityId=uint64_t(be(plain.data()+13))<<32 | be(plain.data()+17);
+						assert(entityId);
+						if (reconnect) assert(be(plain.data()+33)==0xc1840000); // X = -16.5
+					}
+					else if (plain[0]==0xaf) {
+						assert(started && len>=13+0x8000+3*0x4000+1280 && be(plain.data()+9)==len-13);
+						const int x=int32_t(be(plain.data()+1)), z=int32_t(be(plain.data()+5));
+						assert(chunks.emplace(x,z).second);
+						if (!ready) assert(x>=(reconnect ? -4 : -2) && x<=(reconnect ? 0 : 2) && z>=-2 && z<=2);
+						else if (movementStage==1) assert(x==-3 && z>=-2 && z<=2);
+						else if (movementStage==2) assert(x==-4 && z>=-2 && z<=2);
+						else assert(false);
+					} else if (reconnect && plain[0]==0xa6) {
+						assert(interactionStage==1 && len==17 && plain[1] && plain[2]==0 && plain[4]==27);
+						window=plain[1];
+					} else if (reconnect && plain[0]==0xaa && plain[1]) {
+						assert(window==plain[1] && len==141);
+						if (interactionStage==1) {
+							assert(plain[5]==Tile::log->id && plain[6]==1);
+							frame({0xa8,0,0,0,0,uint8_t(Tile::log->id),1,0,0});
+							frame({0xa8,window,0,0,0,0,0,0,0});
+							interactionStage=2;
+						} else {
+							assert(interactionStage==2 && plain[6]==0 && !testChest->getItem(0));
+							frame({0xa7,window});
+							frame({0xa8,0,0,0,0,uint8_t(Tile::wood->id),4,0,0});
+							interactionStage=3;
+						}
+					} else if (reconnect && ready && plain[0]!=0xaa) {
+						// Existing world entities may arrive while the container is open.
+					} else if (plain[0]==0x88) {
+						assert(ready && playerStage==0 && len==11+11+8+36+4+3+8192+1);
+						assert(std::string(plain.begin()+11,plain.begin()+22)=="PreviewHost" && plain[len-1]==0x7f);
+						hostGuid=be64(plain.data()+1); hostId=be64(plain.data()+22);
+						assert(hostId && hostId!=entityId);
+						host.setPos(1.5f,5.62f,.5f);
+						host.setRot(90.f,15.f);
+						playerStage=1;
+					} else if (plain[0]==0x8f) {
+						assert(playerStage==1 && len==35 && be64(plain.data()+1)==hostId && be(plain.data()+9)==0x3fc00000);
+						assert(be(plain.data()+21)==0xc2b40000 && be(plain.data()+25)==0xc2b40000 && be(plain.data()+29)==0x41700000);
+						hostVisible=false;
+						playerStage=2;
+					} else if (plain[0]==0x89) {
+						assert(playerStage==2 && len==17 && be64(plain.data()+1)==hostId && be64(plain.data()+9)==hostGuid);
+						playerStage=3;
+					} else if (plain[0]==0xaa) {
+						assert(!creative && len==222 && plain[1]==0 && plain[2]==0 && plain[3]==36);
+						assert(plain[184]==0 && plain[185]==9);
+						++inventoryUpdates;
+						if (reconnect) {
+							assert(plain[60]==Tile::cloth->id && plain[61]==1 && plain[63]==9);
+							assert(be(plain.data()+186+4*4)==20);
+							if (inventoryUpdates==1) assert(!ready && plain[6]==0);
+							else if (inventoryUpdates==2) assert(plain[5]==Tile::log->id && plain[6]==1);
+							else {
+								assert(inventoryUpdates==3 && interactionStage==3 && plain[5]==Tile::wood->id && plain[6]==4);
+								interactionStage=5;
+							}
+						} else if (inventoryUpdates==1) {
+							assert(!ready && std::all_of(plain.begin()+4,plain.begin()+184,[](uint8_t v){return v==0;}));
+							assert(be(plain.data()+186)==0xffffffffu);
+						} else if (inventoryUpdates==2) {
+							assert(inventoryUpdates==2 && pickupStage==2 && pickup->removed);
+							assert(plain[4]*256+plain[5]==Tile::cloth->id && plain[6]==3 && plain[7]==0 && plain[8]==9);
+							assert(be(plain.data()+186)==9);
+						} else if (editStage==0 || editStage==1) {
+							assert(plain[5]==Tile::cloth->id && plain[6]==2 && plain[8]==9 && plain[61]==0);
+						} else {
+							assert(plain[60]==Tile::cloth->id && plain[61]==1 && plain[63]==9);
+							assert(plain[6]==(editStage==4 ? 0 : 1));
+							if (editStage>=3) assert(be(plain.data()+186+4*4)==20);
+						}
+					} else if (editStage>=1 && plain[0]==0x8c) {
+						// The wool mined in stage eight may already have a visible drop.
+						assert(len==38);
+						if (editStage==4 && plain[11]==1 && be(plain.data()+14)==0xc1840000) dropped=true;
+					} else if (plain[0]==0x8c && pickupStage==1) {
+						assert(len==38 && !pickup->removed && inventoryUpdates==1);
+						pickupId=be64(plain.data()+1);
+						pickup->setPos(-16.5f,4.3f,.5f);
+						pickupStage=2;
+					} else if (plain[0]==0x8a || plain[0]==0x8c) {
+						assert(entityStage==1 && len==48+38);
+						for (size_t offset=0;offset<len;) {
+							const auto* p=plain.data()+offset;
+							if (p[0]==0x8a) {
+								assert(len-offset>=48 && !skeletonId && be(p+9)==34 && p[45]==0x7f && p[46]==0 && p[47]==0);
+								skeletonId=be64(p+1); offset+=48;
+							} else {
+								assert(p[0]==0x8c && len-offset>=38 && !dropId);
+								assert((p[9]*256+p[10])==Tile::cloth->id && p[11]==2 && p[12]==0 && p[13]==9);
+								dropId=be64(p+1); offset+=38;
+							}
+						}
+						assert(skeletonId && dropId && skeletonId!=dropId && skeletonId!=entityId && dropId!=hostId);
+						skeleton->setPos(-18.f,4.f,1.f);
+						drop->setPos(-19.f,5.f,2.f);
+						entityStage=2;
+					} else if (plain[0]==0x8e) {
+						assert(entityStage==2 && len==69 && be(plain.data()+1)==2);
+						std::map<uint64_t,uint32_t> positions;
+						for (const auto offset:{5,37}) positions.emplace(be64(plain.data()+offset),be(plain.data()+offset+8));
+						assert(positions.at(skeletonId)==0xc1900000 && positions.at(dropId)==0xc1980000);
+						skeleton->setPos(17.f,4.f,1.f); // Leaves the subscribed chunk window.
+						drop->remove();
+						entityStage=3;
+					} else if (plain[0]==0x8b && pickupStage==2) {
+						assert(len==9 && be64(plain.data()+1)==pickupId && inventoryUpdates==2);
+						pickupStage=3;
+					} else if (plain[0]==0x8b) {
+						assert(entityStage==3 && len==18 && plain[9]==0x8b);
+						assert((std::set<uint64_t>{be64(plain.data()+1),be64(plain.data()+10)}==std::set<uint64_t>{skeletonId,dropId}));
+						skeleton->remove();
+						entityStage=4;
+					} else if (plain[0]==0x91) {
+						assert(movementStage==3 && len>=5);
+						const auto count=be(plain.data()+1);
+						assert(count>0 && count<=64 && len==5+11*count);
+						++updatePackets;
+						for (unsigned j=0;j<count;++j) {
+							const auto* record=plain.data()+5+11*j;
+							const auto it=expectedBlocks.find({int32_t(be(record)),record[8],int32_t(be(record+4))});
+							assert(it!=expectedBlocks.end() && (record[10]>>4)==3);
+							assert(it->second.first==record[9] && it->second.second==(record[10]&15));
+							expectedBlocks.erase(it);
+						}
+					} else assert(plain[0]==0xa2 || plain[0]==0x86 || plain[0]==0xb0 || plain[0]==0xac || plain[0]==0xa1);
+				} else if (packet[0]!=0 && packet[0]!=16) {
+					std::fprintf(stderr,"unexpected vanilla packet %u at interaction stage %d\n",unsigned(packet[0]),interactionStage);
+					assert(false);
+				}
+			}
+		}
+		if (reconnect) {
+			if (ready && interactionStage==0) { place(0,0); interactionStage=1; }
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+			continue;
+		}
+		if (ready && movementStage==0) {
+			assert(chunks.size()==25);
+			// Invalid positions and IDs must not shift the window, even with an empty reliable queue.
+			move(entityId+1,16.5f,.5f);
+			move(entityId,16.5f,std::numeric_limits<float>::quiet_NaN());
+			move(entityId,8192.f,.5f);
+			for (int step=0;step<4;++step) poll();
+			move(entityId,-.5f,.5f);
+			movementStage=1;
+		} else if (movementStage==1 && chunks.size()==30) {
+			move(entityId,-16.5f,.5f);
+			movementStage=2;
+		} else if (movementStage==2 && chunks.size()==35) {
+			movementStage=3;
+			assert(source.setTile(-1,110,0,TileID::AIR,2));
+			expectedBlocks[{-1,110,0}]={0,0};
+			assert(source.setTileAndData(-2,110,0,TileID(Tile::cloth->id),9,2));
+			expectedBlocks[{-2,110,0}]={Tile::cloth->id,9};
+			assert(source.setTileAndData(-3,110,0,TileID(Tile::observer->id),3,2));
+			expectedBlocks[{-3,110,0}]={248,0};
+			assert(source.setTile(16,110,0,TileID(Tile::rock->id),2)); // Outside the current window.
+			for (int x=-64;x<-59;++x) for (int z=0;z<14;++z) {
+				assert(source.setTile(x,111,z,TileID(Tile::rock->id),2));
+				expectedBlocks[{x,111,z}]={Tile::rock->id,0};
+			}
+		}
+		if (movementStage==3 && expectedBlocks.empty()) {
+			if (actionStage==0 && !creative) {
+				expectedBlocks[{-17,4,2}]={Tile::rock->id,0};
+				remove(-17,4,2); actionStage=3;
+			} else if (actionStage==0) {
+				expectedBlocks[{-17,5,2}]={Tile::rock->id,0};
+				place(Tile::rock->id,0); ++actionStage;
+			} else if (actionStage==1) {
+				assert(source.getTile(-17,5,2)==Tile::rock->id);
+				expectedBlocks[{-17,5,2}]={0,0};
+				remove(-17,5,2); ++actionStage;
+			} else if (actionStage==2) {
+				assert(source.getTile(-17,5,2)==TileID::AIR);
+				expectedBlocks[{-64,111,0}]={Tile::rock->id,0};
+				remove(-64,111,0); ++actionStage;
+			} else if (playerStage==3 && entityStage==0) {
+				assert(SpawnedAnimal::spawn(source,SpawnedAnimal::SkeletonType,-17.f,4.f,1.f));
+				skeleton=dynamic_cast<SpawnedAnimal*>(level.getEntities().back());
+				assert(skeleton);
+				auto item=std::make_unique<ItemEntity>(&source,-17.f,5.f,2.f,ItemInstance(Tile::cloth,2,9));
+				drop=item.get(); level.addOwnedEntity(std::move(item));
+				entityStage=1;
+			} else if (!creative && entityStage==4 && pickupStage==0) {
+				auto item=std::make_unique<ItemEntity>(&source,-16.5f,4.3f,4.5f,ItemInstance(Tile::cloth,3,9));
+				pickup=item.get(); level.addOwnedEntity(std::move(item));
+				pickupStage=1;
+			} else if (!creative && pickupStage==3) {
+				if (survivalBlocks==0) {
+					Bytes equipment{0x98}; appendBE(equipment,entityId,8);
+					appendBE(equipment,Tile::cloth->id,2); appendBE(equipment,9,2);
+					equipment.insert(equipment.end(),{9,0}); frame(equipment);
+					expectedBlocks[{-17,5,2}]={Tile::cloth->id,9};
+					place(Tile::cloth->id,9); ++survivalBlocks;
+				} else if (survivalBlocks==1 && inventoryUpdates==3) {
+					assert(source.getTile(-17,5,2)==Tile::cloth->id);
+					expectedBlocks[{-17,5,2}]={Tile::cloth->id,9};
+					mine(0); remove(-17,5,2);
+					finishMining=std::chrono::steady_clock::now()+std::chrono::milliseconds(1500);
+					++survivalBlocks;
+				} else if (survivalBlocks==2 && std::chrono::steady_clock::now()>=finishMining) {
+					assert(source.getTile(-17,5,2)==Tile::cloth->id);
+					expectedBlocks[{-17,5,2}]={0,0};
+					remove(-17,5,2); ++survivalBlocks;
+				} else if (survivalBlocks==3) {
+					assert(source.getTile(-17,5,2)==TileID::AIR);
+					for (auto* entity:level.getEntities()) if (entity->isItemEntity()) entity->remove();
+					frame({0xa8,0,0,11,0,uint8_t(Tile::cloth->id),1,0,9});
+					editStage=1;
+					++survivalBlocks;
+				} else if (editStage==1 && inventoryUpdates==4) {
+					frame({0xa8,0,0,11,0,uint8_t(Tile::cloth->id),1,0,9});
+					frame({0xa8,0,0,0,0,uint8_t(Tile::cloth->id),1,0,9});
+					editStage=2;
+				} else if (editStage==2 && inventoryUpdates==5) {
+					Bytes links{0xaa,0,0,0,0,9};
+					for (int i=0;i<9;++i) appendBE(links,i==0 ? 9u : i==4 ? 20u : 0xffffffffu,4);
+					frame(links); editStage=3;
+				} else if (editStage==3 && inventoryUpdates==6) {
+					Bytes packet{0xa5}; appendBE(packet,entityId,8);
+					packet.insert(packet.end(),{0,0,uint8_t(Tile::cloth->id),1,0,9});
+					frame(packet); editStage=4;
+				}
+			}
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	}
+	if (reconnect) {
+		assert(ready && inventoryUpdates==3 && chunks.size()==25 && interactionStage==5);
+		frame({21}); poll(); close(fd); return;
+	}
+	assert(accepted && started && ready && movementStage==3 && chunks.size()==35);
+	assert(expectedBlocks.empty() && updatePackets>=2);
+	assert(playerStage==3);
+	assert(entityStage==4);
+	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
+	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
+	assert(source.getTile(-3,110,0)==Tile::observer->id && source.getData(-3,110,0)==3);
+	assert(server.playerViews().size()==1 && level.players.empty());
+	assert(server.playerViews().front().yaw==-90.f);
+	frame({21});
+	poll();
+	assert(server.playerViews().empty());
+	assert(std::filesystem::exists(std::filesystem::path(folder)/"lan-players"/"name-legacy.dat"));
+	level.getLevelData()->setGameType(GameType::Survival);
+	close(fd);
 }
 
 int main() {
@@ -54,7 +467,16 @@ int main() {
 	const auto pickaxe=Item::pickAxe_wood->id;
 	const int chestplate=Item::chestplate_iron->id;
 	{
-		LanDiscovery server(false,LanProtocol::NativeProtocol);
+		Level survivalPreview(false);
+		survivalPreview.setDefaultSpawn(TilePos(0,4,0));
+		LanDiscovery vanillaSurvival;
+		checkVanilla011(vanillaSurvival,survivalPreview,folder,false);
+		checkVanilla011(vanillaSurvival,survivalPreview,folder,false,true);
+		std::filesystem::remove(std::filesystem::path(folder)/"lan-players"/"name-legacy.dat");
+	}
+	{
+		LanDiscovery server;
+		checkVanilla011(server,level,folder,true);
 		unsigned hostTaps=0;
 		level.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch) {
 			if (name=="step.stone" && volume<.5f) ++hostTaps;

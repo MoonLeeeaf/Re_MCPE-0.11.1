@@ -1,0 +1,69 @@
+#pragma once
+
+#include "Vanilla011PacketWriter.h"
+
+namespace Vanilla011 {
+struct AddEntityPacket {
+	static constexpr uint8_t Id=0x8a;
+	uint64_t entityId;
+	uint32_t type;
+	std::array<float,3> position, velocity;
+	float yaw, pitch;
+	void write(Bytes& out) const
+	{
+		out.push_back(Id);
+		detail::integer(out,entityId,8); detail::integer(out,type,4);
+		detail::vector(out,position); detail::vector(out,velocity);
+		detail::real(out,yaw); detail::real(out,pitch);
+		out.insert(out.end(),{0x7f,0,0}); // Empty metadata, zero riding links.
+	}
+};
+
+struct AddItemEntityPacket {
+	static constexpr uint8_t Id=0x8c;
+	uint64_t entityId;
+	uint16_t itemId, data;
+	uint8_t count;
+	std::array<float,3> position, velocity;
+	void write(Bytes& out) const
+	{
+		out.push_back(Id);
+		detail::integer(out,entityId,8); detail::integer(out,itemId,2);
+		out.push_back(count); detail::integer(out,data,2);
+		detail::vector(out,position); detail::vector(out,velocity);
+	}
+};
+
+struct MoveEntityPacket {
+	static constexpr uint8_t Id=0x8e;
+	struct Pose {
+		std::array<float,3> position;
+		float yaw, headYaw, pitch;
+		bool operator==(const Pose& other) const
+		{
+			return position==other.position && yaw==other.yaw && headYaw==other.headYaw && pitch==other.pitch;
+		}
+	};
+	struct Entry { uint64_t entityId; Pose pose; };
+	std::vector<Entry> entries;
+	void write(Bytes& out) const
+	{
+		out.push_back(Id);
+		detail::integer(out,entries.size(),4);
+		for (const auto& [id,pose]:entries) {
+			detail::integer(out,id,8); detail::vector(out,pose.position);
+			for (float value:{pose.yaw,pose.headYaw,pose.pitch}) detail::real(out,value);
+		}
+	}
+};
+
+struct RemoveEntityPacket {
+	static constexpr uint8_t Id=0x8b;
+	uint64_t entityId;
+	void write(Bytes& out) const
+	{
+		out.push_back(Id);
+		detail::integer(out,entityId,8);
+	}
+};
+}

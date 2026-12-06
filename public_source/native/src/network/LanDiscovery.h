@@ -10,6 +10,8 @@
 #include <map>
 #include <memory>
 #include "client/LanPlayerView.h"
+#include "client/LanProtocol.h"
+#include "network/Vanilla011EntityPackets.h"
 #include "world/entity/player/Player.h"
 
 class Level;
@@ -27,6 +29,7 @@ public:
 	void detachWorld(Level& level);
 	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
 	void blockDebris(int x,int y,int z,int id,int data);
+	void setVanillaDefaultSkin(std::string pixels) { vanillaDefaultSkin=std::move(pixels); }
 private:
 	struct Outgoing {
 		std::vector<uint8_t> frame;
@@ -57,6 +60,16 @@ private:
 		std::array<uint8_t,8> requestTime{};
 		uint64_t serverTime=0;
 		bool loggedIn=false;
+		const LanProtocol::PacketFormat* wire=nullptr;
+		uint64_t vanillaEntityId=0;
+		std::array<int,9> vanillaHotbar{0,1,2,3,4,5,6,7,8};
+		std::map<int,ItemInstance> vanillaSlotEdits;
+		std::chrono::steady_clock::time_point vanillaSlotDeadline{};
+		uint8_t vanillaNextWindow=1;
+		std::vector<uint8_t> vanillaContainerData;
+		TilePos vanillaStation{};
+		std::chrono::steady_clock::time_point vanillaStationUntil{}, vanillaUseReady{};
+		std::chrono::steady_clock::time_point vanillaMiningReady{};
 		uint32_t message=1, order=1;
 		uint16_t splitId=0, loginSplitId=0;
 		std::vector<std::vector<uint8_t>> loginParts;
@@ -69,7 +82,13 @@ private:
 		float x=0,y=0,z=0,yaw=0;
 		uint32_t lastMove=0;
 		bool hasMove=false;
-		std::string identity;
+		std::string identity, username;
+		struct VanillaPlayer {
+			uint64_t guid;
+			std::vector<uint8_t> movement;
+		};
+		std::map<uint64_t,VanillaPlayer> vanillaPlayers;
+		std::map<uint64_t,Vanilla011::MoveEntityPacket::Pose> vanillaEntities;
 		std::unique_ptr<Player> player;
 		bool playerAttached=false;
 		std::vector<uint8_t> lastHostiles;
@@ -112,6 +131,7 @@ private:
 	std::vector<WorldEffect> worldEffects;
 	std::string world;
 	std::string playerDirectory;
+	std::string vanillaDefaultSkin;
 	std::chrono::steady_clock::time_point nextSave{};
 	uint32_t nextViewId=1;
 	void savePlayer(const Session&) const;

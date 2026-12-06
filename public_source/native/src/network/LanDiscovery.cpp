@@ -1,10 +1,13 @@
 #include "LanDiscovery.h"
+#include "Vanilla011InventoryPackets.h"
+#include "Vanilla011BlockPackets.h"
 #include "client/CustomSkin.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Arrow.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/item/WeaponItem.h"
 #include "world/item/BowItem.h"
+#include "world/item/FoodItem.h"
 #include "world/level/BreakBlock.h"
 #include "client/LanProtocol.h"
 #include "world/level/Level.h"
@@ -130,7 +133,7 @@ uint64_t chunkRevision(const LevelChunk& chunk)
 
 // The batch contains a BE compressed length followed by a zlib stream of
 // BE length-prefixed game packets.
-bool decodeBatch(const uint8_t* payload,size_t size,std::vector<uint8_t>& decoded)
+bool decodeBatch(const uint8_t* payload,size_t size,std::vector<uint8_t>& decoded,bool lengthPrefixed=true)
 {
 	constexpr size_t maxBatch=32768;
 	if (size<=5 || size-5>maxBatch || getBE(payload+1,4)!=size-5) return false;
@@ -145,7 +148,7 @@ bool decodeBatch(const uint8_t* payload,size_t size,std::vector<uint8_t>& decode
 	const size_t decodedSize=stream.total_out;
 	inflateEnd(&stream);
 	if (!complete) return false;
-	for (size_t offset=0;offset<decodedSize;) {
+	for (size_t offset=0;lengthPrefixed && offset<decodedSize;) {
 		if (decodedSize-offset<4) return false;
 		const size_t length=getBE(decoded.data()+offset,4);
 		offset+=4;
@@ -156,14 +159,17 @@ bool decodeBatch(const uint8_t* payload,size_t size,std::vector<uint8_t>& decode
 	return !decoded.empty();
 }
 
-std::vector<uint8_t> encodeBatch(uint8_t id,const std::vector<uint8_t>& packet)
+std::vector<uint8_t> encodeBatch(uint8_t id,const std::vector<uint8_t>& packet,bool lengthPrefixed=true)
 {
 	std::vector<uint8_t> plain;
-	putBE(plain,packet.size(),4);
-	plain.insert(plain.end(),packet.begin(),packet.end());
-	uLongf size=compressBound(plain.size());
+	if (lengthPrefixed) {
+		putBE(plain,packet.size(),4);
+		plain.insert(plain.end(),packet.begin(),packet.end());
+	}
+	const auto& input=lengthPrefixed ? plain : packet;
+	uLongf size=compressBound(input.size());
 	std::vector<uint8_t> compressed(size);
-	if (compress2(compressed.data(),&size,plain.data(),plain.size(),1)!=Z_OK) return packet;
+	if (compress2(compressed.data(),&size,input.data(),input.size(),1)!=Z_OK) return packet;
 	std::vector<uint8_t> batch{id};
 	putBE(batch,size,4);
 	batch.insert(batch.end(),compressed.begin(),compressed.begin()+size);
@@ -220,6 +226,30 @@ std::vector<uint8_t> startGame(const Level& level,uint64_t entityId,const LanPro
 	return packet;
 }
 
+constexpr uint8_t vanillaBatch=0xb1;
+constexpr uint8_t vanillaMovePlayer=0x8f;
+constexpr uint8_t vanillaUpdateBlock=0x91;
+constexpr uint8_t vanillaAddPlayer=0x88, vanillaRemovePlayer=0x89;
+constexpr uint64_t vanillaHostEntity=0x10000;
+constexpr uint64_t vanillaNonPlayerNamespace=uint64_t{1}<<62;
+constexpr size_t vanillaChunkHeader=13;
+
+std::pair<uint8_t,uint8_t> vanillaBlock(uint8_t id,uint8_t data)
+{
+	// These reconstructed blocks are absent from the original registry.
+	switch (id) {
+	case 29: case 33: case 34: case 125: case 167: case 251: return {248,0};
+	default: return {id,data};
+	}
+}
+
+bool vanillaInventoryItem(const ItemInstance& item)
+{
+	const int id=item.getId();
+	return !item.isNull() && item.count && id>0 && id<=459 &&
+	       (id>=256 || vanillaBlock(uint8_t(id),0).first==id);
+}
+
 std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::PacketFormat& format)
 {
 	// FullChunkDataPacket::read @ 0x19b518 / LevelChunk::deserializeTerrain @ 0x1d5964.
@@ -227,15 +257,44 @@ std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::Packet
 	putBE(packet,uint32_t(chunk.chunkX),4);
 	putBE(packet,uint32_t(chunk.chunkZ),4);
 	if (format.columnOrder) packet.push_back(0);
-	putBE(packet,LevelChunk::BLOCK_COUNT+3*LevelChunk::NIBBLE_COUNT+256+1024+(format.columnOrder ? 4 : 0),4);
+	putBE(packet,0,4); // Payload length, including any block entities appended below.
+	const auto terrain=packet.size();
 	const auto append=[&](const auto& bytes) { packet.insert(packet.end(),std::begin(bytes),std::end(bytes)); };
 	append(chunk.tileData); append(chunk.dataArray); append(chunk.skyLight); append(chunk.blockLight);
+	if (&format==&LanProtocol::legacy) {
+		for (size_t i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+			const int shift=(i&1)*4;
+			auto& packed=packet[terrain+LevelChunk::BLOCK_COUNT+i/2];
+			const auto [id,data]=vanillaBlock(chunk.tileData[i],(packed>>shift)&15);
+			packet[terrain+i]=id;
+			packed=uint8_t((packed&~(15<<shift))|(data<<shift));
+		}
+	}
 	for (int z=0;z<16;++z) for (int x=0;x<16;++x) packet.push_back(uint8_t(chunk.getHeightmap(x,z)+1));
 	for (int z=0;z<16;++z) for (int x=0;x<16;++x) {
 		const auto id=chunk.getBiomeId(x,z);
 		putBE(packet,0x0080bc52u|(uint32_t(id==LevelChunk::UnknownBiome ? 1 : id)<<24),4);
 	}
 	if (format.columnOrder) putBE(packet,0,4); // Empty extra block data (LE zero).
+	if (&format==&LanProtocol::legacy) {
+		for (const auto& entry:chunk.tileEntities) {
+			auto* entity=entry.second;
+			if (!entity || entity->removed || (entity->type!=TILE_ENTITY_SIGN && entity->type!=TILE_ENTITY_CHEST)) continue;
+			CompoundTag tag;
+			if (entity->type==TILE_ENTITY_CHEST) {
+				tag.putString("id","Chest"); tag.putInt("x",entity->pos.x); tag.putInt("y",entity->pos.y); tag.putInt("z",entity->pos.z);
+				if (const auto* other=static_cast<ChestTileEntity*>(entity)->findPartner(chunk.level->getTileSource())) {
+					tag.putInt("pairx",other->pos.x); tag.putInt("pairz",other->pos.z);
+				}
+			}
+			if (entity->type==TILE_ENTITY_CHEST || entity->save(tag)) {
+				const auto nbt=StorageNbt::write(tag);
+				packet.insert(packet.end(),nbt.begin(),nbt.end());
+			}
+		}
+	}
+	const auto bytes=packet.size()-terrain;
+	for (int i=0;i<4;++i) packet[terrain-4+i]=uint8_t(bytes>>(8*(3-i)));
 	return packet;
 }
 }
@@ -274,16 +333,22 @@ LanDiscovery::~LanDiscovery()
 
 void LanDiscovery::savePlayer(const Session& peer) const
 {
-	if (!peer.loggedIn || peer.identity.empty() || playerDirectory.empty()) return;
+	if (!peer.loggedIn || (peer.wire==&LanProtocol::legacy && !peer.initialReady) || peer.identity.empty() || playerDirectory.empty()) return;
 	if (::mkdir(playerDirectory.c_str(),0700)!=0 && errno!=EEXIST) {
 		std::clog << "LAN: could not create player data directory\n";
 		return;
 	}
 	CompoundTag tag;
 	tag.putFloat("X",peer.x); tag.putFloat("FeetY",peer.y-1.62f); tag.putFloat("Z",peer.z);
-	tag.putFloat("Yaw",peer.yaw); tag.putFloat("Pitch",peer.pitch);
+	// Original-client archives already store yaw in the original wire convention.
+	tag.putFloat("Yaw",peer.wire==&LanProtocol::legacy ? -peer.yaw : peer.yaw); tag.putFloat("Pitch",peer.pitch);
 	tag.putBoolean("Flying",peer.flying && peer.mayFly);
 	tag.putInt("SelectedSlot",peer.selectedSlot);
+	if (peer.wire==&LanProtocol::legacy) {
+		auto links=std::make_unique<CompoundTag>();
+		for (size_t i=0;i<peer.vanillaHotbar.size();++i) links->putInt(std::to_string(i),peer.vanillaHotbar[i]);
+		tag.putCompound("Hotbar",std::move(links));
+	}
 	if (peer.player) {
 		tag.putInt("Health",peer.player->health);
 		auto inventory=std::make_unique<CompoundTag>();
@@ -337,10 +402,19 @@ void LanDiscovery::loadPlayer(Session& peer) const
 	if (tag->contains("FeetY",Tag::TAG_Float) && std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-66 && y<=256) {
 		peer.x=x; peer.y=y+1.62f; peer.z=z;
 		const float yaw=tag->getFloat("Yaw"), pitch=tag->getFloat("Pitch");
-		if (std::isfinite(yaw) && std::isfinite(pitch)) { peer.yaw=yaw; peer.pitch=std::clamp(pitch,-90.f,90.f); }
+		if (std::isfinite(yaw) && std::isfinite(pitch)) {
+			peer.yaw=peer.wire==&LanProtocol::legacy ? -yaw : yaw;
+			peer.pitch=std::clamp(pitch,-90.f,90.f);
+		}
 	}
 	peer.flying=peer.mayFly && tag->getBoolean("Flying");
 	peer.selectedSlot=std::clamp(tag->getInt("SelectedSlot"),0,8);
+	if (peer.wire==&LanProtocol::legacy) if (const auto* links=tag->getCompound("Hotbar")) {
+		for (size_t i=0;i<peer.vanillaHotbar.size();++i) {
+			const auto key=std::to_string(i);
+			if (links->contains(key,Tag::TAG_Int)) peer.vanillaHotbar[i]=std::clamp(links->getInt(key),-1,Inventory::INVENTORY_SIZE-1);
+		}
+	}
 	if (peer.player && !peer.mayFly && tag->contains("Health",Tag::TAG_Int)) {
 		peer.player->health=std::clamp(tag->getInt("Health"),0,peer.player->getMaxHealth());
 		peer.player->isDead=peer.player->health==0;
@@ -364,9 +438,9 @@ static std::array<uint16_t,2> heldStack(const Player* player,int slot)
 std::vector<LanPlayerView> LanDiscovery::playerViews() const
 {
 	std::vector<LanPlayerView> views;
-	for (const auto& peer : sessions) if (peer.initialReady && peer.player && peer.player->isAlive()) {
+	for (const auto& peer : sessions) if (peer.initialReady && (!peer.player || peer.player->isAlive())) {
 		const auto held=heldStack(peer.player.get(),peer.selectedSlot);
-		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin,peer.skinPixels});
+		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin,peer.nativeClient ? peer.skinPixels : std::string{}});
 		if (peer.player) for (int i=0;i<4;++i) if (const auto* stack=peer.player->getArmor(i)) views.back().armor[i]=stack->getId();
 	}
 	return views;
@@ -396,7 +470,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	auto profile=LanProtocol::byNumber(advertisedProtocol);
 	if (advertisedProtocol==LanProtocol::NativeProtocol) profile.format=&LanProtocol::nativeFormat;
 	const bool discoveryOnly=!profile.format;
-	const auto& format=profile.format ? *profile.format : LanProtocol::legacy;
+	const auto& advertisedFormat=profile.format ? *profile.format : LanProtocol::legacy;
 	using namespace std::chrono;
 	const auto folder=saveDirectory.empty() ? std::string{} : std::string(saveDirectory)+"/lan-players";
 	if (world != worldName || activeLevel!=level || playerDirectory!=folder) {
@@ -440,9 +514,23 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			peer.outgoing.push_back({std::move(frame),{},sequence,0});
 		}
 	};
+	const auto queueLevelPacket=[&](Session& peer,const std::vector<uint8_t>& packet) {
+		if (peer.wire==&LanProtocol::legacy) queuePacket(peer,encodeBatch(vanillaBatch,packet,false));
+		else queuePacket(peer,packet);
+	};
 	const auto queueChunk=[&](Session& peer,const LevelChunk& chunk) {
+		const auto& format=*peer.wire;
 		const auto packet=fullChunk(chunk,format);
-		queuePacket(peer,format.batch ? encodeBatch(format.batch,packet) : packet);
+		if (&format==&LanProtocol::legacy) {
+			queueLevelPacket(peer,packet);
+			auto& sent=peer.chunks[{chunk.chunkX,chunk.chunkZ}];
+			const auto tiles=packet.begin()+vanillaChunkHeader;
+			const auto data=tiles+LevelChunk::BLOCK_COUNT;
+			sent.tiles.assign(tiles,data);
+			sent.data.assign(data,data+LevelChunk::NIBBLE_COUNT);
+			sent.revision=chunkRevision(chunk);
+		}
+		else queuePacket(peer,format.batch ? encodeBatch(format.batch,packet) : packet);
 		if (format.batch) {
 			auto& sent=peer.chunks[{chunk.chunkX,chunk.chunkZ}];
 			sent.revision=chunkRevision(chunk);
@@ -453,16 +541,177 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 	};
 	const auto queueTime=[&](Session& peer) {
+		const auto& format=*peer.wire;
 		const auto stop=level->getLevelData()->getStopTime();
 		const auto time=stop<0 ? level->getTime() : stop;
 		std::vector<uint8_t> packet{format.time};
 		putBE(packet,uint32_t(format.dayLength==24000 ? time : (time%24000+24000)%24000*format.dayLength/24000),4);
 		packet.push_back(stop<0 ? (format.byteTimeFlag ? 1 : 0x80) : 0);
-		queuePacket(peer,packet);
+		queueLevelPacket(peer,packet);
 		peer.nextTime=now+seconds(5);
 	};
 	constexpr int viewRadius=2, initialDiameter=viewRadius*2+1;
-	const int initialCount=format.batch ? initialDiameter*initialDiameter : 9;
+	const auto streamVanillaChunks=[&](Session& peer) {
+		const int cx=int(std::floor(peer.x/16.f)), cz=int(std::floor(peer.z/16.f));
+		for (auto it=peer.chunks.begin();it!=peer.chunks.end();) {
+			if (std::abs(it->first.first-cx)>viewRadius || std::abs(it->first.second-cz)>viewRadius) it=peer.chunks.erase(it);
+			else ++it;
+		}
+		// Give the nearest missing chunks priority. The reliable queue paces streaming.
+		for (int ring=0;ring<=viewRadius;++ring)
+			for (int dz=-ring;dz<=ring;++dz) for (int dx=-ring;dx<=ring;++dx) {
+				if (std::max(std::abs(dx),std::abs(dz))!=ring || peer.chunks.count({cx+dx,cz+dz})) continue;
+				const auto* chunk=level->getChunkAt((cx+dx)*16,(cz+dz)*16);
+				if (!chunk || chunk->terrainReadFailed) continue;
+				queueChunk(peer,*chunk);
+				return;
+			}
+	};
+	const auto syncVanillaBlocks=[&](Session& peer) {
+		// One bounded batch per turn. Leave a partially sent chunk dirty so the
+		// next turn compares against the blocks actually queued for this peer.
+		constexpr unsigned maxChanges=64;
+		constexpr uint8_t notifyNeighborsAndRender=0x30;
+		std::vector<uint8_t> update{vanillaUpdateBlock,0,0,0,0};
+		unsigned changes=0;
+		for (auto& [pos,sent]:peer.chunks) {
+			const auto* chunk=level->getChunkSource()->getExistingChunk(ChunkPos(pos.first,pos.second));
+			if (!chunk || chunk->terrainReadFailed) continue;
+			const auto revision=chunkRevision(*chunk);
+			if (sent.revision==revision) continue;
+			int j=0;
+			for (;j<LevelChunk::BLOCK_COUNT && changes<maxChanges;++j) {
+				const int shift=(j&1)*4;
+				const auto [id,data]=vanillaBlock(chunk->tileData[j],(chunk->dataArray[j/2]>>shift)&15);
+				auto& packed=sent.data[j/2];
+				if (id==sent.tiles[j] && data==((packed>>shift)&15)) continue;
+				// UpdateBlockPacket::read: BE32 X, BE32 Z, Y, ID, flags/data.
+				putBE(update,uint32_t(pos.first*16+(j>>11)),4);
+				putBE(update,uint32_t(pos.second*16+((j>>7)&15)),4);
+				update.insert(update.end(),{uint8_t(j&127),id,uint8_t(notifyNeighborsAndRender|data)});
+				sent.tiles[j]=id;
+				packed=uint8_t((packed&~(15<<shift))|(data<<shift));
+				++changes;
+			}
+			if (j==LevelChunk::BLOCK_COUNT) sent.revision=revision;
+			if (changes==maxChanges) break;
+		}
+		if (changes) {
+			update[4]=uint8_t(changes);
+			queueLevelPacket(peer,update);
+		}
+	};
+	const auto handleVanillaMove=[](Session& peer,const uint8_t* payload,size_t size,uint32_t sequence) {
+		// MovePlayerPacket::read: entity ID, XYZ, yaw, head yaw, pitch, mode, on-ground.
+		if (!peer.initialReady || size!=35 || payload[0]!=vanillaMovePlayer ||
+		    getBE(payload+1,8)!=peer.vanillaEntityId || payload[33]>2) return;
+		const auto advance=(sequence-peer.lastMove)&0xffffff;
+		if (peer.hasMove && (!advance || advance>=0x800000)) return;
+		const float x=getFloat(payload+9), y=getFloat(payload+13), z=getFloat(payload+17);
+		const float yaw=getFloat(payload+21), headYaw=getFloat(payload+25), pitch=getFloat(payload+29);
+		if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-128 && y<=512) ||
+		    !std::isfinite(yaw) || !std::isfinite(headYaw) || !std::isfinite(pitch)) return;
+		// A preview peer may move within terrain the host has sent, not request remote terrain by teleporting.
+		if (!peer.chunks.count({int(std::floor(x/16.f)),int(std::floor(z/16.f))})) return;
+		peer.hasMove=true; peer.lastMove=sequence;
+		// Vanilla forward X is -sin(yaw); Re: MCPE uses +sin(yaw).
+		peer.x=x; peer.y=y; peer.z=z; peer.yaw=std::fmod(-yaw,360.f); peer.pitch=std::clamp(pitch,-90.f,90.f);
+	};
+	const auto syncVanillaPlayers=[&](Session& peer) {
+		std::map<uint64_t,Session::VanillaPlayer> visible;
+		const auto append=[&](uint64_t id,uint64_t playerGuid,std::string_view name,float x,float feetY,float z,
+		                      float yaw,float pitch,std::string_view pixels,bool slim) {
+			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && std::isfinite(feetY) &&
+			      std::isfinite(yaw) && std::isfinite(pitch))) return;
+			if (!peer.chunks.count({int(std::floor(x/16.f)),int(std::floor(z/16.f))})) return;
+			const float wireYaw=-yaw;
+			std::vector<uint8_t> move{vanillaMovePlayer};
+			putBE(move,id,8);
+			for (float value:{x,feetY+1.62f,z,wireYaw,wireYaw,pitch}) putFloat(move,value);
+			move.insert(move.end(),{0,0});
+			const auto old=peer.vanillaPlayers.find(id);
+			if (old==peer.vanillaPlayers.end()) {
+				if (pixels.size()!=8192 && pixels.size()!=CustomSkin::Bytes) {
+					pixels=vanillaDefaultSkin;
+					slim=false;
+				}
+				if (pixels.size()!=8192 && pixels.size()!=CustomSkin::Bytes) return;
+				if (!LanProtocol::validUsername(name)) name="Steve";
+				std::vector<uint8_t> add{vanillaAddPlayer};
+				putBE(add,playerGuid,8); putBE(add,name.size(),2);
+				add.insert(add.end(),name.begin(),name.end());
+				putBE(add,id,8);
+				for (float value:{x,feetY,z,0.f,0.f,0.f,wireYaw,wireYaw,pitch}) putFloat(add,value);
+				putBE(add,0,4); // Empty held item in the preview.
+				add.push_back(uint8_t(slim)); putBE(add,pixels.size(),2);
+				add.insert(add.end(),pixels.begin(),pixels.end());
+				add.push_back(0x7f); // Empty SynchedEntityData.
+				queueLevelPacket(peer,add);
+			} else if (old->second.movement!=move) queueLevelPacket(peer,move);
+			visible.emplace(id,Session::VanillaPlayer{playerGuid,std::move(move)});
+		};
+		if (host && host->isAlive())
+			append(vanillaHostEntity,guid,host->getName(),host->posX,host->bb.y0,host->posZ,host->yRot,host->xRot,hostPixels,slimSkin(hostSkin));
+		for (const auto& other:sessions) {
+			if (&other==&peer || !other.initialReady || (other.player && !other.player->isAlive())) continue;
+			append(vanillaHostEntity+other.viewId,other.clientGuid,other.username,other.x,other.y-1.62f,other.z,
+			       other.yaw,other.pitch,other.skinPixels,slimSkin(other.skin));
+		}
+		for (const auto& [id,state]:peer.vanillaPlayers) if (!visible.count(id)) {
+			std::vector<uint8_t> remove{vanillaRemovePlayer};
+			putBE(remove,id,8); putBE(remove,state.guid,8);
+			queueLevelPacket(peer,remove);
+		}
+		peer.vanillaPlayers=std::move(visible);
+	};
+	const auto syncVanillaEntities=[&](Session& peer) {
+		constexpr size_t maxEntities=48;
+		decltype(peer.vanillaEntities) visible;
+		std::vector<uint8_t> batch;
+		Vanilla011::MoveEntityPacket movement;
+		for (const auto* entity:level->getEntities()) {
+			if (visible.size()==maxEntities) break;
+			if (!entity || entity->removed || entity->isRemoved || entity->uniqueID<0 ||
+			    uint64_t(entity->uniqueID)>=vanillaNonPlayerNamespace) continue;
+			const auto* animal=dynamic_cast<const SpawnedAnimal*>(entity);
+			const auto* drop=dynamic_cast<const ItemEntity*>(entity);
+			if ((!animal && !drop) || (animal && animal->health<=0)) continue;
+			const float x=entity->posX,y=entity->posY,z=entity->posZ,yaw=entity->yRot,pitch=entity->xRot;
+			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && std::isfinite(y) &&
+			      std::isfinite(yaw) && std::isfinite(pitch)) ||
+			    !peer.chunks.count({int(std::floor(x/16.f)),int(std::floor(z/16.f))})) continue;
+			int type=0, itemId=0, itemData=0;
+			if (animal) {
+				type=animal->getEntityTypeId();
+				if (!SpawnedAnimal::supportsType(type)) continue;
+				// MobFactory in 0.11.1 assigns 33 to creepers and 34 to skeletons.
+				if (type==SpawnedAnimal::SkeletonType) type=34;
+			} else {
+				if (drop->item.isNull() || !drop->item.count) continue;
+				itemId=drop->item.getId(); itemData=drop->item.getAuxValue();
+				if (itemId<=0 || itemId>459) continue;
+				if (itemId<256) {
+					const auto [id,data]=vanillaBlock(uint8_t(itemId),uint8_t(itemData));
+					if (id!=itemId) { itemId=id; itemData=data; }
+				} else if (drop->item.item==Item::mobPlacer && itemData==SpawnedAnimal::SkeletonType) itemData=34;
+			}
+			const uint64_t wireId=vanillaNonPlayerNamespace|uint64_t(entity->uniqueID);
+			const Vanilla011::MoveEntityPacket::Pose pose{{x,y,z},yaw,yaw,pitch};
+			if (!visible.emplace(wireId,pose).second) continue;
+			const auto old=peer.vanillaEntities.find(wireId);
+			if (old==peer.vanillaEntities.end()) {
+				const auto finite=[](float v) { return std::isfinite(v) ? v : 0.f; };
+				const std::array<float,3> velocity{finite(entity->motionX),finite(entity->motionY),finite(entity->motionZ)};
+				if (drop) Vanilla011::AddItemEntityPacket{wireId,uint16_t(itemId),uint16_t(itemData),drop->item.count,pose.position,velocity}.write(batch);
+				else Vanilla011::AddEntityPacket{wireId,uint32_t(type),pose.position,velocity,yaw,pitch}.write(batch);
+			} else if (!(old->second==pose)) movement.entries.push_back({wireId,pose});
+		}
+		for (const auto& entry:peer.vanillaEntities) if (!visible.count(entry.first))
+			Vanilla011::RemoveEntityPacket{entry.first}.write(batch);
+		if (!movement.entries.empty()) movement.write(batch);
+		if (!batch.empty()) queueLevelPacket(peer,batch);
+		peer.vanillaEntities=std::move(visible);
+	};
 	const auto syncInventory=[&](Session& peer) {
 		if (!peer.player || !peer.nativeClient) return;
 		auto& inventory=*peer.player->inventory;
@@ -487,6 +736,26 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			putBE(armor,stack ? stack->getAuxValue() : 0,2);
 		}
 		if (armor!=peer.lastArmor) { queuePacket(peer,armor); peer.lastArmor=std::move(armor); }
+	};
+	const auto syncVanillaInventory=[&](Session& peer) {
+		if (!peer.player || peer.mayFly) return;
+		Vanilla011::ContainerSetContentPacket contents;
+		for (int i=0;i<peer.player->inventory->getContainerSize();++i) {
+			const auto* item=peer.player->inventory->getItem(i);
+			Vanilla011::ContainerSetContentPacket::Stack stack;
+			if (item && vanillaInventoryItem(*item))
+				stack={uint16_t(item->getId()),item->count,uint16_t(item->getAuxValue())};
+			contents.slots.push_back(stack);
+		}
+		// Original Inventory reserves the first nine slots for linked hotbar entries.
+		for (int slot:peer.vanillaHotbar)
+			contents.hotbar.push_back(slot>=0 && contents.slots[slot].id ? slot+Inventory::MAX_SELECTION_SIZE : -1);
+		Vanilla011::Bytes packet;
+		contents.write(packet);
+		if (packet!=peer.lastInventory) {
+			queueLevelPacket(peer,packet);
+			peer.lastInventory=std::move(packet);
+		}
 	};
 	const auto syncHealth=[&](Session& peer) {
 		if (!peer.nativeClient || peer.mayFly || !peer.player) return;
@@ -565,6 +834,37 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		putBE(packet,token,4);
 		if (peer.outgoing.size()<32) queuePacket(peer,packet);
 	};
+	const auto closeVanillaContainer=[&](Session& peer,bool notify) {
+		if (notify && peer.chest.token) {
+			Vanilla011::Bytes packet;
+			Vanilla011::ContainerClosePacket{uint8_t(peer.chest.token)}.write(packet);
+			queueLevelPacket(peer,packet);
+		}
+		releaseChest(peer,*level);
+		peer.vanillaSlotEdits.clear();
+		peer.vanillaContainerData.clear();
+	};
+	const auto syncVanillaContainer=[&](Session& peer,Container& container,FurnaceTileEntity* furnace) {
+		Vanilla011::ContainerSetContentPacket contents;
+		contents.window=peer.chest.token;
+		for (int i=0;i<container.getContainerSize();++i) {
+			const auto* item=container.getItem(i);
+			contents.slots.push_back(item && vanillaInventoryItem(*item) ?
+				Vanilla011::ContainerSetContentPacket::Stack{uint16_t(item->getId()),item->count,uint16_t(item->getAuxValue())} :
+				Vanilla011::ContainerSetContentPacket::Stack{});
+		}
+		Vanilla011::Bytes packet;
+		contents.write(packet);
+		if (furnace) {
+			Vanilla011::ContainerSetDataPacket{contents.window,0,uint16_t(furnace->tickCount)}.write(packet);
+			Vanilla011::ContainerSetDataPacket{contents.window,1,uint16_t(furnace->litTime)}.write(packet);
+			Vanilla011::ContainerSetDataPacket{contents.window,2,uint16_t(furnace->litDuration)}.write(packet);
+		}
+		if (packet!=peer.vanillaContainerData) {
+			queueLevelPacket(peer,packet);
+			peer.vanillaContainerData=std::move(packet);
+		}
+	};
 	const auto miningBlock=[&](Session& peer,const Session::MiningState& m) -> Tile* {
 		if (!level || !peer.player || m.y<0 || m.y>=LevelChunk::HEIGHT || !peer.chunks.count({m.x>>4,m.z>>4})) return nullptr;
 		const auto distance=[](double value,int block) { return value-std::clamp(value,double(block),double(block)+1); };
@@ -575,8 +875,308 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		return block && block->destroyTime>=0.f && block->mayPick(source.getData(m.x,m.y,m.z),false) &&
 		       source.getWritableChunk(ChunkPos(m.x>>4,m.z>>4)) ? block : nullptr;
 	};
+	const auto handleVanillaBlockAction=[&](Session& peer,const uint8_t* payload,size_t size,uint32_t sequence) {
+		if (!peer.initialReady || !level || !peer.player || !peer.player->isAlive() || peer.outgoing.size()>=16) return;
+		const bool creative=peer.mayFly && level->getLevelData()->getGameType()==GameType::Creative;
+		const bool survival=!peer.mayFly && level->getLevelData()->getGameType()==GameType::Survival;
+		auto& remote=*peer.player;
+		auto& inventory=*remote.inventory;
+		Vanilla011::ContainerClosePacket close;
+		if (close.read(payload,size)) {
+			if (peer.chest.token && close.window==peer.chest.token && acceptInventoryAction(peer,sequence)) closeVanillaContainer(peer,false);
+			return;
+		}
+		auto chest=openedChest(peer);
+		auto* furnace=openedFurnace(peer);
+		Container* container=furnace ? static_cast<Container*>(furnace) : chest.count ? &chest : nullptr;
+		const auto resync=[&] {
+			peer.vanillaSlotEdits.clear(); peer.lastInventory.clear(); syncVanillaInventory(peer);
+			if (container) { peer.vanillaContainerData.clear(); syncVanillaContainer(peer,*container,furnace); }
+		};
+		Vanilla011::EntityEventPacket event;
+		if (survival && event.read(payload,size)) {
+			if (event.entity!=peer.vanillaEntityId || event.event!=9 || !acceptInventoryAction(peer,sequence)) return;
+			if (!remote.isUsingItem() || now<peer.vanillaUseReady) { resync(); return; }
+			remote.completeUsingItem(); resync();
+			return;
+		}
+		Vanilla011::ContainerSetContentPacket links;
+		if (survival && links.readHotbar(payload,size)) {
+			if (!acceptInventoryAction(peer,sequence)) return;
+			auto mapped=peer.vanillaHotbar;
+			for (size_t i=0;i<mapped.size();++i) {
+				const auto value=links.hotbar[i];
+				if (value==-1) { mapped[i]=-1; continue; }
+				if (value<Inventory::MAX_SELECTION_SIZE || value>=Inventory::MAX_SELECTION_SIZE+inventory.getContainerSize()) { resync(); return; }
+				const int slot=value-Inventory::MAX_SELECTION_SIZE;
+				const auto* stack=inventory.getItem(slot);
+				if (!stack || !vanillaInventoryItem(*stack)) { resync(); return; }
+				mapped[i]=slot;
+			}
+			peer.vanillaHotbar=mapped; peer.mining={}; syncVanillaInventory(peer);
+			return;
+		}
+		Vanilla011::ContainerSetSlotPacket edit;
+		if (survival && edit.read(payload,size)) {
+			if (!acceptInventoryAction(peer,sequence)) return;
+			if (edit.window && (edit.window!=peer.chest.token || !container)) return;
+			if (edit.slot>=(edit.window ? container->getContainerSize() : inventory.getContainerSize())) { resync(); return; }
+			ItemInstance stack;
+			if (edit.stack.id) {
+				stack=ItemInstance(edit.stack.id,edit.stack.count,edit.stack.data);
+				if (!vanillaInventoryItem(stack) || stack.count>stack.getMaxStackSize()) { resync(); return; }
+			} else if (edit.stack.count || edit.stack.data) { resync(); return; }
+			if (edit.window && furnace && !stack.isNull()) {
+				const auto* before=furnace->getItem(edit.slot);
+				const bool removal=before && ItemInstance::matches(before,&stack) && stack.count<=before->count;
+				if (!removal && !(edit.slot==FurnaceTileEntity::SLOT_INGREDIENT ? FurnaceTileEntity::isIngredient(stack) :
+				    edit.slot==FurnaceTileEntity::SLOT_FUEL && FurnaceTileEntity::isFuel(stack))) { resync(); return; }
+			}
+			if (peer.vanillaSlotEdits.empty()) peer.vanillaSlotDeadline=now+milliseconds(600);
+			constexpr int containerBase=Inventory::INVENTORY_SIZE;
+			peer.vanillaSlotEdits[edit.slot+(edit.window ? containerBase : 0)]=stack;
+			std::map<std::pair<int,int>,int> delta;
+			const auto accumulate=[](auto& totals,const ItemInstance* item,int sign) {
+				if (item && !item->isNull()) totals[{item->getId(),item->getAuxValue()}]+=sign*item->count;
+			};
+			bool touchesContainer=false;
+			for (const auto& [index,value]:peer.vanillaSlotEdits) {
+				if (index>=containerBase) {
+					if (!container) { resync(); return; }
+					touchesContainer=true;
+					const auto* before=container->getItem(index-containerBase);
+					if (furnace && index-containerBase==FurnaceTileEntity::SLOT_RESULT && !value.isNull() &&
+					    (!before || !ItemInstance::matches(before,&value) || value.count>before->count)) { resync(); return; }
+					accumulate(delta,before,-1);
+				} else accumulate(delta,inventory.getItem(index),-1);
+				accumulate(delta,&value,1);
+			}
+			const auto removeZeros=[](auto& totals) {
+				for (auto it=totals.begin();it!=totals.end();) if (!it->second) it=totals.erase(it); else ++it;
+			};
+			removeZeros(delta);
+			if (!delta.empty()) {
+				if (touchesContainer || peer.chest.token) return;
+				using namespace CraftingRecipes;
+				const auto matchesRecipe=[&](Station station) {
+					for (const auto& recipe:recipes(station)) {
+						const auto& output=recipe.output;
+						const auto found=delta.find({output.getId(),output.getAuxValue()});
+						if (found==delta.end() || found->second!=output.count) continue;
+						Inventory trial(&remote,false);
+						for (int i=0;i<inventory.getContainerSize();++i) trial.setItem(i,inventory.getItem(i));
+						if (!craft(trial,recipe,true)) continue;
+						decltype(delta) expected;
+						for (int i=0;i<inventory.getContainerSize();++i) {
+							accumulate(expected,inventory.getItem(i),-1); accumulate(expected,trial.getItem(i),1);
+						}
+						removeZeros(expected);
+						if (expected==delta) return true;
+					}
+					return false;
+				};
+				if (!matchesRecipe(Station::Hand)) {
+					if (now>=peer.vanillaStationUntil || !withinChestReach(peer,peer.vanillaStation)) return;
+					const auto* tile=level->getTileSource().getTilePtr(peer.vanillaStation);
+					if (!(tile==Tile::workBench && matchesRecipe(Station::Workbench)) &&
+					    !(tile==Tile::stonecutterBench && matchesRecipe(Station::Stonecutter))) return;
+				}
+			}
+			for (auto& [index,value]:peer.vanillaSlotEdits) {
+				if (index>=containerBase) container->setItem(index-containerBase,value.isNull() ? nullptr : &value);
+				else inventory.setItem(index,value.isNull() ? nullptr : &value);
+			}
+			peer.vanillaSlotEdits.clear(); peer.mining={};
+			syncVanillaInventory(peer);
+			if (touchesContainer) syncVanillaContainer(peer,*container,furnace);
+			return;
+		}
+		Vanilla011::DropItemPacket drop;
+		if (survival && drop.read(payload,size)) {
+			if (drop.entity!=peer.vanillaEntityId || !acceptInventoryAction(peer,sequence)) return;
+			peer.vanillaSlotEdits.clear();
+			const int slot=peer.vanillaHotbar[peer.selectedSlot];
+			const auto matches=[&](const ItemInstance* item) {
+				return item && vanillaInventoryItem(*item) && item->getId()==drop.stack.id && item->getAuxValue()==drop.stack.data;
+			};
+			std::vector<int> sources;
+			if (matches(inventory.getItem(slot))) sources.push_back(slot);
+			for (int i=0;i<inventory.getContainerSize();++i) if (i!=slot && matches(inventory.getItem(i))) sources.push_back(i);
+			int available=0;
+			for (int i:sources) available+=inventory.getItem(i)->count;
+			if (!drop.stack.count || drop.stack.count>available) { resync(); return; }
+			positionPlayer(peer);
+			ItemInstance thrown=*inventory.getItem(sources.front());
+			if (drop.stack.count>thrown.getMaxStackSize()) { resync(); return; }
+			thrown.count=drop.stack.count;
+			auto entity=std::make_unique<ItemEntity>(&level->getTileSource(),remote.posX,remote.bb.y0+1.32f,remote.posZ,thrown);
+			const float yaw=remote.yRot*.0174532925f, pitch=remote.xRot*.0174532925f;
+			entity->motionX=.3f*std::sin(yaw)*std::cos(pitch);
+			entity->motionY=.1f-.3f*std::sin(pitch);
+			entity->motionZ=.3f*std::cos(yaw)*std::cos(pitch);
+			entity->pickupDelay=40;
+			level->addOwnedEntity(std::move(entity));
+			int remaining=drop.stack.count;
+			for (int i:sources) {
+				auto* item=inventory.getItem(i);
+				const int take=std::min(remaining,int(item->count));
+				item->remove(take);
+				if (item->isNull()) inventory.setItem(i,nullptr);
+				remaining-=take;
+				if (!remaining) break;
+			}
+			peer.mining={}; syncVanillaInventory(peer);
+			return;
+		}
+		Vanilla011::PlayerEquipmentPacket equipment;
+		if (survival && equipment.read(payload,size)) {
+			if (equipment.entity!=peer.vanillaEntityId || equipment.hotbar>=peer.vanillaHotbar.size() || !acceptInventoryAction(peer,sequence)) return;
+			const int slot=int(equipment.slot)-Inventory::MAX_SELECTION_SIZE;
+			const auto* stack=inventory.getItem(slot);
+			if (equipment.item && (!stack || !vanillaInventoryItem(*stack) || equipment.item!=stack->getId() || equipment.data!=stack->getAuxValue())) {
+				peer.lastInventory.clear(); syncVanillaInventory(peer); return;
+			}
+			peer.selectedSlot=equipment.hotbar;
+			peer.vanillaHotbar[equipment.hotbar]=equipment.item ? slot : -1;
+			if (remote.useSlot!=peer.vanillaHotbar[equipment.hotbar]) remote.stopUsingItem();
+			peer.mining={};
+			return;
+		}
+		const int slot=peer.vanillaHotbar[peer.selectedSlot];
+		Vanilla011::PlayerActionPacket action;
+		if (survival && action.read(payload,size)) {
+			if (action.entity!=peer.vanillaEntityId || (action.action!=0 && action.action!=1) || !acceptInventoryAction(peer,sequence)) return;
+			peer.mining={};
+			if (action.action==1 || action.face<0 || action.face>5) return;
+			Session::MiningState request;
+			request.x=action.x; request.y=action.y; request.z=action.z;
+			auto* block=miningBlock(peer,request);
+			if (!block || vanillaBlock(block->id,0).first!=block->id) return;
+			positionPlayer(peer);
+			inventory.selectedSlot=slot;
+			const float progress=block->destroyTime==0.f ? 1.f : block->getDestroyProgress(&remote);
+			if (!(progress>0.f)) return;
+			const auto ticks=std::ceil(1.0/double(progress));
+			if (ticks>12000) return;
+			peer.vanillaMiningReady=now+milliseconds(50*int(ticks-1));
+			request.expires=peer.vanillaMiningReady+seconds(5);
+			request.id=block->id; request.slot=slot; request.tool=heldStack(&remote,slot);
+			request.data=level->getTileSource().getData(action.x,action.y,action.z);
+			peer.mining=request;
+			return;
+		}
+		Vanilla011::UseItemPacket use;
+		Vanilla011::RemoveBlockPacket remove;
+		const bool placing=use.read(payload,size), breaking=remove.read(payload,size);
+		if ((!placing && !breaking) || (placing ? use.entity : remove.entity)!=peer.vanillaEntityId || !acceptInventoryAction(peer,sequence)) return;
+		if (survival) peer.vanillaSlotEdits.clear();
+		const int x=placing ? use.x : remove.x, y=placing ? use.y : remove.y, z=placing ? use.z : remove.z;
+		const int face=placing ? use.face : -1;
+		auto& source=level->getTileSource();
+		if (survival && placing && face==255) {
+			auto* stack=inventory.getItem(slot);
+			if (!stack || !vanillaInventoryItem(*stack) || stack->getId()!=use.item || stack->getAuxValue()!=use.data ||
+			    (!dynamic_cast<FoodItem*>(stack->item) && !(stack->item==Item::bucket && use.data==1))) { resync(); return; }
+			positionPlayer(peer);
+			inventory.selectedSlot=slot;
+			if (stack->item->use(*stack,remote)) peer.vanillaUseReady=now+milliseconds(50*remote.getItemUseDuration());
+			return;
+		}
+		const auto loaded=[&](int bx,int by,int bz) {
+			return by>=0 && by<LevelChunk::HEIGHT && peer.chunks.count({bx>>4,bz>>4}) &&
+			       level->getChunkSource()->getExistingChunk(ChunkPos(bx>>4,bz>>4));
+		};
+		if (!loaded(x,y,z)) return;
+		const int tx=face>=0 && face<6 ? x+Facing::STEP_X[face] : x;
+		const int ty=face>=0 && face<6 ? y+Facing::STEP_Y[face] : y;
+		const int tz=face>=0 && face<6 ? z+Facing::STEP_Z[face] : z;
+		std::vector<uint8_t> reply{vanillaUpdateBlock,0,0,0,0};
+		const auto confirmBlock=[&](int bx,int by,int bz) {
+			if (!loaded(bx,by,bz)) return;
+			const auto block=source.getTileAndData(bx,by,bz);
+			const auto [id,data]=vanillaBlock(uint8_t(block.id),block.data);
+			putBE(reply,uint32_t(bx),4); putBE(reply,uint32_t(bz),4);
+			reply.insert(reply.end(),{uint8_t(by),id,uint8_t(0x30|data)});
+			++reply[4];
+		};
+		const auto distance=[](double value,int block) {return value-std::clamp(value,double(block),double(block)+1);};
+		const double dx=distance(peer.x,x),dy=distance(peer.y,y),dz=distance(peer.z,z);
+		if (survival && placing && face<6 && dx*dx+dy*dy+dz*dz<=25. && level->mayInteract(&remote,x,y,z)) {
+			const TilePos pos(x,y,z);
+			const auto* tile=source.getTilePtr(pos);
+			if (tile==Tile::workBench || tile==Tile::stonecutterBench) {
+				closeVanillaContainer(peer,true);
+				peer.vanillaStation=pos; peer.vanillaStationUntil=now+minutes(5);
+				return; // Vanilla opens its crafting screen locally.
+			}
+			auto* first=findChest(peer,pos);
+			auto* oven=findFurnace(peer,pos);
+			if (first || oven) {
+				auto* second=first ? first->findPartner(source) : nullptr;
+				if (second && findChest(peer,second->pos)!=second) return;
+				if (second && (second->pos.x<first->pos.x || second->pos.z<first->pos.z)) std::swap(first,second);
+				closeVanillaContainer(peer,true);
+				peer.vanillaStationUntil={}; peer.mining={}; remote.stopUsingItem();
+				if (peer.vanillaNextWindow>100) peer.vanillaNextWindow=1;
+				const uint8_t window=peer.vanillaNextWindow++;
+				peer.chest.token=window;
+				peer.chest.furnace=oven!=nullptr;
+				peer.chest.count=first ? (second ? 2 : 1) : 0;
+				peer.chest.halves[0]=first ? Session::ChestView::Half{first->pos,first->runningId} : Session::ChestView::Half{pos,oven->runningId};
+				if (second) peer.chest.halves[1]={second->pos,second->runningId};
+				if (first) first->startOpen(remote);
+				auto view=openedChest(peer);
+				Container& opened=oven ? static_cast<Container&>(*oven) : static_cast<Container&>(view);
+				Vanilla011::Bytes packet;
+				Vanilla011::ContainerOpenPacket{window,uint8_t(oven ? 2 : 0),uint16_t(opened.getContainerSize()),x,y,z}.write(packet);
+				queueLevelPacket(peer,packet);
+				syncVanillaContainer(peer,opened,oven);
+				return;
+			}
+		}
+		if ((creative || survival) && dx*dx+dy*dy+dz*dz<=25.) {
+			positionPlayer(peer);
+			if (breaking) {
+				auto* block=source.getTilePtr(x,y,z);
+				const int id=uint8_t(source.getTile(x,y,z));
+				const auto m=peer.mining;
+				const bool finished=survival && m.id && m.x==x && m.y==y && m.z==z && m.id==id &&
+				    m.slot==slot && m.tool==heldStack(&remote,slot) && m.data==source.getData(x,y,z) &&
+				    now>=peer.vanillaMiningReady && now<m.expires && miningBlock(peer,m)==block;
+				if (finished) peer.mining={};
+				inventory.selectedSlot=slot;
+				if ((creative || finished) && block && vanillaBlock(id,0).first==id && block->destroyTime>=0.f &&
+				    level->mayInteract(&remote,x,y,z) && breakPlayerBlock(remote,source,*block,TilePos(x,y,z),source.getData(x,y,z),
+				      creative ? nullptr : inventory.getItem(slot),creative)) return;
+			} else if (face<6 && loaded(tx,ty,tz) && source.getTilePtr(x,y,z) && level->mayInteract(peer.player.get(),x,y,z)) {
+				const auto id=use.item, data=use.data;
+				const auto [fx,fy,fz]=use.hit;
+				const auto allowed=[&](const ItemInstance* item) {
+					return item && vanillaInventoryItem(*item) && item->getId()==id && item->getAuxValue()==data && item->item && item->item->isPlaceable(data);
+				};
+				if (id>0 && id<248 && vanillaBlock(uint8_t(id),0).first==id &&
+				    fx>=0 && fx<=1 && fy>=0 && fy<=1 && fz>=0 && fz<=1) {
+					if (creative && std::any_of(Item::creativeList.begin(),Item::creativeList.end(),allowed)) {
+						ItemInstance item(int(id),1,int(data));
+						if (item.useOn(&remote,x,y,z,face,fx,fy,fz)) return;
+					} else if (survival && allowed(inventory.getItem(slot))) {
+						peer.mining={};
+						if (inventory.getItem(slot)->useOn(&remote,x,y,z,face,fx,fy,fz)) return;
+					}
+				}
+			}
+		}
+		confirmBlock(x,y,z);
+		if (tx!=x || ty!=y || tz!=z) confirmBlock(tx,ty,tz);
+		queueLevelPacket(peer,reply);
+		if (survival && placing) {
+			// An original client can predict consuming the item even if placement fails.
+			peer.lastInventory.clear();
+			syncVanillaInventory(peer);
+		}
+	};
 	const auto handleWorldPacket=[&](Session& peer,const uint8_t* payload,size_t size,bool sequenced,uint32_t sequence) {
-		if (!format.batch || !level || !peer.initialReady || !size) return;
+		if (!peer.wire || !peer.wire->batch || !level || !peer.initialReady || !size) return;
 		if (payload[0]==LanProtocol::SurvivalRespawn && size==1 && peer.nativeClient && !peer.mayFly && peer.player && !peer.player->isAlive()) {
 			if (!acceptInventoryAction(peer,sequence)) return;
 			auto& p=*peer.player;
@@ -936,6 +1536,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		sockaddr_in to{};
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
 		if (peer.connected) {
+			const auto& format=peer.wire ? *peer.wire : advertisedFormat;
 			if (peer.initialReady && peer.nativeClient && !peer.mayFly && peer.player && level) {
 				auto& p=*peer.player;
 				if (p.isAlive() && now>=peer.nextEnvironmentTick) {
@@ -959,7 +1560,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 				if (peer.outgoing.size()<16) { syncHealth(peer); if (!p.isAlive()) syncInventory(peer); }
 			}
-			if (peer.chest.token && peer.outgoing.size()<16) {
+			if (peer.nativeClient && peer.chest.token && peer.outgoing.size()<16) {
 				auto& view=peer.chest;
 				auto chest=view.furnace ? ChestSlotsView{} : openedChest(peer);
 				auto* furnace=openedFurnace(peer);
@@ -984,7 +1585,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (packet!=view.snapshot) { queuePacket(peer,packet); view.snapshot=std::move(packet); }
 				}
 			}
-			if (peer.mining.id && now>=peer.nextMiningTick) {
+			if (peer.nativeClient && peer.mining.id && now>=peer.nextMiningTick) {
 				peer.nextMiningTick=now+milliseconds(50);
 				auto& m=peer.mining;
 				const auto feedback=[&](int stage) {
@@ -1015,11 +1616,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 			}
 			if (peer.loggedIn && level && peer.outgoing.empty()) {
-				if (peer.initialChunk<initialCount) {
+				if (peer.initialChunk<initialDiameter*initialDiameter) {
 					const int i=peer.initialChunk++;
 					const TilePos spawn(int(std::floor(peer.x)),int(std::floor(peer.y)),int(std::floor(peer.z)));
-					const int radius=format.batch ? viewRadius : 1, width=2*radius+1;
-					const auto* chunk=level->getChunkAt(((spawn.x>>4)+i%width-radius)*16,((spawn.z>>4)+i/width-radius)*16);
+					const auto* chunk=level->getChunkAt(((spawn.x>>4)+i%initialDiameter-viewRadius)*16,((spawn.z>>4)+i/initialDiameter-viewRadius)*16);
 					if (chunk && !chunk->terrainReadFailed) queueChunk(peer,*chunk);
 				} else if (!peer.initialReady) {
 					peer.initialReady=true;
@@ -1030,6 +1630,38 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					}
 					queuePacket(peer,{format.status,0,0,0,3});
 					std::clog << "LAN session: initial chunk transfer finished; queued spawn status\n";
+				} else if (&format==&LanProtocol::legacy) {
+					if (!peer.vanillaSlotEdits.empty() && now>=peer.vanillaSlotDeadline) {
+						peer.vanillaSlotEdits.clear(); peer.lastInventory.clear();
+						peer.vanillaContainerData.clear();
+					}
+					if (peer.player && !peer.mayFly && peer.player->isAlive()) {
+						positionPlayer(peer);
+						if (peer.player->isUsingItem() && now>peer.vanillaUseReady+seconds(3)) peer.player->stopUsingItem();
+						const auto reach=peer.player->bb.grow(1.f,.5f,1.f);
+						for (auto* entity:level->getEntities()) {
+							auto* drop=dynamic_cast<ItemEntity*>(entity);
+							if (!drop || drop->removed || drop->isRemoved || !reach.intersects(drop->bb) || !vanillaInventoryItem(drop->item) ||
+							    !(std::abs(drop->posX)<30000000 && std::abs(drop->posZ)<30000000) ||
+							    !peer.chunks.count({int(std::floor(drop->posX/16.f)),int(std::floor(drop->posZ/16.f))})) continue;
+							// The original TakeItemEntity handler also inserts the stack client-side.
+							// Send authoritative contents followed by entity removal instead.
+							const auto count=drop->item.count;
+							drop->playerTouch(peer.player.get());
+							if (drop->removed || count!=drop->item.count) peer.vanillaSlotEdits.clear();
+						}
+						syncVanillaInventory(peer);
+					}
+					if (peer.chest.token && peer.outgoing.empty()) {
+						auto chest=openedChest(peer);
+						if (auto* furnace=openedFurnace(peer)) syncVanillaContainer(peer,*furnace,furnace);
+						else if (chest.count) syncVanillaContainer(peer,chest,nullptr);
+						else closeVanillaContainer(peer,true);
+					}
+					if (peer.outgoing.empty()) streamVanillaChunks(peer);
+					if (peer.outgoing.empty()) syncVanillaBlocks(peer);
+					if (peer.outgoing.empty()) syncVanillaPlayers(peer);
+					if (peer.outgoing.empty()) syncVanillaEntities(peer);
 				} else if (format.batch) {
 					if (peer.nativeClient && now>=peer.nextTime) queueTime(peer);
 					const int cx=int(std::floor(peer.x))>>4, cz=int(std::floor(peer.z))>>4;
@@ -1166,7 +1798,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					append({host->posX,host->bb.y0,host->posZ,host->yRot,host->xRot,0,hostSwing,{},
 					        uint16_t(held && !held->isNull() ? held->getId() : 0),uint16_t(held ? held->getAuxValue() : 0),hostSkin},host);
 				}
-				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && other.player && other.player->isAlive()) {
+				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && (!other.player || other.player->isAlive())) {
 					const auto held=heldStack(other.player.get(),other.selectedSlot);
 					append({other.x,other.y-1.62f,other.z,other.yaw,other.pitch,other.viewId,other.swing,{},held[0],held[1],other.skin},other.player.get());
 				}
@@ -1196,7 +1828,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 				if (host && host->isAlive() && customSkin(hostSkin)) sendSkin(0,hostPixels);
 				else peer.sentSkinPixels.erase(0);
-				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && other.player && other.player->isAlive() && customSkin(other.skin)) sendSkin(other.viewId,other.skinPixels);
+				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && other.nativeClient && other.player && other.player->isAlive() && customSkin(other.skin)) sendSkin(other.viewId,other.skinPixels);
 			}
 			continue;
 		}
@@ -1236,13 +1868,13 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		};
 		if (discoveryOnly && ping[0]!=unconnectedPing && ping[0]!=2) continue;
 		if (ping[0]==5 && count>=18 && count<=1472 && magicAt(1)) {
-			const bool compatible=allowVersionMismatch || format.acceptsTransport(ping[17]);
+			const bool compatible=allowVersionMismatch || advertisedFormat.acceptsTransport(ping[17]);
 			if (!compatible)
 				std::clog << "LAN handshake: client RakNet " << unsigned(ping[17])
-				          << ", server expects " << unsigned(format.transport)
-				          << (format.alternateTransport ? " or " + std::to_string(format.alternateTransport) : "") << '\n';
+				          << ", server expects " << unsigned(advertisedFormat.transport)
+				          << (advertisedFormat.alternateTransport ? " or " + std::to_string(advertisedFormat.alternateTransport) : "") << '\n';
 			std::vector<uint8_t> reply{uint8_t(compatible ? 6 : 25)};
-			if (!compatible) reply.push_back(format.transport);
+			if (!compatible) reply.push_back(advertisedFormat.transport);
 			reply.insert(reply.end(),offlineMagic.begin(),offlineMagic.end());
 			putBE(reply,guid,8);
 			if (compatible) { reply.push_back(0); putBE(reply,count+28,2); }
@@ -1335,6 +1967,20 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					peer->loginParts.clear(); peer->loginBytes=0;
 					payload=joined.data(); size=joined.size();
 				}
+				auto loginProfile=profile;
+				std::vector<uint8_t> vanillaLogin;
+				if (peer->wire) loginProfile.format=peer->wire;
+				else if (advertisedProtocol==LanProtocol::NativeProtocol && peer->connected && level) {
+					if (payload[0]==vanillaBatch) {
+						if (!decodeBatch(payload,size,vanillaLogin,false) || vanillaLogin[0]!=LanProtocol::legacy.login) {
+							std::clog << "LAN login: invalid original 0.11.1 batch (" << size << " bytes)\n";
+							continue;
+						}
+						payload=vanillaLogin.data(); size=vanillaLogin.size();
+					}
+					if (payload[0]==LanProtocol::legacy.login) loginProfile.format=&LanProtocol::legacy;
+				}
+				const auto& format=*loginProfile.format;
 				std::vector<uint8_t> batch;
 				if (format.batch && payload[0]==format.batch && peer->connected && level) {
 					if (!decodeBatch(payload,size,batch)) {
@@ -1378,7 +2024,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				} else if (payload[0]==3 && size==17 && peer->connected) {
 					// Valid connected pong; receive-side activity above refreshes the session.
 				} else if (payload[0]==format.login && peer->connected && level && !peer->loggedIn && peer->outgoing.empty()) {
-					const int status=loginStatus(payload,size,profile,allowVersionMismatch);
+					const bool vanilla=&format==&LanProtocol::legacy;
+					const int status=loginStatus(payload,size,loginProfile,!vanilla && allowVersionMismatch);
 					if (status<0) {
 						std::clog << "LAN login: invalid login packet (" << size << " bytes)\n";
 						continue;
@@ -1403,27 +2050,46 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 							const char c=payload[3+i]; peer->identity+=c>='A' && c<='Z' ? char(c+32) : c;
 						}
 					}
-					if (!LanProtocol::CrossVersionEnabled && !peer->nativeClient) {
+					if (!LanProtocol::CrossVersionEnabled && !peer->nativeClient && !vanilla) {
 						queuePacket(*peer,{format.status,0,0,0,2}); continue;
 					}
 					if (std::any_of(sessions.begin(),sessions.end(),[&](const Session& other){return other.loggedIn && other.identity==peer->identity;})) {
 						queuePacket(*peer,{format.status,0,0,0,2}); continue;
 					}
+					peer->wire=&format;
 					peer->loggedIn=true;
 					peer->viewId=nextViewId++;
+					peer->username.assign(reinterpret_cast<const char*>(payload+3),nameSize);
 					queuePacket(*peer,{format.status,0,0,0,0});
-					std::clog << "LAN login: protocol " << profile.number << " accepted\n";
+					std::clog << "LAN login: " << (vanilla ? "vanilla " : "") << "protocol " << profile.number << " accepted\n";
 					peer->deadline=now+seconds(20);
 					const auto spawn=level->getSharedSpawnPos();
 					peer->x=spawn.x+.5f; peer->y=spawn.y+1.62f; peer->z=spawn.z+.5f;
 					peer->mayFly=level->getLevelData()->getGameType()==GameType::Creative;
-					peer->player=std::make_unique<Player>(*level,false);
-					loadPlayer(*peer);
-					queuePacket(*peer,startGame(*level,format.zeroSelfId ? 0 : 0x10000+uint64_t(peer-sessions.begin()),format,peer->x,peer->y-1.62f,peer->z));
+					if (!vanilla) {
+						peer->player=std::make_unique<Player>(*level,false);
+						loadPlayer(*peer);
+					} else {
+						const auto* fields=payload+3+nameSize;
+						peer->skin=fields[12] ? PlayerSkin::Alex : PlayerSkin::Steve;
+						peer->skinPixels.assign(reinterpret_cast<const char*>(fields+15),size-(3+nameSize+15));
+						peer->player=std::make_unique<Player>(*level,false);
+						peer->player->abilities.instabuild=peer->mayFly;
+						loadPlayer(*peer);
+					}
+					const uint64_t entityId=vanilla ? vanillaHostEntity+peer->viewId : format.zeroSelfId ? 0 : 0x10000+uint64_t(peer-sessions.begin());
+					if (vanilla) peer->vanillaEntityId=entityId;
+					queueLevelPacket(*peer,startGame(*level,entityId,format,peer->x,peer->y-1.62f,peer->z));
 					std::vector<uint8_t> spawnPacket{format.spawn};
 					for (int xyz : {spawn.x,spawn.y,spawn.z}) putBE(spawnPacket,uint32_t(xyz),4);
-					queuePacket(*peer,spawnPacket);
+					queueLevelPacket(*peer,spawnPacket);
 					queueTime(*peer);
+					if (vanilla) {
+						queueLevelPacket(*peer,{0xb0,0,0,0,0}); // Peaceful preview.
+						queueLevelPacket(*peer,{0xac,0,0,0,uint8_t(peer->mayFly ? 0x80 : 0)});
+						queueLevelPacket(*peer,{0xa1,0,0,0,20});
+						syncVanillaInventory(*peer);
+					}
 					if (peer->nativeClient) {
 						queuePacket(*peer,{0xf0,uint8_t(peer->flying)});
 						queuePacket(*peer,{0xf3,peer->selectedSlot});
@@ -1436,6 +2102,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					std::clog << "LAN session: client disconnected (" << stage(*peer) << ")\n";
 					if (level) detachPlayer(*peer,*level);
 					savePlayer(*peer); *peer={}; break;
+				} else if (peer->loggedIn && peer->wire==&LanProtocol::legacy) {
+					const auto sequence=get24(ping.data()+1);
+					if (payload[0]==vanillaMovePlayer) handleVanillaMove(*peer,payload,size,sequence);
+					else handleVanillaBlockAction(*peer,payload,size,sequence);
 				} else if (peer->loggedIn) {
 					handleWorldPacket(*peer,payload,size,peer->nativeClient || frame.sequenced,
 					                  peer->nativeClient ? get24(ping.data()+1) : frame.sequence);
@@ -1446,7 +2116,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			}
 			continue;
 		}
-		const bool newer=format.transport!=LanProtocol::legacy.transport || discoveryOnly;
+		const bool newer=advertisedFormat.transport!=LanProtocol::legacy.transport || discoveryOnly;
 		const bool discoveryPing = ping[0]==unconnectedPing || (newer && ping[0]==2);
 		const bool validLength = count==25 || (newer && count==33);
 		if (!discoveryPing || !validLength || !magicAt(9)) continue;

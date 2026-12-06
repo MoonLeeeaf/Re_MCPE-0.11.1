@@ -352,6 +352,7 @@ int main(int argc,char** argv)
 			const std::string_view arg=argv[i];
 			if (arg=="--help") { std::cout << usage; return 0; }
 			if (arg=="--lan-discovery") { advertiseLan=true; continue; }
+			if (arg=="--lan-vanilla-011" || arg=="--lan-0.11") { advertiseLan=true; continue; }
 			if (LanProtocol::CrossVersionEnabled && arg=="--lan-ignore-version") { advertiseLan=true; ignoreLanVersion=true; continue; }
 			if (arg.size()>assetsOption.size() && arg.substr(0,assetsOption.size())==assetsOption)
 				assetsOverride=arg.substr(assetsOption.size());

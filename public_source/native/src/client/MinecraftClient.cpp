@@ -264,7 +264,11 @@ void MinecraftClient::tick(int, int)
 		activeLanProtocol=protocol;
 		if (lanHost && level) lanHost->detachWorld(*level);
 		lanHost.reset();
-		if (protocol) try { lanHost=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol); }
+		if (protocol) try {
+			lanHost=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol);
+			if (protocol==LanProtocol::NativeProtocol && platform)
+				lanHost->setVanillaDefaultSkin(CustomSkin::decode(platform->readAssetFile("images/mob/steve.png")));
+		}
 		catch (const std::exception& error) { std::cerr << "LAN: " << error.what() << '\n'; }
 	}
 	if (lanHost) {

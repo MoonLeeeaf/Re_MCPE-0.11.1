@@ -15,6 +15,19 @@ target_include_directories(remcpe PRIVATE "${SHARED}/native/src")
 target_compile_definitions(remcpe PRIVATE MCPE_GLES2)
 target_link_libraries(remcpe PRIVATE SDL3::SDL3 PkgConfig::GLES2 ZLIB::ZLIB Threads::Threads)
 
+option(MCPE_LINUX_LAN_TESTS "Build the Linux LAN loopback test" OFF)
+if(MCPE_LINUX_LAN_TESTS)
+    enable_testing()
+    add_executable(test_lan_survival "${SHARED}/native/tools/test_lan_survival.cpp" ${GAME_SOURCES})
+    target_compile_features(test_lan_survival PRIVATE cxx_std_17)
+    target_compile_definitions(test_lan_survival PRIVATE MCPE_GLES2)
+    target_compile_options(test_lan_survival PRIVATE -UNDEBUG)
+    target_include_directories(test_lan_survival PRIVATE "${SHARED}/native/src")
+    target_link_options(test_lan_survival PRIVATE -Wl,--wrap=bind)
+    target_link_libraries(test_lan_survival PRIVATE PkgConfig::GLES2 ZLIB::ZLIB Threads::Threads)
+    add_test(NAME lan_survival COMMAND test_lan_survival)
+endif()
+
 # Refresh assets even on incremental builds that do not relink remcpe.
 add_custom_target(remcpe_assets
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
