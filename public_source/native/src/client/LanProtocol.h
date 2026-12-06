@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace LanProtocol {
-inline constexpr int NativeProtocol = 34;
+inline constexpr int NativeProtocol = 27; // Re: MCPE 0.11.1; native peers use the extended wire format below.
 inline constexpr bool CrossVersionEnabled = false;
 inline constexpr bool validUsername(std::string_view value)
 {
@@ -22,8 +22,24 @@ inline constexpr unsigned char PlayerSkinUpdate = 0xf9; // Client: skin ID; host
 inline constexpr unsigned char PlayerSkinPixels = 0xfa;
 inline constexpr std::size_t SkinPieceBytes = 1024;
 inline constexpr unsigned char SwapInventorySlot = 0xfb;
+// Craft request: station, recipe key (BE32), and station XYZ (BE32) if applicable.
+inline constexpr unsigned char CraftItem = 0xf4;
 inline constexpr unsigned char DroppedItems = 0xfc;
 inline constexpr unsigned char MaxDrops = 48;
+// Mining: gesture (BE32), optionally XYZ (BE32 each), slot, block ID and data.
+// Host feedback: gesture followed by crack stage (255 clears it).
+inline constexpr unsigned char Mining = 0xfd;
+inline constexpr unsigned char WorldSound = 0xfe;
+inline constexpr unsigned char BlockBreakEffect = 0xff;
+inline constexpr unsigned char Chest = 0xee;
+inline constexpr unsigned char Armor = 0xed; // Request: encoded source slot and expected stack; reply: player ID and four stacks.
+inline constexpr unsigned char SurvivalHealth = 0xec;
+inline constexpr unsigned char SurvivalRespawn = 0xeb;
+inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;
+inline constexpr unsigned char ChestSlots = 27;
+// Furnace contents share the container header, then three (id,data,count)
+// records and two display values: flame height and cooking arrow width.
+inline constexpr std::size_t FurnaceContentsSize = 6 + 3*5 + 2;
 struct PacketFormat {
 	unsigned char transport, login, status, start, chunk, spawn, time;
 	bool extendedLogin, dimensionInStart, columnOrder, byteTimeFlag, zeroSelfId;
@@ -38,6 +54,7 @@ struct PacketFormat {
 inline constexpr PacketFormat legacy{5,130,131,135,175,162,134,false,false,false,false,false,24000};
 // The 0.12.1 phone client observed in testing requests RakNet 7; retain 6 for older builds.
 inline constexpr PacketFormat extended{7,0x8f,0x90,0x95,0xbf,0xb1,0x94,true,true,true,true,true,19200,6,0x92};
+inline constexpr PacketFormat nativeFormat{5,0x8f,0x90,0x95,0xbf,0xb1,0x94,true,true,true,true,true,19200,0,0x92};
 struct Profile { int number; const char* version; const PacketFormat* format=nullptr; };
 // Protocol 27 is from the 0.11.1 dump; later pairs are from period PocketMine builds.
 inline constexpr std::array<Profile,7> Profiles{{

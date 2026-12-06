@@ -1,4 +1,6 @@
 #include "ChestScreen.h"
+#include "../MinecraftClient.h"
+#include "../LanProtocol.h"
 #include "../../util/Language.h"
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/entity/player/Player.h"
@@ -45,6 +47,22 @@ ChestScreen::ChestScreen(Player* player, ChestTileEntity* chest)
 ChestScreen::ChestScreen(Player* player, Container* container, const char* titleKey_)
 	: TouchContainerScreen(player,container), titleKey(titleKey_) {}
 
+ChestScreen::ChestScreen(Player* player,uint32_t token,int slots)
+	: TouchContainerScreen(player,std::make_unique<FillingContainer>(slots,0,false)),
+	  remoteToken(token),titleKey(slots==2*LanProtocol::ChestSlots ? "chestScreen.header.large" : "chestScreen.header.small") {}
+
+void ChestScreen::readRemoteSlots(std::vector<ItemInstance>& items)
+{
+	if (items.size()!=size_t(container->getContainerSize())) return;
+	for (int i=0;i<container->getContainerSize();++i) container->setItem(i,items[i].isNull() ? nullptr : &items[i]);
+}
+
+void ChestScreen::removed()
+{
+	if (remoteToken) minecraft->closeRemoteChest(remoteToken);
+	TouchContainerScreen::removed();
+}
+
 void ChestScreen::setupPositions()
 {
 	TouchContainerScreen::setupPositions();
@@ -67,6 +85,11 @@ void ChestScreen::render(GuiRenderContext& context, int, int, float)
 // ChestScreen::handleAddItem @ 0x2d31c0: send the requested count to the other pane.
 void ChestScreen::moveItem(int slot, int count)
 {
+	if (remoteToken) {
+		if (const auto* item=slot<0 ? player->inventory->getItem(-slot-1) : container->getItem(slot))
+			minecraft->moveRemoteChestItem(remoteToken,slot,count,*item);
+		return;
+	}
 	if (slot < 0) transfer(*player->inventory, -slot - 1, *container, count);
 	else transfer(*container, slot, *player->inventory, count, -1, Inventory::MAX_SELECTION_SIZE);
 }

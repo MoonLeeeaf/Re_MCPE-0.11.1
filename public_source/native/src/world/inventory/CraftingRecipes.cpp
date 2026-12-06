@@ -88,6 +88,20 @@ const std::vector<Recipe>& recipes(Station station)
 				 {Item::stick->id, int(std::count(pattern, pattern + 9, 'B'))}}, pattern});
 		}
 		result.push_back({ItemInstance(Tile::chest), {{Tile::wood->id, 8}}, "AAAA AAAA"});
+		// ArmorRecipes in 0.11.1 registers four shapes for these four materials.
+		const Item* armorMaterials[]={Item::leather,Item::ironIngot,Item::diamond,Item::goldIngot};
+		const Item* armor[][4]={
+			{Item::helmet_cloth,Item::helmet_iron,Item::helmet_diamond,Item::helmet_gold},
+			{Item::chestplate_cloth,Item::chestplate_iron,Item::chestplate_diamond,Item::chestplate_gold},
+			{Item::leggings_cloth,Item::leggings_iron,Item::leggings_diamond,Item::leggings_gold},
+			{Item::boots_cloth,Item::boots_iron,Item::boots_diamond,Item::boots_gold}
+		};
+		const char* armorPatterns[]={"AAA" "A A" "   ","A A" "AAA" "AAA","AAA" "A A" "A A","A A" "A A" "   "};
+		for (int slot=0;slot<4;++slot) for (int material=0;material<4;++material) {
+			const auto* pattern=armorPatterns[slot];
+			result.push_back({ItemInstance(armor[slot][material]),
+			                  {{armorMaterials[material]->id,int(std::count(pattern,pattern+9,'A'))}},pattern});
+		}
 		result.push_back({ItemInstance(Tile::furnace), {{Tile::stoneBrick->id, 8}}, "AAAA AAAA"});
 		// ClothDyeRecipes @ 0x18dfe8: dye metadata is the inverse of wool metadata.
 		const int dye = Item::dye_powder->id;
@@ -120,6 +134,21 @@ const std::vector<Recipe>& recipes(Station station)
 		return result;
 	}();
 	return table;
+}
+
+uint32_t recipeKey(const Recipe& recipe)
+{
+	uint32_t hash=2166136261u;
+	const auto append=[&](uint32_t value) {
+		for (int i=0;i<4;++i) { hash=(hash^(value&255))*16777619u; value>>=8; }
+	};
+	append(recipe.output.getId()); append(recipe.output.count); append(recipe.output.getAuxValue());
+	append(recipe.ingredients.size());
+	for (const auto& ingredient:recipe.ingredients) {
+		append(ingredient.id); append(ingredient.count); append(ingredient.data);
+	}
+	for (const char* p=recipe.pattern;*p;++p) append(static_cast<unsigned char>(*p));
+	return hash;
 }
 
 bool craft(Inventory& inventory, const Recipe& recipe, bool apply)

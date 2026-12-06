@@ -575,9 +575,11 @@ void verifyRemoteHeldSword()
 	renderer.yaw=0.f; renderer.pitch=0.f;
 	renderer.renderChunks=2;
 	renderer.lanPlayers.push_back({8.5f,4.f,8.5f,0.f,0.f,1,0,{},uint16_t(Item::sword_iron->id),0});
+	renderer.lanPlayers.front().armor[ArmorItem::SLOT_TORSO]=Item::chestplate_iron->id;
 	Recorder render;
 	renderer.render(render,world.getTileSource(),320,180);
 	assert(render.heldItemVertices>12); // Front, back, and opaque sword outline.
+	assert(render.drew("armor/iron_1.png"));
 	const auto restBody=render.handVertices;
 	const auto restSword=render.heldVertices;
 	renderer.lanPlayers.front().swungAt=std::chrono::steady_clock::now()-std::chrono::milliseconds(60);
@@ -714,7 +716,14 @@ void verifyLanServerList(const std::filesystem::path& root)
 	struct LanPlatform : Platform { bool supportsLocalServer() const override { return true; } } platform;
 	std::filesystem::create_directories(root);
 	platform.root=root.string();
-	Recorder render;
+	struct LanRecorder : Recorder {
+		int badge=-1;
+		void clear(unsigned color) override { Recorder::clear(color); badge=-1; }
+		void drawTexturePart(const std::string& texture,int x,int y,int w,int h,float u,float v,float u1,float v1) override {
+			if (texture=="gui/gui.png" && w==9 && h==10 && v==0.f) badge=int(u*256.f);
+			Recorder::drawTexturePart(texture,x,y,w,h,u,v,u1,v1);
+		}
+	} render;
 	MinecraftClient client;
 	client.setPlatform(&platform);
 	client.setRenderer(&render);
@@ -728,9 +737,10 @@ void verifyLanServerList(const std::filesystem::path& root)
 		client.setTextboxText(text);
 	};
 	clickKey("reconstruction.lanTitle");
-	client.lanClient->hosts.push_back({inet_addr("192.0.2.15"),19132,"Discovered",34,"0.12.1",2,9});
+	client.lanClient->hosts.push_back({inet_addr("192.0.2.15"),19132,"Discovered",27,"0.11.1",2,9});
 	client.renderFrame();
-	assert(render.drew("192.0.2.15") && render.drew("0.12.1 / 34") && render.drew("2/9"));
+	assert(render.drew("192.0.2.15") && render.drew("0.11.1 / 27") && render.drew("2/9"));
+	assert(render.badge==200);
 	client.lanClient->hosts.clear(); // The injected row has no discovery timestamp.
 	clickKey("externalServerScreen.addServer");
 	assert(client.getScreen()->textBoxes.at(2)->getText()=="19132");
@@ -746,6 +756,7 @@ void verifyLanServerList(const std::filesystem::path& root)
 	clickKey("externalServerScreen.addServer");
 	client.renderFrame();
 	assert(render.drew("Test \"server\"") && render.drew("localhost:09132"));
+	assert(render.badge==182);
 	auto servers=loadLanServers(platform.root);
 	assert(servers.size()==1 && servers[0].endpoint()=="localhost:09132");
 	const auto resolved=servers[0].resolve();

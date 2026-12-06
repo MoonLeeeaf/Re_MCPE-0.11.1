@@ -164,6 +164,10 @@ class LanScreen final : public Screen {
 	std::vector<LanServerEntry> saved;
 	std::vector<Row> displayed;
 	std::future<std::optional<LanClient::Host>> lookup;
+	using ResolvedServers=std::vector<std::optional<LanClient::Host>>;
+	ResolvedServers resolved;
+	std::future<ResolvedServers> probeLookup;
+	std::chrono::steady_clock::time_point nextLookup{};
 	std::unique_ptr<NinePatchLayer> backdrop,rowNormal,rowPressed,editNormal,editPressed;
 	int maxScroll() const { return std::max(0,int(displayed.size())*rowHeight-std::max(0,height-38)); }
 	int rowAt(int x,int y) const {
@@ -175,9 +179,13 @@ class LanScreen final : public Screen {
 public:
 	bool renderGameBehind() override { return false; }
 	bool isInGameScreen() override { return false; }
+	void removed() override {
+		if (minecraft->lanClient) minecraft->lanClient->probeTargets.clear();
+	}
 	void init() override {
 		if (!minecraft->lanClient) minecraft->lanClient=std::make_unique<LanClient>();
 		if (buttons.empty()) {
+			minecraft->lanClient->probeTargets.clear();
 			if (auto* platform=minecraft->getPlatform()) saved=loadLanServers(platform->getDataPath());
 			auto& lang=Language::instance();
 			buttons.push_back(new Button(1,lang.get("gui.back")));
@@ -215,6 +223,30 @@ public:
 		else handleBackEvent(false);
 	}
 	void tick() override {
+		if (!joining && !saved.empty() && minecraft->lanClient && !minecraft->lanClient->failed) {
+			auto& lan=*minecraft->lanClient;
+			const auto now=std::chrono::steady_clock::now();
+			if (probeLookup.valid() && probeLookup.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+				resolved=probeLookup.get();
+				lan.probeTargets.clear();
+				for (const auto& host:resolved) if (host && std::none_of(lan.probeTargets.begin(),lan.probeTargets.end(),[&](const auto& other) {
+					return other.address==host->address && other.port==host->port;
+				})) lan.probeTargets.push_back(*host);
+				nextLookup=now+std::chrono::seconds(30);
+			}
+			if (!probeLookup.valid() && now>=nextLookup) {
+				std::packaged_task<ResolvedServers()> task([entries=saved] {
+					ResolvedServers result;
+					for (const auto& entry:entries) result.push_back(entry.resolve());
+					return result;
+				});
+				try {
+					auto pending=task.get_future();
+					std::thread(std::move(task)).detach();
+					probeLookup=std::move(pending);
+				} catch (const std::system_error&) { nextLookup=now+std::chrono::seconds(30); }
+			}
+		}
 		if (!lookup.valid() || lookup.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
 		const auto host=lookup.get();
 		if (!host) minecraft->setScreen(new DisconnectionScreen("reconstruction.lanResolveFailed"));
@@ -239,9 +271,23 @@ public:
 		for (auto* b:buttons) b->render(c,x,y);
 		if (pressedRow<0) {
 			displayed.clear();
-			for (size_t i=0;i<saved.size();++i) displayed.push_back({{},int(i)});
-			if (lan && !lan->failed) for (const auto& host:lan->hosts)
-				if (LanProtocol::CrossVersionEnabled || host.protocol==LanProtocol::NativeProtocol) displayed.push_back({host,-1});
+			for (size_t i=0;i<saved.size();++i) {
+				Row row{{},int(i)};
+				if (lan && !lan->failed && i<resolved.size() && resolved[i]) {
+					const auto& target=*resolved[i];
+					const auto found=std::find_if(lan->hosts.begin(),lan->hosts.end(),[&](const auto& host) {
+						return host.address==target.address && host.port==target.port;
+					});
+					if (found!=lan->hosts.end()) row.host=*found;
+				}
+				displayed.push_back(std::move(row));
+			}
+			if (lan && !lan->failed) for (const auto& host:lan->hosts) {
+				if (!LanProtocol::CrossVersionEnabled && host.protocol!=LanProtocol::NativeProtocol) continue;
+				if (std::none_of(resolved.begin(),resolved.end(),[&](const auto& target) {
+					return target && target->address==host.address && target->port==host.port;
+				})) displayed.push_back({host,-1});
+			}
 		}
 		scroll=std::clamp(scroll,0,maxScroll());
 		if (displayed.empty()) c.drawTextScaled(lang.get(lan && !lan->failed ? "reconstruction.lanScanning" : "reconstruction.lanFailed"),10,34,0xffffffff,1,true);
@@ -263,20 +309,25 @@ public:
 			}
 			const auto name=entry ? (entry->name.empty() ? entry->host : entry->name) : row.host.name;
 			// LocalServerListItemElement::render @ 0x1f04fc: name/address left, slots/version right.
-			const auto counts=!entry && row.host.players>=0 && row.host.capacity>=0 ?
+			const bool online=row.host.port!=0;
+			const auto counts=online && row.host.players>=0 && row.host.capacity>=0 ?
 			    std::to_string(row.host.players)+"/"+std::to_string(row.host.capacity) : std::string{};
 			const auto profile=LanProtocol::byNumber(row.host.protocol);
-			const auto version=entry ? std::string{} : !row.host.version.empty() ? row.host.version :
+			const auto version=!online ? std::string{} : !row.host.version.empty() ? row.host.version :
 			    profile.number==row.host.protocol ? profile.version : "";
-			const auto protocol=entry ? std::to_string(LanProtocol::NativeProtocol) : std::to_string(row.host.protocol);
+			const auto protocol=online ? std::to_string(row.host.protocol) : std::string{};
 			const auto info=fit(c,version.empty() ? protocol : version+" / "+protocol,bodyWidth/2-8);
 			const auto drawLine=[&](const std::string& label,const std::string& right,int y,unsigned color) {
 				const int rw=c.getTextWidth(right,1);
-				c.drawTextScaled(fit(c,label,bodyWidth-10-(rw ? rw+5 : 0)),15,y,color,1,true);
-				if (!right.empty()) c.drawTextScaled(right,listX+bodyWidth-5-rw,y,color,1,true);
+				c.drawTextScaled(fit(c,label,bodyWidth-22-(rw ? rw+5 : 0)),15,y,color,1,true);
+				if (!right.empty()) c.drawTextScaled(right,listX+bodyWidth-17-rw,y,color,1,true);
 			};
 			drawLine(name,counts,top+6,0xffffffff);
 			drawLine(entry ? entry->endpoint() : lanHostIp(row.host),info,top+18,0xffbbbbbb);
+			// LocalServerListItemElement::render: the original 9×10 connection badges.
+			constexpr float uv=1.f/256.f;
+			const int u=online ? 200 : 182;
+			c.drawTexturePart("gui/gui.png",listX+bodyWidth-14,top+11,9,10,u*uv,0,(u+9)*uv,10*uv);
 		}
 		c.clearClip();
 	}

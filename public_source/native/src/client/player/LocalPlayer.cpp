@@ -211,13 +211,15 @@ void LocalPlayer::tick(TileSource& region)
 	// Mob::baseTick @ 0x265e20: replenish air at the surface and apply
 	// two points of drowning damage every twenty ticks after air runs out.
 	const float eye = bb.y0 + 1.62f;
-	if (!abilities.invulnerable && LiquidTile::isWaterAt(region,posX,eye,posZ)) {
-		if (air == -19) {
-			air = 0;
-			auto damage = EntityDamageSource::ofCause(9);
-			hurt(damage,2);
-		} else --air;
-	} else air = airCapacity;
+	if (!region.getLevel()->isClientSide) {
+		if (!abilities.invulnerable && LiquidTile::isWaterAt(region,posX,eye,posZ)) {
+			if (air == -19) {
+				air = 0;
+				auto damage = EntityDamageSource::ofCause(9);
+				hurt(damage,2);
+			} else --air;
+		} else air = airCapacity;
+	}
 	// Entity::moveRelative normalizes diagonal input but preserves sub-unit
 	// input. Mob::aiStep damps it before applying the travel acceleration.
 	float inputScale = 0.98f * (inputSneak && !abilities.flying ? 0.3f : 1.f);
@@ -259,11 +261,11 @@ void LocalPlayer::tick(TileSource& region)
 		if (wet || lavaContact) fallDistance = 0.f;
 		const float landed = falling + std::max(0.f,oldFeet-bb.y0);
 		const int damage = int(std::ceil(landed-3.f)); // Mob::causeFallDamage @ 0x262600
-		if (!wasGrounded && onGround && !wet && !lavaContact && !swimming && !abilities.flying) {
+		if (!region.getLevel()->isClientSide && !wasGrounded && onGround && !wet && !lavaContact && !swimming && !abilities.flying) {
 			const TilePos support(int(std::floor(posX)),int(std::floor(bb.y0-.01f)),int(std::floor(posZ)));
 			if (auto* tile = region.getTilePtr(support)) tile->fallOn(&region,support.x,support.y,support.z,this,landed);
 		}
-		if (!wasGrounded && onGround && !wet && !lavaContact && !swimming && !abilities.flying && damage > 0) {
+		if (!region.getLevel()->isClientSide && !wasGrounded && onGround && !wet && !lavaContact && !swimming && !abilities.flying && damage > 0) {
 			playSound(damage > 4 ? "damage.fallbig" : "damage.fallsmall",.75f,1.f);
 			auto cause = EntityDamageSource::ofCause(5);
 			hurt(cause,damage);

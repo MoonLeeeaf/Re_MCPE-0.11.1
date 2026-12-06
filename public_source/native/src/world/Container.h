@@ -22,6 +22,7 @@ public:
 	virtual bool stillValid(Player* player);
 	virtual std::string getName() const;
 	virtual int getMaxStackSize() const;
+	static bool transfer(Container& from,int slot,Container& to,int count,int onlySlot=-1,int firstSlot=0);
 };
 
 #endif /*NET_MINECRAFT_WORLD_CONTAINER__CONTAINER_H__*/

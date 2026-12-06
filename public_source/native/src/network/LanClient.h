@@ -25,6 +25,7 @@ public:
 		if (state==4 && !failed && p!=lastMovement && pending.size()<64) { frame(p,true); lastMovement=p; }
 	}
 	std::vector<Host> hosts;
+	std::vector<Host> probeTargets;
 	std::vector<Packet> inbox;
 	bool failed=false;
 	bool isJoining() const { return state!=0; }

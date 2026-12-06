@@ -1,5 +1,6 @@
 #include "FurnaceScreen.h"
 #include "GuiRenderContext.h"
+#include "../MinecraftClient.h"
 #include "../../util/Language.h"
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/entity/player/Player.h"
@@ -8,6 +9,29 @@
 
 FurnaceScreen::FurnaceScreen(Player* player, FurnaceTileEntity* furnace_)
 	: TouchContainerScreen(player, furnace_), furnace(furnace_) {}
+
+FurnaceScreen::FurnaceScreen(Player* player,uint32_t token)
+	: TouchContainerScreen(player,std::make_unique<FurnaceTileEntity>(TilePos())),
+	  remoteToken(token),furnace(static_cast<FurnaceTileEntity*>(container)) {}
+
+void FurnaceScreen::readRemoteState(std::vector<ItemInstance>& items,int burn,int progress)
+{
+	if (items.size()!=3) return;
+	for (int i=0;i<3;++i) furnace->setItem(i,items[i].isNull() ? nullptr : &items[i]);
+	remoteBurn=burn; remoteProgress=progress;
+}
+
+void FurnaceScreen::removed()
+{
+	if (remoteToken) minecraft->closeRemoteChest(remoteToken);
+	TouchContainerScreen::removed();
+}
+
+void FurnaceScreen::tick()
+{
+	if (remoteToken) refreshInventory();
+	TouchContainerScreen::tick();
+}
 
 // FurnaceScreen::setupPositions @ 0x31a0b8, touch branch.
 void FurnaceScreen::setupPositions()
@@ -75,8 +99,8 @@ void FurnaceScreen::render(GuiRenderContext& context, int, int, float)
 		}
 	}
 	// FurnaceScreen::render @ 0x30ef60: 2x atlas texels per GUI unit.
-	const int burn = furnace->isLit() ? furnace->getBurnProgress(14) + 2 : 0;
-	const int progress = furnace->getLitProgress(24);
+	const int burn = remoteToken ? remoteBurn : furnace->isLit() ? furnace->getBurnProgress(14) + 2 : 0;
+	const int progress = remoteToken ? remoteProgress : furnace->getLitProgress(24);
 	const int y = slotY[2] + 8;
 	blit(context, slotX[0] + 8, y, 16, 16, 80, 40, 32, 32);
 	blit(context, slotX[0] + 8, y + 16 - burn, 16, burn, 112, 72 - 2 * burn, 32, 2 * burn);
@@ -100,6 +124,11 @@ void FurnaceScreen::activateSlot(int slot)
 
 void FurnaceScreen::moveItem(int slot, int count)
 {
+	if (remoteToken) {
+		if (const auto* item=slot<0 ? player->inventory->getItem(-slot-1) : furnace->getItem(slot))
+			minecraft->moveRemoteChestItem(remoteToken,slot,count,*item,selectedSlot);
+		return;
+	}
 	if (slot >= 0) {
 		if (transfer(*furnace, slot, *player->inventory, count, -1, Inventory::MAX_SELECTION_SIZE)) refreshInventory();
 		return;

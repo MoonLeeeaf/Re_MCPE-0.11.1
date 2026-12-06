@@ -1,4 +1,5 @@
 #include "LanClient.h"
+#include "client/LanProtocol.h"
 #include <algorithm>
 #include <arpa/inet.h>
 #include <charconv>
@@ -47,9 +48,9 @@ void LanClient::send(const Packet& p,uint32_t ip,uint16_t port)
 
 bool LanClient::join(const Host& host,const std::array<uint8_t,16>& uuid,const std::string& name)
 {
-	if (failed || state || host.protocol!=34) return false;
+	if (failed || state || host.protocol!=LanProtocol::NativeProtocol) return false;
 	peer=host; identity=uuid; username=name;
-	handshake={5}; handshake.insert(handshake.end(),std::begin(magic),std::end(magic)); handshake.push_back(7);
+	handshake={5}; handshake.insert(handshake.end(),std::begin(magic),std::end(magic)); handshake.push_back(LanProtocol::nativeFormat.transport);
 	handshake.resize(1200);
 	state=1; deadline=Clock::now()+std::chrono::seconds(10); nextRetry={};
 	return true;
@@ -83,7 +84,7 @@ void LanClient::receive(const Packet& p)
 		confirm.insert(confirm.end(),p.end()-8,p.end()); put(confirm,stamp,8); frame(confirm,true);
 		state=4;
 		Packet login{0x8f}; put(login,username.size(),2); login.insert(login.end(),username.begin(),username.end());
-		put(login,34,4); put(login,34,4); put(login,guid,8);
+		put(login,LanProtocol::NativeProtocol,4); put(login,LanProtocol::NativeProtocol,4); put(login,guid,8);
 		login.insert(login.end(),identity.begin(),identity.end());
 		constexpr char marker[]="ReMCPE-LAN";
 		put(login,sizeof(marker)-1,2); login.insert(login.end(),marker,marker+sizeof(marker)-1);
@@ -106,6 +107,7 @@ void LanClient::poll()
 	if (!state && now>=nextProbe) {
 		Packet ping{1}; put(ping,0,8); ping.insert(ping.end(),std::begin(magic),std::end(magic));
 		send(ping,INADDR_BROADCAST,19132); send(ping,htonl(INADDR_LOOPBACK),19132);
+		for (const auto& target:probeTargets) send(ping,target.address,target.port);
 #if !defined(__ANDROID__) || __ANDROID_API__ >= 24
 		ifaddrs* interfaces=nullptr;
 		if (getifaddrs(&interfaces)==0) {
@@ -117,7 +119,8 @@ void LanClient::poll()
 #endif
 		hosts.erase(std::remove_if(hosts.begin(),hosts.end(),[&](const Host& h){
 			const auto key=std::make_pair(h.address,h.port);
-			if (now-seen.at(key)<std::chrono::seconds(6)) return false;
+			const auto last=seen.find(key);
+			if (last!=seen.end() && now-last->second<std::chrono::seconds(6)) return false;
 			seen.erase(key); return true;
 		}),hosts.end());
 		nextProbe=now+std::chrono::seconds(1);
@@ -160,7 +163,9 @@ void LanClient::poll()
 			Host host{ip,port,std::move(name),protocol,std::string(field().substr(0,32)),number(field()),number(field())};
 			auto it=std::find_if(hosts.begin(),hosts.end(),[&](const Host& h){return h.address==ip && h.port==port;});
 			if (it!=hosts.end()) *it=std::move(host);
-			else if (hosts.size()<32) hosts.push_back(std::move(host));
+			else if (hosts.size()<32 || (hosts.size()<288 && std::any_of(probeTargets.begin(),probeTargets.end(),[&](const Host& target) {
+				return target.address==ip && target.port==port;
+			}))) hosts.push_back(std::move(host));
 			else continue;
 			seen[{ip,port}]=now;
 			continue;

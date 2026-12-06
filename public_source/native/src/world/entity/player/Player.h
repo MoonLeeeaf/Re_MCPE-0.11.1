@@ -68,6 +68,8 @@ public:
 	void awardKillScore(Entity* victim, int score) override;
 	int getArmorValue() const;
 	ItemInstance* getArmor(int slot);
+	const ItemInstance* getArmor(int slot) const;
+	bool changeArmor(int sourceSlot);
 	void setArmor(int slot, const ItemInstance* item);
 	void hurtArmor(int damage);
 	int getArmorTypeHash() const;

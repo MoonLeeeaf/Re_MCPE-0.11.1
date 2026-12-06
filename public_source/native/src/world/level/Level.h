@@ -105,6 +105,8 @@ class Level
 	};
 	void addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,int tile=0,int data=0,int face=1);
 	void addBlockDebris(const TilePos& pos,int tile,int data);
+	using BlockDebrisListener=std::function<void(const TilePos&,int,int)>;
+	void setBlockDebrisListener(BlockDebrisListener listener) { blockDebrisListener=std::move(listener); }
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	const std::vector<Particle>& getParticles() const { return particles; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
@@ -160,6 +162,7 @@ private:
 	std::vector<Particle> particles;
 	Random particleRandom{7319};
 	SoundListener soundListener;
+	BlockDebrisListener blockDebrisListener;
 	std::vector<std::unique_ptr<Entity>> ownedEntities;
 };
 

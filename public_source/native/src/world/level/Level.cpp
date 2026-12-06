@@ -465,6 +465,7 @@ void Level::addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& ite
 
 void Level::addBlockDebris(const TilePos& pos,int tile,int data)
 {
+	if (blockDebrisListener) blockDebrisListener(pos,tile,data);
 	// ParticleEngine::_destroyEffect: fragments from a 4×4×4 grid.
 	const Vec3 origin(pos.x,pos.y,pos.z), center(.5f,.5f,.5f);
 	for (int x=0;x<4;++x) for (int y=0;y<4;++y) for (int z=0;z<4;++z) {

@@ -159,7 +159,7 @@ void Player::recheckSpawnPosition()
 // _ZN6Player4hurtER18EntityDamageSourcei @ 0x2dfafc
 bool Player::hurt(EntityDamageSource& source, int damage)
 {
-	if (abilities.invulnerable || isDead || health <= 0) return false;
+	if (abilities.invulnerable || isDead || health <= 0 || (getLevel() && getLevel()->isClientSide)) return false;
 	if (damage <= 0) return false;
 
 	int armorValue = getArmorValue();
@@ -241,6 +241,31 @@ ItemInstance* Player::getArmor(int slot)
 {
 	if (slot < 0 || slot > 3) return 0;
 	return armor[slot].isNull() ? 0 : &armor[slot];
+}
+
+const ItemInstance* Player::getArmor(int slot) const
+{
+	return slot>=0 && slot<4 && !armor[slot].isNull() ? &armor[slot] : nullptr;
+}
+
+bool Player::changeArmor(int sourceSlot)
+{
+	if (!inventory || sourceSlot < -4 || sourceSlot>=inventory->getContainerSize()) return false;
+	if (sourceSlot<0) {
+		const int slot=-sourceSlot-1;
+		if (armor[slot].isNull()) return false;
+		auto stack=armor[slot];
+		if (!inventory->addItem(&stack)) return false;
+		setArmor(slot,nullptr);
+		return true;
+	}
+	const auto* stack=inventory->getItem(sourceSlot);
+	const auto* type=stack && !stack->isNull() ? dynamic_cast<const ArmorItem*>(stack->item) : nullptr;
+	if (!type || type->slot<0 || type->slot>=4 || stack->count!=1) return false;
+	auto previous=armor[type->slot];
+	setArmor(type->slot,stack);
+	inventory->setItem(sourceSlot,previous.isNull() ? nullptr : &previous);
+	return true;
 }
 
 // _ZN6Player8setArmorEiPK12ItemInstance @ 0x2ef77c

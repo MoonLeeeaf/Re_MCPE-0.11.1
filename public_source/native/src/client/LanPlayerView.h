@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "PlayerSkin.h"
 #include <chrono>
 #include <cstdint>
@@ -11,4 +12,5 @@ struct LanPlayerView {
 	uint16_t heldId=0, heldData=0;
 	PlayerSkin skin=PlayerSkin::Steve;
 	std::string skinPixels;
+	std::array<uint16_t,4> armor{};
 };

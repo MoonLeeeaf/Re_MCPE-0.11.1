@@ -357,22 +357,7 @@ void SurvivalInventoryScreen::activateGrid(int index)
 		selectedRecipe = index;
 		updateCraftButton();
 		minecraft->playInventorySelectSound();
-	} else if (minecraft->isRemoteSurvival()) return;
-	else if (index < 4) {
-		const auto* armor = player->getArmor(index);
-		if (!armor) return;
-		ItemInstance stack = *armor;
-		if (inventory.addItem(&stack)) player->setArmor(index, nullptr);
-	} else {
-		const int slot = index - 4;
-		const auto* stack = inventory.getItem(slot);
-		const auto* armor = stack && !stack->isNull() ? dynamic_cast<const ArmorItem*>(stack->item) : nullptr;
-		if (!armor || armor->slot < 0 || armor->slot >= 4 || stack->count != 1) return;
-		const auto* equipped = player->getArmor(armor->slot);
-		ItemInstance previous = equipped ? *equipped : ItemInstance();
-		player->setArmor(armor->slot, stack);
-		inventory.setItem(slot, previous.isNull() ? nullptr : &previous);
-	}
+	} else minecraft->changePlayerArmor(index<4 ? -index-1 : index-4);
 }
 
 void SurvivalInventoryScreen::updateCraftButton()
@@ -380,7 +365,7 @@ void SurvivalInventoryScreen::updateCraftButton()
 	if (buttons.empty()) return;
 	auto* button = buttons.back();
 	button->visible = selectedTab == 1;
-	button->active = button->visible && !minecraft->isRemoteSurvival() && selectedRecipe >= 0 && canCraftHere() &&
+	button->active = button->visible && selectedRecipe >= 0 && canCraftHere() &&
 	                 craft(*player->inventory, recipes(craftingType)[selectedRecipe], false);
 }
 
@@ -388,7 +373,8 @@ void SurvivalInventoryScreen::buttonClicked(Button* button)
 {
 	if (button->id == 3) handleBackEvent(false);
 	else if (button->id == craftButtonId) {
-		if (!minecraft->isRemoteSurvival() && selectedRecipe >= 0 && canCraftHere()) craft(*player->inventory, recipes(craftingType)[selectedRecipe], true);
+		if (selectedRecipe >= 0 && canCraftHere())
+			minecraft->craftSurvivalItem(craftingType,TilePos(stationX,stationY,stationZ),recipes(craftingType)[selectedRecipe]);
 		updateCraftButton();
 	} else {
 		selectedTab = button->id;

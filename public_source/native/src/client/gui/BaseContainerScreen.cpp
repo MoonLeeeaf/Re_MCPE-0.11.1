@@ -280,28 +280,5 @@ void TouchContainerScreen::activateSlot(int slot) { moveItem(slot, 1); }
 
 bool TouchContainerScreen::transfer(Container& from, int slot, Container& to, int count, int onlySlot, int firstSlot)
 {
-	const auto* original = from.getItem(slot);
-	if (!original || original->isNull() || !original->count) return false;
-	ItemInstance remaining(*original);
-	int left = std::min(count, int(remaining.count));
-	const int requested = left;
-	const int size = to.getContainerSize();
-	const int slots = onlySlot < 0 ? size : 1;
-	for (bool emptyPass : {false, true}) for (int offset = 0; offset < slots && left > 0; ++offset) {
-		const int i = onlySlot < 0 ? (firstSlot + offset) % size : onlySlot;
-		const auto* dest = to.getItem(i);
-		const bool empty = !dest || dest->isNull() || !dest->count;
-		if (emptyPass != empty || (!empty && !ItemInstance::isStackable(dest, &remaining))) continue;
-		const int existing = empty ? 0 : dest->count;
-		const int moved = std::min(left, std::min(to.getMaxStackSize(), remaining.getMaxStackSize()) - existing);
-		if (moved <= 0) continue;
-		ItemInstance result(empty ? remaining : *dest);
-		result.count = existing + moved;
-		to.setItem(i, &result);
-		left -= moved;
-	}
-	if (left == requested) return false;
-	remaining.count -= requested - left;
-	from.setItem(slot, remaining.count ? &remaining : nullptr);
-	return true;
+	return Container::transfer(from,slot,to,count,onlySlot,firstSlot);
 }

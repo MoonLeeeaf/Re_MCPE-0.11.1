@@ -21,6 +21,9 @@
 #include "Minecraft.h"
 #include "PlayerSkin.h"
 #include "renderer/ItemInHandRenderer.h"
+#include "../world/inventory/CraftingRecipes.h"
+
+class TilePos;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include "network/LanClient.h"
 #endif
@@ -70,7 +73,12 @@ public:
 	void renderInventoryHotbar(GuiRenderContext& context);
 	bool isCreativeGame() const;
 	bool isRemoteSurvival() const;
+	bool requestRemoteRespawn();
+	void changePlayerArmor(int sourceSlot);
+	void closeRemoteChest(uint32_t token);
+	void moveRemoteChestItem(uint32_t token,int slot,int count,const ItemInstance& item,int target=-1);
 	void swapSurvivalSlots(int slot,int hotbarSlot);
+	void craftSurvivalItem(CraftingRecipes::Station station,const TilePos& pos,const CraftingRecipes::Recipe& recipe);
 	void buildAt(int x, int y, bool destroy, bool repeatThrow = false);
 	void cancelMining();
 	void playGuiClick();
@@ -176,13 +184,21 @@ private:
 	bool forceLan=false, ignoreLanVersion=false;
 	int activeLanProtocol=0;
 	bool remoteReady=false, remoteFlying=false;
+	uint32_t remoteRespawnGeneration=0;
 	unsigned lastLanSwing=0;
 	std::array<int,9> remoteHotbar{};
 	int remoteSelectedSlot=0;
+	uint32_t chestRequest=0, pendingChest=0, pendingChestClose=0;
+	std::chrono::steady_clock::time_point chestRequestDeadline{};
+	uint32_t miningGesture=0;
+	bool miningRequested=false, miningStopPending=false;
+	int remoteMiningStage=-1;
+	std::chrono::steady_clock::time_point remoteMiningFeedback{};
 	PlayerSkin lastLanSkin=PlayerSkin::Steve;
 	std::size_t lanSkinOffset=0;
 #endif
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
+	void bindWorldAudio();
 	unsigned soundVariant = 0;
 	unsigned fallBigVariant = 0;
 	ItemInHandRenderer handRenderer;

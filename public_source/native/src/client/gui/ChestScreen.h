@@ -8,6 +8,10 @@ class ChestScreen : public TouchContainerScreen
 public:
 	ChestScreen(Player* player, ChestTileEntity* chest);
 	ChestScreen(Player* player, Container* container, const char* titleKey);
+	ChestScreen(Player* player,uint32_t remoteToken,int slots);
+	void readRemoteSlots(std::vector<ItemInstance>& items);
+	void removed() override;
+	uint32_t remoteToken=0;
 	void setupPositions() override;
 	void render(GuiRenderContext& context, int mouseX, int mouseY, float partialTick) override;
 

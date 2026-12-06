@@ -30,6 +30,7 @@
 #include "renderer/TextureAtlas.h"
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
+#include "../world/level/BreakBlock.h"
 #include "../world/level/LevelChunk.h"
 #include "../world/level/ChunkSource.h"
 #include "../world/level/material/Material.h"
@@ -111,6 +112,7 @@ class DeathScreen : public Screen {
 			else saveFailed = true;
 			return;
 		}
+		if (minecraft->requestRemoteRespawn()) return;
 		auto* player = minecraft->getPlayer();
 		auto& source = minecraft->getLevel()->getTileSource();
 		TilePos safe;
@@ -197,6 +199,9 @@ MinecraftClient::~MinecraftClient()
 {
 	stop();
 	setScreen(0);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (lanHost && level) lanHost->closeChests(*level);
+#endif
 	if (playerOwned && player) {
 		if (level) level->removeEntity(player);
 		delete player;
@@ -249,12 +254,14 @@ void MinecraftClient::start()
 // _ZN15MinecraftClient9tickEii @ 0x20c82c (skeleton)
 void MinecraftClient::tick(int, int)
 {
+	bool multiplayer=false;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	pollLan();
 	const int protocol=player && level && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
 		? (LanProtocol::CrossVersionEnabled ? lanProtocol : LanProtocol::NativeProtocol) : 0;
 	if (protocol!=activeLanProtocol) {
 		activeLanProtocol=protocol;
+		if (lanHost && level) lanHost->closeChests(*level);
 		lanHost.reset();
 		if (protocol) try { lanHost=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol); }
 		catch (const std::exception& error) { std::cerr << "LAN: " << error.what() << '\n'; }
@@ -263,14 +270,16 @@ void MinecraftClient::tick(int, int)
 		lanHost->poll(level->getLevelData()->getLevelName(),level.get(),lanAnnouncement,localWorldPath,player,handRenderer.swingSerial(),playerSkin,customSkinPixels);
 		if (worldRenderer) worldRenderer->lanPlayers=lanHost->playerViews();
 	} else if (!lanClient && worldRenderer) worldRenderer->lanPlayers.clear();
+	multiplayer=bool(lanHost) || remoteReady;
 #endif
 	++tickCounter;
 	if (screen) screen->tick();
 	captureCameraPosition();
-	if (level && (!screen || !player || !screen->isPauseScreen())) {
+	// MinecraftClient::tick @ 0x20c82c ticks ServerInstance independently of the active screen.
+	if (level && (multiplayer || !screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
-		if (player && !player->isAlive() && (!screen || !screen->isPauseScreen())) setScreen(new DeathScreen());
+		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
 		if (player && player->inventory)
@@ -377,9 +386,16 @@ void MinecraftClient::renderFrame(float partialTick)
 			const bool pickWater=centerAim && held && (held->item==Item::boat || (held->item==Item::bucket && held->getAuxValue()==0));
 			selection = worldRenderer->pick(level->getTileSource(), width, height, tx, ty, isCreativeGame() ? 12.f : 5.f,pickWater);
 		}
-		const int stage = miningTile && selection.type == TILE && selection.x == miningX &&
+		int stage = miningTile && selection.type == TILE && selection.x == miningX &&
 		                  selection.y == miningY && selection.z == miningZ
 			? std::clamp(int(miningProgress * 10), 0, 9) : -1;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+		if (isRemoteSurvival() && selection.type==TILE && selection.x==miningX && selection.y==miningY && selection.z==miningZ && miningRequested && miningTile &&
+		    std::chrono::steady_clock::now()-remoteMiningFeedback<std::chrono::milliseconds(250) &&
+		    level->getTileSource().getTile(miningX,miningY,miningZ)==miningTile && level->getTileSource().getData(miningX,miningY,miningZ)==miningData)
+			stage=remoteMiningStage;
+		else if (isRemoteSurvival()) stage=-1;
+#endif
 		renderer->updateWaterTextures(unsigned(tickCounter));
 		worldRenderer->heldItemRenderer=&handRenderer;
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
@@ -496,16 +512,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (!stopLocalGame()) return false;
 
 	level = std::move(next);
-	level->setSoundListener([this](float x, float y, float z, const std::string& name, float volume, float pitch) {
-		if (!player) return;
-		const float dx = x - player->posX, dy = y - player->posY, dz = z - player->posZ;
-		const float distance = std::sqrt(dx*dx + dy*dy + dz*dz);
-		const float range = 16.f * std::max(1.f, volume);
-		if (distance >= range) return;
-		const float yaw = player->yRot * .0174532925f;
-		const float pan = (dz * std::sin(yaw) - dx * std::cos(yaw)) / std::max(4.f, distance);
-		playSound(name, volume * (1.f - distance / range), pitch, pan);
-	});
+	bindWorldAudio();
 	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() :
 		inventoryTag && inventoryTag->contains("WorldTime",Tag::TAG_Long) ? std::max(0LL,inventoryTag->getInt64("WorldTime")) : data.getTime());
 
@@ -588,13 +595,18 @@ bool MinecraftClient::stopLocalGame()
 	if (player && player->isSleeping()) player->stopSleepInBed(true,false);
 	if (!saveLocalGame()) return false;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (lanHost && level) lanHost->closeChests(*level);
 	lanHost.reset(); activeLanProtocol=0;
 	lanClient.reset(); remoteReady=remoteFlying=false;
+	remoteRespawnGeneration=0;
+	pendingChest=pendingChestClose=0;
 	lastLanSwing=handRenderer.swingSerial();
 	remoteHotbar.fill(0);
 	lastLanSkin=PlayerSkin::Steve;
 	lanSkinOffset=0;
 	remoteSelectedSlot=0;
+	miningRequested=miningStopPending=false;
+	remoteMiningStage=-1;
 #endif
 	cancelMining();
 	handRenderer.reset(nullptr);
@@ -677,7 +689,7 @@ void lanPutFloat(LanClient::Packet& p,float value) { uint32_t bits; std::memcpy(
 
 bool MinecraftClient::joinLan(const LanClient::Host& host)
 {
-	if (!platform || platform->getDataPath().empty() || host.protocol!=34) return false;
+	if (!platform || platform->getDataPath().empty() || host.protocol!=LanProtocol::NativeProtocol) return false;
 	auto target=host;
 	if (!stopLocalGame()) return false;
 	const auto path=platform->getDataPath()+"/lan-identity";
@@ -716,11 +728,12 @@ void MinecraftClient::pollLan()
 			else if (status==3 && player && !remoteReady) { remoteReady=true; setScreen(nullptr); }
 		} else if (p[0]==0x95 && n==47 && !player) {
 			const float x=lanFloat(p+34),y=lanFloat(p+38),z=lanFloat(p+42);
-			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=0 && y<=256)) return;
+			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-66 && y<=256)) return;
 			LevelData data;
 			const bool creative=lanInt(p+10)==GameType::Creative;
 			data.setGameType(creative ? GameType::Creative : GameType::Survival);
 			level=std::make_unique<Level>(true,"",&data,true);
+			bindWorldAudio();
 			level->setDefaultSpawn(TilePos(int32_t(lanInt(p+22)),int32_t(lanInt(p+26)),int32_t(lanInt(p+30))));
 			setMinecraftLevel(level.get());
 			player=new LocalPlayer(*level,creative); playerOwned=true;
@@ -742,12 +755,46 @@ void MinecraftClient::pollLan()
 				if (old!=previous.end()) {
 					pose.swungAt=old->swing==pose.swing ? old->swungAt : std::chrono::steady_clock::now();
 					pose.skin=old->skin;
+					pose.armor=old->armor;
 					pose.skinPixels=old->skinPixels;
 				}
 				if (std::abs(pose.x)<30000000 && std::abs(pose.z)<30000000 && pose.y>=-64 && pose.y<=256 &&
 				    std::isfinite(pose.yaw) && std::isfinite(pose.pitch)) views.push_back(pose);
 			}
 			worldRenderer->lanPlayers=std::move(views);
+		} else if (p[0]==LanProtocol::SurvivalHealth && n==4 && player && !isCreativeGame()) {
+			const int hp=std::min(int(p[1]),player->getMaxHealth());
+			if (hp<player->health) player->hurtTime=10;
+			player->health=hp;
+			player->isDead=hp==0;
+			player->air=std::clamp(int(int16_t(p[2]*256+p[3])),-19,player->airCapacity);
+		} else if (p[0]==LanProtocol::SurvivalRespawn && n==17 && remoteReady && player && !isCreativeGame()) {
+			const auto generation=lanInt(p+1);
+			const float x=lanFloat(p+5),y=lanFloat(p+9),z=lanFloat(p+13);
+			if (generation!=remoteRespawnGeneration+1 || !(std::abs(x)<30000000 && y>=0 && y<=256 && std::abs(z)<30000000)) return;
+			remoteRespawnGeneration=generation;
+			player->respawn();
+			player->setPos(x,y-1.62f+player->yOffset-player->stepHeight,z);
+			player->motionX=player->motionY=player->motionZ=player->fallDistance=0.f;
+			player->fire=player->hurtTime=0;
+			player->onGround=false;
+			captureCameraPosition();
+			setScreen(nullptr);
+		} else if (p[0]==LanProtocol::Armor && n>=2 && player) {
+			const auto armorId=[](const uint8_t* bytes,int slot) {
+				const int id=bytes[0]*256+bytes[1];
+				const auto* armor=id<Item::MAX_ITEMS ? dynamic_cast<const ArmorItem*>(Item::items[id]) : nullptr;
+				return armor && armor->slot==slot ? id : 0;
+			};
+			if (p[1]==0 && n==18) for (int slot=0;slot<4;++slot) {
+				const auto* s=p+2+4*slot;
+				const int id=armorId(s,slot);
+				ItemInstance stack(id,id ? 1 : 0,s[2]*256+s[3]);
+				player->setArmor(slot,id ? &stack : nullptr);
+			}
+			if (p[1]==1 && n<=98 && (n-2)%12==0 && worldRenderer)
+				for (size_t i=2;i<n;i+=12) for (auto& pose:worldRenderer->lanPlayers) if (pose.id==lanInt(p+i))
+					for (int slot=0;slot<4;++slot) pose.armor[slot]=armorId(p+i+4+2*slot,slot);
 		} else if (p[0]==LanProtocol::PlayerSkinUpdate && n<=41 && (n-1)%5==0 && worldRenderer) {
 			for (size_t i=1;i<n;i+=5) if (p[i+4]<=uint8_t(PlayerSkin::CustomSlim)) {
 				for (auto& pose:worldRenderer->lanPlayers) if (pose.id==lanInt(p+i)) pose.skin=PlayerSkin(p[i+4]);
@@ -757,6 +804,17 @@ void MinecraftClient::pollLan()
 				pose.skinPixels=CustomSkin::normalize({reinterpret_cast<const char*>(p+5),CustomSkin::Bytes});
 				break;
 			}
+		} else if (p[0]==LanProtocol::WorldSound && n>=22 && n<=85 && remoteReady && level) {
+			const float x=lanFloat(p+1),y=lanFloat(p+5),z=lanFloat(p+9),volume=lanFloat(p+13),pitch=lanFloat(p+17);
+			if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && volume>0.f && volume<=16.f && pitch>0.f && pitch<=8.f)
+				level->playSound(x,y,z,std::string(reinterpret_cast<const char*>(p+21),n-21),volume,pitch);
+		} else if (p[0]==LanProtocol::BlockBreakEffect && n==15 && remoteReady && level) {
+			const int x=int32_t(lanInt(p+1)),y=int32_t(lanInt(p+5)),z=int32_t(lanInt(p+9));
+			if (std::abs(double(x))<30000000 && std::abs(double(z))<30000000 && y>=0 && y<128 && p[13] && p[14]<16)
+				level->addBlockDebris(TilePos(x,y,z),p[13],p[14]);
+		} else if (p[0]==LanProtocol::Mining && n==6 && miningRequested && lanInt(p+1)==miningGesture) {
+			if (p[5]==255) remoteMiningStage=-1;
+			else if (p[5]<=9) { remoteMiningStage=p[5]; remoteMiningFeedback=std::chrono::steady_clock::now(); }
 		} else if (p[0]==LanProtocol::DroppedItems && n>=2 && p[1]<=LanProtocol::MaxDrops && n==2+size_t(p[1])*16 && worldRenderer) {
 			std::vector<WorldRenderer::LanDrop> drops;
 			for (size_t i=2;i<n;i+=16) {
@@ -822,6 +880,34 @@ void MinecraftClient::pollLan()
 		}
 		else if (p[0]==0xbc && n==5 && player) {
 			player->abilities.flying=player->abilities.mayfly && (lanInt(p+1)&0x200);
+		} else if (p[0]==LanProtocol::Chest && n>=6 && remoteReady && player) {
+			const uint32_t token=lanInt(p+2);
+			if (!token) return;
+			auto* chest=dynamic_cast<ChestScreen*>(screen);
+			auto* furnace=dynamic_cast<FurnaceScreen*>(screen);
+			if (p[1]==LanProtocol::ChestClose && n==6) {
+				if (token==pendingChest) pendingChest=0;
+				if (chest && chest->remoteToken==token) { chest->remoteToken=0; setScreen(nullptr); }
+				if (furnace && furnace->remoteToken==token) { furnace->remoteToken=0; setScreen(nullptr); }
+				return;
+			}
+			const bool furnaceState=n==LanProtocol::FurnaceContentsSize;
+			if (p[1]!=LanProtocol::ChestContents || (!furnaceState && n!=6+5*LanProtocol::ChestSlots && n!=6+10*LanProtocol::ChestSlots)) return;
+			const bool current=furnaceState ? furnace && furnace->remoteToken==token : chest && chest->remoteToken==token;
+			if (!current && (screen || pendingChest!=token)) return;
+			std::vector<ItemInstance> items(furnaceState ? 3 : (n-6)/5);
+			for (size_t i=0;i<items.size();++i) {
+				const auto* s=p+6+5*i;
+				const int id=s[0]*256+s[1],data=s[2]*256+s[3];
+				if (id && s[4] && id<Item::MAX_ITEMS && Item::items[id] && (id>=256 || data<16)) items[i]=ItemInstance(id,s[4],data);
+			}
+			if (!current) {
+				pendingChest=0;
+				if (furnaceState) { furnace=new FurnaceScreen(player,token); setScreen(furnace); }
+				else { chest=new ChestScreen(player,token,int(items.size())); setScreen(chest); }
+			}
+			if (furnaceState) furnace->readRemoteState(items,std::min(int(p[21]),16),std::min(int(p[22]),24));
+			else chest->readRemoteSlots(items);
 		} else if (p[0]==0xb9 && n>=4 && p[1]==0 && player) {
 			size_t offset=4;
 			const unsigned slots=unsigned(p[2])<<8 | p[3];
@@ -853,6 +939,15 @@ void MinecraftClient::pollLan()
 	}
 	lanClient->inbox.clear();
 	if (remoteReady && player) {
+		if (pendingChest && std::chrono::steady_clock::now()>=chestRequestDeadline) {
+			closeRemoteChest(pendingChest);
+			pendingChest=0;
+		}
+		if (pendingChestClose) closeRemoteChest(pendingChestClose);
+		if (miningStopPending) {
+			LanClient::Packet stop{LanProtocol::Mining}; lanPut(stop,miningGesture);
+			if (lanClient->sendGame(stop)) miningStopPending=false;
+		}
 		if (lastLanSkin!=playerSkin && lanClient->sendGame({LanProtocol::PlayerSkinUpdate,uint8_t(playerSkin)})) lastLanSkin=playerSkin;
 		if (customSkin(playerSkin) && lanSkinOffset<customSkinPixels.size()) {
 			constexpr auto piece=LanProtocol::SkinPieceBytes;
@@ -860,7 +955,7 @@ void MinecraftClient::pollLan()
 			packet.insert(packet.end(),customSkinPixels.begin()+lanSkinOffset,customSkinPixels.begin()+lanSkinOffset+piece);
 			if (lanClient->sendGame(packet)) lanSkinOffset+=piece;
 		}
-		LanClient::Packet move{0x9d}; move.resize(9);
+		LanClient::Packet move{0x9d}; lanPut(move,remoteRespawnGeneration); move.resize(9);
 		for (float value:{player->posX,player->bb.y0+1.62f,player->posZ,-player->yRot,-player->yRot,player->xRot}) lanPutFloat(move,value);
 		move.push_back(0); move.push_back(player->onGround); lanClient->sendMovement(move);
 		if (lastLanSwing!=handRenderer.swingSerial()) {
@@ -929,6 +1024,9 @@ void MinecraftClient::updateLocalPlayer(float partialTick,bool renderCamera)
 void MinecraftClient::setScreen(Screen* screen_)
 {
 	if (screen == screen_) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (screen_ && pendingChest) { closeRemoteChest(pendingChest); pendingChest=0; }
+#endif
 	menuPointer = -1;
 	if (inGame && screen_) inGame->cancelInput();
 	Screen* old = screen;
@@ -994,6 +1092,57 @@ bool MinecraftClient::isRemoteSurvival() const
 #endif
 }
 
+bool MinecraftClient::requestRemoteRespawn()
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (isRemoteSurvival()) {
+		if (player && !player->isAlive()) lanClient->sendGame({LanProtocol::SurvivalRespawn});
+		return true;
+	}
+#endif
+	return false;
+}
+
+void MinecraftClient::changePlayerArmor(int sourceSlot)
+{
+	if (!player || !player->inventory || !player->isAlive() || isCreativeGame() ||
+	    sourceSlot<-4 || sourceSlot>=Inventory::INVENTORY_SIZE) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (isRemoteSurvival()) {
+		const auto* stack=sourceSlot<0 ? player->getArmor(-sourceSlot-1) : player->inventory->getItem(sourceSlot);
+		if (!stack || stack->isNull() || !dynamic_cast<const ArmorItem*>(stack->item) || stack->count!=1) return;
+		LanClient::Packet request{LanProtocol::Armor,uint8_t(sourceSlot+4)};
+		lanPut(request,stack->getId(),2); lanPut(request,stack->getAuxValue(),2);
+		lanClient->sendGame(request);
+		return;
+	}
+#endif
+	player->changeArmor(sourceSlot);
+}
+
+void MinecraftClient::closeRemoteChest(uint32_t token)
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (lanClient && remoteReady) {
+		LanClient::Packet packet{LanProtocol::Chest,LanProtocol::ChestClose}; lanPut(packet,token);
+		pendingChestClose=lanClient->sendGame(packet) ? 0 : token;
+	}
+#endif
+}
+
+void MinecraftClient::moveRemoteChestItem(uint32_t token,int slot,int count,const ItemInstance& item,int target)
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (!isRemoteSurvival() || item.isNull() || count<=0 || count>item.count) return;
+	const bool deposit=slot<0;
+	LanClient::Packet packet{LanProtocol::Chest,LanProtocol::ChestMove}; lanPut(packet,token);
+	packet.insert(packet.end(),{uint8_t(deposit),uint8_t(deposit ? -slot-1 : slot),uint8_t(count),item.count});
+	lanPut(packet,item.getId(),2); lanPut(packet,item.getAuxValue(),2);
+	if (target>=0) packet.push_back(uint8_t(target));
+	lanClient->sendGame(packet);
+#endif
+}
+
 void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
 {
 	if (!player || !player->inventory || slot<0 || slot>=Inventory::INVENTORY_SIZE || hotbarSlot<0 || hotbarSlot>=9) return;
@@ -1004,6 +1153,22 @@ void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
 	}
 #endif
 	player->inventory->swapSlots(slot,hotbarSlot);
+}
+
+void MinecraftClient::craftSurvivalItem(CraftingRecipes::Station station,const TilePos& pos,const CraftingRecipes::Recipe& recipe)
+{
+	if (!player || !player->inventory || !player->isAlive() || isCreativeGame()) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (isRemoteSurvival()) {
+		LanClient::Packet packet{LanProtocol::CraftItem,uint8_t(station)};
+		lanPut(packet,CraftingRecipes::recipeKey(recipe));
+		if (station!=CraftingRecipes::Station::Hand)
+			for (int coordinate:{pos.x,pos.y,pos.z}) lanPut(packet,coordinate);
+		lanClient->sendGame(packet);
+		return;
+	}
+#endif
+	CraftingRecipes::craft(*player->inventory,recipe,true);
 }
 
 void MinecraftClient::openInventory()
@@ -1299,6 +1464,27 @@ void MinecraftClient::saveGameOptions()
 	else std::remove(temp.c_str());
 }
 
+void MinecraftClient::bindWorldAudio()
+{
+	level->setSoundListener([this](float x,float y,float z,const std::string& name,float volume,float pitch) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+		if (lanHost && !level->isClientSide) lanHost->worldSound(x,y,z,name,volume,pitch);
+#endif
+		if (!player) return;
+		const float dx=x-player->posX,dy=y-player->posY,dz=z-player->posZ;
+		const float distance=std::sqrt(dx*dx+dy*dy+dz*dz), range=16.f*std::max(1.f,volume);
+		if (distance>=range) return;
+		const float yaw=player->yRot*.0174532925f;
+		const float pan=(dz*std::sin(yaw)-dx*std::cos(yaw))/std::max(4.f,distance);
+		playSound(name,volume*(1.f-distance/range),pitch,pan);
+	});
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (!level->isClientSide) level->setBlockDebrisListener([this](const TilePos& pos,int id,int data) {
+		if (lanHost) lanHost->blockDebris(pos.x,pos.y,pos.z,id,data);
+	});
+#endif
+}
+
 void MinecraftClient::playSound(const std::string& name, float volume, float pitch, float pan)
 {
 	if (name == "damage.fallsmall" || name == "damage.fallbig") {
@@ -1350,6 +1536,14 @@ void MinecraftClient::playInventorySelectSound()
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
 void MinecraftClient::cancelMining()
 {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (miningRequested && lanClient) {
+		LanClient::Packet stop{LanProtocol::Mining}; lanPut(stop,miningGesture);
+		miningStopPending=!lanClient->sendGame(stop);
+	}
+	miningRequested=false;
+	remoteMiningStage=-1;
+#endif
 	miningTile = 0;
 	miningProgress = 0.f;
 	miningCooldown = 0;
@@ -1433,7 +1627,47 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	if (remoteReady && lanClient) {
-		if (!creative && destroy) return;
+		if (!creative && !destroy && !player->isSneaking()) {
+			const auto* station=source.getTilePtr(hit.x,hit.y,hit.z);
+			if (station==Tile::chest || station==Tile::furnace || station==Tile::furnace_lit) {
+				if (!pendingChest) {
+					if (!++chestRequest) ++chestRequest;
+					LanClient::Packet packet{LanProtocol::Chest,LanProtocol::ChestOpen}; lanPut(packet,chestRequest);
+					for (int coordinate:{hit.x,hit.y,hit.z}) lanPut(packet,coordinate);
+					if (lanClient->sendGame(packet)) {
+						pendingChest=chestRequest;
+						chestRequestDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+					}
+				}
+				return;
+			}
+			if (station==Tile::workBench || station==Tile::stonecutterBench) {
+				using Station=CraftingRecipes::Station;
+				setScreen(new SurvivalInventoryScreen(player,TilePos(hit.x,hit.y,hit.z),
+				          station==Tile::workBench ? Station::Workbench : Station::Stonecutter));
+				return;
+			}
+		}
+		if (!creative && destroy) {
+			const auto* block=source.getTilePtr(hit.x,hit.y,hit.z);
+			if (swordSwing || !block || block->destroyTime<0.f) { cancelMining(); return; }
+			const int slot=player->inventory->getSelectedSlot(), tool=item && !item->isNull() ? item->getId() : 0;
+			const int aux=tool ? item->getAuxValue() : 0, data=source.getData(hit.x,hit.y,hit.z);
+			if (!miningRequested || miningX!=hit.x || miningY!=hit.y || miningZ!=hit.z || miningSlot!=slot ||
+			    miningTile!=block->id || miningData!=data || miningTool!=tool || miningAux!=aux) {
+				++miningGesture;
+				remoteMiningStage=-1;
+				miningX=hit.x; miningY=hit.y; miningZ=hit.z; miningTile=block->id; miningData=data;
+				miningSlot=slot; miningTool=tool; miningAux=aux;
+			}
+			if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
+			LanClient::Packet request{LanProtocol::Mining};
+			lanPut(request,miningGesture); lanPut(request,hit.x); lanPut(request,hit.y); lanPut(request,hit.z);
+			request.push_back(uint8_t(slot));
+			request.push_back(uint8_t(block->id)); request.push_back(uint8_t(data));
+			if (lanClient->sendGame(request)) { miningRequested=true; miningStopPending=false; }
+			return;
+		}
 		LanClient::Packet packet{uint8_t(destroy?0x9e:0xaa)};
 		if (destroy) {
 			packet.resize(9); lanPut(packet,hit.x); lanPut(packet,hit.z); packet.push_back(hit.y);
@@ -1498,36 +1732,15 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			    block->soundType && block->soundType->getVolume() > 0.f) {
 				const auto& sound = *block->soundType;
 				level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getStepSound(),
-				                 (sound.getVolume() + 1.f) * .125f, 1.f);
+				                 (sound.getVolume() + 1.f) * .125f, sound.getPitch()*.5f);
 			}
 			if (miningProgress < 1.f) return;
 		}
-		const bool harvest = !creative && player->canDestroy(block);
-		std::vector<ItemInstance> contents;
-		if (!creative && (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit || block == Tile::dropper)) {
-			if (auto* container = dynamic_cast<Container*>(source.getTileEntity(hit.x, hit.y, hit.z))) {
-				for (int slot = 0; slot < container->getContainerSize(); ++slot)
-					if (const auto* stack = container->getItem(slot); stack && !stack->isNull()) contents.push_back(*stack);
-			}
-		}
-		block->playerWillDestroy(player, hit.x, hit.y, hit.z, data);
-		const bool broken = source.removeTile(hit.x, hit.y, hit.z);
+		const bool broken=breakPlayerBlock(*player,source,*block,TilePos(hit.x,hit.y,hit.z),data,item,creative);
 		cancelMining();
 		if (broken) {
-			level->addBlockDebris(TilePos(hit.x,hit.y,hit.z),id,data);
 			handRenderer.swing();
-			if (block->soundType && block->soundType->getVolume() > 0.f) {
-				const auto& sound = *block->soundType;
-				level->playSound(hit.x + .5f, hit.y + .5f, hit.z + .5f, sound.getBreakSound(),
-				                 (sound.getVolume() + 1.f) * .5f, sound.getPitch() * .8f);
-			}
-			block->destroy(&source, hit.x, hit.y, hit.z, data);
-			if (!creative) {
-				if (item && !item->isNull() && item->item) item->mineBlock(id, hit.x, hit.y, hit.z, player);
-				if (harvest) block->playerDestroy(player, hit.x, hit.y, hit.z, data);
-				for (const auto& stack : contents) block->popResource(&source, hit.x, hit.y, hit.z, stack);
-				miningCooldown = 5;
-			}
+			if (!creative) miningCooldown=5;
 		}
 		return;
 	}

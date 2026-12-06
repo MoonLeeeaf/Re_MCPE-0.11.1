@@ -9,6 +9,7 @@
 #include "renderer/PNG.h"
 #include "../platform/AppPlatform.h"
 #include "renderer/BlockItemGeometry.h"
+#include "../world/item/ArmorItem.h"
 #include "renderer/ItemSpriteGeometry.h"
 #include "renderer/ItemInHandRenderer.h"
 #include "../world/level/TileSource.h"
@@ -1467,8 +1468,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	};
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
-	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr) {
+	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
+	                              const std::array<uint16_t,4>* remoteArmor=nullptr) {
 			std::vector<WorldVertex> mesh;
+			std::array<std::vector<WorldVertex>,4> armorMeshes;
+			std::array<std::string,4> armorTextures;
+			auto* vertices=&mesh;
+			bool armorLayer=false;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
@@ -1527,10 +1533,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
 						py = (24.f - py) * scale / 16.f;
 						const float light = hurt ? .8f : 1.f;
-						mesh.push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
+						vertices->push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
 						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
-							                us[i]/64.f, vs[i]/(sheep || villager || humanoid ? 64.f : 32.f),
+							                us[i]/64.f, vs[i]/(!armorLayer && (sheep || villager || humanoid) ? 64.f : 32.f),
 						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f,blockLight,skyLight});
 					}
 				}
@@ -1574,6 +1580,33 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(0,12,-2,4,12,4,16,48,0xffffff,0,false,false,false,riding ? -stride : stride,12);
 				box(-4,12,-2,4,12,4,0,32,0xffffff,.25f,false,false,false,riding ? -.9f : -stride,12);
 				box(0,12,-2,4,12,4,0,48,0xffffff,.25f,false,false,false,riding ? -stride : stride,12);
+				// Armor atlases use the older 64x32 biped layout. Follow the same poses as the skin.
+				armorLayer=true;
+				for (int slot=0;slot<4;++slot) {
+					const auto* equipped=localPlayer ? cameraPlayer->getArmor(slot) : nullptr;
+					const unsigned id=equipped ? equipped->getId() : remoteArmor ? (*remoteArmor)[slot] : 0;
+					const auto* armor=id>0 && id<Item::MAX_ITEMS ? dynamic_cast<const ArmorItem*>(Item::items[id]) : nullptr;
+					if (!armor || armor->slot!=slot) continue;
+					const auto* material=armor->armorType;
+					const char* name=material==&ArmorItem::IRON ? "iron" : material==&ArmorItem::DIAMOND ? "diamond" :
+					                 material==&ArmorItem::GOLD ? "gold" : material==&ArmorItem::CHAIN ? "chain" : "cloth";
+					armorTextures[slot]=std::string("armor/")+name+(slot==ArmorItem::SLOT_LEGS ? "_2.png" : "_1.png");
+					vertices=&armorMeshes[slot];
+					const float inflate=slot==ArmorItem::SLOT_LEGS ? .5f : 1.f;
+					if (slot==ArmorItem::SLOT_HEAD) box(-4,-8,-4,8,8,8,0,0,0xffffff,inflate,false,false,false,headPitch);
+					if (slot==ArmorItem::SLOT_TORSO || slot==ArmorItem::SLOT_LEGS)
+						box(-4,0,-2,8,12,4,16,16,0xffffff,inflate,false,false,false,0,0,&torso);
+					if (slot==ArmorItem::SLOT_TORSO) {
+						box(-8,0,-2,4,12,4,40,16,0xffffff,inflate,false,false,false,0,0,&rightArm);
+						box(4,0,-2,4,12,4,40,16,0xffffff,inflate,false,false,false,0,0,&leftArm);
+					}
+					if (slot==ArmorItem::SLOT_LEGS || slot==ArmorItem::SLOT_FEET) {
+						box(-4,12,-2,4,12,4,0,16,0xffffff,inflate,false,false,false,riding ? -.9f : -stride,12);
+						box(0,12,-2,4,12,4,0,16,0xffffff,inflate,false,false,false,riding ? -stride : stride,12);
+					}
+				}
+				vertices=&mesh;
+				armorLayer=false;
 				if (hasItem) {
 					const auto& arm=leftHanded ? leftArm : rightArm;
 					const auto hand=[&](Vec3 p) {
@@ -1677,6 +1710,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
 			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
+			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
 	const auto poseNow=std::chrono::steady_clock::now();
@@ -1695,7 +1729,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			}
 			drawMobModel(-2,player.x,player.y,player.z,player.yaw,1.f,0,0,false,false,player.pitch,
 			             std::clamp(std::chrono::duration<float>(poseNow-player.swungAt).count()/.3f,0.f,1.f),&held,player.skin,
-			             texture.empty() ? nullptr : texture.c_str());
+			             texture.empty() ? nullptr : texture.c_str(),&player.armor);
 		}
 	}
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {

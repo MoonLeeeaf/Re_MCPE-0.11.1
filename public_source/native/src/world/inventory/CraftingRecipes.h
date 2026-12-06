@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../item/ItemInstance.h"
+#include <cstdint>
 #include <vector>
 
 class Inventory;
@@ -20,5 +21,7 @@ struct Recipe {
 };
 
 const std::vector<Recipe>& recipes(Station station);
+// Built-in recipe key, derived from its definition rather than list position.
+uint32_t recipeKey(const Recipe& recipe);
 bool craft(Inventory& inventory, const Recipe& recipe, bool apply);
 }

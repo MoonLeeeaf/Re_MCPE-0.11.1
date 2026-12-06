@@ -24,6 +24,9 @@ public:
 	void poll(std::string_view worldName, Level* level=nullptr, std::string_view customAnnouncement={}, std::string_view saveDirectory={}, Player* host=nullptr, uint32_t hostSwing=0, PlayerSkin hostSkin=PlayerSkin::Steve, std::string_view hostPixels={});
 	std::vector<LanPlayerView> playerViews() const;
 	void savePlayers() const;
+	void closeChests(Level& level);
+	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
+	void blockDebris(int x,int y,int z,int id,int data);
 private:
 	struct Outgoing {
 		std::vector<uint8_t> frame;
@@ -32,6 +35,14 @@ private:
 		unsigned attempts=0;
 	};
 	struct Session {
+		struct ChestView {
+			struct Half { TilePos pos; int id=0; };
+			std::array<Half,2> halves{};
+			int count=0;
+			bool furnace=false;
+			uint32_t token=0;
+			std::vector<uint8_t> snapshot;
+		} chest;
 		struct SentChunk {
 			uint64_t revision=0;
 			std::vector<uint8_t> tiles, data, skyLight, blockLight;
@@ -61,8 +72,23 @@ private:
 		std::string identity;
 		std::unique_ptr<Player> player;
 		std::vector<uint8_t> lastInventory, lastDrops;
+		std::vector<uint8_t> lastArmor, lastVisibleArmor;
+		std::vector<uint8_t> lastHealth;
+		uint32_t respawnGeneration=0;
+		float falling=0.f;
+		bool grounded=false;
+		std::chrono::steady_clock::time_point nextEnvironmentTick{};
 		uint32_t lastInventoryAction=0;
 		bool hasInventoryAction=false;
+		struct MiningState {
+			int x=0,y=0,z=0,slot=0,id=0,data=0;
+			std::array<uint16_t,2> tool{};
+			float progress=0;
+			unsigned ticks=0;
+			uint32_t gesture=0;
+			std::chrono::steady_clock::time_point expires{};
+		} mining;
+		std::chrono::steady_clock::time_point nextMiningTick{}, miningCooldown{};
 		float pitch=0;
 		uint8_t selectedSlot=0;
 		bool flying=false, mayFly=false, nativeClient=false;
@@ -76,12 +102,15 @@ private:
 		std::map<uint32_t,std::string> sentSkinPixels;
 	};
 	std::array<Session,8> sessions{};
+	struct WorldEffect { float x,y,z,range; std::vector<uint8_t> packet; };
+	std::vector<WorldEffect> worldEffects;
 	std::string world;
 	std::string playerDirectory;
 	std::chrono::steady_clock::time_point nextSave{};
 	uint32_t nextViewId=1;
 	void savePlayer(const Session&) const;
 	void loadPlayer(Session&) const;
+	void releaseChest(Session&,Level&);
 	const Level* activeLevel=nullptr;
 	const bool allowVersionMismatch;
 	const int advertisedProtocol;
