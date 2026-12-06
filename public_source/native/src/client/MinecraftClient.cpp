@@ -1593,6 +1593,9 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 		return;
 	}
 	if (!platform || suspended || volume <= 0.f || soundVolume <= 0.f) return;
+	// 0.11.1 Android's SoundSystemSL ignores the requested pitch. Play
+	// material sounds at the native rate, including digging and breaking.
+	if (name.compare(0,5,"step.")==0 || name=="random.glass") pitch=1.f;
 	// SoundEngine's event families use numbered variations from the bundled bank.
 	int variants = 0;
 	if (name == "step.cloth" || name == "step.grass" || name == "step.gravel" ||
