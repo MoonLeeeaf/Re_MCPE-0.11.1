@@ -8,10 +8,11 @@
 #include <vector>
 #include <deque>
 #include <map>
+#include <memory>
 #include "client/LanPlayerView.h"
+#include "world/entity/player/Player.h"
 
 class Level;
-class Player;
 
 // IPv4 RakNet discovery and transport handshake for the local world.
 class LanDiscovery {
@@ -58,10 +59,12 @@ private:
 		uint32_t lastMove=0;
 		bool hasMove=false;
 		std::string identity;
-		std::string inventoryNbt;
+		std::unique_ptr<Player> player;
+		std::vector<uint8_t> lastInventory, lastDrops;
+		uint32_t lastInventoryAction=0;
+		bool hasInventoryAction=false;
 		float pitch=0;
 		uint8_t selectedSlot=0;
-		std::array<std::array<uint16_t,2>,9> hotbar{};
 		bool flying=false, mayFly=false, nativeClient=false;
 		uint32_t swing=0, viewId=0;
 		std::chrono::steady_clock::time_point swungAt{};

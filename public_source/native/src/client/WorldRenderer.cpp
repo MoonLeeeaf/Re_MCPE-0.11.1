@@ -1752,6 +1752,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
+	std::vector<const ItemEntity*> localDrops;
 	std::vector<WorldVertex> paintings;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
 		if (const auto* boat=dynamic_cast<const Boat*>(entity); boat && !boat->removed && !boat->isRemoved) {
@@ -1889,15 +1890,17 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			continue;
 		}
 		if (!entity || entity->removed || entity->isRemoved || !entity->isItemEntity()) continue;
-		const auto& drop = static_cast<const ItemEntity&>(*entity);
-		if (drop.item.isNull()) continue;
+		localDrops.push_back(static_cast<const ItemEntity*>(entity));
+	}
+	const auto drawDrop=[&](const auto& drop,float age,float bobOffs) {
+		if (drop.item.isNull()) return;
 		const TilePos where(int(std::floor(drop.posX)),int(std::floor(drop.posY)),int(std::floor(drop.posZ)));
 		const float block=source.getBrightness(LightLayer::Block,where.x,where.y,where.z).value/15.f;
 		const float sky=source.getBrightness(LightLayer::Sky,where.x,where.y,where.z).value/15.f;
-		const float r = .15f, bob = .06f * std::sin(drop.age * .1f + drop.bobOffs);
+		const float r = .15f, bob = .06f * std::sin(age * .1f + bobOffs);
 		if (auto* tile = drop.item.tile; tile && BlockItemGeometry::isModel(tile->getRenderShape())) {
 			const auto view = viewAt(drop.posX, drop.posY + bob, drop.posZ);
-			const float angle = drop.bobOffs + drop.age * .05f;
+			const float angle = bobOffs + age * .05f;
 			const float c = std::cos(angle), s = std::sin(angle);
 			for (const auto& box : BlockItemGeometry::boxes(*tile, drop.item.getAuxValue())) {
 				for (int side = 0; side < 6; ++side) {
@@ -1929,17 +1932,19 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					}
 				}
 			}
-			continue;
+			return;
 		}
 		const auto* uv = drop.item.getIcon();
-		if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) continue;
+		if (!uv || uv->u1 <= uv->u0 || uv->v1 <= uv->v0) return;
 		const Vec3 points[] = {{-r*cy,0,r*sy},{r*cy,0,-r*sy},{r*cy,2*r,-r*sy},{-r*cy,2*r,r*sy}};
 		auto& batch=drops[uv->file == TextureUVCoordinateSet::ITEM];
 		const auto first=batch.size();
 		quad(batch, viewAt(drop.posX, drop.posY + bob, drop.posZ),
 		     points, uv->u0, uv->v0, uv->u1, uv->v1);
 		for (auto i=first;i<batch.size();++i) { batch[i].blockLight=block; batch[i].skyLight=sky; }
-	}
+	};
+	for (const auto* drop:localDrops) drawDrop(*drop,drop->age,drop->bobOffs);
+	for (const auto& drop:lanDrops) drawDrop(drop,level ? float(level->getTime()%12000)+skyPartialTick : 0.f,0.f);
 	if (!drops[0].empty()) context.drawWorld("terrain-atlas.tga", drops[0]);
 	if (!drops[1].empty()) context.drawWorld("items-opaque.png", drops[1]);
 	if (!arrows.empty()) context.drawWorld("item/arrows.png",arrows);

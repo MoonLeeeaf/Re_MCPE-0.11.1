@@ -347,7 +347,7 @@ void SurvivalInventoryScreen::activateGrid(int index)
 			if (slot < visible) minecraft->selectHotbarSlot(slot);
 			else {
 				const int selected = std::clamp(inventory.getSelectedSlot(), 0, visible - 1);
-				inventory.swapSlots(slot, selected);
+				minecraft->swapSurvivalSlots(slot,selected);
 				minecraft->selectHotbarSlot(selected);
 			}
 			minecraft->playInventorySelectSound();
@@ -357,7 +357,8 @@ void SurvivalInventoryScreen::activateGrid(int index)
 		selectedRecipe = index;
 		updateCraftButton();
 		minecraft->playInventorySelectSound();
-	} else if (index < 4) {
+	} else if (minecraft->isRemoteSurvival()) return;
+	else if (index < 4) {
 		const auto* armor = player->getArmor(index);
 		if (!armor) return;
 		ItemInstance stack = *armor;
@@ -379,7 +380,7 @@ void SurvivalInventoryScreen::updateCraftButton()
 	if (buttons.empty()) return;
 	auto* button = buttons.back();
 	button->visible = selectedTab == 1;
-	button->active = button->visible && selectedRecipe >= 0 && canCraftHere() &&
+	button->active = button->visible && !minecraft->isRemoteSurvival() && selectedRecipe >= 0 && canCraftHere() &&
 	                 craft(*player->inventory, recipes(craftingType)[selectedRecipe], false);
 }
 
@@ -387,7 +388,7 @@ void SurvivalInventoryScreen::buttonClicked(Button* button)
 {
 	if (button->id == 3) handleBackEvent(false);
 	else if (button->id == craftButtonId) {
-		if (selectedRecipe >= 0 && canCraftHere()) craft(*player->inventory, recipes(craftingType)[selectedRecipe], true);
+		if (!minecraft->isRemoteSurvival() && selectedRecipe >= 0 && canCraftHere()) craft(*player->inventory, recipes(craftingType)[selectedRecipe], true);
 		updateCraftButton();
 	} else {
 		selectedTab = button->id;

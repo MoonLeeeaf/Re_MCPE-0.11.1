@@ -6,6 +6,7 @@
 #include "../world/phys/HitResult.h"
 #include "gui/GuiRenderContext.h"
 #include "LanPlayerView.h"
+#include "../world/item/ItemInstance.h"
 #include <array>
 #include <chrono>
 #include <map>
@@ -43,6 +44,8 @@ public:
 	float entityPartialTick = 1.f;
 	const Player* cameraPlayer = nullptr;
 	std::vector<LanPlayerView> lanPlayers;
+	struct LanDrop { float posX,posY,posZ; ItemInstance item; };
+	std::vector<LanDrop> lanDrops;
 	Vec3 playerEye;
 	float aimYaw=0.f, aimPitch=0.f;
 	float playerSwing=0.f;

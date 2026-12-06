@@ -757,6 +757,17 @@ void MinecraftClient::pollLan()
 				pose.skinPixels=CustomSkin::normalize({reinterpret_cast<const char*>(p+5),CustomSkin::Bytes});
 				break;
 			}
+		} else if (p[0]==LanProtocol::DroppedItems && n>=2 && p[1]<=LanProtocol::MaxDrops && n==2+size_t(p[1])*16 && worldRenderer) {
+			std::vector<WorldRenderer::LanDrop> drops;
+			for (size_t i=2;i<n;i+=16) {
+				const float x=lanFloat(p+i),y=lanFloat(p+i+4),z=lanFloat(p+i+8);
+				const unsigned id=unsigned(p[i+12])<<8|p[i+13], data=unsigned(p[i+14])<<8|p[i+15];
+				if (std::abs(x)>=30000000 || std::abs(z)>=30000000 || !(y>=-64 && y<=256) ||
+				    !std::isfinite(x) || !std::isfinite(z) || !id || id>=Item::MAX_ITEMS || (id<256 && data>15)) continue;
+				ItemInstance item(id,1,data);
+				if (!item.isNull()) drops.push_back({x,y,z,item});
+			}
+			worldRenderer->lanDrops=std::move(drops);
 		} else if (p[0]==0xbf && n==83218 && p[9]==0 && lanInt(p+10)==83204 && player && level) {
 			const int x=int32_t(lanInt(p+1)),z=int32_t(lanInt(p+5));
 			if (std::abs(double(x))>1875000 || std::abs(double(z))>1875000) return;
@@ -861,8 +872,7 @@ void MinecraftClient::pollLan()
 			lanClient->sendGame({0xf0,uint8_t(remoteFlying)});
 		}
 		if (const int slot=player->inventory->getSelectedSlot(); slot!=remoteSelectedSlot) {
-			remoteSelectedSlot=slot;
-			lanClient->sendGame({0xf3,uint8_t(slot)});
+			if (lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
 		}
 		if (isCreativeGame()) for (unsigned i=0;i<remoteHotbar.size();++i) {
 			const auto* item=player->inventory->getItem(i);
@@ -973,6 +983,27 @@ void MinecraftClient::showSystemMessage(const std::string& message)
 bool MinecraftClient::isCreativeGame() const
 {
 	return player && level && level->getLevelData()->getGameType() == GameType::Creative;
+}
+
+bool MinecraftClient::isRemoteSurvival() const
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	return remoteReady && lanClient && !isCreativeGame();
+#else
+	return false;
+#endif
+}
+
+void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
+{
+	if (!player || !player->inventory || slot<0 || slot>=Inventory::INVENTORY_SIZE || hotbarSlot<0 || hotbarSlot>=9) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (isRemoteSurvival()) {
+		lanClient->sendGame({LanProtocol::SwapInventorySlot,uint8_t(slot),uint8_t(hotbarSlot)});
+		return;
+	}
+#endif
+	player->inventory->swapSlots(slot,hotbarSlot);
 }
 
 void MinecraftClient::openInventory()
@@ -1341,30 +1372,39 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	auto& source = level->getTileSource();
 	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall);
 	const auto useHeldItem=[&] {
+		if (isRemoteSurvival()) return;
 		if (!destroy && item && !item->isNull() && (usesDesktopInput() || item->item==Item::fishingRod) && item->use(*player)) handRenderer.swing();
 	};
 	if (repeatThrow || (destroy && throwable && !usesDesktopInput())) {
-		if (repeatThrow && !destroy && throwable && item->use(*player)) handRenderer.swing();
+		if (!isRemoteSurvival() && repeatThrow && !destroy && throwable && item->use(*player)) handRenderer.swing();
 		return;
 	}
 	const bool pickWater = !destroy && item && !item->isNull() &&
 	                       (item->item == Item::boat || item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
-	const auto hit = worldRenderer->pick(source, width, height, x, y, reach, pickWater);
+	auto hit = worldRenderer->pick(source, width, height, x, y, reach, pickWater);
 	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {
 		const Vec3 eye=worldRenderer->playerEye;
 		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
-		ItemInstance copy;
-		if (creative) { copy = *item; item = &copy; }
 		const int bx = int(std::floor(target.x)), by = int(std::floor(target.y)), bz = int(std::floor(target.z));
-		if (source.isEmptyTile(bx, by, bz) && item->useOn(player, bx, by, bz, Facing::UP, .5f, 0.f, .5f)) {
-			handRenderer.itemPlaced();
-			handRenderer.swing();
+		if (!source.isEmptyTile(bx,by,bz)) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+		if (remoteReady && lanClient) hit=HitResult(bx,by,bz,Facing::UP,Vec3(bx+.5f,by,bz+.5f));
+		else
+#endif
+		{
+			ItemInstance copy;
+			if (creative) { copy=*item; item=&copy; }
+			if (item->useOn(player,bx,by,bz,Facing::UP,.5f,0.f,.5f)) {
+				handRenderer.itemPlaced();
+				handRenderer.swing();
+			}
+			return;
 		}
-		return;
 	}
 	if (hit.type == ENTITY) {
 		cancelMining();
+		if (isRemoteSurvival()) return;
 		if (auto* boat=dynamic_cast<Boat*>(hit.entity)) {
 			if (destroy) { boat->breakBoat(!creative); handRenderer.swing(); }
 			else if (boat->mount(*player)) { captureCameraPosition(); handRenderer.swing(); }
@@ -1393,7 +1433,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	if (remoteReady && lanClient) {
-		if (!creative) return;
+		if (!creative && destroy) return;
 		LanClient::Packet packet{uint8_t(destroy?0x9e:0xaa)};
 		if (destroy) {
 			packet.resize(9); lanPut(packet,hit.x); lanPut(packet,hit.z); packet.push_back(hit.y);
@@ -1402,10 +1442,12 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			lanPut(packet,hit.x); lanPut(packet,hit.y); lanPut(packet,hit.z); packet.push_back(hit.f);
 			for (float value:{std::clamp(hit.pos.x-hit.x,0.f,1.f),std::clamp(hit.pos.y-hit.y,0.f,1.f),
 			                  std::clamp(hit.pos.z-hit.z,0.f,1.f),player->posX,player->bb.y0+1.62f,player->posZ}) lanPutFloat(packet,value);
-			lanPut(packet,item->getId(),2); packet.push_back(1); lanPut(packet,item->getAuxValue(),2); lanPut(packet,0,2);
+			lanPut(packet,item->getId(),2);
+			// The survival request names a slot, never a client-supplied stack count.
+			packet.push_back(creative ? 1 : player->inventory->getSelectedSlot());
+			lanPut(packet,item->getAuxValue(),2); lanPut(packet,0,2);
 		}
-		lanClient->sendGame(packet);
-		handRenderer.swing();
+		if (lanClient->sendGame(packet)) handRenderer.swing();
 		return;
 	}
 #endif

@@ -76,7 +76,7 @@ void InGameScreen::tick()
 			throwCooldown=4;
 		}
 	}
-	if (auto* player=minecraft->getPlayer(); player && lookPointer>=0 && !turned && !mined && !heldUse &&
+	if (auto* player=minecraft->getPlayer(); player && !minecraft->isRemoteSurvival() && lookPointer>=0 && !turned && !mined && !heldUse &&
 	    now-lookDown>=std::chrono::milliseconds(250)) {
 		auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
 		if (held && !held->isNull() && (held->item==Item::bow || dynamic_cast<FoodItem*>(held->item) ||

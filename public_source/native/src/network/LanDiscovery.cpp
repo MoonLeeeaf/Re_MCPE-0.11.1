@@ -1,5 +1,6 @@
 #include "LanDiscovery.h"
 #include "client/CustomSkin.h"
+#include "world/entity/item/ItemEntity.h"
 #include "client/LanProtocol.h"
 #include "world/level/Level.h"
 #include "world/level/LevelChunk.h"
@@ -271,9 +272,10 @@ void LanDiscovery::savePlayer(const Session& peer) const
 	tag.putFloat("Yaw",peer.yaw); tag.putFloat("Pitch",peer.pitch);
 	tag.putBoolean("Flying",peer.flying && peer.mayFly);
 	tag.putInt("SelectedSlot",peer.selectedSlot);
-	if (!peer.inventoryNbt.empty()) {
-		std::string_view bytes=peer.inventoryNbt;
-		if (auto inventory=StorageNbt::read(bytes); inventory && bytes.empty()) tag.putCompound("Inventory",std::move(inventory));
+	if (peer.player) {
+		auto inventory=std::make_unique<CompoundTag>();
+		ContainerNbt::save(*peer.player->inventory,*inventory);
+		tag.putCompound("Inventory",std::move(inventory));
 	}
 	if (!StorageNbt::replaceFile(playerDirectory+"/"+peer.identity+".dat",StorageNbt::write(tag)))
 		std::clog << "LAN: could not save player data\n";
@@ -297,14 +299,21 @@ void LanDiscovery::loadPlayer(Session& peer) const
 	}
 	peer.flying=peer.mayFly && tag->getBoolean("Flying");
 	peer.selectedSlot=std::clamp(tag->getInt("SelectedSlot"),0,8);
-	if (const auto* inventory=tag->getCompound("Inventory")) peer.inventoryNbt=StorageNbt::write(*inventory);
+	if (peer.player) if (const auto* inventory=tag->getCompound("Inventory")) ContainerNbt::load(*peer.player->inventory,*inventory);
+}
+
+static std::array<uint16_t,2> heldStack(const Player* player,int slot)
+{
+	const auto* stack=player ? player->inventory->getItem(slot) : nullptr;
+	if (!stack || stack->isNull()) return {};
+	return {uint16_t(stack->getId()),uint16_t(stack->getAuxValue())};
 }
 
 std::vector<LanPlayerView> LanDiscovery::playerViews() const
 {
 	std::vector<LanPlayerView> views;
 	for (const auto& peer : sessions) if (peer.initialReady) {
-		const auto& held=peer.hotbar[peer.selectedSlot];
+		const auto held=heldStack(peer.player.get(),peer.selectedSlot);
 		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin,peer.skinPixels});
 	}
 	return views;
@@ -380,6 +389,31 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	};
 	constexpr int viewRadius=2, initialDiameter=viewRadius*2+1;
 	const int initialCount=format.batch ? initialDiameter*initialDiameter : 9;
+	const auto syncInventory=[&](Session& peer) {
+		if (!peer.player || !peer.nativeClient) return;
+		auto& inventory=*peer.player->inventory;
+		const int slots=peer.mayFly ? 9 : inventory.getContainerSize();
+		std::vector<uint8_t> items{0xb9,0};
+		putBE(items,slots,2);
+		for (int slot=0;slot<slots;++slot) {
+			const auto* item=inventory.getItem(slot);
+			if (!item || item->isNull()) { putBE(items,0,2); continue; }
+			putBE(items,item->getId(),2); items.push_back(item->count);
+			putBE(items,item->getAuxValue(),2); putBE(items,0,2);
+		}
+		putBE(items,0,2);
+		if (items!=peer.lastInventory) {
+			queuePacket(peer,items);
+			peer.lastInventory=std::move(items);
+		}
+	};
+	const auto acceptInventoryAction=[](Session& peer,uint32_t sequence) {
+		const auto advance=(sequence-peer.lastInventoryAction)&0xffffff;
+		if (peer.hasInventoryAction && (!advance || advance>=0x800000)) return false;
+		peer.hasInventoryAction=true;
+		peer.lastInventoryAction=sequence;
+		return true;
+	};
 	const auto handleWorldPacket=[&](Session& peer,const uint8_t* payload,size_t size,bool sequenced,uint32_t sequence) {
 		if (!format.batch || !level || !peer.initialReady || !size) return;
 		if (payload[0]==LanProtocol::PlayerSkinUpdate && size==2 && peer.nativeClient) {
@@ -404,7 +438,13 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		if (payload[0]==0xf3 && size==2 && peer.nativeClient && payload[1]<9) {
+			if (!peer.mayFly && !acceptInventoryAction(peer,sequence)) return;
 			peer.selectedSlot=payload[1];
+			return;
+		}
+		if (payload[0]==LanProtocol::SwapInventorySlot && size==3 && peer.nativeClient && !peer.mayFly && peer.player) {
+			if (payload[1]<Inventory::INVENTORY_SIZE && payload[2]<9 && acceptInventoryAction(peer,sequence))
+				peer.player->inventory->swapSlots(payload[1],payload[2]);
 			return;
 		}
 		if (payload[0]==0xf1 && size==6 && peer.nativeClient && peer.mayFly && payload[1]<9) {
@@ -413,14 +453,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				return item && !item->isNull() && item->getId()==id && item->getAuxValue()==data;
 			});
 			if (id && found==Item::creativeList.end()) return;
-			Player remote(*level,false);
-			std::string_view bytes=peer.inventoryNbt;
-			if (const auto tag=StorageNbt::read(bytes); tag && bytes.empty()) ContainerNbt::load(*remote.inventory,*tag);
-			remote.inventory->setItem(payload[1],id ? *found : nullptr);
-			peer.hotbar[payload[1]]={uint16_t(id),uint16_t(id ? data : 0)};
-			CompoundTag tag;
-			ContainerNbt::save(*remote.inventory,tag);
-			peer.inventoryNbt=StorageNbt::write(tag);
+			if (peer.player) peer.player->inventory->setItem(payload[1],id ? *found : nullptr);
 			return;
 		}
 		if (payload[0]==0x9d && size==35 && payload[33]<=2) { // MovePlayer
@@ -469,17 +502,25 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return item && !item->isNull() && item->getId()==id && item->getAuxValue()==data && item->item && item->item->isPlaceable(data);
 		};
 		const float fx=getFloat(payload+14), fy=getFloat(payload+18), fz=getFloat(payload+22);
-		if (!creative || id<=0 || size!=45 || getBE(payload+43,2)!=0 ||
+		if (!peer.player || id<=0 || size!=45 || getBE(payload+43,2)!=0 ||
 		    !peer.chunks.count({tx>>4,tz>>4}) || !level->getChunkSource()->getExistingChunk(ChunkPos(tx>>4,tz>>4)) ||
 		    !(fx>=0 && fx<=1 && fy>=0 && fy<=1 && fz>=0 && fz<=1) ||
-		    std::none_of(Item::creativeList.begin(),Item::creativeList.end(),allowed)) {
+		    (creative && std::none_of(Item::creativeList.begin(),Item::creativeList.end(),allowed))) {
 			correct(x,y,z); correct(tx,ty,tz); return;
 		}
-		Player remote(*level,false);
-		remote.abilities.instabuild=true;
-		remote.setPos(peer.x,peer.y,peer.z); remote.setRot(peer.yaw,0);
-		ItemInstance item(id,1,data);
-		if (!item.useOn(&remote,x,y,z,face,fx,fy,fz)) { correct(x,y,z); correct(tx,ty,tz); }
+		auto& remote=*peer.player;
+		if (!creative) {
+			if (!peer.nativeClient || payload[40]>=9 || !acceptInventoryAction(peer,sequence)) return;
+			peer.selectedSlot=payload[40];
+		}
+		remote.abilities.instabuild=creative;
+		remote.setPos(peer.x,peer.y-1.62f+remote.yOffset-remote.stepHeight,peer.z); remote.setRot(peer.yaw,peer.pitch);
+		remote.inventory->selectSlot(peer.selectedSlot);
+		ItemInstance creativeItem;
+		auto* item=remote.inventory->getSelectedItem();
+		if (creative) { creativeItem=ItemInstance(id,1,data); item=&creativeItem; }
+		else if (!allowed(item)) return;
+		if (!item || !item->useOn(&remote,x,y,z,face,fx,fy,fz)) { correct(x,y,z); correct(tx,ty,tz); }
 	};
 	for (auto& peer : sessions) {
 		if (!peer.port) continue;
@@ -544,6 +585,25 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						}
 						sent.revision=chunkRevision(*chunk);
 					}
+					if (peer.nativeClient && peer.player && !peer.mayFly && peer.outgoing.size()<16) {
+						auto& remote=*peer.player;
+						remote.setPos(peer.x,peer.y-1.62f+remote.yOffset-remote.stepHeight,peer.z);
+						const auto pickup=remote.bb.grow(1.f,.5f,1.f);
+						std::vector<uint8_t> drops{LanProtocol::DroppedItems,0};
+						for (auto* entity:level->getEntities()) {
+							if (!entity || entity->removed || entity->isRemoved || !entity->isItemEntity()) continue;
+							auto& drop=static_cast<ItemEntity&>(*entity);
+							if (drop.item.isNull() || !std::isfinite(drop.posX) || !(drop.posY>=-64 && drop.posY<=256) || !std::isfinite(drop.posZ) ||
+							    std::abs(drop.posX)>30000000 || std::abs(drop.posZ)>30000000 || !peer.chunks.count({int(std::floor(drop.posX))>>4,int(std::floor(drop.posZ))>>4})) continue;
+							if (pickup.intersects(drop.bb)) drop.playerTouch(&remote);
+							if (drop.removed || drop.isRemoved || drop.item.isNull() || drops[1]>=LanProtocol::MaxDrops) continue;
+							++drops[1];
+							for (float v:{drop.posX,drop.posY,drop.posZ}) putFloat(drops,v);
+							putBE(drops,drop.item.getId(),2); putBE(drops,drop.item.getAuxValue(),2);
+						}
+						syncInventory(peer);
+						if (drops!=peer.lastDrops) { queuePacket(peer,drops); peer.lastDrops=std::move(drops); }
+					}
 				}
 			}
 			unsigned window=0;
@@ -582,7 +642,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					        uint16_t(held && !held->isNull() ? held->getId() : 0),uint16_t(held ? held->getAuxValue() : 0),hostSkin});
 				}
 				for (const auto& other:sessions) if (&peer!=&other && other.initialReady) {
-					const auto& held=other.hotbar[other.selectedSlot];
+					const auto held=heldStack(other.player.get(),other.selectedSlot);
 					append({other.x,other.y-1.62f,other.z,other.yaw,other.pitch,other.viewId,other.swing,{},held[0],held[1],other.skin});
 				}
 				if (snapshot!=peer.lastPlayerSnapshot) {
@@ -819,6 +879,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					const auto spawn=level->getSharedSpawnPos();
 					peer->x=spawn.x+.5f; peer->y=spawn.y+1.62f; peer->z=spawn.z+.5f;
 					peer->mayFly=level->getLevelData()->getGameType()==GameType::Creative;
+					peer->player=std::make_unique<Player>(*level,false);
 					loadPlayer(*peer);
 					queuePacket(*peer,startGame(*level,format.zeroSelfId ? 0 : 0x10000+uint64_t(peer-sessions.begin()),format,peer->x,peer->y-1.62f,peer->z));
 					std::vector<uint8_t> spawnPacket{format.spawn};
@@ -828,21 +889,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (peer->nativeClient) {
 						queuePacket(*peer,{0xf0,uint8_t(peer->flying)});
 						queuePacket(*peer,{0xf3,peer->selectedSlot});
-						Player remote(*level,false);
-						std::string_view bytes=peer->inventoryNbt;
-						if (const auto tag=StorageNbt::read(bytes); tag && bytes.empty()) ContainerNbt::load(*remote.inventory,*tag);
-						// Standard container contents, with server-owned items only.
-						std::vector<uint8_t> items{0xb9,0};
-						putBE(items,9,2);
-						for (int slot=0;slot<9;++slot) {
-							const auto* item=remote.inventory->getItem(slot);
-							if (!item || item->isNull()) { putBE(items,0,2); continue; }
-							peer->hotbar[slot]={uint16_t(item->getId()),uint16_t(item->getAuxValue())};
-							putBE(items,item->getId(),2); items.push_back(item->count);
-							putBE(items,item->getAuxValue(),2); putBE(items,0,2);
-						}
-						putBE(items,0,2);
-						queuePacket(*peer,items);
+						syncInventory(*peer);
 						std::vector<uint8_t> rotation{0xf2};
 						putFloat(rotation,peer->yaw); putFloat(rotation,peer->pitch); queuePacket(*peer,rotation);
 					}

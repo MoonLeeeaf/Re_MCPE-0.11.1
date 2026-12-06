@@ -69,6 +69,8 @@ public:
 	void selectHotbarSlot(int slot);
 	void renderInventoryHotbar(GuiRenderContext& context);
 	bool isCreativeGame() const;
+	bool isRemoteSurvival() const;
+	void swapSurvivalSlots(int slot,int hotbarSlot);
 	void buildAt(int x, int y, bool destroy, bool repeatThrow = false);
 	void cancelMining();
 	void playGuiClick();
