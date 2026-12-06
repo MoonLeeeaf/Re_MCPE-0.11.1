@@ -149,6 +149,8 @@ public:
 	void setInputMode(int mode);
 	void setLastInputTouch(bool touch);
 	void dropHotbarItem(int slot=-1);
+	bool startRemoteBow();
+	void finishHeldItem(bool release);
 	bool supportsLocalServer() const;
 	bool getLocalServerMultiplayer() const { return localServerMultiplayer; }
 	void setLocalServerMultiplayer(bool enabled);

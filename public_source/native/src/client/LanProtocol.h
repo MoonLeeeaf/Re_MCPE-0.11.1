@@ -36,6 +36,11 @@ inline constexpr unsigned char Armor = 0xed; // Request: encoded source slot and
 inline constexpr unsigned char SurvivalHealth = 0xec;
 inline constexpr unsigned char SurvivalRespawn = 0xeb;
 inline constexpr unsigned char DropHotbarItem = 0xea;
+inline constexpr unsigned char Hostiles = 0xe9;
+inline constexpr unsigned char AttackHostile = 0xe8;
+inline constexpr unsigned char UseBow = 0xe7; // Action (draw/release/cancel), selected slot.
+inline constexpr std::size_t HostileStride = 26;
+inline constexpr unsigned char MaxHostiles = 24;
 inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;
 inline constexpr unsigned char ChestSlots = 27;
 // Furnace contents share the container header, then three (id,data,count)

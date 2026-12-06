@@ -5,6 +5,7 @@
 #include "network/LanClient.h"
 #include "network/LanDiscovery.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/SpawnedAnimal.h"
 #include "world/item/Item.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
@@ -77,6 +78,7 @@ int main() {
 			int wornChestplate=-1, wornDamage=-1;
 			int health=-1;
 			uint32_t respawnGeneration=0;
+			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			int crack=-1;
 			unsigned guestTaps=0;
 			bool guestBreakSound=false, guestDebris=false;
@@ -90,6 +92,13 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder); client.poll();
 					for (const auto& p:client.inbox) {
+						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
+							for (int i=0;i<p[1];++i) {
+								sawZombie|=p[3+LanProtocol::HostileStride*i]==32;
+								sawSkeleton|=p[3+LanProtocol::HostileStride*i]==SpawnedAnimal::SkeletonType;
+							}
+							sawArrow|=p[2]!=0;
+						}
 						if (p.size()==4 && p[0]==LanProtocol::SurvivalHealth) health=p[1];
 						if (p.size()==17 && p[0]==LanProtocol::SurvivalRespawn)
 							respawnGeneration=uint32_t(p[1])<<24 | uint32_t(p[2])<<16 | uint32_t(p[3])<<8 | p[4];
@@ -196,6 +205,66 @@ int main() {
 					const auto spawn=server.playerViews().front();
 					move(spawn.x+3,spawn.y+1.62f,spawn.z,false); pump();
 					assert(server.playerViews().front().x==spawn.x);
+					assert(SpawnedAnimal::spawn(source,32,spawn.x+.8f,spawn.y,spawn.z));
+					for (int tick=0;tick<10 && !sawZombie;++tick) { level.tick(); pump(); }
+					wait([&]{return sawZombie && health==17;});
+					for (auto* entity:level.getEntities()) if (entity->getEntityTypeId()==32) entity->remove();
+					for (int z=1;z<=5;++z)
+						assert(source.setTile(int(spawn.x),int(spawn.y)-1,int(spawn.z)+z,TileID(id),3) ||
+						       source.getTile(int(spawn.x),int(spawn.y)-1,int(spawn.z)+z)==id);
+					assert(SpawnedAnimal::spawn(source,SpawnedAnimal::SkeletonType,spawn.x,spawn.y,spawn.z+5.f));
+					for (int tick=0;tick<10 && health==17;++tick) { level.tick(); pump(); }
+					wait([&]{return sawSkeleton && sawArrow && health<17;});
+					for (auto* entity:level.getEntities()) if (entity->getEntityTypeId()==SpawnedAnimal::SkeletonType) entity->remove();
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,spawn.x,spawn.y+.3f,spawn.z,ItemInstance(Item::sword_iron)));
+					wait([&]{return countItem(Item::sword_iron->id)==1;});
+					const int swordSlot=int(std::find(ids.begin(),ids.end(),Item::sword_iron->id)-ids.begin());
+					assert(swordSlot<9 && client.sendGame({0xf3,uint8_t(swordSlot)}));
+					assert(SpawnedAnimal::spawn(source,32,spawn.x,spawn.y,spawn.z+3.f));
+					auto* zombie=dynamic_cast<SpawnedAnimal*>(level.getEntities().back());
+					assert(zombie);
+					const auto attack=[&] {
+						LanClient::Packet packet{LanProtocol::AttackHostile};
+						for (int shift=56;shift>=0;shift-=8) packet.push_back(uint8_t(uint64_t(zombie->uniqueID)>>shift));
+						packet.push_back(uint8_t(swordSlot));
+						packet.insert(packet.end(),{0,0,0,0,0,0,0,0,0x3f,0x80,0,0}); // +Z
+						assert(client.sendGame(packet));
+						pump();
+					};
+					const TilePos wall(int(spawn.x),int(spawn.y)+1,int(spawn.z)+1);
+					assert(source.setTile(wall.x,wall.y,wall.z,TileID(id),3));
+					attack();
+					assert(zombie->health==20 && data[swordSlot]==0);
+					assert(source.removeTile(wall.x,wall.y,wall.z));
+					const int hits=(20+Item::sword_iron->getAttackDamage(zombie)-1)/Item::sword_iron->getAttackDamage(zombie);
+					for (int i=0;i<hits;++i) {
+						std::this_thread::sleep_for(std::chrono::milliseconds(260));
+						zombie->hurtTime=0;
+						attack();
+						wait([&]{return data[swordSlot]==i+1;});
+					}
+					assert(zombie->removed && data[swordSlot]==hits);
+					attack();
+					assert(data[swordSlot]==hits);
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,spawn.x,spawn.y+.3f,spawn.z,ItemInstance(Item::bow)));
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,spawn.x,spawn.y+.3f,spawn.z,ItemInstance(Item::arrow,2)));
+					wait([&]{return countItem(Item::bow->id)==1 && countItem(Item::arrow->id)==2;});
+					const auto bowSlot=uint8_t(std::find(ids.begin(),ids.end(),Item::bow->id)-ids.begin());
+					assert(bowSlot<9 && client.sendGame({0xf3,bowSlot}));
+					const auto bowAction=[&](uint8_t action) {
+						assert(client.sendGame({LanProtocol::UseBow,action,bowSlot})); pump();
+					};
+					bowAction(1); // No draw in progress.
+					bowAction(0); bowAction(1); // Too short to fire.
+					assert(countItem(Item::arrow->id)==2 && data[bowSlot]==0);
+					bowAction(0);
+					std::this_thread::sleep_for(std::chrono::milliseconds(300));
+					bowAction(2); bowAction(1); // Cancelled.
+					assert(countItem(Item::arrow->id)==2 && data[bowSlot]==0);
+					bowAction(0);
+					std::this_thread::sleep_for(std::chrono::milliseconds(600));
+					bowAction(1); bowAction(1);
+					wait([&]{return countItem(Item::arrow->id)==1 && data[bowSlot]==1;});
 				}
 				else {
 					const auto use=[&](int x) {
@@ -375,6 +444,7 @@ int main() {
 			}
 			server.poll("survival",&level,{},folder);
 			assert(server.playerViews().empty());
+			assert(level.players.empty());
 		}
 	}
 	{

@@ -224,7 +224,7 @@ private:
 		client.cancelMining();
 		if (auto* player=dynamic_cast<LocalPlayer*>(client.getPlayer())) {
 			player->clearInput();
-			player->stopUsingItem();
+			client.finishHeldItem(false);
 		}
 	}
 	void menuPointer(int action,double x,double y) {
@@ -269,7 +269,7 @@ private:
 			if (usingItem) {
 				client.buildAt(client.width/2,client.height/2,false);
 				nextUse=Clock::now()+400ms;
-			} else client.getPlayer()->releaseUsingItem();
+			} else client.finishHeldItem(true);
 		}
 	}
 	void key(const SDL_KeyboardEvent& event) {

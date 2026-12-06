@@ -1,7 +1,10 @@
 #include "LanDiscovery.h"
 #include "client/CustomSkin.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/item/Arrow.h"
+#include "world/entity/SpawnedAnimal.h"
 #include "world/item/WeaponItem.h"
+#include "world/item/BowItem.h"
 #include "world/level/BreakBlock.h"
 #include "client/LanProtocol.h"
 #include "world/level/Level.h"
@@ -256,6 +259,7 @@ LanDiscovery::LanDiscovery(bool allowVersionMismatch,int advertisedProtocol)
 
 LanDiscovery::~LanDiscovery()
 {
+	if (activeLevel) detachWorld(*activeLevel);
 	for (auto& peer : sessions) if (peer.connected) {
 		sockaddr_in to{};
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=htons(peer.port);
@@ -305,9 +309,20 @@ void LanDiscovery::releaseChest(Session& peer,Level& level)
 	peer.chest={};
 }
 
-void LanDiscovery::closeChests(Level& level)
+void LanDiscovery::detachPlayer(Session& peer,Level& level)
 {
-	if (activeLevel==&level) for (auto& peer:sessions) releaseChest(peer,level);
+	releaseChest(peer,level);
+	if (peer.playerAttached) {
+		level.removeEntity(peer.player.get());
+		peer.playerAttached=false;
+	}
+}
+
+void LanDiscovery::detachWorld(Level& level)
+{
+	if (activeLevel!=&level) return;
+	for (auto& peer:sessions) detachPlayer(peer,level);
+	activeLevel=nullptr;
 }
 
 void LanDiscovery::loadPlayer(Session& peer) const
@@ -385,7 +400,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	using namespace std::chrono;
 	const auto folder=saveDirectory.empty() ? std::string{} : std::string(saveDirectory)+"/lan-players";
 	if (world != worldName || activeLevel!=level || playerDirectory!=folder) {
-		if (level) closeChests(*level);
+		if (activeLevel) detachWorld(*activeLevel);
 		savePlayers(); world=worldName; activeLevel=level; playerDirectory=folder; sessions={};
 	}
 	const auto now=steady_clock::now();
@@ -565,6 +580,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (payload[0]==LanProtocol::SurvivalRespawn && size==1 && peer.nativeClient && !peer.mayFly && peer.player && !peer.player->isAlive()) {
 			if (!acceptInventoryAction(peer,sequence)) return;
 			auto& p=*peer.player;
+			peer.bowSlot=-1;
 			auto& source=level->getTileSource();
 			const auto spawn=level->getSharedSpawnPos();
 			auto safe=spawn;
@@ -592,6 +608,58 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		if (peer.player && !peer.player->isAlive()) return;
+		if (payload[0]==LanProtocol::UseBow) {
+			if (size!=3 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || payload[1]>2 ||
+			    !acceptInventoryAction(peer,sequence)) return;
+			const int previous=peer.bowSlot;
+			peer.bowSlot=-1;
+			if (payload[1]==2 || payload[2]!=peer.selectedSlot || peer.chest.token) return;
+			auto& player=*peer.player;
+			auto* stack=player.inventory->getItem(peer.selectedSlot);
+			if (!stack || stack->isNull() || stack->item!=Item::bow || !player.hasResource(Item::arrow->id)) return;
+			const auto current=heldStack(&player,peer.selectedSlot);
+			if (payload[1]==0) {
+				peer.bowSlot=peer.selectedSlot;
+				peer.bowStarted=now;
+				peer.bowStack=current;
+				peer.mining={};
+			} else if (previous==peer.selectedSlot && peer.bowStack==current) {
+				const int ticks=int(std::min<int64_t>(20,duration_cast<milliseconds>(now-peer.bowStarted).count()/50));
+				positionPlayer(peer);
+				Item::bow->releaseUsing(stack,&player,BowItem::useDuration-ticks);
+				if (stack->isNull()) player.inventory->setItem(peer.selectedSlot,nullptr);
+			}
+			return;
+		}
+		if (payload[0]==LanProtocol::AttackHostile) {
+			if (size!=22 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || now<peer.nextAttack ||
+			    level->getLevelData()->getGameType()!=GameType::Survival || payload[9]!=peer.selectedSlot ||
+			    !acceptInventoryAction(peer,sequence)) return;
+			peer.nextAttack=now+milliseconds(250);
+			const auto raw=getBE(payload+1,8);
+			if (!raw || raw>uint64_t(INT64_MAX)) return;
+			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(raw),false));
+			if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || mob->hurtTime ||
+			    (mob->getEntityTypeId()!=32 && mob->getEntityTypeId()!=SpawnedAnimal::SkeletonType)) return;
+			const Vec3 eye(peer.x,peer.y,peer.z), direction(getFloat(payload+10),getFloat(payload+14),getFloat(payload+18));
+			const float length=direction.length();
+			if (!(length>.99f && length<1.01f)) return;
+			const auto hit=mob->bb.clip(eye,eye+direction*(5.f/length));
+			if (!hit.isHit() || eye.distanceToSqr(hit.pos)>25.f) return;
+			auto& source=level->getTileSource();
+			for (int x=int(std::floor(std::min(eye.x,hit.pos.x)));x<=int(std::floor(std::max(eye.x,hit.pos.x)));++x)
+				for (int z=int(std::floor(std::min(eye.z,hit.pos.z)));z<=int(std::floor(std::max(eye.z,hit.pos.z)));++z) {
+					if (!peer.chunks.count({x>>4,z>>4})) return;
+					for (int y=int(std::floor(std::min(eye.y,hit.pos.y)))-1;y<=int(std::floor(std::max(eye.y,hit.pos.y)));++y)
+						if (auto* tile=source.getTilePtr(x,y,z); tile && tile->mayPick(source.getData(x,y,z),false) &&
+						    tile->clip(&source,x,y,z,eye,hit.pos,false,0).isHit()) return;
+				}
+			positionPlayer(peer);
+			peer.player->inventory->selectSlot(peer.selectedSlot);
+			peer.mining={};
+			peer.player->attack(mob);
+			return;
+		}
 		if (payload[0]==LanProtocol::DropHotbarItem) {
 			if (size!=6 || !peer.nativeClient || !peer.player || payload[1]>=Inventory::MAX_SELECTION_SIZE ||
 			    !acceptInventoryAction(peer,sequence)) return;
@@ -618,6 +686,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto token=uint32_t(getBE(payload+2,4));
 			if (!token) return;
 			if (payload[1]==ChestOpen && size==18) {
+				peer.bowSlot=-1;
 				const int x=int32_t(getBE(payload+6,4)),y=int32_t(getBE(payload+10,4)),z=int32_t(getBE(payload+14,4));
 				releaseChest(peer,*level);
 				const TilePos pos(x,y,z);
@@ -716,7 +785,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 		if (payload[0]==0xf3 && size==2 && peer.nativeClient && payload[1]<9) {
 			if (!peer.mayFly && !acceptInventoryAction(peer,sequence)) return;
-			if (peer.selectedSlot!=payload[1]) peer.mining={};
+			if (peer.selectedSlot!=payload[1]) { peer.mining={}; peer.bowSlot=-1; }
 			peer.selectedSlot=payload[1];
 			return;
 		}
@@ -724,6 +793,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (payload[1]<Inventory::INVENTORY_SIZE && payload[2]<9 && acceptInventoryAction(peer,sequence)) {
 				if (payload[1]!=payload[2] && (payload[1]==peer.selectedSlot || payload[2]==peer.selectedSlot)) peer.mining={};
 				peer.player->inventory->swapSlots(payload[1],payload[2]);
+				if (payload[1]!=payload[2] && (payload[1]==peer.bowSlot || payload[2]==peer.bowSlot)) peer.bowSlot=-1;
 			}
 			return;
 		}
@@ -860,7 +930,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (!peer.port) continue;
 		if (now>=peer.deadline) {
 			std::clog << "LAN session: timeout (" << stage(peer) << ")\n";
-			if (level) releaseChest(peer,*level);
+			if (level) detachPlayer(peer,*level);
 			savePlayer(peer); peer={}; continue;
 		}
 		sockaddr_in to{};
@@ -884,6 +954,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 				if (!p.isAlive()) {
 					peer.mining={};
+					peer.bowSlot=-1;
 					if (peer.chest.token) { closeChest(peer,peer.chest.token); releaseChest(peer,*level); }
 				}
 				if (peer.outgoing.size()<16) { syncHealth(peer); if (!p.isAlive()) syncInventory(peer); }
@@ -952,6 +1023,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (chunk && !chunk->terrainReadFailed) queueChunk(peer,*chunk);
 				} else if (!peer.initialReady) {
 					peer.initialReady=true;
+					if (peer.nativeClient && !peer.mayFly && peer.player) {
+						positionPlayer(peer);
+						level->addEntity(peer.player.get());
+						peer.playerAttached=true;
+					}
 					queuePacket(peer,{format.status,0,0,0,3});
 					std::clog << "LAN session: initial chunk transfer finished; queued spawn status\n";
 				} else if (format.batch) {
@@ -1039,6 +1115,37 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				peer.nextPing=now+seconds(3);
 			}
 			if (peer.nativeClient && peer.initialReady && peer.outgoing.size()<16) {
+				std::vector<uint8_t> hostiles{LanProtocol::Hostiles,0,0};
+				const auto visible=[&](float x,float y,float z) {
+					return std::abs(x-peer.x)<48.f && std::abs(z-peer.z)<48.f && y>=-64.f && y<=256.f &&
+					       peer.chunks.count({int(std::floor(x))>>4,int(std::floor(z))>>4});
+				};
+				if (level) {
+					for (auto* entity:level->getEntities()) {
+						if (hostiles[1]>=LanProtocol::MaxHostiles) break;
+						auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
+						if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || !visible(mob->posX,mob->bb.y0,mob->posZ) || !std::isfinite(mob->yRot)) continue;
+						const int type=mob->getEntityTypeId();
+						if (type!=32 && type!=SpawnedAnimal::SkeletonType) continue;
+						++hostiles[1];
+						hostiles.push_back(uint8_t(type));
+						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(mob->isAimingBow() ? 2 : 0)));
+						for (float v:{mob->posX,mob->bb.y0,mob->posZ,mob->yRot}) putFloat(hostiles,v);
+						putBE(hostiles,mob->uniqueID,8);
+					}
+					for (auto* entity:level->getEntities()) {
+						if (hostiles[2]>=LanProtocol::MaxHostiles) break;
+						const auto* arrow=dynamic_cast<const Arrow*>(entity);
+						if (!arrow || arrow->removed || arrow->isRemoved || !visible(arrow->posX,arrow->posY,arrow->posZ)) continue;
+						const auto direction=arrow->getDirection();
+						++hostiles[2];
+						for (float v:{arrow->posX,arrow->posY,arrow->posZ,direction.x,direction.y,direction.z}) putFloat(hostiles,v);
+					}
+				}
+				if (hostiles!=peer.lastHostiles) {
+					queuePacket(peer,hostiles);
+					peer.lastHostiles=std::move(hostiles);
+				}
 				std::vector<uint8_t> snapshot{LanProtocol::PlayerSnapshot,0};
 				std::vector<uint8_t> skins{LanProtocol::PlayerSkinUpdate};
 				std::vector<uint8_t> armor{LanProtocol::Armor,1};
@@ -1327,7 +1434,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					}
 				} else if (payload[0]==21 && size==1) {
 					std::clog << "LAN session: client disconnected (" << stage(*peer) << ")\n";
-					if (level) releaseChest(*peer,*level);
+					if (level) detachPlayer(*peer,*level);
 					savePlayer(*peer); *peer={}; break;
 				} else if (peer->loggedIn) {
 					handleWorldPacket(*peer,payload,size,peer->nativeClient || frame.sequenced,

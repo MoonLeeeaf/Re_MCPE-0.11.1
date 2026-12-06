@@ -24,7 +24,7 @@ public:
 	void poll(std::string_view worldName, Level* level=nullptr, std::string_view customAnnouncement={}, std::string_view saveDirectory={}, Player* host=nullptr, uint32_t hostSwing=0, PlayerSkin hostSkin=PlayerSkin::Steve, std::string_view hostPixels={});
 	std::vector<LanPlayerView> playerViews() const;
 	void savePlayers() const;
-	void closeChests(Level& level);
+	void detachWorld(Level& level);
 	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
 	void blockDebris(int x,int y,int z,int id,int data);
 private:
@@ -71,6 +71,8 @@ private:
 		bool hasMove=false;
 		std::string identity;
 		std::unique_ptr<Player> player;
+		bool playerAttached=false;
+		std::vector<uint8_t> lastHostiles;
 		std::vector<uint8_t> lastInventory, lastDrops;
 		std::vector<uint8_t> lastArmor, lastVisibleArmor;
 		std::vector<uint8_t> lastHealth;
@@ -78,6 +80,10 @@ private:
 		float falling=0.f;
 		bool grounded=false;
 		std::chrono::steady_clock::time_point nextEnvironmentTick{};
+		std::chrono::steady_clock::time_point nextAttack{};
+		std::chrono::steady_clock::time_point bowStarted{};
+		int bowSlot=-1;
+		std::array<uint16_t,2> bowStack{};
 		uint32_t lastInventoryAction=0;
 		bool hasInventoryAction=false;
 		struct MiningState {
@@ -111,7 +117,8 @@ private:
 	void savePlayer(const Session&) const;
 	void loadPlayer(Session&) const;
 	void releaseChest(Session&,Level&);
-	const Level* activeLevel=nullptr;
+	void detachPlayer(Session&,Level&);
+	Level* activeLevel=nullptr;
 	const bool allowVersionMismatch;
 	const int advertisedProtocol;
 	int socketFd = -1;

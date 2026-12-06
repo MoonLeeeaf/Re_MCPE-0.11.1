@@ -82,10 +82,11 @@ void InGameScreen::tick()
 			throwCooldown=4;
 		}
 	}
-	if (auto* player=minecraft->getPlayer(); player && !minecraft->isRemoteSurvival() && lookPointer>=0 && !turned && !mined && !heldUse &&
+	if (auto* player=minecraft->getPlayer(); player && lookPointer>=0 && !turned && !mined && !heldUse &&
 	    now-lookDown>=std::chrono::milliseconds(250)) {
 		auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
-		if (held && !held->isNull() && (held->item==Item::bow || dynamic_cast<FoodItem*>(held->item) ||
+		if (minecraft->isRemoteSurvival()) heldUse=minecraft->startRemoteBow();
+		else if (held && !held->isNull() && (held->item==Item::bow || dynamic_cast<FoodItem*>(held->item) ||
 		    (held->item==Item::bucket && held->getAuxValue()==1))) heldUse=held->use(*player)!=0;
 	}
 	// After a hold starts mining, re-pick at the current touch position even
@@ -248,7 +249,7 @@ void InGameScreen::selectHotbarSlot(int slot)
 {
 	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
 	if (!player || !player->inventory || slot < 0 || slot >= hotbarItemSlots()) return;
-	if (slot!=player->inventory->getSelectedSlot()) player->stopUsingItem();
+	if (slot!=player->inventory->getSelectedSlot()) minecraft->finishHeldItem(false);
 	player->inventory->selectSlot(slot);
 	flashedSlot = slot;
 	selectionTime = std::chrono::steady_clock::now();
@@ -384,7 +385,7 @@ void InGameScreen::updateMovement()
 void InGameScreen::cancelInput()
 {
 	if (minecraft) minecraft->cancelMining();
-	if (auto* player=minecraft ? minecraft->getPlayer() : nullptr) player->stopUsingItem();
+	if (minecraft) minecraft->finishHeldItem(false);
 	heldUse=false;
 	throwing=false;
 	hasThrown=false;
@@ -508,7 +509,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 				return;
 			}
 			if (heldUse) {
-				player->releaseUsingItem();
+				minecraft->finishHeldItem(true);
 				heldUse=false;
 				return;
 			}

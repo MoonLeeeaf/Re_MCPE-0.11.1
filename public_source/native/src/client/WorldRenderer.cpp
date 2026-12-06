@@ -325,8 +325,9 @@ void WorldRenderer::offsetCamera(TileSource& source,int perspective)
 	if (perspective==2) { yaw=aimYaw+180.f; pitch=-aimPitch; }
 }
 
-HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids) const
+HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids,uint64_t* hostileId) const
 {
+	if (hostileId) *hostileId=0;
 	if (width <= 0 || height <= 0 || range <= 0) return {};
 	const Vec3 start=cameraPlayer ? playerEye : Vec3(camX,camY,camZ);
 	const float viewFov = LiquidTile::isWaterAt(source,start.x,start.y,start.z) ? 60.f : fov;
@@ -378,6 +379,16 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		result.type = ENTITY;
 		result.entity = entity;
 		result.pos = hit.pos;
+	}
+	if (hostileId) for (const auto& mob:lanHostiles) {
+		const AABB bounds(mob.x-.3f,mob.y,mob.z-.3f,mob.x+.3f,mob.y+1.8f,mob.z+.3f);
+		const auto hit=bounds.clip(start,end);
+		if (!hit.isHit()) continue;
+		const float distance=start.distanceToSqr(hit.pos);
+		if (distance>=closest) continue;
+		closest=distance;
+		*hostileId=mob.id;
+		result=HitResult(); result.type=ENTITY; result.pos=hit.pos;
 	}
 	return result;
 }
@@ -1786,6 +1797,32 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
+	for (const auto& mob:lanHostiles)
+		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,1.f,0,0,(mob.flags&1)!=0,(mob.flags&2)!=0);
+	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
+		const auto view=viewAt(pos.x,pos.y,pos.z);
+		const Vec3 right=forward.cross(std::abs(forward.y)>.99f ? Vec3::UNIT_Z : Vec3::UNIT_Y).normalized();
+		Vec3 up=right.cross(forward);
+		const float angle=-std::sin(shake*3.f)*shake*DEG2RAD;
+		const Vec3 steady=forward;
+		forward=steady*std::cos(angle)+up*std::sin(angle);
+		up=up*std::cos(angle)-steady*std::sin(angle);
+		const auto first=arrows.size();
+		// ArrowRenderer uses crossed quads, rotated 45 degrees around the shaft.
+		for (const Vec3& fin : {right+up,right-up}) {
+			const Vec3 tail=forward*-.60f, tip=forward*.20f, span=fin*.071f;
+			const Vec3 points[]={tail-span,tip-span,tip+span,tail+span};
+			quad(arrows,view,points,0.f,.15625f,.5f,0.f);
+		}
+		const Vec3 tail=forward*-.55f, a=(right+up)*.071f, b=(right-up)*.071f;
+		const Vec3 nock[]={tail-a,tail-b,tail+a,tail+b};
+		quad(arrows,view,nock,0.f,.3125f,.15625f,.15625f);
+		const TilePos where(pos);
+		const float block=source.getBrightness(LightLayer::Block,where.x,where.y,where.z).value/15.f;
+		const float sky=source.getBrightness(LightLayer::Sky,where.x,where.y,where.z).value/15.f;
+		for (auto i=first;i<arrows.size();++i) { arrows[i].blockLight=block; arrows[i].skyLight=sky; }
+	};
+	for (const auto& arrow:lanArrows) drawArrow(arrow.position,arrow.direction,0.f);
 	std::vector<const ItemEntity*> localDrops;
 	std::vector<WorldVertex> paintings;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
@@ -1858,29 +1895,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {
 			const auto lerp=[&](float a,float b) { return a+(b-a)*skyPartialTick; };
 			const Vec3 pos(lerp(arrow->prevPosX,arrow->posX),lerp(arrow->prevPosY,arrow->posY),lerp(arrow->prevPosZ,arrow->posZ));
-			const auto view=viewAt(pos.x,pos.y,pos.z);
-			Vec3 forward=arrow->getDirection();
-			const Vec3 right=forward.cross(std::abs(forward.y)>.99f ? Vec3::UNIT_Z : Vec3::UNIT_Y).normalized();
-			Vec3 up=right.cross(forward);
-			const float shake=std::max(0.f,arrow->getShake()-skyPartialTick);
-			const float angle=-std::sin(shake*3.f)*shake*DEG2RAD;
-			const Vec3 steady=forward;
-			forward=steady*std::cos(angle)+up*std::sin(angle);
-			up=up*std::cos(angle)-steady*std::sin(angle);
-			const auto first=arrows.size();
-			// ArrowRenderer uses crossed quads, rotated 45 degrees around the shaft.
-			for (const Vec3& fin : {right+up,right-up}) {
-				const Vec3 tail=forward*-.60f, tip=forward*.20f, span=fin*.071f;
-				const Vec3 points[]={tail-span,tip-span,tip+span,tail+span};
-				quad(arrows,view,points,0.f,.15625f,.5f,0.f);
-			}
-			const Vec3 tail=forward*-.55f, a=(right+up)*.071f, b=(right-up)*.071f;
-			const Vec3 nock[]={tail-a,tail-b,tail+a,tail+b};
-			quad(arrows,view,nock,0.f,.3125f,.15625f,.15625f);
-			const TilePos where(int(std::floor(pos.x)),int(std::floor(pos.y)),int(std::floor(pos.z)));
-			const float block=source.getBrightness(LightLayer::Block,where.x,where.y,where.z).value/15.f;
-			const float sky=source.getBrightness(LightLayer::Sky,where.x,where.y,where.z).value/15.f;
-			for (auto i=first;i<arrows.size();++i) { arrows[i].blockLight=block; arrows[i].skyLight=sky; }
+			drawArrow(pos,arrow->getDirection(),std::max(0.f,arrow->getShake()-skyPartialTick));
 			continue;
 		}
 		if (auto* hook=dynamic_cast<FishingHook*>(entity); hook && !hook->removed && !hook->isRemoved) {

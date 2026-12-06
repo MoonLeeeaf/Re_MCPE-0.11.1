@@ -37,6 +37,7 @@
 #include "../world/level/tile/Tile.h"
 #include "../world/item/Item.h"
 #include "../world/item/WeaponItem.h"
+#include "../world/item/BowItem.h"
 #include "../world/entity/item/FishingHook.h"
 #include "../world/entity/item/Painting.h"
 #include "../world/entity/item/Boat.h"
@@ -200,7 +201,7 @@ MinecraftClient::~MinecraftClient()
 	stop();
 	setScreen(0);
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-	if (lanHost && level) lanHost->closeChests(*level);
+	if (lanHost && level) lanHost->detachWorld(*level);
 #endif
 	if (playerOwned && player) {
 		if (level) level->removeEntity(player);
@@ -261,7 +262,7 @@ void MinecraftClient::tick(int, int)
 		? (LanProtocol::CrossVersionEnabled ? lanProtocol : LanProtocol::NativeProtocol) : 0;
 	if (protocol!=activeLanProtocol) {
 		activeLanProtocol=protocol;
-		if (lanHost && level) lanHost->closeChests(*level);
+		if (lanHost && level) lanHost->detachWorld(*level);
 		lanHost.reset();
 		if (protocol) try { lanHost=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol); }
 		catch (const std::exception& error) { std::cerr << "LAN: " << error.what() << '\n'; }
@@ -305,7 +306,7 @@ void MinecraftClient::syncScreenLayout()
 		if (displayWidth >= 1000) scale = 4;
 		else if (displayWidth >= 800) scale = 3;
 		else if (displayWidth >= 400) scale = 2;
-		if (usesDesktopInput())
+		if (usesDesktopTextInput())
 			scale = std::min(guiScaleLevel, std::max(1, std::min(displayWidth / 320, displayHeight / 180)));
 		else scale=std::clamp(scale+guiScaleLevel-2,1,std::max(scale,std::min(displayWidth/240,displayHeight/128)));
 		guiScale = scale;
@@ -595,7 +596,7 @@ bool MinecraftClient::stopLocalGame()
 	if (player && player->isSleeping()) player->stopSleepInBed(true,false);
 	if (!saveLocalGame()) return false;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-	if (lanHost && level) lanHost->closeChests(*level);
+	if (lanHost && level) lanHost->detachWorld(*level);
 	lanHost.reset(); activeLanProtocol=0;
 	lanClient.reset(); remoteReady=remoteFlying=false;
 	remoteRespawnGeneration=0;
@@ -762,6 +763,27 @@ void MinecraftClient::pollLan()
 				    std::isfinite(pose.yaw) && std::isfinite(pose.pitch)) views.push_back(pose);
 			}
 			worldRenderer->lanPlayers=std::move(views);
+		} else if (p[0]==LanProtocol::Hostiles && n>=3 && worldRenderer && p[1]<=LanProtocol::MaxHostiles &&
+		           p[2]<=LanProtocol::MaxHostiles && n==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
+			std::vector<WorldRenderer::LanHostile> mobs;
+			std::vector<WorldRenderer::LanArrow> arrows;
+			const auto valid=[](float x,float y,float z) {
+				return std::abs(x)<30000000.f && y>=-64.f && y<=256.f && std::abs(z)<30000000.f;
+			};
+			size_t i=3;
+			for (;i<3+size_t(p[1])*LanProtocol::HostileStride;i+=LanProtocol::HostileStride) {
+				const float x=lanFloat(p+i+2),y=lanFloat(p+i+6),z=lanFloat(p+i+10),yaw=lanFloat(p+i+14);
+				if ((p[i]==32 || p[i]==SpawnedAnimal::SkeletonType) && valid(x,y,z) && std::isfinite(yaw))
+					mobs.push_back({x,y,z,yaw,p[i],p[i+1],(uint64_t(lanInt(p+i+18))<<32)|lanInt(p+i+22)});
+			}
+			for (;i<n;i+=24) {
+				const Vec3 pos(lanFloat(p+i),lanFloat(p+i+4),lanFloat(p+i+8));
+				const Vec3 dir(lanFloat(p+i+12),lanFloat(p+i+16),lanFloat(p+i+20));
+				const float length=dir.length();
+				if (valid(pos.x,pos.y,pos.z) && length>.5f && length<1.5f) arrows.push_back({pos,dir.normalized()});
+			}
+			worldRenderer->lanHostiles=std::move(mobs);
+			worldRenderer->lanArrows=std::move(arrows);
 		} else if (p[0]==LanProtocol::SurvivalHealth && n==4 && player && !isCreativeGame()) {
 			const int hp=std::min(int(p[1]),player->getMaxHealth());
 			if (hp<player->health) player->hurtTime=10;
@@ -1090,6 +1112,41 @@ bool MinecraftClient::isRemoteSurvival() const
 #else
 	return false;
 #endif
+}
+
+bool MinecraftClient::startRemoteBow()
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (!isRemoteSurvival() || !player->isAlive() || player->isUsingItem() || !player->hasResource(Item::arrow->id)) return false;
+	auto& inventory=*player->inventory;
+	const auto* stack=inventory.getSelectedItem();
+	if (!stack || stack->isNull() || stack->item!=Item::bow) return false;
+	const auto slot=uint8_t(inventory.getSelectedSlot());
+	if (slot!=remoteSelectedSlot) {
+		if (!lanClient->sendGame({0xf3,slot})) return false;
+		remoteSelectedSlot=slot;
+	}
+	if (!lanClient->sendGame({LanProtocol::UseBow,0,slot})) return false;
+	player->startUsingItem(*stack,BowItem::useDuration);
+	return true;
+#else
+	return false;
+#endif
+}
+
+void MinecraftClient::finishHeldItem(bool release)
+{
+	if (!player) return;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (isRemoteSurvival()) {
+		if (const auto* stack=player->getItemInUse(); stack && stack->item==Item::bow)
+			lanClient->sendGame({LanProtocol::UseBow,uint8_t(release ? 1 : 2),uint8_t(player->inventory->getSelectedSlot())});
+		player->stopUsingItem();
+		return;
+	}
+#endif
+	if (release) player->releaseUsingItem();
+	else player->stopUsingItem();
 }
 
 void MinecraftClient::dropHotbarItem(int slot)
@@ -1602,6 +1659,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (!destroy && !repeatThrow) handRenderer.swing();
 	const bool creative = isCreativeGame();
 	auto* item = player->inventory->getSelectedItem();
+	if (!destroy && !repeatThrow && usesDesktopInput() && isRemoteSurvival() && item && !item->isNull() && item->item==Item::bow) {
+		startRemoteBow();
+		return;
+	}
 	const bool swordSwing=destroy && item && !item->isNull() && dynamic_cast<WeaponItem*>(item->item);
 	if (!destroy || creative) cancelMining();
 	if (swordSwing) { cancelMining(); handRenderer.swing(); }
@@ -1620,7 +1681,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	const bool pickWater = !destroy && item && !item->isNull() &&
 	                       (item->item == Item::boat || item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
-	auto hit = worldRenderer->pick(source, width, height, x, y, reach, pickWater);
+	uint64_t hostileId=0;
+	auto hit = worldRenderer->pick(source,width,height,x,y,reach,pickWater,isRemoteSurvival() ? &hostileId : nullptr);
 	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {
 		const Vec3 eye=worldRenderer->playerEye;
 		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
@@ -1642,6 +1704,21 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	}
 	if (hit.type == ENTITY) {
 		cancelMining();
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+		if (hostileId && isRemoteSurvival()) {
+			if (destroy || !usesDesktopInput()) {
+				const Vec3 direction=(hit.pos-worldRenderer->playerEye).normalized();
+				const auto slot=player->inventory->getSelectedSlot();
+				if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
+				LanClient::Packet packet{LanProtocol::AttackHostile};
+				lanPut(packet,uint32_t(hostileId>>32)); lanPut(packet,uint32_t(hostileId));
+				packet.push_back(uint8_t(slot));
+				for (float value:{direction.x,direction.y,direction.z}) lanPutFloat(packet,value);
+				if (lanClient->sendGame(packet)) handRenderer.swing();
+			}
+			return;
+		}
+#endif
 		if (isRemoteSurvival()) return;
 		if (auto* boat=dynamic_cast<Boat*>(hit.entity)) {
 			if (destroy) { boat->breakBoat(!creative); handRenderer.swing(); }

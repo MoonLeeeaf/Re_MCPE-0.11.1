@@ -1612,6 +1612,8 @@ void verifyHeldThrow()
 		struct HybridPlatform : Platform {
 			bool usesDesktopInput() const override { return true; }
 			bool supportsHybridInput() const override { return true; }
+			int getScreenWidth() const override { return 960; }
+			int getScreenHeight() const override { return 540; }
 		} platform;
 		platform.root=temp;
 		LevelData data;
@@ -1621,13 +1623,19 @@ void verifyHeldThrow()
 		client.setPlatform(&platform);
 		client.init();
 		assert(client.usesDesktopInput());
+		client.update();
+		const int scale=client.guiScale;
 		client.setLastInputTouch(true);
 		assert(!client.usesDesktopInput() && client.usesDesktopTextInput());
+		client.update();
+		assert(client.guiScale==scale);
 		client.setInputMode(1);
 		assert(client.usesDesktopInput());
 		client.setInputMode(2);
 		client.setLastInputTouch(false);
 		assert(!client.usesDesktopInput());
+		client.update();
+		assert(client.guiScale==scale);
 		assert(client.startLocalGame("throw-test"));
 		client.width=client.displayWidth=320;
 		client.height=client.displayHeight=180;

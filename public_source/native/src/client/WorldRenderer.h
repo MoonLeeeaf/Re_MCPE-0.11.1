@@ -46,6 +46,10 @@ public:
 	std::vector<LanPlayerView> lanPlayers;
 	struct LanDrop { float posX,posY,posZ; ItemInstance item; };
 	std::vector<LanDrop> lanDrops;
+	struct LanHostile { float x,y,z,yaw; uint8_t type,flags; uint64_t id; };
+	struct LanArrow { Vec3 position,direction; };
+	std::vector<LanHostile> lanHostiles;
+	std::vector<LanArrow> lanArrows;
 	Vec3 playerEye;
 	float aimYaw=0.f, aimPitch=0.f;
 	float playerSwing=0.f;
@@ -58,7 +62,8 @@ public:
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
 	            int height, const HitResult& selection = HitResult(), int crackStage = -1);
-	HitResult pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids = false) const;
+	HitResult pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids = false,
+	               uint64_t* hostileId=nullptr) const;
 
 private:
 	std::chrono::steady_clock::time_point lastFovUpdate{};
