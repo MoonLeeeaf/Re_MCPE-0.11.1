@@ -2,6 +2,7 @@
 #include <SDL3/SDL_main.h>
 
 #include "client/MinecraftClient.h"
+#include "platform/SdlTextInput.h"
 #include "client/CustomSkin.h"
 #include "client/LanProtocol.h"
 #include "client/gui/GLGuiRenderContext.h"
@@ -108,19 +109,21 @@ private:
 
 class DesktopInput {
 public:
-	DesktopInput(SDL_Window* window, MinecraftClient& client) : window(window), client(client) {}
+	DesktopInput(SDL_Window* window, MinecraftClient& client) : window(window), client(client), textInput(client) { textInput.attach(window); }
+	void syncTextInput() { textInput.sync(!chatShortcutHeld); }
 
 	void poll(LinuxPlatform& platform) {
-		imeChanged=false;
+		syncTextInput();
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
+			if (textInput.handle(event)) continue;
 			switch (event.type) {
 			case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: platform.finish(); break;
 			case SDL_EVENT_WINDOW_FOCUS_GAINED: client.onAppFocusGained(); break;
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 				fingers.clear();
 				chatShortcutHeld=false;
-				pendingEditKey=SDL_SCANCODE_UNKNOWN;
+				textInput.stop();
 				clearButtons(); client.onAppFocusLost(); break;
 			case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_CANCELED:
 				touch(event.tfinger); break;
@@ -141,42 +144,15 @@ public:
 				break;
 			case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
 				if (event.type==SDL_EVENT_KEY_DOWN && !fingers.empty()) break;
-				if (event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat && fingers.empty() && !hasTextTarget()) client.setLastInputTouch(false);
+				if (event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat && fingers.empty()) client.setLastInputTouch(false);
 				key(event.key); break;
-			case SDL_EVENT_TEXT_EDITING:
-				if (hasTextTarget()) {
-					if (composing || (event.edit.text && *event.edit.text)) {
-						imeChanged=true;
-						pendingEditKey=SDL_SCANCODE_UNKNOWN;
-					}
-					composing=event.edit.text && *event.edit.text;
-					client.getScreen()->setPreedit(composing ? event.edit.text : "");
-				}
-				break;
-			case SDL_EVENT_TEXT_INPUT:
-				if (hasTextTarget() && event.text.text) {
-					imeChanged|=composing;
-					pendingEditKey=SDL_SCANCODE_UNKNOWN;
-					composing=false;
-					client.getScreen()->setPreedit("");
-					client.typeCharacter(event.text.text);
-				}
-				break;
 			}
 			syncCapture();
-			syncTextInput(false);
+			syncTextInput();
 		}
-		const auto edit=std::exchange(pendingEditKey,SDL_SCANCODE_UNKNOWN);
-		if (edit==SDL_SCANCODE_ESCAPE) client.handleBack(false);
-		else if (edit==SDL_SCANCODE_BACKSPACE) client.typeCharacter("\b");
-		else if (edit==SDL_SCANCODE_LEFT) textScreen->editTextCaret(TextCaret::Key::Left);
-		else if (edit==SDL_SCANCODE_RIGHT) textScreen->editTextCaret(TextCaret::Key::Right);
-		else if (edit==SDL_SCANCODE_HOME) textScreen->editTextCaret(TextCaret::Key::Home);
-		else if (edit==SDL_SCANCODE_END) textScreen->editTextCaret(TextCaret::Key::End);
-		else if (edit==SDL_SCANCODE_DELETE) textScreen->editTextCaret(TextCaret::Key::Delete);
-		else if (edit!=SDL_SCANCODE_UNKNOWN) client.typeCharacter("\n");
+		textInput.finishEvents();
 		syncCapture();
-		syncTextInput(true);
+		syncTextInput();
 	}
 
 	void syncCapture()
@@ -236,31 +212,6 @@ private:
 			client.handleTouch(action,std::clamp(event.x*w,0.f,float(w-1)),std::clamp(event.y*h,0.f,float(h-1)),finger->second);
 		else { fingers.clear(); client.handleTouch(3,0,0); return; }
 		if (action==1) fingers.erase(finger);
-	}
-	bool hasTextTarget() const { return textScreen && textScreen==client.getScreen() && SDL_TextInputActive(window); }
-	void syncTextInput(bool allowStart) {
-		Screen::TextInputArea area{};
-		auto* screen=client.getScreen();
-		const bool active=(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS) && screen && screen->getTextInputArea(area);
-		if (!active || screen!=textScreen || area.field!=textField || !SDL_TextInputActive(window)) {
-			if (textScreen==screen && screen) screen->setPreedit("");
-			if (SDL_TextInputActive(window)) SDL_StopTextInput(window);
-			composing=false;
-			pendingEditKey=SDL_SCANCODE_UNKNOWN;
-			textScreen=nullptr;
-			lastCursor=-1;
-			if (!active || !allowStart || chatShortcutHeld) return;
-			if (!SDL_StartTextInput(window)) return;
-			textScreen=screen; textField=area.field;
-		}
-		int w=0,h=0;
-		if (!SDL_GetWindowSize(window,&w,&h) || screen->width<=0 || screen->height<=0) return;
-		const float sx=float(w)/screen->width, sy=float(h)/screen->height;
-		const SDL_Rect rect{int(area.x*sx),int(area.y*sy),std::max(1,int(area.w*sx)),std::max(1,int(area.h*sy))};
-		const int cursor=int(area.cursor*sx);
-		if (cursor!=lastCursor || rect.x!=lastArea.x || rect.y!=lastArea.y || rect.w!=lastArea.w || rect.h!=lastArea.h) {
-			if (SDL_SetTextInputArea(window,&rect,cursor)) { lastArea=rect; lastCursor=cursor; }
-		}
 	}
 	bool playing() const {
 		return (SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS) && client.getPlayer() && client.getPlayer()->isAlive() && !client.getScreen();
@@ -329,17 +280,6 @@ private:
 			return;
 		}
 		const bool first=!event.repeat;
-		if (hasTextTarget() && (key==SDL_SCANCODE_LEFT || key==SDL_SCANCODE_RIGHT || key==SDL_SCANCODE_HOME ||
-		    key==SDL_SCANCODE_END || key==SDL_SCANCODE_DELETE)) {
-			if (!composing && !imeChanged) pendingEditKey=key;
-			return;
-		}
-		if (hasTextTarget() && (key==SDL_SCANCODE_BACKSPACE || key==SDL_SCANCODE_RETURN ||
-		    key==SDL_SCANCODE_KP_ENTER || key==SDL_SCANCODE_ESCAPE)) {
-			// Some backends report the key and the IME commit in the same event batch.
-			if (!composing && !imeChanged && (key==SDL_SCANCODE_BACKSPACE || first)) pendingEditKey=key;
-			return;
-		}
 		if (key==SDL_SCANCODE_ESCAPE && first) { client.handleBack(false); return; }
 		if (client.getScreen()) {
 			auto* screen=client.getScreen();
@@ -389,14 +329,10 @@ private:
 	SDL_Window* window;
 	MinecraftClient& client;
 	std::map<std::pair<SDL_TouchID,SDL_FingerID>,int> fingers;
-	Screen* textScreen=nullptr;
-	int textField=0;
-	SDL_Rect lastArea{};
-	int lastCursor=-1;
-	SDL_Scancode pendingEditKey=SDL_SCANCODE_UNKNOWN;
+	SdlTextInput textInput;
 	bool captured=false, mining=false, minePressed=false, usingItem=false, jumpPressed=false;
 	bool doubleTapSprint=false;
-	bool chatShortcutHeld=false, composing=false, imeChanged=false;
+	bool chatShortcutHeld=false;
 	Clock::time_point nextMine{},nextUse{};
 	Clock::time_point lastForwardPress{};
 };
@@ -429,6 +365,7 @@ int main(int argc,char** argv)
 			throw std::runtime_error("Game assets not found in " + assets.string());
 		fs::create_directories(data);
 		SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
+		SDL_SetHintWithPriority(SDL_HINT_ENABLE_SCREEN_KEYBOARD,"1",SDL_HINT_DEFAULT);
 		SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL,"1");
 		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS,"0");
 		SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS,"0");
@@ -476,6 +413,7 @@ int main(int argc,char** argv)
 				client.renderFrame(std::chrono::duration<float>(budget).count()/std::chrono::duration<float>(step).count());
 				platform.swapBuffers();
 			} else SDL_Delay(20);
+			input.syncTextInput();
 			std::this_thread::sleep_until(now+4ms);
 		}
 		const bool saved=client.stopLocalGame();

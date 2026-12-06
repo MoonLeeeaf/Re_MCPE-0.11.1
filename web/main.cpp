@@ -6,6 +6,7 @@
 #include "client/gui/Screen.h"
 #include "client/player/LocalPlayer.h"
 #include "platform/AppPlatform.h"
+#include "platform/SdlTextInput.h"
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +48,9 @@ public:
 	BrowserPlatform platform;
 	GLGuiRenderContext renderer{&platform};
 	MinecraftClient client;
+	SdlTextInput textInput{client};
+
+	void attachTextInput() { textInput.attach(platform.window); }
 
 	void save() {
 		const bool ok=client.saveLocalGame();
@@ -55,20 +59,22 @@ public:
 	}
 
 	void frame() {
+		textInput.sync(!chatShortcutHeld);
 		SDL_Event event;
-		while (SDL_PollEvent(&event)) input(event);
+		while (SDL_PollEvent(&event)) {
+			if (!textInput.handle(event)) input(event);
+			textInput.sync(!chatShortcutHeld);
+		}
 		if (platform.closing) {
+			textInput.stop();
 			save();
 			emscripten_cancel_main_loop();
 			return;
 		}
+		textInput.finishEvents();
 		const bool locked=SDL_GetWindowRelativeMouseMode(platform.window);
 		if ((client.getScreen() && locked) || (hadLock && !locked)) releaseMouse();
 		hadLock=SDL_GetWindowRelativeMouseMode(platform.window);
-		Screen::TextInputArea area{};
-		const bool editing=client.getScreen() && client.getScreen()->getTextInputArea(area);
-		if (editing && !SDL_TextInputActive(platform.window)) SDL_StartTextInput(platform.window);
-		if (!editing && SDL_TextInputActive(platform.window)) SDL_StopTextInput(platform.window);
 		const double now=emscripten_get_now();
 		budget+=std::min(now-previous,250.);
 		previous=now;
@@ -92,6 +98,7 @@ public:
 			client.renderFrame(float(budget/50.));
 			SDL_GL_SwapWindow(platform.window);
 		}
+		textInput.sync(!chatShortcutHeld);
 		if (now>=nextFlush) { flushBrowserStorage(1); nextFlush=now+5000.; }
 	}
 
@@ -111,7 +118,7 @@ private:
 	void input(const SDL_Event& event) {
 		switch (event.type) {
 		case SDL_EVENT_QUIT: platform.finish(); break;
-		case SDL_EVENT_WINDOW_FOCUS_LOST: releaseMouse(); client.onAppFocusLost(); break;
+		case SDL_EVENT_WINDOW_FOCUS_LOST: chatShortcutHeld=false; textInput.stop(); releaseMouse(); client.onAppFocusLost(); break;
 		case SDL_EVENT_WINDOW_FOCUS_GAINED: client.onAppFocusGained(); break;
 		case SDL_EVENT_MOUSE_MOTION:
 			if (playing() && SDL_GetWindowRelativeMouseMode(platform.window)) {
@@ -141,8 +148,8 @@ private:
 			}
 			break;
 		}
-		case SDL_EVENT_TEXT_INPUT:
-			if (client.getScreen() && event.text.text) client.typeCharacter(event.text.text);
+		case SDL_EVENT_KEY_UP:
+			if (event.key.scancode==SDL_SCANCODE_T) chatShortcutHeld=false;
 			break;
 		case SDL_EVENT_KEY_DOWN: {
 			const auto key=event.key.scancode;
@@ -153,7 +160,7 @@ private:
 			} else if (playing() && !event.key.repeat) {
 				if (key==SDL_SCANCODE_E) client.openInventory();
 				else if (key==SDL_SCANCODE_Q) client.dropHotbarItem();
-				else if (key==SDL_SCANCODE_T) client.openChat();
+				else if (key==SDL_SCANCODE_T) { client.openChat(); chatShortcutHeld=true; }
 				else if (key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_9) client.selectHotbarSlot(key-SDL_SCANCODE_1);
 			}
 			break;
@@ -161,7 +168,7 @@ private:
 		}
 	}
 	double previous=emscripten_get_now(),budget=0.,nextMine=0.,nextFlush=previous+5000.;
-	bool mining=false,hadLock=false;
+	bool mining=false,hadLock=false,chatShortcutHeld=false;
 };
 
 std::unique_ptr<BrowserGame> game;
@@ -174,6 +181,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void remcpe_save_web()
 
 int main()
 {
+	SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI,"composition");
 	if (!SDL_Init(SDL_INIT_VIDEO)) { SDL_Log("%s",SDL_GetError()); return 1; }
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,2);
@@ -187,6 +195,7 @@ int main()
 		game.reset(); SDL_Quit(); return 1;
 	}
 	game->client.setPlatform(&platform);
+	game->attachTextInput();
 	game->client.setRenderer(&game->renderer);
 	game->client.init();
 	emscripten_set_main_loop([] { if (game) game->frame(); },0,0);

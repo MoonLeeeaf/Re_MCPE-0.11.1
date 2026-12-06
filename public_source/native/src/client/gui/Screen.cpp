@@ -215,6 +215,20 @@ void Screen::guiElementClicked(GuiElement*)
 // _ZN6Screen12mouseClickedEiii @ 0x2db808
 void Screen::mouseClicked(int x, int y, int button)
 {
+	TextBox* next=nullptr;
+	for (auto* box:textBoxes) if (box && box->active && box->visible && box->pointInside(x,y)) {
+		next=box;
+		break;
+	}
+	bool blurred=false;
+	for (auto* box:textBoxes) if (box && box!=next && box->isFocused()) {
+		box->setFocus(false);
+		blurred=true;
+	}
+	if (blurred) {
+		setPreedit("");
+		if (!next && minecraft && minecraft->getPlatform()) minecraft->getPlatform()->hideKeyboard();
+	}
 	for (size_t i = 0; i < buttons.size(); ++i) {
 		Button* b = buttons[i];
 		if (!b) continue;
@@ -230,22 +244,10 @@ void Screen::mouseClicked(int x, int y, int button)
 		}
 	}
 
-	bool hadFocus = false;
-	for (size_t i = 0; i < textBoxes.size(); ++i) {
-		TextBox* box = textBoxes[i];
-		if (!box) continue;
-		bool inside = box->active && box->visible &&
-		              box->pointInside(x, y);
-		if (inside) {
-			if (minecraft) box->mouseClicked(*minecraft, x, y, button);
-			else box->setFocus(true);
-		} else {
-			if (box->isFocused()) hadFocus = true;
-			box->setFocus(false);
-		}
+	if (next) {
+		if (minecraft) next->mouseClicked(*minecraft,x,y,button);
+		else next->setFocus(true);
 	}
-	if (hadFocus && minecraft && minecraft->getPlatform())
-		minecraft->getPlatform()->hideKeyboard();
 }
 
 // _ZN6Screen13mouseReleasedEiii @ 0x2e991c
@@ -274,7 +276,7 @@ void Screen::setTextboxText(const std::string& text)
 
 bool Screen::getTextInputArea(TextInputArea& area) const
 {
-	for (const auto* box : textBoxes) if (box && box->visible && box->isFocused()) {
+	for (const auto* box : textBoxes) if (box && box->active && box->visible && box->isFocused()) {
 		const int cursor=renderContext ? box->getCaretOffset(*renderContext) : 4;
 		area={box->x,box->y,box->width,box->height,std::min(cursor,std::max(0,box->width-1)),box->id};
 		return true;
@@ -282,10 +284,18 @@ bool Screen::getTextInputArea(TextInputArea& area) const
 	return false;
 }
 
-void Screen::setPreedit(const std::string& text)
+void Screen::setPreedit(const std::string& text,int start,int length)
 {
 	preedit=text;
-	for (auto* box : textBoxes) if (box) box->setPreedit(box->isFocused() ? text : "");
+	preeditStart=start; preeditLength=length;
+	for (auto* box : textBoxes) if (box) box->setPreedit(box->isFocused() ? text : "",start,length);
+}
+
+void Screen::commitText(const std::string& text)
+{
+	std::string clean;
+	for (unsigned char c:text) if (c>=32 && c!=127) clean+=char(c);
+	if (!clean.empty()) typeText(clean);
 }
 
 void Screen::editTextCaret(TextCaret::Key key)

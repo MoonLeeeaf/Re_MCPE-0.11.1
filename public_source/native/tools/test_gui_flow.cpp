@@ -482,6 +482,10 @@ void verifyInlineTextInput()
 	assert(!screen.getTextInputArea(area));
 	name->setFocus(true);
 	assert(screen.getTextInputArea(area) && area.field==0 && area.x==name->x);
+	const int initialCursor=area.cursor;
+	screen.setPreedit("名zi",1,2);
+	assert(screen.getTextInputArea(area));
+	assert(area.cursor==initialCursor+render.getTextWidth("名",1));
 	screen.setPreedit("ming");
 	name->render(render,0,0);
 	assert(render.drew("世界ming") && name->getText()=="世界");
@@ -507,6 +511,14 @@ void verifyInlineTextInput()
 	assert(!screen.getTextInputArea(area));
 	seed->setFocus(true);
 	assert(screen.getTextInputArea(area) && area.field==1);
+	screen.commitText("\n\b");
+	assert(screen.getTextInputArea(area) && seed->getText().empty());
+	screen.commitText("拼音\n输入");
+	assert(seed->getText()=="拼音输入");
+	screen.onMouseDown(12,55,0);
+	assert(screen.getTextInputArea(area) && area.field==0 && !seed->isFocused());
+	screen.onMouseDown(0,0,0);
+	assert(!screen.getTextInputArea(area));
 }
 
 void verifyEmptyHandPose()

@@ -40,9 +40,10 @@ void SignEditScreen::render(GuiRenderContext& context,int x,int y,float)
 	for (int i=0;i<4;++i) {
 		const auto& row=*buttons[i];
 		context.fill(row.x,row.y,row.width,row.height,i==selected ? 0xffe2bc78u : 0xffbb8d54u);
-		const auto line=TextCaret::layout(draft[i],carets[i],i==selected ? preedit : "",context,row.width-4,true);
+		const auto line=TextCaret::layout(draft[i],carets[i],i==selected ? preedit : "",context,row.width-4,true,preeditStart,preeditLength);
 		context.setClip(row.x,row.y,row.width,row.height);
 		context.drawTextScaled(line.text,row.x+2+line.x,row.y+3,0xff241509u,1,false);
+		TextCaret::drawPreedit(context,line,row.x+2,row.y+11,0xff241509u);
 		if (i==selected) context.fill(row.x+2+line.cursor,row.y+3,1,9,0xff241509u);
 		context.clearClip();
 	}
@@ -66,7 +67,7 @@ bool SignEditScreen::getTextInputArea(TextInputArea& area) const
 {
 	if (buttons.empty()) return false;
 	const auto& row=*buttons[selected];
-	const int cursor=renderContext ? TextCaret::layout(draft[selected],carets[selected],preedit,*renderContext,row.width-4,true).cursor+2 : row.width/2;
+	const int cursor=renderContext ? TextCaret::layout(draft[selected],carets[selected],preedit,*renderContext,row.width-4,true,preeditStart,preeditLength).cursor+2 : row.width/2;
 	area={row.x,row.y,row.width,row.height,cursor,selected};
 	return true;
 }

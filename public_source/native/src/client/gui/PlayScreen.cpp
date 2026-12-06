@@ -130,14 +130,6 @@ public:
 		}
 		return true;
 	}
-	void mouseClicked(int x,int y,int button) override {
-		// Switching fields should not hide the keyboard just opened for the new field.
-		for (auto* box:textBoxes) if (box->visible && box->pointInside(x,y)) {
-			for (auto* old:textBoxes) if (old!=box) old->setFocus(false);
-			break;
-		}
-		Screen::mouseClicked(x,y,button);
-	}
 	void buttonClicked(Button* button) override {
 		if (button->id==0) { handleBackEvent(false); return; }
 		if (button->id==2) { hideInput(); confirming=true; error=nullptr; updateActions(); return; }

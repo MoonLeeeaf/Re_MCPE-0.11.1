@@ -88,7 +88,7 @@ bool ChatScreen::getTextInputArea(TextInputArea& area) const
 {
 	if (!minecraft || !minecraft->usesDesktopTextInput() || buttons.empty()) return false;
 	const int w=std::max(1,buttons[Send]->visible ? buttons[Send]->x : width);
-	const int cursor=renderContext ? TextCaret::layout(draft,caret,preedit,*renderContext,w-4).cursor+2 : 2;
+	const int cursor=renderContext ? TextCaret::layout(draft,caret,preedit,*renderContext,w-4,false,preeditStart,preeditLength).cursor+2 : 2;
 	area={0,inputY(),w,inputHeight,std::min(cursor,w-1),0};
 	return true;
 }
@@ -219,9 +219,10 @@ void ChatScreen::render(GuiRenderContext& context, int x, int y, float)
 	} else maxScroll = scroll = 0;
 	const int inputWidth=std::max(1,buttons[Send]->visible ? buttons[Send]->x : buttons[Edit]->visible ? buttons[Edit]->x : width);
 	context.fill(0, bottom, width, inputHeight, 0xff101010u);
-	const auto line=TextCaret::layout(draft,caret,preedit,context,inputWidth-4);
+	const auto line=TextCaret::layout(draft,caret,preedit,context,inputWidth-4,false,preeditStart,preeditLength);
 	context.drawTextScaled(line.text,2,bottom+6,0xffffffffu,1,true);
 	if (keyboard || minecraft->usesDesktopTextInput()) context.fill(2+line.cursor,bottom+5,1,10,0xffffffffu);
+	TextCaret::drawPreedit(context,line,2,bottom+15,0xffffffffu);
 	buttons[Back]->render(context, x, y);
 	for (int id : {Edit, Send}) {
 		auto& button = *buttons[id];

@@ -22,19 +22,20 @@ void TextBox::render(GuiRenderContext& context, int, int)
 	context.fill(x - 1, y - 1, width + 2, height + 2, 0xFFA0A0A0u);
 	context.fill(x, y, width, height, focused ? 0xFF000000u : 0xFF101010u);
 
-	const auto line=TextCaret::layout(text,focused ? caret : text.size(),focused ? preedit : "",context,width-6);
+	const auto line=TextCaret::layout(text,focused ? caret : text.size(),focused ? preedit : "",context,width-6,false,preeditStart,preeditLength);
 	auto shown=line.text;
 	if (shown.empty() && !placeholder.empty() && !focused)
 		shown = placeholder;
 	unsigned color = !active ? 0xFFB0B0B0u : shown.empty() || text.empty() ? 0xFF808080u : 0xFFFFFFFFu;
 	context.drawTextScaled(shown, x + 4, y + (height - 7) / 2, color, 1, false);
+	TextCaret::drawPreedit(context,line,x+4,y+(height-7)/2+8,color);
 
 	if (focused && width>6) context.fill(x+4+line.cursor,y+3,1,height-6,0xFFFFFFFFu);
 }
 
 int TextBox::getCaretOffset(GuiRenderContext& context) const
 {
-	return 4+TextCaret::layout(text,caret,preedit,context,width-6).cursor;
+	return 4+TextCaret::layout(text,caret,preedit,context,width-6,false,preeditStart,preeditLength).cursor;
 }
 
 void TextBox::mouseClicked(MinecraftClient& minecraft, int mouseX, int mouseY,

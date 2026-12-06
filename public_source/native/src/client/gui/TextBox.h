@@ -31,7 +31,7 @@ public:
 	void backspace();
 	void setText(const std::string& value) { text = value; caret=text.size(); }
 	const std::string& getText() const { return text; }
-	void setPreedit(const std::string& value) { preedit=value; }
+	void setPreedit(const std::string& value,int start,int length) { preedit=value; preeditStart=start; preeditLength=length; }
 	void editCaret(TextCaret::Key key) { TextCaret::edit(text,caret,key); }
 	void setCaret(size_t offset) { caret=TextCaret::boundary(text,offset); }
 	int getCaretOffset(GuiRenderContext& context) const;
@@ -44,6 +44,7 @@ public:
 private:
 	size_t caret=0;
 	std::string preedit;
+	int preeditStart=-1, preeditLength=0;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__TEXTBOX_H__*/

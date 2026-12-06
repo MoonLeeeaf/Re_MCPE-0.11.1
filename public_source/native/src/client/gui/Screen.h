@@ -59,7 +59,8 @@ public:
 	virtual void setTextboxText(const std::string& text);
 	struct TextInputArea { int x,y,w,h,cursor,field; };
 	virtual bool getTextInputArea(TextInputArea& area) const;
-	virtual void setPreedit(const std::string& text);
+	virtual void setPreedit(const std::string& text,int start=-1,int length=0);
+	void commitText(const std::string& text);
 	virtual void editTextCaret(TextCaret::Key key);
 	virtual void setTextCaret(size_t offset);
 	virtual void mouseMoved(int x, int y);
@@ -87,6 +88,7 @@ public:
 
 protected:
 	std::string preedit;
+	int preeditStart=-1, preeditLength=0;
 	virtual void updateTabButtonSelection();
 	virtual void buttonClicked(Button* button);
 	virtual void guiElementClicked(GuiElement* element);
