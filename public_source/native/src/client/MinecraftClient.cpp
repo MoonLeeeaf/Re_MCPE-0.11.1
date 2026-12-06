@@ -1371,6 +1371,11 @@ bool MinecraftClient::usesDesktopInput() const
 
 bool MinecraftClient::supportsHybridInput() const { return platform && platform->supportsHybridInput(); }
 
+bool MinecraftClient::usesDesktopTextInput() const
+{
+	return platform && platform->usesDesktopInput();
+}
+
 void MinecraftClient::setInputMode(int mode)
 {
 	if (mode<0 || mode>2 || mode==inputMode) return;
