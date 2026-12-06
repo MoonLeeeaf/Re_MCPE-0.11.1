@@ -33,6 +33,7 @@ void CreativeInventoryScreen::init()
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 		panel.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3, 32, 32));
 		gridFrame.reset(factory.createSymmetrical(IntRectangle(0, 32, 7, 7), 2, 2, 7, 7));
+		gridFrame->exclude(4);
 		for (auto* button : buttons) {
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical(IntRectangle(49, 43, 14, 14), 3, 3, 24, 24));
@@ -87,9 +88,10 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 	if (panel) {
 		panel->setSize(std::max(1, width - tabSize - 4), std::max(1, height - 25));
 		panel->draw(context, tabSize + 2, 2);
-	} else context.fill(tabSize+2,2,std::max(1,width-tabSize-4),std::max(1,height-25),0xff958681u);
+	} else context.fill(tabSize+2,2,std::max(1,width-tabSize-4),std::max(1,height-25),0xffc6c6c6u);
 	if (!gridHeight) return;
-	// CreativeInventoryScreen::render draws the touch pane inset before the clipped grid.
+	// CreativeInventoryScreen::render and Touch::InventoryPane::renderBatch use opaque RGB 0.2.
+	context.fill(gridX, gridY, columns * cell, gridHeight, 0xff333333u);
 	if (gridFrame) {
 		gridFrame->setSize(columns * cell + 2, gridHeight + 2);
 		gridFrame->draw(context, gridX - 1, gridY - 1);

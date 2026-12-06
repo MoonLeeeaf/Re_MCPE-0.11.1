@@ -57,7 +57,7 @@ void SurvivalInventoryScreen::init()
 	if (!renderContext) return;
 	NinePatchFactory factory(renderContext, "gui/spritesheet.png");
 	panel.reset(factory.createSymmetrical(IntRectangle(34, 43, 14, 14), 3, 3));
-	insetPanel.reset(factory.createSymmetrical({0, 20, 8, 8}, 2, 2));
+	insetPanel.reset(factory.createSymmetrical({0, 32, 7, 7}, 2, 2));
 	insetPanel->exclude(4);
 	slotPanel.reset(factory.createSymmetrical({0, 32, 8, 8}, 3, 3));
 	const bool leftHanded = minecraft && minecraft->getLeftHanded();
@@ -152,22 +152,25 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 	if (!player || !player->inventory || !gridHeight) return;
 	const int visibleHeight = gridHeight;
 	const int listColumns = selectedTab == 1 ? recipeColumns : columns;
-	if (insetPanel) {
-		context.fill(gridX,gridY,listColumns*cell,visibleHeight,0xff958681u);
-		insetPanel->setSize(listColumns * cell + 4, visibleHeight + 4);
-		insetPanel->draw(context, gridX - 2, gridY - 2);
+	// The original inventory and crafting panes use opaque RGB 0.2.
+	context.fill(gridX, gridY, listColumns * cell, visibleHeight, 0xff333333u);
+	if (insetPanel && selectedTab != 1) {
+		insetPanel->setSize(listColumns * cell + 2, visibleHeight + 2);
+		insetPanel->draw(context, gridX - 1, gridY - 1);
 	}
 	context.setClip(gridX, gridY, listColumns * cell, visibleHeight);
+	const auto drawListSlot = [&](int px, int py) {
+		// Touch::InventoryPane::renderBatch @ 0x2bd0f8.
+		constexpr float uv = 1.f / 256.f;
+		context.drawTexturePart("gui/gui.png", px, py, cell, cell, 200*uv, 46*uv, 216*uv, 62*uv);
+	};
 	if (selectedTab == 0) {
 		for (int i = scroll / cell * columns; i < gridCount(); ++i) {
 			const int px = gridX + i % columns * cell;
 			const int py = gridY + i / columns * cell - scroll;
 			if (py >= gridY + visibleHeight) break;
 			const bool selected = i == player->inventory->getSelectedSlot();
-			if (slotPanel) {
-				slotPanel->setSize(cell - 2, cell - 2);
-				slotPanel->draw(context, px + 1, py + 1);
-			} else context.fill(px + 1, py + 1, cell - 2, cell - 2, 0xff666666u);
+			drawListSlot(px, py);
 			if (selected) context.fill(px + 2, py + 2, cell - 4, cell - 4, 0x665ca330u);
 			drawSlotItemAt(context, player->inventory->getItem(i), px + 5, py + 5);
 		}
@@ -185,7 +188,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 			const int px = gridX + i % recipeColumns * cell, py = gridY + i / recipeColumns * cell - scroll;
 			if (py >= gridY + visibleHeight) break;
 			const auto& recipe = recipes(craftingType)[i];
-			if (slotPanel) { slotPanel->setSize(cell-2,cell-2); slotPanel->draw(context,px+1,py+1); }
+			drawListSlot(px, py);
 			if (i == selectedRecipe) context.fill(px + 2, py + 2, cell - 4, cell - 4, 0x66ffffffu);
 			drawSlotItemAt(context, &recipe.output, px + 5, py + 5);
 			if (!craft(*player->inventory, recipe, false)) context.fill(px + 2, py + 2, cell - 4, cell - 4, 0x88000000u);
@@ -218,11 +221,6 @@ void SurvivalInventoryScreen::renderCraftPreview(GuiRenderContext& context)
 		}
 	}
 	context.setClip(previewX, gridY, previewWidth, gridHeight);
-	if (insetPanel) {
-		context.fill(left,top,size*step,size*step,0xff958681u);
-		insetPanel->setSize(size*step+4,size*step+4);
-		insetPanel->draw(context,left-2,top-2);
-	}
 	for (int row = 0; row < size; ++row) for (int col = 0; col < size; ++col) {
 		const int x = left + col * step, y = top + row * step;
 		if (slotPanel) { slotPanel->setSize(step, step); slotPanel->draw(context, x, y); }
