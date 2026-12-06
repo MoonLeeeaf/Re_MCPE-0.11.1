@@ -462,7 +462,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 				turned = true;
 				const float dxPixels = dx * minecraft->displayWidth / std::max(1, width);
 				const float dyPixels = dy * minecraft->displayHeight / std::max(1, height);
-				player->setRot(player->yRot + dxPixels * gain,
+				player->setRot(player->yRot - dxPixels * gain,
 				               std::clamp(player->xRot + dyPixels * gain, -90.0f, 90.0f));
 			}
 			lookX = x; lookY = y;

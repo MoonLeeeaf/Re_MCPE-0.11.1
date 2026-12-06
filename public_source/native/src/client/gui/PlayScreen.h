@@ -11,8 +11,9 @@ class NinePatchLayer;
 class PlayScreen : public Screen
 {
 public:
-	explicit PlayScreen(bool localPlay = true);
+	explicit PlayScreen(bool localPlay = true, bool openFailed = false);
 	~PlayScreen() override;
+	static Screen* multiplayer();
 	void init() override;
 	void setupPositions() override;
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override;

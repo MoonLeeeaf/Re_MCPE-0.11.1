@@ -7,6 +7,7 @@
 #include "PlayScreen.h"
 #include "TextBox.h"
 #include "TitleBar.h"
+#include "WorldLoadingScreen.h"
 #include "../MinecraftClient.h"
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
@@ -451,7 +452,8 @@ void CreateWorldScreen::createWorld()
 	data.setLastPlayed(static_cast<int>(std::time(nullptr)));
 	data.setSpawnMobs(mode == GameType::Survival);
 	const auto id = storage->makeUniqueLevelId(name);
-	if (!storage->createLevel(id, data) || !minecraft->startLocalGame(id)) status = "Could not create world";
+	if (!storage->createLevel(id,data)) status = "Could not create world";
+	else minecraft->setScreen(new WorldLoadingScreen(id));
 }
 
 void CreateWorldScreen::buttonClicked(Button* button)

@@ -54,7 +54,7 @@ void CreativeInventoryScreen::setupPositions()
 		button->x = 5;
 		button->y = button->id == 4 ? 2 : height - 25 - tabSize - 3 - button->id * (tabSize + 2);
 		button->width = tabSize;
-		button->height = tabSize;
+		button->height = tabSize - (button->id == 4 ? 1 : 0);
 	}
 }
 

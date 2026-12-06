@@ -117,7 +117,7 @@ private:
 			if (playing() && SDL_GetWindowRelativeMouseMode(platform.window)) {
 				auto* player=client.getPlayer();
 				const float gain=client.getLookGain();
-				player->setRot(player->yRot+event.motion.xrel*gain,std::clamp(player->xRot+event.motion.yrel*gain,-90.f,90.f));
+				player->setRot(player->yRot-event.motion.xrel*gain,std::clamp(player->xRot+event.motion.yrel*gain,-90.f,90.f));
 			} else if (client.getScreen()) pointer(2,event.motion.x,event.motion.y);
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {

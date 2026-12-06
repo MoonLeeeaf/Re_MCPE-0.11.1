@@ -14,6 +14,7 @@ class TilePlanterItem : public Item
 {
 public:
 	TilePlanterItem(int id, Tile* tile);
+	bool isPlaceable(int) const override { return tileId != 0; }
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;

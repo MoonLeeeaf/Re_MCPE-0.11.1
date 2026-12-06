@@ -26,7 +26,7 @@
 #include <unistd.h>
 
 // _ZN5LevelC2ER11SoundPlayerSt10unique_ptrI12LevelStorage... @ 0x2848c0
-Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* savedData)
+Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* savedData,bool remoteTerrain)
 	: isClientSide(isClientSide_),
 	  sender(0),
 	  random(),
@@ -58,7 +58,7 @@ Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* 
 		levelData.setSpawn(TilePos(128, 64, 128));
 	}
 
-	initializeSources(worldPath);
+	initializeSources(worldPath,remoteTerrain);
 }
 
 Level::~Level()
@@ -71,11 +71,11 @@ Level::~Level()
 	delete chunkSource;
 }
 
-void Level::initializeSources(const std::string& worldPath)
+void Level::initializeSources(const std::string& worldPath,bool remoteTerrain)
 {
 	if (chunkSource || tileSource) return;
 
-	chunkSource = new FlatLevelSource(this, isClientSide ? std::string() : worldPath);
+	chunkSource = remoteTerrain ? static_cast<ChunkSource*>(new MemoryChunkSource(this,true)) : new FlatLevelSource(this, isClientSide ? std::string() : worldPath);
 	tickingQueue = new TileTickingQueue();
 	tileSource = new TileSource(*this, *chunkSource, isClientSide, false);
 	tileSource->setTickingQueue(tickingQueue);

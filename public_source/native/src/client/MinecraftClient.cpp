@@ -1,9 +1,18 @@
 #include "MinecraftClient.h"
 #include "LanProtocol.h"
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include "network/LanDiscovery.h"
+#include <iostream>
+#include <random>
+#include <cstring>
+#include <zlib.h>
+#endif
 #include "../world/entity/SpawnedAnimal.h"
 
 #include "gui/Screen.h"
 #include "gui/StartMenuScreen.h"
+#include "gui/DisconnectionScreen.h"
+#include "../world/level/LightLayer.h"
 #include "gui/InGameScreen.h"
 #include "gui/PauseScreen.h"
 #include "gui/ChatScreen.h"
@@ -236,6 +245,21 @@ void MinecraftClient::start()
 // _ZN15MinecraftClient9tickEii @ 0x20c82c (skeleton)
 void MinecraftClient::tick(int, int)
 {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	pollLan();
+	const int protocol=player && level && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
+		? (LanProtocol::CrossVersionEnabled ? lanProtocol : LanProtocol::NativeProtocol) : 0;
+	if (protocol!=activeLanProtocol) {
+		activeLanProtocol=protocol;
+		lanHost.reset();
+		if (protocol) try { lanHost=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol); }
+		catch (const std::exception& error) { std::cerr << "LAN: " << error.what() << '\n'; }
+	}
+	if (lanHost) {
+		lanHost->poll(level->getLevelData()->getLevelName(),level.get(),lanAnnouncement,localWorldPath,player,handRenderer.swingSerial(),playerSkin);
+		if (worldRenderer) worldRenderer->lanPlayers=lanHost->playerViews();
+	} else if (!lanClient && worldRenderer) worldRenderer->lanPlayers.clear();
+#endif
 	++tickCounter;
 	if (screen) screen->tick();
 	captureCameraPosition();
@@ -352,13 +376,14 @@ void MinecraftClient::renderFrame(float partialTick)
 		                  selection.y == miningY && selection.z == miningZ
 			? std::clamp(int(miningProgress * 10), 0, 9) : -1;
 		renderer->updateWaterTextures(unsigned(tickCounter));
+		worldRenderer->heldItemRenderer=&handRenderer;
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
 			if (!screen && player->isAlive() && perspective==0) {
 				const auto* usingItem=player->getItemInUse();
 				const int bowTicks=usingItem && usingItem->item==Item::bow ? player->getTicksUsingItem() : 0;
-				handRenderer.render(*renderer, width, height, partialTick, leftHanded, bowTicks, FishingHook::find(*player)!=nullptr);
+				handRenderer.render(*renderer, width, height, partialTick, leftHanded, bowTicks, FishingHook::find(*player)!=nullptr,playerSkin);
 			}
 			inGame->renderHud(*renderer, screen != nullptr);
 			if (!screen && !usesDesktopInput()) inGame->renderTouchControls(*renderer);
@@ -473,7 +498,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 		const float range = 16.f * std::max(1.f, volume);
 		if (distance >= range) return;
 		const float yaw = player->yRot * .0174532925f;
-		const float pan = (dx * std::cos(yaw) - dz * std::sin(yaw)) / std::max(4.f, distance);
+		const float pan = (dz * std::sin(yaw) - dx * std::cos(yaw)) / std::max(4.f, distance);
 		playSound(name, volume * (1.f - distance / range), pitch, pan);
 	});
 	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() :
@@ -499,6 +524,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	setMinecraftLevel(level.get());
 
 	player = new LocalPlayer(*level, data.getGameType() == GameType::Creative);
+	player->setName(username);
 	player->setRespawnPosition(spawn);
 	localInventoryPath = inventoryPath;
 	localWorldPath = worldPath;
@@ -556,6 +582,14 @@ bool MinecraftClient::stopLocalGame()
 {
 	if (player && player->isSleeping()) player->stopSleepInBed(true,false);
 	if (!saveLocalGame()) return false;
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	lanHost.reset(); activeLanProtocol=0;
+	lanClient.reset(); remoteReady=remoteFlying=false;
+	lastLanSwing=handRenderer.swingSerial();
+	remoteHotbar.fill(0);
+	lastLanSkin=PlayerSkin::Steve;
+	remoteSelectedSlot=0;
+#endif
 	cancelMining();
 	handRenderer.reset(nullptr);
 	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen) ||
@@ -581,6 +615,9 @@ bool MinecraftClient::stopLocalGame()
 
 bool MinecraftClient::saveLocalGame()
 {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (lanHost) lanHost->savePlayers();
+#endif
 	if (!level) return true;
 	if (!level->saveDirtyChunks()) return false;
 	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath)) return false;
@@ -615,6 +652,213 @@ bool MinecraftClient::saveLocalGame()
 	return true;
 }
 
+void MinecraftClient::configureLanHosting(bool force,bool ignoreVersion)
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	forceLan=force; ignoreLanVersion=ignoreVersion;
+#else
+	(void)force; (void)ignoreVersion;
+#endif
+}
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+namespace {
+uint32_t lanInt(const uint8_t* p) { return uint32_t(p[0])<<24 | uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3]; }
+float lanFloat(const uint8_t* p) { const auto bits=lanInt(p); float value; std::memcpy(&value,&bits,4); return value; }
+void lanPut(LanClient::Packet& p,uint32_t value,int n=4) { while(n--) p.push_back(value>>(n*8)); }
+void lanPutFloat(LanClient::Packet& p,float value) { uint32_t bits; std::memcpy(&bits,&value,4); lanPut(p,bits); }
+}
+
+bool MinecraftClient::joinLan(const LanClient::Host& host)
+{
+	if (!platform || platform->getDataPath().empty() || host.protocol!=34) return false;
+	auto target=host;
+	if (!stopLocalGame()) return false;
+	const auto path=platform->getDataPath()+"/lan-identity";
+	std::string bytes;
+	if (!StorageNbt::readFile(path,bytes) || bytes.size()!=16 || std::all_of(bytes.begin(),bytes.end(),[](char c){return c==0;})) {
+		std::random_device random;
+		bytes.resize(16);
+		for (auto& c : bytes) c=char(random());
+		bytes[6]=(bytes[6]&15)|0x40;
+		bytes[8]=(bytes[8]&63)|0x80;
+		if (!StorageNbt::replaceFile(path,bytes)) return false;
+	}
+	std::array<uint8_t,16> uuid;
+	std::copy(bytes.begin(),bytes.end(),uuid.begin());
+	lanClient=std::make_unique<LanClient>();
+	if (!lanClient->join(target,uuid,username)) { lanClient.reset(); return false; }
+	return true;
+}
+
+void MinecraftClient::pollLan()
+{
+	if (!lanClient) return;
+	lanClient->poll();
+	if (lanClient->failed) {
+		if (lanClient->isJoining()) {
+			const char* reason=remoteReady ? "disconnectionScreen.noReason" : "disconnectionScreen.cantConnect";
+			if (stopLocalGame()) setScreen(new DisconnectionScreen(reason));
+		}
+		return;
+	}
+	auto receive=[&](const uint8_t* p,size_t n) {
+		if (!n) return;
+		if (p[0]==0x90 && n==5) {
+			const auto status=lanInt(p+1);
+			if (status==1 || status==2) lanClient->failed=true;
+			else if (status==3 && player && !remoteReady) { remoteReady=true; setScreen(nullptr); }
+		} else if (p[0]==0x95 && n==47 && !player) {
+			const float x=lanFloat(p+34),y=lanFloat(p+38),z=lanFloat(p+42);
+			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=0 && y<=256)) return;
+			LevelData data;
+			const bool creative=lanInt(p+10)==GameType::Creative;
+			data.setGameType(creative ? GameType::Creative : GameType::Survival);
+			level=std::make_unique<Level>(true,"",&data,true);
+			level->setDefaultSpawn(TilePos(int32_t(lanInt(p+22)),int32_t(lanInt(p+26)),int32_t(lanInt(p+30))));
+			setMinecraftLevel(level.get());
+			player=new LocalPlayer(*level,creative); playerOwned=true;
+			player->setName(username);
+			player->setPos(x,y+player->yOffset-player->stepHeight,z);
+			level->addEntity(player); setMinecraftPlayer(player);
+			TerrainAtlas::instance().load(platform);
+			worldRenderer=std::make_unique<WorldRenderer>(); worldRenderer->loadCloudMask(platform);
+			inGame=std::make_unique<InGameScreen>(); inGame->init(*this,width,height);
+			captureCameraPosition(); updateLocalPlayer();
+		} else if (p[0]==LanProtocol::PlayerSnapshot && n>=2 && p[1]<=8 && n==2+size_t(p[1])*LanProtocol::PlayerSnapshotStride && worldRenderer) {
+			std::vector<LanPlayerView> views;
+			for (size_t i=2;i<n;i+=LanProtocol::PlayerSnapshotStride) {
+				LanPlayerView pose{lanFloat(p+i+8),lanFloat(p+i+12),lanFloat(p+i+16),lanFloat(p+i+20),lanFloat(p+i+24),lanInt(p+i),lanInt(p+i+4)};
+				pose.heldId=uint16_t(p[i+28]<<8 | p[i+29]);
+				pose.heldData=uint16_t(p[i+30]<<8 | p[i+31]);
+				const auto& previous=worldRenderer->lanPlayers;
+				const auto old=std::find_if(previous.begin(),previous.end(),[&](const auto& v){return v.id==pose.id;});
+				if (old!=previous.end()) {
+					pose.swungAt=old->swing==pose.swing ? old->swungAt : std::chrono::steady_clock::now();
+					pose.skin=old->skin;
+				}
+				if (std::abs(pose.x)<30000000 && std::abs(pose.z)<30000000 && pose.y>=-64 && pose.y<=256 &&
+				    std::isfinite(pose.yaw) && std::isfinite(pose.pitch)) views.push_back(pose);
+			}
+			worldRenderer->lanPlayers=std::move(views);
+		} else if (p[0]==LanProtocol::PlayerSkinUpdate && n<=41 && (n-1)%5==0 && worldRenderer) {
+			for (size_t i=1;i<n;i+=5) if (p[i+4]<=uint8_t(PlayerSkin::Alex)) {
+				for (auto& pose:worldRenderer->lanPlayers) if (pose.id==lanInt(p+i)) pose.skin=PlayerSkin(p[i+4]);
+			}
+		} else if (p[0]==0xbf && n==83218 && p[9]==0 && lanInt(p+10)==83204 && player && level) {
+			const int x=int32_t(lanInt(p+1)),z=int32_t(lanInt(p+5));
+			if (std::abs(double(x))>1875000 || std::abs(double(z))>1875000) return;
+			auto* chunk=level->getChunkSource()->requestChunk(ChunkPos(x,z),ChunkSource::LOAD_MODE_FULL);
+			if (!chunk) return;
+			const uint8_t* read=p+14;
+			for (auto dest : {chunk->tileData,chunk->dataArray,chunk->skyLight,chunk->blockLight}) {
+				const size_t bytes=dest==chunk->tileData ? LevelChunk::BLOCK_COUNT : LevelChunk::NIBBLE_COUNT;
+				std::memcpy(dest,read,bytes); read+=bytes;
+			}
+			read+=256;
+			for (int j=0;j<256;++j) chunk->setBiomeId(j%16,j/16,read[j*4]);
+			chunk->recalcHeightmap();
+			for (auto& known : chunk->sectionTilesKnown) known=false;
+			for (auto& row : chunk->meshRevision) for (auto& revision : row) ++revision;
+			chunk->setSaved();
+		} else if (p[0]==0x9f && n>=5 && player && level && lanInt(p+1)==(n-5)/11 && (n-5)%11==0) {
+			for (size_t i=5;i<n;i+=11) {
+				const int x=int32_t(lanInt(p+i)),z=int32_t(lanInt(p+i+4)),y=p[i+8];
+				if (auto* chunk=level->getChunkSource()->getExistingChunk(ChunkPos(x>>4,z>>4))) {
+					int tile,data;
+					chunk->setTileAndData(x,y,z,p[i+9],p[i+10]&15,nullptr,tile,data);
+				}
+			}
+		} else if (p[0]==LanProtocol::ChunkLighting && n==9+2*LevelChunk::NIBBLE_COUNT && level) {
+			const int x=int32_t(lanInt(p+1)),z=int32_t(lanInt(p+5));
+			if (auto* chunk=level->getChunkSource()->getExistingChunk(ChunkPos(x,z))) {
+				const auto* light=p+9;
+				for (int i=0;i<LevelChunk::NIBBLE_COUNT;++i) {
+					const auto sky=light[i],block=light[LevelChunk::NIBBLE_COUNT+i];
+					if (chunk->skyLight[i]==sky && chunk->blockLight[i]==block) continue;
+					for (int half=0;half<2;++half) {
+						const int j=2*i+half,shift=4*half;
+						chunk->setBrightness(LightLayer::Sky,j>>11,j&127,(j>>7)&15,Brightness((sky>>shift)&15));
+						chunk->setBrightness(LightLayer::Block,j>>11,j&127,(j>>7)&15,Brightness((block>>shift)&15));
+					}
+				}
+			}
+		} else if (p[0]==0x94 && n==6 && player && level) {
+			const int time=int(lanInt(p+1)%19200)*5/4;
+			level->setTime(time);
+			level->getLevelData()->setStopTime(p[5] ? -1 : time);
+		}
+		else if (p[0]==0xf0 && n==2 && player) {
+			remoteFlying=player->abilities.flying=player->abilities.mayfly && p[1]==1;
+		} else if (p[0]==0xf3 && n==2 && player && p[1]<9) {
+			player->inventory->selectSlot(p[1]);
+			remoteSelectedSlot=p[1];
+		} else if (p[0]==0xf2 && n==9 && player) {
+			const float yaw=lanFloat(p+1), pitch=lanFloat(p+5);
+			if (std::isfinite(yaw) && std::isfinite(pitch)) player->setRot(yaw,std::clamp(pitch,-90.f,90.f));
+		}
+		else if (p[0]==0xbc && n==5 && player) {
+			player->abilities.flying=player->abilities.mayfly && (lanInt(p+1)&0x200);
+		} else if (p[0]==0xb9 && n>=4 && p[1]==0 && player) {
+			size_t offset=4;
+			const unsigned slots=unsigned(p[2])<<8 | p[3];
+			if (slots>unsigned(player->inventory->getContainerSize())) return;
+			std::vector<ItemInstance> items(slots);
+			for (auto& item:items) {
+				if (offset+2>n) return;
+				const unsigned id=unsigned(p[offset])<<8 | p[offset+1]; offset+=2;
+				if (!id) continue;
+				if (id>=512 || offset+5>n || p[offset+3] || p[offset+4]) return;
+				item=ItemInstance(id,p[offset],unsigned(p[offset+1])<<8|p[offset+2]); offset+=5;
+			}
+		for (unsigned i=0;i<slots;++i) {
+			player->inventory->setItem(i,items[i].isNull()?nullptr:&items[i]);
+			if (i<remoteHotbar.size()) remoteHotbar[i]=items[i].isNull() ? 0 : (items[i].getId()<<16)|items[i].getAuxValue();
+		}
+		}
+	};
+	for (const auto& packet:lanClient->inbox) {
+		if (packet.size()>5 && packet[0]==0x92 && lanInt(packet.data()+1)==packet.size()-5) {
+			std::vector<uint8_t> bytes(100000); uLongf length=bytes.size();
+			if (uncompress(bytes.data(),&length,packet.data()+5,packet.size()-5)!=Z_OK) continue;
+			for (size_t offset=0;offset+4<=length;) {
+				const auto n=lanInt(bytes.data()+offset); offset+=4;
+				if (!n || n>length-offset) break;
+				receive(bytes.data()+offset,n); offset+=n;
+			}
+		} else receive(packet.data(),packet.size());
+	}
+	lanClient->inbox.clear();
+	if (remoteReady && player) {
+		if (lastLanSkin!=playerSkin && lanClient->sendGame({LanProtocol::PlayerSkinUpdate,uint8_t(playerSkin)})) lastLanSkin=playerSkin;
+		LanClient::Packet move{0x9d}; move.resize(9);
+		for (float value:{player->posX,player->bb.y0+1.62f,player->posZ,-player->yRot,-player->yRot,player->xRot}) lanPutFloat(move,value);
+		move.push_back(0); move.push_back(player->onGround); lanClient->sendMovement(move);
+		if (lastLanSwing!=handRenderer.swingSerial()) {
+			lastLanSwing=handRenderer.swingSerial();
+			lanClient->sendGame({0xf5});
+		}
+		if (player->abilities.flying!=remoteFlying) {
+			remoteFlying=player->abilities.flying;
+			lanClient->sendGame({0xf0,uint8_t(remoteFlying)});
+		}
+		if (const int slot=player->inventory->getSelectedSlot(); slot!=remoteSelectedSlot) {
+			remoteSelectedSlot=slot;
+			lanClient->sendGame({0xf3,uint8_t(slot)});
+		}
+		if (isCreativeGame()) for (unsigned i=0;i<remoteHotbar.size();++i) {
+			const auto* item=player->inventory->getItem(i);
+			const int value=item && !item->isNull() ? (item->getId()<<16)|item->getAuxValue() : 0;
+			if (remoteHotbar[i]==value) continue;
+			LanClient::Packet change{0xf1,uint8_t(i)};
+			lanPut(change,value);
+			lanClient->sendGame(change);
+			remoteHotbar[i]=value;
+		}
+	}
+}
+#endif
+
 void MinecraftClient::captureCameraPosition()
 {
 	if (!player) return;
@@ -638,6 +882,7 @@ void MinecraftClient::updateLocalPlayer(float partialTick,bool renderCamera)
 	worldRenderer->playerSwing=handRenderer.swingProgress(partialTick);
 	worldRenderer->playerHeld=player->inventory ? player->inventory->getSelectedItem() : nullptr;
 	worldRenderer->playerLeftHanded=leftHanded;
+	worldRenderer->playerSkin=playerSkin;
 	worldRenderer->aimPitch=player->xRot;
 	worldRenderer->cameraPlayer=perspective && player->isAlive() ? player : nullptr;
 	if (renderCamera && worldRenderer->cameraPlayer && level) worldRenderer->offsetCamera(level->getTileSource(),perspective);
@@ -827,6 +1072,10 @@ void MinecraftClient::loadGameOptions()
 			smoothLighting = value == "1";
 		} else if (key == "local_server_multiplayer" && (value == "0" || value == "1")) {
 			localServerMultiplayer = value == "1";
+		} else if (key == "username") {
+			setUsername(value);
+		} else if (key == "player_skin") {
+			setPlayerSkin(value=="alex" ? PlayerSkin::Alex : PlayerSkin::Steve);
 		} else if (key == "lan_announcement") {
 			setLanAnnouncement(value);
 		} else if (key == "lan_protocol") {
@@ -900,6 +1149,24 @@ void MinecraftClient::setLanProtocol(int protocol)
 	if (lanProtocol!=protocol) { lanProtocol=protocol; gameOptionsDirty=true; }
 }
 
+void MinecraftClient::setPlayerSkin(PlayerSkin skin)
+{
+	if (playerSkin==skin) return;
+	playerSkin=skin;
+	gameOptionsDirty=true;
+}
+
+bool MinecraftClient::setUsername(const std::string& value)
+{
+	if (!LanProtocol::validUsername(value)) return false;
+	if (username!=value) {
+		username=value;
+		gameOptionsDirty=true;
+		if (player) player->setName(username);
+	}
+	return true;
+}
+
 void MinecraftClient::setLanAnnouncement(std::string value)
 {
 	value.erase(std::remove_if(value.begin(),value.end(),[](unsigned char c){return c<32 || c==127;}),value.end());
@@ -962,6 +1229,8 @@ void MinecraftClient::saveGameOptions()
 	     << "local_server_multiplayer:" << localServerMultiplayer << '\n'
 	     << "lan_protocol:" << lanProtocol << '\n'
 	     << "lan_announcement:" << lanAnnouncement << '\n'
+	     << "username:" << username << '\n'
+	     << "player_skin:" << (slimSkin(playerSkin) ? "alex" : "steve") << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
 	file.close();
@@ -1092,6 +1361,24 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (remoteReady && lanClient) {
+		if (!creative) return;
+		LanClient::Packet packet{uint8_t(destroy?0x9e:0xaa)};
+		if (destroy) {
+			packet.resize(9); lanPut(packet,hit.x); lanPut(packet,hit.z); packet.push_back(hit.y);
+		} else {
+			if (!item || item->isNull() || !item->item || !item->item->isPlaceable(item->getAuxValue())) return;
+			lanPut(packet,hit.x); lanPut(packet,hit.y); lanPut(packet,hit.z); packet.push_back(hit.f);
+			for (float value:{std::clamp(hit.pos.x-hit.x,0.f,1.f),std::clamp(hit.pos.y-hit.y,0.f,1.f),
+			                  std::clamp(hit.pos.z-hit.z,0.f,1.f),player->posX,player->bb.y0+1.62f,player->posZ}) lanPutFloat(packet,value);
+			lanPut(packet,item->getId(),2); packet.push_back(1); lanPut(packet,item->getAuxValue(),2); lanPut(packet,0,2);
+		}
+		lanClient->sendGame(packet);
+		handRenderer.swing();
+		return;
+	}
+#endif
 	auto* block = source.getTilePtr(hit.x, hit.y, hit.z);
 	if (!block) { cancelMining(); return; }
 	if (destroy) {
@@ -1359,4 +1646,13 @@ void MinecraftClient::typeCharacter(const std::string& text)
 {
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (screen) screen->typeText(text);
+}
+
+void MinecraftClient::dismissKeyboard()
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	Screen::TextInputArea area;
+	if (!screen || !screen->getTextInputArea(area)) return;
+	if (!screen->textBoxes.empty()) screen->typeText("\n");
+	else screen->handleBackEvent(false);
 }

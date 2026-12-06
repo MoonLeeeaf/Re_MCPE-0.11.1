@@ -19,7 +19,11 @@
 #include <vector>
 
 #include "Minecraft.h"
+#include "PlayerSkin.h"
 #include "renderer/ItemInHandRenderer.h"
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include "network/LanClient.h"
+#endif
 
 class Screen;
 class Level;
@@ -79,11 +83,18 @@ public:
 	void setTextboxText(const std::string& text);
 	void setTextboxText(const std::string& text, size_t caret);
 	void typeCharacter(const std::string& text);
+	void dismissKeyboard();
 
 	// Starts a local single-player session: creates/loads the level data for
 	// the given world id and clears the active menu.
 	bool startLocalGame(const std::string& levelId);
 	bool stopLocalGame();
+	void configureLanHosting(bool force,bool ignoreVersion);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	std::unique_ptr<LanClient> lanClient;
+	bool joinLan(const LanClient::Host&);
+	void pollLan();
+#endif
 	void openPauseMenu();
 	void setHideGui(bool hide);
 	bool getHideGui() const { return hideGui.load(); }
@@ -127,6 +138,10 @@ public:
 	void setLanProtocol(int protocol);
 	const std::string& getLanAnnouncement() const { return lanAnnouncement; }
 	void setLanAnnouncement(std::string value);
+	const std::string& getUsername() const { return username; }
+	bool setUsername(const std::string& value);
+	PlayerSkin getPlayerSkin() const { return playerSkin; }
+	void setPlayerSkin(PlayerSkin skin);
 	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
 	void saveGameOptions();
@@ -152,6 +167,16 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	std::unique_ptr<class LanDiscovery> lanHost;
+	bool forceLan=false, ignoreLanVersion=false;
+	int activeLanProtocol=0;
+	bool remoteReady=false, remoteFlying=false;
+	unsigned lastLanSwing=0;
+	std::array<int,9> remoteHotbar{};
+	int remoteSelectedSlot=0;
+	PlayerSkin lastLanSkin=PlayerSkin::Steve;
+#endif
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
 	unsigned soundVariant = 0;
 	unsigned fallBigVariant = 0;
@@ -194,6 +219,8 @@ private:
 	bool localServerMultiplayer = false;
 	int lanProtocol = 27;
 	std::string lanAnnouncement;
+	std::string username = "Steve";
+	PlayerSkin playerSkin=PlayerSkin::Steve;
 	bool gameOptionsDirty = false;
 	int pointerX = -9999;
 	int pointerY = -9999;

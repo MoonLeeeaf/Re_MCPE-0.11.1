@@ -11,6 +11,7 @@
 class SeedFoodItem : public FoodItem
 {
 public:
+	bool isPlaceable(int) const override { return true; }
 	SeedFoodItem(int id, int nutrition, bool alwaysEdible, float saturation,
 	             int resultId, int targetLand)
 		: FoodItem(id, nutrition, alwaysEdible, saturation),

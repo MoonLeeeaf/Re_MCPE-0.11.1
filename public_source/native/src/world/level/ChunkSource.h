@@ -64,13 +64,15 @@ public:
 class MemoryChunkSource : public ChunkSource
 {
 public:
-	explicit MemoryChunkSource(Level* level);
+	explicit MemoryChunkSource(Level* level, bool receivedOnly=false);
 	virtual ~MemoryChunkSource();
 
 	LevelChunk* getExistingChunk(const ChunkPos& pos) override;
 	LevelChunk* requestChunk(const ChunkPos& pos, LoadMode mode) override;
 
 	std::map<ChunkPos, LevelChunk*> chunks;
+private:
+	bool receivedOnly;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__CHUNKSOURCE_H__*/

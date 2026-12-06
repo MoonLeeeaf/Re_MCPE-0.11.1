@@ -113,6 +113,8 @@ public:
 	// _ZN4Item5useOnEP12ItemInstanceP6Playeriiiafff @ 0x252184
 	virtual int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	                  int face, float clickX, float clickY, float clickZ);
+	// Whether this variant is a placement item. useOn checks the actual target.
+	virtual bool isPlaceable(int) const { return false; }
 
 	// _ZN4Item12releaseUsingEP12ItemInstanceP6Playeri @ 0x252190
 	virtual void releaseUsing(ItemInstance* instance, Player* player, int durationLeft);

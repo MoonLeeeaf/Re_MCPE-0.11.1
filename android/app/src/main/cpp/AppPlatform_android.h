@@ -16,6 +16,7 @@ class AppPlatform_android : public AppPlatform
 public:
 	AppPlatform_android();
 	virtual ~AppPlatform_android();
+	bool supportsLocalServer() const override { return true; }
 
 	void initWithActivity(ANativeActivity* activity);
 	void setNativeWindow(ANativeWindow* window);

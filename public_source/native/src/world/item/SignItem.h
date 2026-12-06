@@ -8,6 +8,7 @@
 class SignItem : public Item
 {
 public:
+	bool isPlaceable(int) const override { return true; }
 	SignItem(int id)
 		: Item(id)
 	{

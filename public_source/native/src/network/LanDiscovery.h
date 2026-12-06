@@ -8,8 +8,10 @@
 #include <vector>
 #include <deque>
 #include <map>
+#include "client/LanPlayerView.h"
 
 class Level;
+class Player;
 
 // IPv4 RakNet discovery and transport handshake for the local world.
 class LanDiscovery {
@@ -18,7 +20,9 @@ public:
 	~LanDiscovery();
 	LanDiscovery(const LanDiscovery&) = delete;
 	LanDiscovery& operator=(const LanDiscovery&) = delete;
-	void poll(std::string_view worldName, Level* level=nullptr, std::string_view customAnnouncement={});
+	void poll(std::string_view worldName, Level* level=nullptr, std::string_view customAnnouncement={}, std::string_view saveDirectory={}, Player* host=nullptr, uint32_t hostSwing=0, PlayerSkin hostSkin=PlayerSkin::Steve);
+	std::vector<LanPlayerView> playerViews() const;
+	void savePlayers() const;
 private:
 	struct Outgoing {
 		std::vector<uint8_t> frame;
@@ -29,7 +33,7 @@ private:
 	struct Session {
 		struct SentChunk {
 			uint64_t revision=0;
-			std::vector<uint8_t> tiles, data;
+			std::vector<uint8_t> tiles, data, skyLight, blockLight;
 		};
 		uint32_t address=0;
 		uint16_t port=0, mtu=0;
@@ -37,6 +41,7 @@ private:
 		uint32_t sequence=0;
 		bool accepted=false, connected=false;
 		std::chrono::steady_clock::time_point deadline{}, nextReply{}, nextPing{};
+		std::chrono::steady_clock::time_point nextTime{};
 		std::array<uint8_t,8> requestTime{};
 		uint64_t serverTime=0;
 		bool loggedIn=false;
@@ -52,9 +57,25 @@ private:
 		float x=0,y=0,z=0,yaw=0;
 		uint32_t lastMove=0;
 		bool hasMove=false;
+		std::string identity;
+		std::string inventoryNbt;
+		float pitch=0;
+		uint8_t selectedSlot=0;
+		std::array<std::array<uint16_t,2>,9> hotbar{};
+		bool flying=false, mayFly=false, nativeClient=false;
+		uint32_t swing=0, viewId=0;
+		std::chrono::steady_clock::time_point swungAt{};
+		std::vector<uint8_t> lastPlayerSnapshot;
+		PlayerSkin skin=PlayerSkin::Steve;
+		std::vector<uint8_t> lastSkinSnapshot;
 	};
 	std::array<Session,8> sessions{};
 	std::string world;
+	std::string playerDirectory;
+	std::chrono::steady_clock::time_point nextSave{};
+	uint32_t nextViewId=1;
+	void savePlayer(const Session&) const;
+	void loadPlayer(Session&) const;
 	const Level* activeLevel=nullptr;
 	const bool allowVersionMismatch;
 	const int advertisedProtocol;

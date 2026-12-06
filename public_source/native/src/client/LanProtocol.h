@@ -1,8 +1,24 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <string_view>
 
 namespace LanProtocol {
+inline constexpr int NativeProtocol = 34;
+inline constexpr bool CrossVersionEnabled = false;
+inline constexpr bool validUsername(std::string_view value)
+{
+	if (value.size()<3 || value.size()>16) return false;
+	for (char c:value)
+		if (!(c=='_' || (c>='0' && c<='9') || (c>='A' && c<='Z') || (c>='a' && c<='z'))) return false;
+	return true;
+}
+// Re: MCPE player snapshot: id, swing serial, five floats, held item ID and data.
+inline constexpr unsigned char PlayerSnapshot = 0xf7;
+inline constexpr std::size_t PlayerSnapshotStride = 32;
+inline constexpr unsigned char ChunkLighting = 0xf8;
+inline constexpr unsigned char PlayerSkinUpdate = 0xf9; // Client: skin ID; host: list of view ID/skin ID pairs.
 struct PacketFormat {
 	unsigned char transport, login, status, start, chunk, spawn, time;
 	bool extendedLogin, dimensionInStart, columnOrder, byteTimeFlag, zeroSelfId;

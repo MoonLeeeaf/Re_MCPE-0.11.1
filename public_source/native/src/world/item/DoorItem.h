@@ -10,6 +10,7 @@ class Material;
 class DoorItem : public Item
 {
 public:
+	bool isPlaceable(int) const override { return true; }
 	DoorItem(int id, const Material* material);
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,

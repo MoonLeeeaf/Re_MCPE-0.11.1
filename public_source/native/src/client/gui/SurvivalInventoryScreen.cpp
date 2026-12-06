@@ -96,7 +96,7 @@ void SurvivalInventoryScreen::setupPositions()
 		button->x = leftHanded ? width - tabSize - 4 : 5;
 		button->y = button->id == 3 ? 2 : height - 28 - tabSize - button->id * (tabSize + 2);
 		button->width = tabSize;
-		button->height = tabSize;
+		button->height = tabSize - (button->id == 3 ? 1 : 0);
 	}
 }
 

@@ -82,10 +82,10 @@ Java_com_mojang_minecraftpe_MainActivity_nativeSuspend(JNIEnv*, jobject)
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_mojang_minecraftpe_MainActivity_nativeBackPressed(JNIEnv*, jobject)
+Java_com_mojang_minecraftpe_MainActivity_nativeDismissKeyboard(JNIEnv*, jobject)
 {
 	MinecraftClient* client = AndroidRuntime_getClient();
-	if (client) client->handleBack(false);
+	if (client) client->dismissKeyboard();
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "../PlayerSkin.h"
 
 // Local subset of class_LanguageScreen_part1.c / class_OptionsScreen_part1.c.
 class MenuSettingsScreen : public Screen
@@ -22,6 +23,7 @@ private:
 	bool language;
 	bool inGame;
 	int category = 0;
+	PlayerSkin previewSkin=PlayerSkin::Steve;
 	void updateCategory();
 	TextBox* announcement=nullptr;
 	void saveAnnouncement();

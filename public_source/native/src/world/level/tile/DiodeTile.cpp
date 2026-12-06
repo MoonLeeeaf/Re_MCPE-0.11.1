@@ -36,6 +36,7 @@ int fullness(TileSource& source,const TilePos& pos) {
 class DiodeItem : public Item {
 public:
 	DiodeItem(int id,Tile* tile) : Item(id), tile(tile) {}
+	bool isPlaceable(int) const override { return true; }
 	int useOn(ItemInstance* stack,Player* player,int x,int y,int z,int face,float,float,float) override {
 		if (!stack || stack->isNull() || !player || !player->region || face<0 || face>=6) return 0;
 		auto& source=*player->region;

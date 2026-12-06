@@ -50,6 +50,11 @@ const TextureUVCoordinateSet& BucketItem::getIconForData(int data) const
 	return data == 8 ? texWater : data == 10 ? texLava : data == 1 ? texMilk : texEmpty;
 }
 
+bool BucketItem::isPlaceable(int data) const
+{
+	return data == 8 || data == 10;
+}
+
 // _ZN10BucketItem5useOnEP12ItemInstanceP6Playeriiiafff @ 0x1a3798
 int BucketItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, int face,
                       float, float, float)
@@ -74,7 +79,7 @@ int BucketItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, 
 		}
 		return 1;
 	}
-	if (data != 8 && data != 10) return 0;
+	if (!isPlaceable(data)) return 0;
 	x += Facing::STEP_X[face]; y += Facing::STEP_Y[face]; z += Facing::STEP_Z[face];
 	auto* target = source.getTilePtr(x,y,z);
 	if (!source.getLevel()->mayInteract(player,x,y,z) || !emptyBucket(&source,FullTile(static_cast<TileID>(data),0),x,y,z)) return 0;

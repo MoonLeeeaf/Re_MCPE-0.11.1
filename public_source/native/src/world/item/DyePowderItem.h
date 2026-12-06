@@ -9,6 +9,7 @@
 class DyePowderItem : public Item
 {
 public:
+	bool isPlaceable(int data) const override { return data == 3; } // Cocoa beans.
 	DyePowderItem(int id);
 
 	const TextureUVCoordinateSet& getIconForData(int data) const override;

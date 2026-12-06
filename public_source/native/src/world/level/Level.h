@@ -37,11 +37,11 @@ class Item;
 
 class Level
 {public:
-	explicit Level(bool isClientSide = false, const std::string& worldPath = "", const LevelData* savedData = nullptr);
+	explicit Level(bool isClientSide = false, const std::string& worldPath = "", const LevelData* savedData = nullptr, bool remoteTerrain=false);
 	virtual ~Level();
 
 	// Creates the default in-memory ChunkSource and the primary TileSource.
-	void initializeSources(const std::string& worldPath = "");
+	void initializeSources(const std::string& worldPath = "", bool remoteTerrain=false);
 	bool saveDirtyChunks();
 	bool loadLocalAnimals(const std::string& worldPath);
 	bool saveLocalAnimals(const std::string& worldPath) const;

@@ -11,6 +11,7 @@ class TileSource;
 class BucketItem : public Item
 {
 public:
+	bool isPlaceable(int data) const override;
 	BucketItem(int id);
 
 	int getMaxStackSize(const ItemInstance* instance) override;

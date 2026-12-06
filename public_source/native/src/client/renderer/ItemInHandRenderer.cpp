@@ -1,5 +1,6 @@
 #include "ItemInHandRenderer.h"
 #include "BlockItemGeometry.h"
+#include "ItemSpriteGeometry.h"
 #include "TGA.h"
 #include "../gui/GuiRenderContext.h"
 #include "../../platform/AppPlatform.h"
@@ -21,18 +22,20 @@ Vec3 rotate(Vec3 p, float degrees, int axis)
 	return {c*p.x - s*p.y, s*p.x + c*p.y, p.z};
 }
 
-void drawEmptyHand(GuiRenderContext& context, float swing, float equipped, float side)
+void drawEmptyHand(GuiRenderContext& context, float swing, float equipped, float side, PlayerSkin skin)
 {
 	// PlayerRenderer::renderHand @ 0x25ddac: Steve's right arm at 1/16 scale.
 	// Zero animation inputs leave a +0.1 rad roll and the (-5, 2, 0) pivot.
 	constexpr float scale = 1.f / 16.f;
-	const AABB bounds(-3.f, -2.f, -2.f, 1.f, 10.f, 2.f);
+	const int w=slimSkin(skin) ? 3 : 4;
 	const float root = std::sqrt(swing) * pi, wave = std::sin(root);
 	const float swingRoll = -20.f * std::sin(swing * swing * pi);
 	const float swingYaw = 45.f + 70.f * wave;
 	const Vec3 offset(.64f - .3f * wave,
 	                  .6f * equipped - 1.2f + .4f * std::sin(2.f * root),
 	                  -.72f - .4f * std::sin(swing * pi));
+	const auto drawArm=[&](int u,int v,float inflate) {
+	const AABB bounds(-3.f-inflate,-2.f-inflate,-2.f-inflate,-3.f+w+inflate,10.f+inflate,2.f+inflate);
 	Vec3 points[8];
 	for (int i = 0; i < 8; ++i) {
 		Vec3 p = rotate(BlockItemGeometry::vertex(bounds, i) * scale, .1f * 180.f / pi, 2);
@@ -48,16 +51,14 @@ void drawEmptyHand(GuiRenderContext& context, float swing, float equipped, float
 		// The reconstructed camera projects with positive Z. Mirror in camera space.
 		points[i] = Vec3(side * p.x, p.y, -p.z);
 	}
-	// Cube/PolygonQuad UV layout for the arm at (40,16). Steve's outer
-	// sleeve region in the bundled skin is fully transparent.
 	struct Face { int corners[4]; int u0, v0, u1, v1; float light; };
-	constexpr Face faces[] = {
-		{{3,2,0,1}, 44,16,48,20, 1.f}, // Shoulder (-Y)
-		{{5,4,6,7}, 48,20,52,16, .5f}, // Fist (+Y)
-		{{1,0,4,5}, 44,20,48,32, .8f},
-		{{2,3,7,6}, 52,20,56,32, .8f},
-		{{0,2,6,4}, 40,20,44,32, .6f},
-		{{3,1,5,7}, 48,20,52,32, .6f},
+	const Face faces[] = {
+		{{3,2,0,1}, u+4,v,u+4+w,v+4, 1.f},
+		{{5,4,6,7}, u+4+w,v+4,u+4+2*w,v, .5f},
+		{{1,0,4,5}, u+4,v+4,u+4+w,v+16, .8f},
+		{{2,3,7,6}, u+8+w,v+4,u+8+2*w,v+16, .8f},
+		{{0,2,6,4}, u,v+4,u+4,v+16, .6f},
+		{{3,1,5,7}, u+4+w,v+4,u+8+w,v+16, .6f},
 	};
 	std::vector<WorldVertex> arm;
 	arm.reserve(36);
@@ -69,7 +70,10 @@ void drawEmptyHand(GuiRenderContext& context, float swing, float equipped, float
 			arm.push_back({p.x, p.y, p.z, u[i] / 64.f, v[i] / 64.f, face.light, face.light, face.light});
 		}
 	}
-	context.drawWorld("mob/steve.png", arm);
+	context.drawWorld(skinTexture(skin),arm);
+	};
+	drawArm(40,16,0.f);
+	if (slimSkin(skin)) drawArm(40,32,.25f);
 }
 }
 
@@ -89,6 +93,11 @@ void ItemInHandRenderer::reset(const ItemInstance* selected)
 	swingAge = -1;
 }
 
+const PNGImage& ItemInHandRenderer::spriteAtlas(const TextureUVCoordinateSet& uv) const
+{
+	return uv.file==TextureUVCoordinateSet::ITEM ? itemAtlas : terrainAtlas;
+}
+
 // ItemInHandRenderer::tick @ 0x26c070: snapshot the selected item and
 // advance the raise by no more than 0.4 per tick.
 void ItemInHandRenderer::tick(const ItemInstance* selected, bool mining)
@@ -104,7 +113,7 @@ void ItemInHandRenderer::tick(const ItemInstance* selected, bool mining)
 
 void ItemInHandRenderer::swing()
 {
-	if (swingAge < 0) swingAge = 0;
+	if (swingAge < 0) { swingAge = 0; ++swings; }
 }
 
 float ItemInHandRenderer::swingProgress(float partialTick) const
@@ -118,7 +127,7 @@ void ItemInHandRenderer::itemPlaced()
 	raise = previousRaise = 0.f;
 }
 
-void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded, int bowTicks, bool lineCast) const
+void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded, int bowTicks, bool lineCast, PlayerSkin skin) const
 {
 	if (width <= 0 || height <= 0) return;
 	const float alpha = std::clamp(partialTick, 0.f, 1.f);
@@ -131,7 +140,7 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 	// Separate depth pass so the view model cannot clip into nearby blocks.
 	context.beginWorld(projectionX, projectionY, .05f, 8.f);
 	if (empty) {
-		drawEmptyHand(context, f, equipped, side);
+		drawEmptyHand(context, f, equipped, side, skin);
 		context.endWorld();
 		return;
 	}
@@ -195,7 +204,7 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 		}
 		if (uv && uv->u1 > uv->u0 && uv->v1 > uv->v0) {
 			const bool itemTexture = uv->file == TextureUVCoordinateSet::ITEM;
-			const auto& image = itemTexture ? itemAtlas : terrainAtlas;
+			const auto& image = spriteAtlas(*uv);
 			auto& batch = itemTexture ? items : terrain;
 			// renderItem @ 0x27b438 takes (column, depth, row) from
 			// TextureTessellator. Fold Tz(-16), Ry(-90), Rx(-90), Rz(90)
@@ -205,35 +214,9 @@ void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height
 				p = p + Vec3(.075f, -.245f, -.1f);
 				return rotate(rotate(p, -25.f, 2), 50.f, 1) * 1.5f;
 			};
-			for (float z : {0.f, 1.f}) {
-				const Vec3 p[] = {point(0,1,z),point(1,1,z),point(1,0,z),point(0,0,z)};
-				rect(batch, p, uv->u0, uv->v0, uv->u1, uv->v1, z == 0.f ? 1.f : .85f);
-			}
-			if (!image.pixels.empty()) {
-				const int x0 = int(uv->u0 * image.width), y0 = int(uv->v0 * image.height);
-				const int x1 = int(std::ceil(uv->u1 * image.width)), y1 = int(std::ceil(uv->v1 * image.height));
-				const auto opaque = [&](int x, int y) {
-					return x >= std::max(0,x0) && x < std::min(image.width,x1) &&
-					       y >= std::max(0,y0) && y < std::min(image.height,y1) &&
-					       image.pixels[(y * image.width + x) * 4 + 3] > 9;
-				};
-				for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
-					if (!opaque(x, y)) continue;
-					const auto normX = [&](int edge) { return std::clamp((float(edge) / image.width - uv->u0) / (uv->u1 - uv->u0), 0.f, 1.f); };
-					const auto normY = [&](int edge) { return std::clamp((float(edge) / image.height - uv->v0) / (uv->v1 - uv->v0), 0.f, 1.f); };
-					const float l = normX(x), r = normX(x+1), t = normY(y), b = normY(y+1);
-					const float u = (x + .5f) / image.width, v = (y + .5f) / image.height;
-					const auto edge = [&](float ax, float ay, float bx, float by, float light) {
-						const Vec3 p[] = {point(ax,ay,0.f),point(bx,by,0.f),
-						                  point(bx,by,1.f),point(ax,ay,1.f)};
-						rect(batch, p, u, v, u, v, light);
-					};
-					if (!opaque(x-1,y)) edge(l,t,l,b,.65f);
-					if (!opaque(x+1,y)) edge(r,b,r,t,.65f);
-					if (!opaque(x,y-1)) edge(r,t,l,t,.8f);
-					if (!opaque(x,y+1)) edge(l,b,r,b,.55f);
-				}
-			}
+			extrudeItemSprite(image,*uv,point,[&](const Vec3 (&p)[4],float u0,float v0,float u1,float v1,float light) {
+				rect(batch,p,u0,v0,u1,v1,light);
+			});
 		}
 	}
 	if (!terrain.empty()) context.drawWorld("terrain-atlas.tga", terrain);

@@ -11,12 +11,19 @@
 #include "client/gui/CreativeInventoryScreen.h"
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/CreateWorldScreen.h"
+#include "client/gui/DisconnectionScreen.h"
 #include "client/gui/GuiRenderContext.h"
 #include "client/gui/InGameScreen.h"
+#include "client/gui/MenuSettingsScreen.h"
 #include "client/gui/PauseScreen.h"
 #include "client/gui/PlayScreen.h"
 #include "client/gui/StartMenuScreen.h"
 #include "client/gui/SurvivalInventoryScreen.h"
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include "network/LanServerList.h"
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#endif
 #include "platform/AppPlatform.h"
 #include "util/Language.h"
 #include "util/StringUtils.h"
@@ -250,13 +257,13 @@ struct Platform : AppPlatform {
 
 struct Recorder : GuiRenderContext {
 	std::vector<std::string> draws;
-	std::vector<WorldVertex> handVertices;
+	std::vector<WorldVertex> handVertices, heldVertices;
 	size_t heldItemVertices = 0;
 	std::set<int> clippedItems;
 	std::set<uint64_t> drawnMeshes, releasedMeshes;
 	bool clipping = false;
 	float worldXScale = 0.f, worldYScale = 0.f, worldNear = 0.f;
-	void clear(unsigned) override { draws.clear(); handVertices.clear(); heldItemVertices = 0; drawnMeshes.clear(); clippedItems.clear(); }
+	void clear(unsigned) override { draws.clear(); handVertices.clear(); heldVertices.clear(); heldItemVertices = 0; drawnMeshes.clear(); clippedItems.clear(); }
 	void fill(int, int, int, int, unsigned color) override {
 		if (color == 0x80000000u) draws.push_back("overlay");
 	}
@@ -276,7 +283,7 @@ struct Recorder : GuiRenderContext {
 			assert(vertices.size() % (lines ? 2 : 3) == 0);
 			draws.push_back(name);
 			if (name == "mob/steve.png") handVertices = vertices;
-			if (name == "items-opaque.png") heldItemVertices = vertices.size();
+			if (name == "items-opaque.png") { heldItemVertices = vertices.size(); heldVertices=vertices; }
 		}
 	}
 	void drawWorldMesh(uint64_t id, const std::string& name, const std::vector<WorldVertex>& vertices,
@@ -555,6 +562,32 @@ void verifyEmptyHandPose()
 	assert(capCenter(render.handVertices, 6).y < fist.y - .5f);
 }
 
+void verifyRemoteHeldSword()
+{
+	Platform platform;
+	ItemInHandRenderer hand;
+	hand.loadAtlases(&platform);
+	Level world(false);
+	WorldRenderer renderer;
+	renderer.heldItemRenderer=&hand;
+	renderer.camX=8.5f; renderer.camY=6.f; renderer.camZ=5.f;
+	renderer.yaw=0.f; renderer.pitch=0.f;
+	renderer.renderChunks=2;
+	renderer.lanPlayers.push_back({8.5f,4.f,8.5f,0.f,0.f,1,0,{},uint16_t(Item::sword_iron->id),0});
+	Recorder render;
+	renderer.render(render,world.getTileSource(),320,180);
+	assert(render.heldItemVertices>12); // Front, back, and opaque sword outline.
+	const auto restBody=render.handVertices;
+	const auto restSword=render.heldVertices;
+	renderer.lanPlayers.front().swungAt=std::chrono::steady_clock::now()-std::chrono::milliseconds(60);
+	render.clear(0);
+	renderer.render(render,world.getTileSource(),320,180);
+	assert(render.handVertices.size()==restBody.size() && restBody.size()>=108);
+	// The third box is the torso. It twists while the sword also moves.
+	assert(std::abs(render.handVertices[72].x-restBody[72].x)>.005f);
+	assert(render.heldVertices.size()==restSword.size() && std::abs(render.heldVertices[0].y-restSword[0].y)>.02f);
+}
+
 void touch(MinecraftClient& client, int x, int y)
 {
 	client.handleTouch(0, x * client.guiScale, y * client.guiScale);
@@ -572,6 +605,178 @@ void click(MinecraftClient& client, const std::string& label)
 	}
 	assert(false && "button not found");
 }
+
+void verifyUsername(const std::filesystem::path& root)
+{
+	Platform platform;
+	std::filesystem::create_directories(root);
+	platform.root=root.string();
+	Recorder render;
+	{
+		MinecraftClient client;
+		client.setPlatform(&platform);
+		client.setRenderer(&render);
+		client.init();
+		client.setScreen(new MenuSettingsScreen(false));
+		auto& lang=Language::instance();
+		click(client,lang.get("reconstruction.username"));
+		auto* screen=client.getScreen();
+		auto* box=screen->textBoxes.at(0);
+		touch(client,box->x+5,box->y+5);
+		client.setTextboxText("bad name");
+		click(client,lang.get("gui.done"));
+		assert(client.getScreen()==screen && client.getUsername()=="Steve");
+		touch(client,box->x+5,box->y+5);
+		client.setTextboxText("Voxel_42");
+		click(client,lang.get("gui.done"));
+		assert(dynamic_cast<MenuSettingsScreen*>(client.getScreen()) && client.getUsername()=="Voxel_42");
+	}
+	MinecraftClient reopened;
+	reopened.setPlatform(&platform);
+	reopened.init();
+	assert(reopened.getUsername()=="Voxel_42");
+}
+
+void verifySkinSelection(const std::filesystem::path& root)
+{
+	Platform platform;
+	std::filesystem::create_directories(root);
+	platform.root=root.string();
+	Recorder render;
+	{
+		MinecraftClient client;
+		client.setPlatform(&platform);
+		client.setRenderer(&render);
+		client.init();
+		const auto openSkins=[&] {
+			client.setScreen(new MenuSettingsScreen(false));
+			const auto* tab=client.getScreen()->buttons.at(2);
+			touch(client,tab->x+tab->width/2,tab->y+tab->height/2);
+		};
+		openSkins();
+		client.renderFrame();
+		assert(render.drew("mob/steve.png"));
+		click(client,"Alex");
+		client.renderFrame();
+		assert(render.drew("mob/alex.png") && client.getPlayerSkin()==PlayerSkin::Steve);
+		click(client,Language::instance().get("gui.back"));
+		assert(client.getPlayerSkin()==PlayerSkin::Steve);
+		openSkins();
+		click(client,"Alex");
+		click(client,Language::instance().get("gui.done"));
+		assert(client.getPlayerSkin()==PlayerSkin::Alex);
+	}
+	MinecraftClient reopened;
+	reopened.setPlatform(&platform);
+	reopened.init();
+	assert(reopened.getPlayerSkin()==PlayerSkin::Alex);
+	ItemInHandRenderer hand;
+	render.clear(0);
+	hand.render(render,320,180,0.f,false,0,false,reopened.getPlayerSkin());
+	assert(render.drew("mob/alex.png") && !render.drew("mob/steve.png"));
+	Level level(false);
+	WorldRenderer world;
+	world.camX=8.5f; world.camY=6.f; world.camZ=5.f; world.renderChunks=2;
+	world.lanPlayers.push_back({8.5f,4.f,8.5f,0.f,0.f,1,0,{},0,0,PlayerSkin::Alex});
+	render.clear(0);
+	world.render(render,level.getTileSource(),320,180);
+	assert(render.drew("mob/alex.png") && !render.drew("mob/steve.png"));
+}
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+void verifyLanServerList(const std::filesystem::path& root)
+{
+	struct LanPlatform : Platform { bool supportsLocalServer() const override { return true; } } platform;
+	std::filesystem::create_directories(root);
+	platform.root=root.string();
+	Recorder render;
+	MinecraftClient client;
+	client.setPlatform(&platform);
+	client.setRenderer(&render);
+	client.init();
+	client.setScreen(new PlayScreen());
+	auto& lang=Language::instance();
+	const auto clickKey=[&](const char* key) { click(client,lang.get(key)); };
+	const auto typeField=[&](int i,const std::string& text) {
+		const auto* box=client.getScreen()->textBoxes.at(i);
+		touch(client,box->x+5,box->y+5);
+		client.setTextboxText(text);
+	};
+	clickKey("reconstruction.lanTitle");
+	client.lanClient->hosts.push_back({inet_addr("192.0.2.15"),19132,"Discovered",34,"0.12.1",2,9});
+	client.renderFrame();
+	assert(render.drew("192.0.2.15") && render.drew("0.12.1 / 34") && render.drew("2/9"));
+	client.lanClient->hosts.clear(); // The injected row has no discovery timestamp.
+	clickKey("externalServerScreen.addServer");
+	assert(client.getScreen()->textBoxes.at(2)->getText()=="19132");
+	typeField(0,"Test \"server\"");
+	typeField(1,"localhost");
+	auto* form=client.getScreen();
+	client.dismissKeyboard();
+	assert(client.getScreen()==form && !form->textBoxes.at(1)->isFocused() && form->textBoxes.at(1)->getText()=="localhost");
+	typeField(2,"65536");
+	clickKey("externalServerScreen.addServer");
+	assert(client.getScreen()->textBoxes.size()==3 && loadLanServers(platform.root).empty());
+	typeField(2,"09132");
+	clickKey("externalServerScreen.addServer");
+	client.renderFrame();
+	assert(render.drew("Test \"server\"") && render.drew("localhost:09132"));
+	auto servers=loadLanServers(platform.root);
+	assert(servers.size()==1 && servers[0].endpoint()=="localhost:09132");
+	const auto resolved=servers[0].resolve();
+	assert(resolved && resolved->port==9132 && lanHostIp(*resolved)=="127.0.0.1");
+	const int listener=::socket(AF_INET,SOCK_DGRAM,0);
+	assert(listener>=0);
+	sockaddr_in addr{};
+	addr.sin_family=AF_INET;
+	addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+	assert(::bind(listener,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0);
+	socklen_t length=sizeof(addr);
+	assert(::getsockname(listener,reinterpret_cast<sockaddr*>(&addr),&length)==0);
+	const auto edit=[&]{ touch(client,client.width-20,44); };
+	edit();
+	assert(client.getScreen()->textBoxes.at(1)->getText()=="localhost");
+	typeField(1,"127.0.0.1");
+	Recorder replacement;
+	client.setRenderer(&replacement);
+	client.renderFrame();
+	assert(client.getScreen()->textBoxes.size()==3 && client.getScreen()->buttons.size()==3 &&
+	       client.getScreen()->textBoxes.at(1)->getText()=="127.0.0.1");
+	client.setRenderer(&render);
+	const auto port=std::to_string(ntohs(addr.sin_port));
+	const auto address="127.0.0.1:"+port;
+	typeField(2,port);
+	clickKey("reconstruction.lanSave");
+	client.renderFrame();
+	assert(render.drew(address));
+	// A saved row can send a connection request to its custom port without discovery.
+	touch(client,20,44);
+	bool requested=false;
+	for (int i=0;i<100 && !requested;++i) {
+		client.update();
+		unsigned char request[1200];
+		requested=::recv(listener,request,sizeof(request),MSG_DONTWAIT)==1200 && request[0]==5;
+		if (!requested) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	::close(listener);
+	assert(requested);
+	clickKey("gui.cancel");
+	client.renderFrame();
+	client.setScreen(new DisconnectionScreen("disconnectionScreen.noReason"));
+	client.renderFrame();
+	assert(render.drew("gui/bg32.png") && render.drew(lang.get("disconnectionScreen.noReason")));
+	clickKey("gui.ok");
+	client.renderFrame();
+	edit();
+	clickKey("selectServer.delete");
+	clickKey("gui.cancel");
+	assert(loadLanServers(platform.root).size()==1);
+	clickKey("selectServer.delete");
+	clickKey("selectServer.delete");
+	client.renderFrame();
+	assert(loadLanServers(platform.root).empty() && !render.drew(address));
+}
+#endif
 
 void verifyItemVariants()
 {
@@ -824,7 +1029,7 @@ void verifyLadderApproach()
 	};
 	assert(climb(8.5f, 180.f, 1.f, 0.f) < 4.01f);
 	assert(climb(8.5f, 180.f, -1.f, 0.f) > 4.1f);
-	assert(climb(8.5f, 0.f, 0.f, 1.f) < 4.01f);
+	assert(climb(8.5f, 0.f, 0.f, -1.f) < 4.01f);
 	assert(climb(7.95f, 0.f, 1.f, 0.f) < 4.01f);
 }
 
@@ -2076,6 +2281,29 @@ void verifyGraphicsOptions()
 	Level world(false);
 	auto& source=world.getTileSource();
 	{
+		// Same world coordinates on desktop and Pocket Edition, looking south.
+		WorldRenderer camera;
+		camera.camX=8.5f; camera.camY=6.5f; camera.camZ=8.5f;
+		camera.yaw=camera.pitch=0.f;
+		assert(source.setTile(10,6,12,static_cast<TileID>(Tile::rock->id),3));
+		assert(source.setTile(6,6,12,static_cast<TileID>(Tile::wood->id),3));
+		const auto left=camera.pick(source,320,180,96,90,8.f);
+		const auto right=camera.pick(source,320,180,224,90,8.f);
+		assert(left.type==TILE && left.x==10 && left.z==12);
+		assert(right.type==TILE && right.x==6 && right.z==12);
+		Recorder render;
+		camera.render(render,source,320,180);
+		assert(render.worldXScale<0.f && render.worldYScale>0.f);
+		assert(source.removeTile(10,6,12) && source.removeTile(6,6,12));
+		LocalPlayer player(world,true);
+		player.abilities.flying=true;
+		player.setPos(8.5f,6.5f,8.5f);
+		player.setRot(0,0);
+		player.setInput(0.f,1.f,false,false);
+		player.tick(source);
+		assert(player.posX<8.5f);
+	}
+	{
 		WorldRenderer camera;
 		assert(world.getChunkAt(8,8));
 		camera.playerEye=Vec3(8.5f,5.5f,8.5f);
@@ -2648,7 +2876,7 @@ void verifyBoat(const std::string& path)
 		player.setInput(0.f,1.f,false,false);
 		player.tick(source);
 		world.tickEntities();
-		assert(boat->yRot>0.f && player.yRot==boat->yRot);
+		assert(boat->yRot<0.f && player.yRot==boat->yRot);
 		assert(boat->dismount() && !player.riding && !boat->riddenBy);
 		saved=Vec3(boat->posX,boat->posY,boat->posZ);
 		assert(world.saveDirtyChunks() && world.saveLocalAnimals(path));
@@ -2849,6 +3077,11 @@ int main()
 		client.setPlatform(&platform);
 		client.setRenderer(&render);
 		client.init();
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+		verifyLanServerList(std::filesystem::path(temp)/"lan-servers");
+#endif
+		verifyUsername(std::filesystem::path(temp)/"username");
+		verifySkinSelection(std::filesystem::path(temp)/"skin-selection");
 		verifyWorldSize(std::filesystem::path(temp)/"world-size");
 		verifyBiomeLayers();
 		const auto terrainFixture=std::filesystem::path(temp)/"terrain-v7";
@@ -2870,6 +3103,7 @@ int main()
 		verifyBoat(boatFixture.string());
 		verifyBed();
 		verifyEmptyHandPose();
+		verifyRemoteHeldSword();
 		verifyItemVariants();
 		verifyAnimalSpawning();
 		verifyReportedInteractions();
@@ -2944,6 +3178,8 @@ int main()
 		assert(client.getScreen()->textBoxes.at(1)->getText() == "seed words");
 		click(client, language.get("createWorldScreen.gameMode.survival"));
 		click(client, language.get("createWorldScreen.action.local"));
+		client.renderFrame();
+		client.update();
 		assert(!client.getScreen() && client.getPlayer());
 		{
 			auto& source=client.getLevel()->getTileSource();

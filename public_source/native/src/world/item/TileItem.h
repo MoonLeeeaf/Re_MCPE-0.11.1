@@ -15,6 +15,7 @@ public:
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;
+	bool isPlaceable(int) const override;
 
 	unsigned char tileId; // +72
 

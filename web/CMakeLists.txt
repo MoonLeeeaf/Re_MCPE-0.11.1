@@ -7,6 +7,7 @@ endif()
 
 set(SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../public_source")
 file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS "${SHARED}/native/src/*.cpp")
+list(FILTER GAME_SOURCES EXCLUDE REGEX "/network/[^/]+\\.cpp$")
 add_executable(remcpe main.cpp ${GAME_SOURCES})
 set_target_properties(remcpe PROPERTIES OUTPUT_NAME "index" SUFFIX ".html")
 target_compile_features(remcpe PRIVATE cxx_std_17)

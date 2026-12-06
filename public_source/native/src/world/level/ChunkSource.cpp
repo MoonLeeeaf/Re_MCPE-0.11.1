@@ -53,8 +53,8 @@ void ChunkSource::discard(LevelChunk* chunk)
 	if (chunk) releaseChunk(chunk);
 }
 
-MemoryChunkSource::MemoryChunkSource(Level* level_)
-	: ChunkSource(level_)
+MemoryChunkSource::MemoryChunkSource(Level* level_,bool receivedOnly_)
+	: ChunkSource(level_),receivedOnly(receivedOnly_)
 {
 }
 
@@ -73,10 +73,11 @@ LevelChunk* MemoryChunkSource::getExistingChunk(const ChunkPos& pos)
 	return it == chunks.end() ? 0 : it->second;
 }
 
-LevelChunk* MemoryChunkSource::requestChunk(const ChunkPos& pos, LoadMode)
+LevelChunk* MemoryChunkSource::requestChunk(const ChunkPos& pos, LoadMode mode)
 {
 	std::map<ChunkPos, LevelChunk*>::iterator it = chunks.find(pos);
 	if (it != chunks.end()) return it->second;
+	if (receivedOnly && mode!=LOAD_MODE_FULL) return nullptr;
 
 	LevelChunk* chunk = new LevelChunk(*level, pos, level ? level->isClientSide : false);
 	chunks[pos] = chunk;

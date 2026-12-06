@@ -35,7 +35,7 @@ int DyePowderItem::useOn(ItemInstance* stack, Player* player, int x, int y, int 
 		if (!player->abilities.instabuild) stack->remove(1);
 		return 1;
 	}
-	if (stack->getAuxValue() == 3 && target && target == Tile::log && Tile::cocoa &&
+	if (isPlaceable(stack->getAuxValue()) && target && target == Tile::log && Tile::cocoa &&
 	    RotatedPillarTile::getType(source.getData(x, y, z)) == 3 && face >= 2 && face < 6) {
 		x += Facing::STEP_X[face];
 		z += Facing::STEP_Z[face];

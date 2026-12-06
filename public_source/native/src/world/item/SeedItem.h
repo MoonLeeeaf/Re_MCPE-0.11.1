@@ -11,6 +11,7 @@
 class SeedItem : public Item
 {
 public:
+	bool isPlaceable(int) const override { return true; }
 	SeedItem(int id, int resultId, int targetLand);
 	static int plant(ItemInstance*, Player*, int x, int y, int z, int face, int crop, int soil);
 

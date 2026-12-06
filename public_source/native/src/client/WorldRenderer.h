@@ -5,6 +5,7 @@
 
 #include "../world/phys/HitResult.h"
 #include "gui/GuiRenderContext.h"
+#include "LanPlayerView.h"
 #include <array>
 #include <chrono>
 #include <map>
@@ -16,6 +17,7 @@ class TileSource;
 class AppPlatform;
 class Player;
 class ItemInstance;
+class ItemInHandRenderer;
 
 class WorldRenderer
 {
@@ -40,11 +42,14 @@ public:
 	float skyPartialTick = 0.f;
 	float entityPartialTick = 1.f;
 	const Player* cameraPlayer = nullptr;
+	std::vector<LanPlayerView> lanPlayers;
 	Vec3 playerEye;
 	float aimYaw=0.f, aimPitch=0.f;
 	float playerSwing=0.f;
 	const ItemInstance* playerHeld=nullptr;
+	const ItemInHandRenderer* heldItemRenderer=nullptr;
 	bool playerLeftHanded=false;
+	PlayerSkin playerSkin=PlayerSkin::Steve;
 	void offsetCamera(TileSource&,int perspective);
 	void updateSprintFov(bool sprinting);
 

@@ -12,6 +12,7 @@
 class HangingEntityItem : public Item
 {
 public:
+	bool isPlaceable(int) const override { return true; }
 	HangingEntityItem(int id, int type);
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,

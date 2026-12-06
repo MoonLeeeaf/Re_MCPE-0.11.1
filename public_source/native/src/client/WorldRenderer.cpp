@@ -9,6 +9,8 @@
 #include "renderer/PNG.h"
 #include "../platform/AppPlatform.h"
 #include "renderer/BlockItemGeometry.h"
+#include "renderer/ItemSpriteGeometry.h"
+#include "renderer/ItemInHandRenderer.h"
 #include "../world/level/TileSource.h"
 #include "../world/level/tile/Tile.h"
 #include "../world/level/tile/GrassTile.h"
@@ -328,7 +330,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	const Vec3 start=cameraPlayer ? playerEye : Vec3(camX,camY,camZ);
 	const float viewFov = LiquidTile::isWaterAt(source,start.x,start.y,start.z) ? 60.f : fov;
 	const float focal = height * 0.5f / std::tan(viewFov * 0.5f * DEG2RAD);
-	const float rx = (x - width * 0.5f) / focal;
+	const float rx = (width * 0.5f - x) / focal;
 	const float ry = (height * 0.5f - y) / focal;
 	const float b=(cameraPlayer ? aimPitch : pitch)*DEG2RAD, a=(cameraPlayer ? aimYaw : yaw)*DEG2RAD;
 	const float cp=std::cos(b),sp=std::sin(b),cy=std::cos(a),sy=std::sin(a);
@@ -1253,7 +1255,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	if (!underwater) {
 		// Sky geometry has its own depth range so it cannot fight with terrain depth.
-		context.beginWorld(xs,ys,2.f,4096.f);
+		context.beginWorld(-xs,ys,2.f,4096.f);
 		// _buildSkyMesh @ 0x1a7188 and sky.vertex: fan from sky color to fog color.
 		const auto skyView=viewAt(camX,camY,camZ);
 		const auto vertex = [&](const Vec3& p, float u, float v, const Color& c) {
@@ -1345,7 +1347,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			context.drawWorld("environment/clouds.png",clouds);
 		}
 	}
-	context.beginWorld(xs,ys,NEAR_PLANE,farPlane);
+	// Camera-space depth is positive forward. At yaw zero (+Z), screen right is -X.
+	context.beginWorld(-xs,ys,NEAR_PLANE,farPlane);
 	context.setWorldLight(terrainLight);
 	if (!underwater) {
 		context.setWorldFog(horizon.r,horizon.g,horizon.b,0.f);
@@ -1463,12 +1466,14 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	};
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
-	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false) {
+	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
+	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve) {
 			std::vector<WorldVertex> mesh;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
-			const bool localPlayer=type==-1;
+			const bool localPlayer=type==-1, humanoid=localPlayer || type==-2;
+			const auto skin=localPlayer ? playerSkin : remoteSkin;
 			const float angle = yawDegrees * DEG2RAD;
 			const float c = std::cos(angle), s = std::sin(angle);
 			const auto view = viewAt(x, y, z);
@@ -1478,9 +1483,20 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			constexpr unsigned colors[] = {0xffffff,0xd87f33,0xb24cd8,0x6699d8,0xe5e533,0x7fcc19,0xf27fa5,0x4c4c4c,
 			                               0x999999,0x4c7f99,0x7f3fb2,0x334cb2,0x664c33,0x667f33,0x993333,0x191919};
 			// ModelPart cube UVs; quad vertices use the Cube constructor's face order.
+			struct PartPose {
+				Vec3 pivot, offset;
+				float pitch, yaw, roll;
+				Vec3 apply(Vec3 p) const {
+					p=p-pivot;
+					p={p.x,p.y*std::cos(pitch)-p.z*std::sin(pitch),p.y*std::sin(pitch)+p.z*std::cos(pitch)};
+					p={p.x*std::cos(yaw)+p.z*std::sin(yaw),p.y,-p.x*std::sin(yaw)+p.z*std::cos(yaw)};
+					p={p.x*std::cos(roll)-p.y*std::sin(roll),p.x*std::sin(roll)+p.y*std::cos(roll),p.z};
+					return p+pivot+offset;
+				}
+			};
 			const auto box = [&](float x, float y, float z, int w, int h, int d, int u, int v,
-				                     unsigned tint = 0xffffff, float inflate = 0.f, bool body = false, bool arms = false,
-				                     bool aimArm = false, float stride = 0.f, float pivot = 0.f) {
+					                     unsigned tint = 0xffffff, float inflate = 0.f, bool body = false, bool arms = false,
+					                     bool aimArm = false, float stride = 0.f, float pivot = 0.f, const PartPose* pose=nullptr) {
 				const int indices[][4] = {{3,2,0,1},{5,4,6,7},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 				const int rects[][4] = {{u+d,v,u+d+w,v+d},{u+d+w,v+d,u+d+2*w,v},
 				                         {u+d,v+d,u+d+w,v+d+h},{u+2*d+w,v+d,u+2*d+2*w,v+d+h},
@@ -1506,6 +1522,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 							py=pivot+y*std::cos(stride)-z*std::sin(stride);
 							pz=y*std::sin(stride)+z*std::cos(stride);
 						}
+						if (pose) { const auto p=pose->apply({px,py,pz}); px=p.x; py=p.y; pz=p.z; }
 						const float headingX = (c * px - s * pz) * scale / 16.f;
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
 						py = (24.f - py) * scale / 16.f;
@@ -1513,49 +1530,82 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						mesh.push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
 						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
-						                us[i]/64.f, vs[i]/(sheep || villager || localPlayer ? 64.f : 32.f),
+							                us[i]/64.f, vs[i]/(sheep || villager || humanoid ? 64.f : 32.f),
 						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f,blockLight,skyLight});
 					}
 				}
 			};
 			const unsigned wool = colors[woolColor];
-			if (localPlayer) {
-				const float stride=cameraPlayer->riding ? .9f :
-				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ));
-				// HumanoidModel attack pose: ease out the swing and lift the active arm.
-				const float swing=std::sin(3.14159265f*(1.f-std::pow(1.f-playerSwing,4.f)))*1.15f;
-				const float rightArm=stride+(playerLeftHanded ? 0.f : swing);
-				const float leftArm=-stride+(playerLeftHanded ? swing : 0.f);
-				box(-4,-8,-4,8,8,8,0,0,0xffffff,0,false,false,false,aimPitch*DEG2RAD);
-				box(-4,-8,-4,8,8,8,32,0,0xffffff,.5f,false,false,false,aimPitch*DEG2RAD);
-				box(-4,0,-2,8,12,4,16,16);
-				box(-8,0,-2,4,12,4,40,16,0xffffff,0,false,false,false,rightArm,2);
-				box(4,0,-2,4,12,4,32,48,0xffffff,0,false,false,false,leftArm,2);
-				box(-4,12,-2,4,12,4,0,16,0xffffff,0,false,false,false,cameraPlayer->riding ? -.9f : -stride,12);
-				box(0,12,-2,4,12,4,16,48,0xffffff,0,false,false,false,-stride*(cameraPlayer->riding ? 1.f : -1.f),12);
-				if (playerHeld && !playerHeld->isNull()) {
-					const float arm=playerLeftHanded ? leftArm : rightArm;
+			if (humanoid) {
+				const bool riding=localPlayer && cameraPlayer->riding;
+				const float stride=riding ? .9f : localPlayer ?
+				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ)) : 0.f;
+				const bool leftHanded=localPlayer && playerLeftHanded;
+				const float headPitch=(localPlayer ? aimPitch : remotePitch)*DEG2RAD;
+				const auto* heldItem=localPlayer ? playerHeld : remoteHeld;
+				const bool hasItem=heldItem && !heldItem->isNull();
+				// Adapt Java 1.12.2 ModelBiped: turn the torso, move the shoulders,
+				// then sweep the active arm with the same transform as the held item.
+				constexpr float pi=3.14159265f;
+				const float progress=std::clamp(localPlayer ? playerSwing : remoteSwing,0.f,1.f);
+				const float side=leftHanded ? -1.f : 1.f;
+				const float twist=progress>0.f && progress<1.f ? side*.2f*std::sin(2.f*pi*std::sqrt(progress)) : 0.f;
+				const float swing=progress>0.f && progress<1.f ? std::sin(pi*progress) : 0.f;
+				const float remaining=1.f-progress, square=remaining*remaining;
+				const float lift=swing>0.f ? 1.2f*std::sin(pi*(1.f-square*square))+.75f*swing*(.7f-headPitch) : 0.f;
+				const PartPose torso{{},{},0.f,twist,0.f};
+				const auto armPose=[&](float x,float walk,bool active) {
+					const Vec3 pivot(x,2.f,0.f);
+					const float rest=active && hasItem ? walk*.5f-pi/10.f : walk;
+					return PartPose{pivot,torso.apply(pivot)-pivot,rest+(x>0.f ? twist : 0.f)-(active ? lift : 0.f),
+					                twist*(active ? 3.f : 1.f),active ? -.4f*side*swing : 0.f};
+				};
+				const auto rightArm=armPose(-6.f,stride,!leftHanded), leftArm=armPose(6.f,-stride,leftHanded);
+				const int armWidth=slimSkin(skin) ? 3 : 4;
+				box(-4,-8,-4,8,8,8,0,0,0xffffff,0,false,false,false,headPitch);
+				box(-4,-8,-4,8,8,8,32,0,0xffffff,.5f,false,false,false,headPitch);
+				box(-4,0,-2,8,12,4,16,16,0xffffff,0,false,false,false,0,0,&torso);
+				box(-4-armWidth,0,-2,armWidth,12,4,40,16,0xffffff,0,false,false,false,0,0,&rightArm);
+				box(4,0,-2,armWidth,12,4,32,48,0xffffff,0,false,false,false,0,0,&leftArm);
+				box(-4,0,-2,8,12,4,16,32,0xffffff,.25f,false,false,false,0,0,&torso);
+				box(-4-armWidth,0,-2,armWidth,12,4,40,32,0xffffff,.25f,false,false,false,0,0,&rightArm);
+				box(4,0,-2,armWidth,12,4,48,48,0xffffff,.25f,false,false,false,0,0,&leftArm);
+				box(-4,12,-2,4,12,4,0,16,0xffffff,0,false,false,false,riding ? -.9f : -stride,12);
+				box(0,12,-2,4,12,4,16,48,0xffffff,0,false,false,false,riding ? -stride : stride,12);
+				box(-4,12,-2,4,12,4,0,32,0xffffff,.25f,false,false,false,riding ? -.9f : -stride,12);
+				box(0,12,-2,4,12,4,0,48,0xffffff,.25f,false,false,false,riding ? -stride : stride,12);
+				if (hasItem) {
+					const auto& arm=leftHanded ? leftArm : rightArm;
 					const auto hand=[&](Vec3 p) {
-						const float px=p.x+(playerLeftHanded ? 6.f : -6.f);
-						const float py=2.f+(p.y+9.f)*std::cos(arm)-p.z*std::sin(arm);
-						const float pz=(p.y+9.f)*std::sin(arm)+p.z*std::cos(arm);
-						return Vec3(c*px-s*pz,24.f-py,-s*px-c*pz)*(scale/16.f);
+						p=arm.apply(p+arm.pivot+Vec3(slimSkin(skin) ? (leftHanded ? -.5f : .5f) : 0.f,9,0));
+						return Vec3(c*p.x-s*p.z,24.f-p.y,-s*p.x-c*p.z)*(scale/16.f);
 					};
 					std::vector<WorldVertex> held;
 					const auto drawHeldQuad=[&](const Vec3 (&p)[4],const TextureUVCoordinateSet& uv) {
 						quad(held,view,p,uv.u0,uv.v0,uv.u1,uv.v1);
 					};
 					const char* texture="terrain-atlas.tga";
-					if (auto* tile=playerHeld->tile; tile && tile->isCubeShaped()) {
+					if (auto* tile=heldItem->tile; tile && tile->isCubeShaped()) {
 						const AABB cube(-3,-3,-6,3,3,0);
-						for (int side=0;side<6;++side) if (const auto* uv=tile->getCarriedTexture(side,playerHeld->getAuxValue())) {
+						for (int side=0;side<6;++side) if (const auto* uv=tile->getCarriedTexture(side,heldItem->getAuxValue())) {
 							Vec3 p[4];
 							for (int i=0;i<4;++i) p[i]=hand(BlockItemGeometry::vertex(cube,BlockItemGeometry::corners[side][i]));
 							drawHeldQuad(p,*uv);
 						}
-					} else if (const auto* uv=playerHeld->getIcon()) {
-						const Vec3 p[]={hand(Vec3(-3,3,0)),hand(Vec3(3,3,0)),hand(Vec3(3,-3,-5)),hand(Vec3(-3,-3,-5))};
-						drawHeldQuad(p,*uv);
+					} else if (const auto* uv=heldItem->getIcon()) {
+						// The lower-left grip of a tool sprite rests at the fist. Tilt the
+						// blade forward and turn its face outward with the wrist.
+						const auto point=[&](float x,float y,float depth) {
+							const float across=(x-.2f)*9.f, rise=(y-.8f)*9.f;
+							return hand(Vec3(across*.5f+depth*.49f,rise*.82f,-across*.866f+rise*.57f+depth*.28f));
+						};
+						const PNGImage empty;
+						extrudeItemSprite(heldItemRenderer ? heldItemRenderer->spriteAtlas(*uv) : empty,*uv,point,
+						    [&](const Vec3 (&p)[4],float u0,float v0,float u1,float v1,float light) {
+							const auto first=held.size();
+							quad(held,view,p,u0,v0,u1,v1);
+							for (auto i=first;i<held.size();++i) held[i].r=held[i].g=held[i].b=light;
+						});
 						if (uv->file==TextureUVCoordinateSet::ITEM) texture="items-opaque.png";
 					}
 					for (auto& p : held) { p.blockLight=blockLight; p.skyLight=skyLight; }
@@ -1618,17 +1668,28 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!localPlayer && !villager && !chicken && !zombie && !squid && !skeleton) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton) for (int x : {-5,1}) for (int z : {-7,5}) {
 				box(x,pig ? 18 : 12,z,4,pig ? 6 : 12,4,0,16);
 				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f);
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
-			context.drawWorld(localPlayer ? "mob/steve.png" : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
+			context.drawWorld(humanoid ? skinTexture(skin) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
 			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
+	const auto poseNow=std::chrono::steady_clock::now();
+	for (const auto& player : lanPlayers) {
+		const float dx=player.x-camX, dz=player.z-camZ;
+		if (dx*dx+dz*dz<distance*distance) {
+			ItemInstance held;
+			if (player.heldId>0 && player.heldId<Item::MAX_ITEMS && (player.heldId>=256 || player.heldData<=15))
+				held=ItemInstance(player.heldId,1,player.heldData);
+			drawMobModel(-2,player.x,player.y,player.z,player.yaw,1.f,0,0,false,false,player.pitch,
+			             std::clamp(std::chrono::duration<float>(poseNow-player.swungAt).count()/.3f,0.f,1.f),&held,player.skin);
+		}
+	}
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {
 		const auto* chunk = level->getChunkSource()->getExistingChunk(ChunkPos(item.pos[0], item.pos[2]));
 		if (!chunk) continue;
@@ -1640,7 +1701,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				if (!standing && (data<Facing::NORTH || data>Facing::EAST)) continue;
 				const float angle=-data*22.5f*DEG2RAD;
 				const Vec3 front=standing ? Vec3(std::sin(angle),0,std::cos(angle)) : Vec3(Facing::STEP_X[data],0,Facing::STEP_Z[data]);
-				const Vec3 right=front.cross(Vec3::UNIT_Y);
+				const Vec3 right=Vec3::UNIT_Y.cross(front);
 				const Vec3 center=Vec3(p.x+.5f,p.y+(standing ? .69f : .53125f),p.z+.5f)-front*(standing ? 0.f : .4375f);
 				const auto view=viewAt(center.x,center.y,center.z);
 				const float light=source.getBrightness(LightLayer::Block,p.x,p.y,p.z).value/15.f;
@@ -1727,7 +1788,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 		if (const auto* painting=dynamic_cast<const Painting*>(entity); painting && !painting->removed && !painting->isRemoved) {
 			const auto& art=painting->getMotive();
-			const Vec3 across=painting->right()*(art.width/32.f), up(0,art.height/32.f,0), front=painting->normal()*.03125f;
+			const Vec3 across=painting->right()*(-art.width/32.f), up(0,art.height/32.f,0), front=painting->normal()*.03125f;
 			const auto view=viewAt(painting->posX,painting->posY,painting->posZ);
 			const Vec3 face[]={front-across-up,front+across-up,front+across+up,front-across+up};
 			const auto first=paintings.size();

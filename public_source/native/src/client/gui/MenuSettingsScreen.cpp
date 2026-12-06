@@ -10,6 +10,7 @@
 #include "TextBox.h"
 #include "../MinecraftClient.h"
 #include "../LanProtocol.h"
+#include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,8 @@ constexpr int MeshThreads = 30;
 constexpr int BrightnessOption = 31;
 constexpr int LocalServerMultiplayer = 32;
 constexpr int LanProtocolOption = 33;
+constexpr int UsernameOption = 34;
+constexpr int SteveSkin = 35, AlexSkin = 36, SaveSkin = 37;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 
@@ -33,6 +36,66 @@ std::string protocolLabel(LanProtocol::Profile profile)
 {
 	return std::string(profile.version)+" ("+std::to_string(profile.number)+")";
 }
+
+class UsernameScreen final : public Screen {
+public:
+	explicit UsernameScreen(bool inGame) : inGame(inGame) {}
+	bool renderGameBehind() override { return inGame; }
+	void init() override {
+		auto& lang=Language::instance();
+		if (buttons.empty()) {
+			buttons.push_back(new Button(0,lang.get("gui.back")));
+			buttons.push_back(new Button(1,lang.get("gui.done")));
+			auto* box=new TextBox(0,0,0,0,18,minecraft->getUsername());
+			box->maxLength=16;
+			textBoxes.push_back(box);
+		}
+		if (!renderContext) return;
+		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+		for (auto* button:buttons) {
+			button->setTextScale(1);
+			button->setNinePatch(factory.createSymmetrical({8,32,8,8},2,2));
+			button->setPressedNinePatch(factory.createSymmetrical({0,32,8,8},2,2));
+		}
+	}
+	void setupPositions() override {
+		if (buttons.empty()) return;
+		auto& box=*textBoxes[0];
+		box.width=std::clamp(width-20,1,160); box.x=(width-box.width)/2; box.y=46;
+		buttons[0]->x=4; buttons[0]->y=4; buttons[0]->width=48; buttons[0]->height=18;
+		buttons[1]->width=96; buttons[1]->x=(width-96)/2; buttons[1]->y=92; buttons[1]->height=18;
+	}
+	void render(GuiRenderContext& c,int x,int y,float partial) override {
+		if (inGame) renderBackground(c); else renderMenuPanorama(c,partial);
+		c.fill(5,29,width-10,height-34,0x88000000u);
+		drawGuiTitleBar(c,width,0);
+		const auto centered=[&](const char* key,int y,unsigned color) {
+			const auto text=Language::instance().get(key);
+			c.drawTextScaled(text,(width-c.getTextWidth(text,1))/2,y,color,1,true);
+		};
+		centered("reconstruction.username",9,0xffffffff);
+		centered("reconstruction.usernameRule",73,invalid ? 0xffffaaaa : 0xffdddddd);
+		textBoxes[0]->render(c,x,y);
+		for (auto* button:buttons) button->render(c,x,y);
+	}
+	void removed() override {
+		if (auto* platform=minecraft->getPlatform()) platform->hideKeyboard();
+	}
+	bool handleBackEvent(bool down) override {
+		if (!down) minecraft->setScreen(new MenuSettingsScreen(false,inGame));
+		return true;
+	}
+	void buttonClicked(Button* button) override {
+		if (button->id==1) {
+			invalid=!minecraft->setUsername(textBoxes[0]->getText());
+			if (invalid) return;
+			minecraft->saveGameOptions();
+		}
+		handleBackEvent(false);
+	}
+private:
+	bool inGame, invalid=false;
+};
 
 class LanProtocolScreen final : public Screen {
 public:
@@ -111,14 +174,18 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new Button(3, "繁體中文"));
 		} else {
 			for (int id = Game; id <= Graphics; ++id) buttons.push_back(new Button(id, ""));
-			// Game: TODO player name, LAN visibility, world-size limit.
 			buttons.push_back(new Button(4, strings.get("options.language")));
+			buttons.push_back(new Button(UsernameOption,strings.get("reconstruction.username")));
+			buttons.push_back(new Button(SteveSkin,"Steve"));
+			buttons.push_back(new Button(AlexSkin,"Alex"));
+			buttons.push_back(new Button(SaveSkin,strings.get("gui.done")));
+			previewSkin=minecraft->getPlayerSkin();
 			buttons.push_back(new OptionSlider(SoundVolume, strings.get("options.sound"),
 				[this] { return minecraft->getSoundVolume(); }, [this](float v) { minecraft->setSoundVolume(v); }));
 			if (minecraft->supportsLocalServer()) {
 				buttons.push_back(new OptionSwitch(LocalServerMultiplayer, strings.get("options.servervisible"),
 					[this] { return minecraft->getLocalServerMultiplayer(); }, [this](bool v) { minecraft->setLocalServerMultiplayer(v); }));
-				buttons.push_back(new Button(LanProtocolOption,""));
+				if (LanProtocol::CrossVersionEnabled) buttons.push_back(new Button(LanProtocolOption,""));
 				announcement=new TextBox(0,56,0,100,16,minecraft->getLanAnnouncement());
 				announcement->maxLength=96;
 				announcement->placeholder=strings.get("options.lanAnnouncementDefault");
@@ -175,7 +242,8 @@ void MenuSettingsScreen::updateCategory()
 	for (auto* button : buttons) {
 		const int id = button->id;
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
-			(pane == Game && (id == 4 || id == SoundVolume || id == LocalServerMultiplayer || id == LanProtocolOption)) ||
+			(pane == Game && (id == 4 || id == UsernameOption || id == SoundVolume || id == LocalServerMultiplayer || id == LanProtocolOption)) ||
+			(pane == Skins && !inGame && id>=SteveSkin && id<=SaveSkin) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
@@ -183,7 +251,7 @@ void MenuSettingsScreen::updateCategory()
 #ifdef MCPE_SINGLE_THREADED
 		if (id==AsyncChunks) button->active=false;
 #endif
-		button->selected = id == pane;
+		button->selected = id == pane || (id==SteveSkin && !slimSkin(previewSkin)) || (id==AlexSkin && slimSkin(previewSkin));
 	}
 }
 
@@ -200,6 +268,13 @@ void MenuSettingsScreen::setupPositions()
 				button->width = button->height = size;
 			} else {
 				button->x = 56;
+				if (id>=SteveSkin && id<=SaveSkin) {
+					const int center=(width+45)/2;
+					button->width=62; button->height=16;
+					button->x=center+(id==SteveSkin ? -64 : id==AlexSkin ? 2 : -31);
+					button->y=height-(id==SaveSkin ? 22 : 42);
+					continue;
+				}
 				const int controlsTop = std::clamp(height - 96, 45, 54);
 				const int inputSliderHeight = std::clamp((height-controlsTop-34)/2, 25, 30);
 				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
@@ -209,10 +284,15 @@ void MenuSettingsScreen::setupPositions()
 				button->height = id == Dpad || id == Sensitivity || id == RenderDistance || id == SoundVolume ? 30 : 22;
 				if (minecraft->supportsLocalServer()) {
 					const bool compact = height < 166;
-					if (id == 4 && compact) { button->y = 48; button->height = 17; }
+					if ((id == 4 || id == UsernameOption) && compact) { button->y = 48; button->height = 17; }
 					if (id == SoundVolume && compact) { button->y = 65; button->height = 20; }
 					if (id == LocalServerMultiplayer) { button->y = compact ? 85 : 107; button->height = compact ? 13 : 17; }
 					if (id == LanProtocolOption) { button->y = compact ? 98 : 126; button->height = compact ? 14 : 17; }
+				}
+				if (id==4 || id==UsernameOption) {
+					const int half=button->width/2;
+					if (id==UsernameOption) button->x+=half+2;
+					button->width=std::max(1,half-2);
 				}
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
@@ -237,7 +317,7 @@ void MenuSettingsScreen::setupPositions()
 		++row;
 	}
 	if (announcement) {
-		announcement->y=height<166 ? 112 : 146;
+		announcement->y=(height<166 ? 112 : 146)-(LanProtocol::CrossVersionEnabled ? 0 : 18);
 		announcement->height=height<166 ? 14 : 17;
 		const auto label=Language::instance().get("options.lanAnnouncement");
 		announcement->x=56+(renderContext ? renderContext->getTextWidth(label,1) : 68)+6;
@@ -291,6 +371,40 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 		                       announcement->y+(announcement->height-8)/2,0xFFFFFFFFu,1,true);
 		announcement->render(context,x,y);
 	}
+	if (!language && category==Skins-Game) {
+		if (inGame) {
+			const auto message=Language::instance().get("skins.information.ingame");
+			// Wrap the existing localized explanation in the settings pane.
+			std::string line;
+			int top=54;
+			for (size_t i=0;i<message.size();) {
+				size_t end=i+1;
+				while (end<message.size() && (static_cast<unsigned char>(message[end])&0xc0)==0x80) ++end;
+				const auto glyph=message.substr(i,end-i);
+				if (!line.empty() && context.getTextWidth(line+glyph,1)>width-68) {
+					context.drawTextScaled(line,56,top,0xffffffff,1,true);
+					top+=10; line.clear();
+				}
+				line+=glyph; i=end;
+			}
+			context.drawTextScaled(line,56,top,0xffffffff,1,true);
+		} else {
+			const int scale=std::clamp((height-94)/32,1,3), center=(width+45)/2;
+			const int top=48+std::max(0,(height-92-32*scale)/2);
+			const int arm=slimSkin(previewSkin) ? 3 : 4;
+			const auto part=[&](int x,int y,int w,int h,int u,int v,int overlayU,int overlayV) {
+				for (const auto& uv : {std::pair<int,int>{u,v},{overlayU,overlayV}})
+					context.drawTexturePart(skinTexture(previewSkin),center+x*scale,top+y*scale,w*scale,h*scale,
+					                        uv.first/64.f,uv.second/64.f,(uv.first+w)/64.f,(uv.second+h)/64.f);
+			};
+			part(-4,0,8,8,8,8,40,8);
+			part(-4,8,8,12,20,20,20,36);
+			part(-4-arm,8,arm,12,44,20,44,36);
+			part(4,8,arm,12,36,52,52,52);
+			part(-4,20,4,12,4,20,4,36);
+			part(0,20,4,12,20,52,4,52);
+		}
+	}
 }
 
 void MenuSettingsScreen::saveAnnouncement()
@@ -337,6 +451,16 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		minecraft->setGameLanguage(codes[button->id - 1]);
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
+	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
+	else if (button->id==SteveSkin || button->id==AlexSkin) {
+		previewSkin=button->id==AlexSkin ? PlayerSkin::Alex : PlayerSkin::Steve;
+		updateCategory();
+	}
+	else if (button->id==SaveSkin) {
+		minecraft->setPlayerSkin(previewSkin);
+		minecraft->saveGameOptions();
+		handleBackEvent(false);
+	}
 	else if (button->id == LanProtocolOption) {
 		saveAnnouncement();
 		minecraft->setScreen(new LanProtocolScreen(inGame));

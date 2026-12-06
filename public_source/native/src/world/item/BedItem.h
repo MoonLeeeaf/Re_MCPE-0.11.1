@@ -11,6 +11,7 @@
 class BedItem : public Item
 {
 public:
+	bool isPlaceable(int) const override { return true; }
 	BedItem(int id)
 		: Item(id)
 	{

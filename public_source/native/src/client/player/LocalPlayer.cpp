@@ -165,7 +165,7 @@ void LocalPlayer::tick(TileSource& region)
 	tickUsingItem();
 	if (!isAlive()) return;
 	if (auto* boat=dynamic_cast<Boat*>(riding)) {
-		if (!inputSneak || !boat->dismount()) boat->steer(inputForward,inputStrafe);
+		if (!inputSneak || !boat->dismount()) boat->steer(inputForward,-inputStrafe);
 		jumpQueued=false;
 		return;
 	}
@@ -236,8 +236,8 @@ void LocalPlayer::tick(TileSource& region)
 	float yawRad = yRot * DEG2RAD;
 	float fx = std::sin(yawRad);
 	float fz = std::cos(yawRad);
-	float rx = std::cos(yawRad);
-	float rz = -std::sin(yawRad);
+	float rx = -std::cos(yawRad);
+	float rz = std::sin(yawRad);
 
 	motionX += (fx * forward + rx * strafe) * amount;
 	motionZ += (fz * forward + rz * strafe) * amount;

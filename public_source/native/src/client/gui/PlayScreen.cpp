@@ -2,11 +2,21 @@
 
 #include "Button.h"
 #include "CreateWorldScreen.h"
+#include "DisconnectionScreen.h"
 #include "GuiRenderContext.h"
 #include "NinePatch.h"
 #include "StartMenuScreen.h"
+#include "TextBox.h"
 #include "TitleBar.h"
+#include "WorldLoadingScreen.h"
 #include "../MinecraftClient.h"
+#include "../LanProtocol.h"
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include "network/LanServerList.h"
+#include <future>
+#include <system_error>
+#include <thread>
+#endif
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
 #include "../../world/level/storage/LevelStorageSource.h"
@@ -20,6 +30,300 @@
 namespace {
 constexpr int listX = 10;
 constexpr int rowHeight = 32;
+std::string fit(GuiRenderContext&, std::string, int);
+void patch(NinePatchLayer*, GuiRenderContext&, int, int, int, int);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+Screen* makeLanScreen();
+
+class LanServerEditScreen final : public Screen {
+	std::vector<LanServerEntry> servers;
+	int index;
+	bool confirming=false;
+	const char* error=nullptr;
+	std::unique_ptr<NinePatchLayer> backdrop;
+	static std::string tr(const char* key) { return Language::instance().get(key); }
+	static constexpr const char* labels[]={"externalServerScreen.serverName", "externalServerScreen.serverAddress", "externalServerScreen.serverPort"};
+	static constexpr const char* hints[]={"externalServerScreen.serverNameInput", "externalServerScreen.serverAddressInput", "externalServerScreen.serverPortInput"};
+	bool editing() const { return index>=0; }
+	void updateActions() {
+		buttons[0]->msg=tr(confirming ? "gui.cancel" : "gui.back");
+		buttons[1]->msg=tr(confirming ? "selectServer.delete" : editing() ? "reconstruction.lanSave" : "externalServerScreen.addServer");
+		if (editing()) buttons[2]->visible=!confirming;
+		for (auto* box:textBoxes) box->visible=!confirming;
+		setupPositions();
+	}
+	void hideInput() {
+		for (auto* box:textBoxes) box->setFocus(false);
+		if (auto* platform=minecraft->getPlatform()) platform->hideKeyboard();
+	}
+public:
+	LanServerEditScreen(const std::vector<LanServerEntry>& entries,int index) : servers(entries),index(index) {}
+	bool renderGameBehind() override { return false; }
+	bool isInGameScreen() override { return false; }
+	void init() override {
+		if (buttons.empty()) {
+			const auto entry=editing() ? servers[index] : LanServerEntry{};
+			const std::string values[]={entry.name,entry.host,entry.port};
+			const int lengths[]={64,253,5};
+			for (int i=0;i<3;++i) {
+				auto* box=new TextBox(i,0,0,0,18,values[i]);
+				box->maxLength=lengths[i]; box->placeholder=tr(hints[i]);
+				textBoxes.push_back(box);
+			}
+			for (int id=0;id<(editing() ? 3 : 2);++id)
+				buttons.push_back(new Button(id,id==2 ? tr("selectServer.delete") : ""));
+		}
+		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+		for (auto* button:buttons) {
+			button->setTextScale(1);
+			button->setNinePatch(factory.createSymmetrical({8,32,8,8},2,2));
+			button->setPressedNinePatch(factory.createSymmetrical({0,32,8,8},2,2));
+		}
+		backdrop.reset(factory.createSymmetrical({34,43,14,14},3,3));
+		updateActions();
+	}
+	// AddExternalServerScreen::setupPositions @ 0x20fec0: stacked fields on the left,
+	// explanatory text and the add action on the right. Editing reuses the same form.
+	void setupPositions() override {
+		if (buttons.empty()) return;
+		const int fieldWidth=std::max(20,width/2-20), rightCenter=width*3/4;
+		const int spacing=std::clamp((height-46)/3,27,34);
+		for (int i=0;i<3;++i) {
+			auto* box=textBoxes[i]; box->x=10; box->y=44+i*spacing; box->width=fieldWidth;
+		}
+		for (auto* button:buttons) {
+			button->width=10+(renderContext ? renderContext->getTextWidth(button->msg,1) : 54);
+			button->height=18;
+			button->x=button->id==0 ? 4 : rightCenter-button->width/2;
+			button->y=button->id==0 ? 4 : button->id==1 ? 65 : 88;
+		}
+		if (confirming) buttons[1]->x=(width-buttons[1]->width)/2;
+	}
+	void render(GuiRenderContext& c,int x,int y,float partial) override {
+		renderMenuPanorama(c,partial);
+		patch(backdrop.get(),c,5,29,width-10,height-34);
+		drawGuiTitleBar(c,width,0);
+		const auto centered=[&](const std::string& text,int center,int top,unsigned color) {
+			c.drawTextScaled(text,center-c.getTextWidth(text,1)/2,top,color,1,true);
+		};
+		centered(tr(editing() ? "reconstruction.lanEdit" : "externalServerScreen.header"),width/2,9,0xffffffff);
+		if (confirming) {
+			centered(tr("selectServer.deleteQuestion"),width/2,42,0xffffffff);
+			const auto& entry=servers[index];
+			centered(fit(c,entry.name.empty() ? entry.endpoint() : entry.name,width-20),width/2,54,0xffbbbbbb);
+		} else {
+			for (size_t i=0;i<textBoxes.size();++i) {
+				auto* box=textBoxes[i];
+				c.drawTextScaled(tr(labels[i]),box->x,box->y-11,0xffffffff,1,true);
+				box->render(c,x,y);
+			}
+			centered(fit(c,tr("externalServerScreen.label"),width/2-12),width*3/4,44,0xffbbbbbb);
+		}
+		if (error) centered(fit(c,tr(error),width/2-12),width*3/4,112,0xffffbbbb);
+		for (auto* button:buttons) button->render(c,x,y);
+	}
+	void removed() override { hideInput(); }
+	bool handleBackEvent(bool down) override {
+		if (!down) {
+			if (confirming) { confirming=false; error=nullptr; updateActions(); }
+			else minecraft->setScreen(makeLanScreen());
+		}
+		return true;
+	}
+	void mouseClicked(int x,int y,int button) override {
+		// Switching fields should not hide the keyboard just opened for the new field.
+		for (auto* box:textBoxes) if (box->visible && box->pointInside(x,y)) {
+			for (auto* old:textBoxes) if (old!=box) old->setFocus(false);
+			break;
+		}
+		Screen::mouseClicked(x,y,button);
+	}
+	void buttonClicked(Button* button) override {
+		if (button->id==0) { handleBackEvent(false); return; }
+		if (button->id==2) { hideInput(); confirming=true; error=nullptr; updateActions(); return; }
+		auto updated=servers;
+		if (confirming) updated.erase(updated.begin()+index);
+		else {
+			LanServerEntry entry{textBoxes[0]->getText(),textBoxes[1]->getText(),textBoxes[2]->getText()};
+			if (!entry.valid()) { error="reconstruction.lanInvalid"; return; }
+			if (editing()) updated[index]=std::move(entry);
+			else updated.push_back(std::move(entry));
+		}
+		auto* platform=minecraft->getPlatform();
+		if (!platform || !saveLanServers(platform->getDataPath(),updated)) { error="reconstruction.lanSaveFailed"; return; }
+		minecraft->setScreen(makeLanScreen());
+	}
+};
+
+class LanScreen final : public Screen {
+	struct Row { LanClient::Host host{}; int saved=-1; };
+	bool joining=false;
+	bool dragging=false,pressedEdit=false;
+	int startY=0,lastY=0,scroll=0;
+	int pressedRow=-1;
+	std::vector<LanServerEntry> saved;
+	std::vector<Row> displayed;
+	std::future<std::optional<LanClient::Host>> lookup;
+	std::unique_ptr<NinePatchLayer> backdrop,rowNormal,rowPressed,editNormal,editPressed;
+	int maxScroll() const { return std::max(0,int(displayed.size())*rowHeight-std::max(0,height-38)); }
+	int rowAt(int x,int y) const {
+		if (x<listX || x>=width-listX || y<32 || y>=height-6) return -1;
+		const int i=(y-32+scroll)/rowHeight;
+		return i<int(displayed.size()) ? i : -1;
+	}
+	bool overEdit(int row,int x) const { return row>=0 && displayed[row].saved>=0 && x>=width-listX-32; }
+public:
+	bool renderGameBehind() override { return false; }
+	bool isInGameScreen() override { return false; }
+	void init() override {
+		if (!minecraft->lanClient) minecraft->lanClient=std::make_unique<LanClient>();
+		if (buttons.empty()) {
+			if (auto* platform=minecraft->getPlatform()) saved=loadLanServers(platform->getDataPath());
+			auto& lang=Language::instance();
+			buttons.push_back(new Button(1,lang.get("gui.back")));
+			buttons.push_back(new Button(2,lang.get("externalServerScreen.addServer")));
+		}
+		if (!renderContext) return;
+		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+		for (auto* button:buttons) {
+			button->setTextScale(1);
+			button->setNinePatch(factory.createSymmetrical({8,32,8,8},2,2));
+			button->setPressedNinePatch(factory.createSymmetrical({0,32,8,8},2,2));
+		}
+		backdrop.reset(factory.createSymmetrical({34,43,14,14},3,3));
+		rowNormal.reset(factory.createSymmetrical({8,32,8,8},2,2));
+		rowPressed.reset(factory.createSymmetrical({0,32,8,8},2,2));
+		editNormal.reset(factory.createSymmetrical({112,0,8,67},2,2));
+		editPressed.reset(factory.createSymmetrical({120,0,8,67},2,2));
+	}
+	void setupPositions() override {
+		if (buttons.empty()) return;
+		buttons[0]->msg=Language::instance().get(joining ? "gui.cancel" : "gui.back");
+		buttons[0]->y=joining ? height/2+23 : 4; buttons[0]->height=18;
+		buttons[0]->width=joining ? 100 : 10+(renderContext ? renderContext->getTextWidth(buttons[0]->msg,1) : 28);
+		buttons[0]->x=joining ? (width-buttons[0]->width)/2 : 4;
+		buttons[1]->visible=!joining;
+		buttons[1]->width=10+(renderContext ? renderContext->getTextWidth(buttons[1]->msg,1) : 76);
+		buttons[1]->x=width-4-buttons[1]->width; buttons[1]->y=4; buttons[1]->height=18;
+	}
+	bool handleBackEvent(bool down) override {
+		if (!down && minecraft->stopLocalGame()) minecraft->setScreen(joining ? makeLanScreen() : new PlayScreen());
+		return true;
+	}
+	void buttonClicked(Button* button) override {
+		if (button->id==2) minecraft->setScreen(new LanServerEditScreen(saved,-1));
+		else handleBackEvent(false);
+	}
+	void tick() override {
+		if (!lookup.valid() || lookup.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+		const auto host=lookup.get();
+		if (!host) minecraft->setScreen(new DisconnectionScreen("reconstruction.lanResolveFailed"));
+		else if (!minecraft->joinLan(*host)) minecraft->setScreen(new DisconnectionScreen("disconnectionScreen.cantConnect"));
+	}
+	void render(GuiRenderContext& c,int x,int y,float partial) override {
+		auto* lan=minecraft->lanClient.get();
+		auto& lang=Language::instance();
+		if (joining) {
+			drawWorldLoading(c,width,height,lang.get(lookup.valid() ? "progressScreen.message.locating" :
+			                       minecraft->getPlayer() ? "progressScreen.message.building" : "progressScreen.message.locating"));
+			for (auto* b:buttons) b->render(c,x,y);
+			return;
+		}
+		renderMenuPanorama(c,partial);
+		patch(backdrop.get(),c,7,29,width-14,height-32);
+		drawGuiTitleBar(c,width,0);
+		const int left=buttons[0]->x+buttons[0]->width+4, right=buttons[1]->x-4;
+		const auto title=fit(c,lang.get("reconstruction.lanTitle"),right-left);
+		const int titleWidth=c.getTextWidth(title,1);
+		c.drawTextScaled(title,std::max(left,std::min((width-titleWidth)/2,right-titleWidth)),9,0xffffffff,1,true);
+		for (auto* b:buttons) b->render(c,x,y);
+		if (pressedRow<0) {
+			displayed.clear();
+			for (size_t i=0;i<saved.size();++i) displayed.push_back({{},int(i)});
+			if (lan && !lan->failed) for (const auto& host:lan->hosts)
+				if (LanProtocol::CrossVersionEnabled || host.protocol==LanProtocol::NativeProtocol) displayed.push_back({host,-1});
+		}
+		scroll=std::clamp(scroll,0,maxScroll());
+		if (displayed.empty()) c.drawTextScaled(lang.get(lan && !lan->failed ? "reconstruction.lanScanning" : "reconstruction.lanFailed"),10,34,0xffffffff,1,true);
+		if (height<=38 || width<=20) return;
+		c.setClip(listX,32,width-20,height-38);
+		for (size_t i=scroll/rowHeight;i<displayed.size();++i) {
+			const auto& row=displayed[i];
+			const int top=32+int(i)*rowHeight-scroll;
+			if (top>=height-6) break;
+			const bool active=!dragging && pressedRow==int(i) && rowAt(x,y)==int(i) && pressedEdit==overEdit(int(i),x);
+			const auto* entry=row.saved>=0 ? &saved[row.saved] : nullptr;
+			const int bodyWidth=width-20-(entry ? 32 : 0);
+			patch(active && !pressedEdit ? rowPressed.get() : rowNormal.get(),c,listX,top,bodyWidth,rowHeight);
+			if (entry) {
+				const int editX=listX+bodyWidth;
+				patch(active && pressedEdit ? editPressed.get() : editNormal.get(),c,editX,top,32,rowHeight);
+				constexpr float s=1.f/256.f;
+				c.drawTexturePart("gui/gui.png",editX+9,top+9,13,12,182*s,21*s,194*s,32*s);
+			}
+			const auto name=entry ? (entry->name.empty() ? entry->host : entry->name) : row.host.name;
+			// LocalServerListItemElement::render @ 0x1f04fc: name/address left, slots/version right.
+			const auto counts=!entry && row.host.players>=0 && row.host.capacity>=0 ?
+			    std::to_string(row.host.players)+"/"+std::to_string(row.host.capacity) : std::string{};
+			const auto profile=LanProtocol::byNumber(row.host.protocol);
+			const auto version=entry ? std::string{} : !row.host.version.empty() ? row.host.version :
+			    profile.number==row.host.protocol ? profile.version : "";
+			const auto protocol=entry ? std::to_string(LanProtocol::NativeProtocol) : std::to_string(row.host.protocol);
+			const auto info=fit(c,version.empty() ? protocol : version+" / "+protocol,bodyWidth/2-8);
+			const auto drawLine=[&](const std::string& label,const std::string& right,int y,unsigned color) {
+				const int rw=c.getTextWidth(right,1);
+				c.drawTextScaled(fit(c,label,bodyWidth-10-(rw ? rw+5 : 0)),15,y,color,1,true);
+				if (!right.empty()) c.drawTextScaled(right,listX+bodyWidth-5-rw,y,color,1,true);
+			};
+			drawLine(name,counts,top+6,0xffffffff);
+			drawLine(entry ? entry->endpoint() : lanHostIp(row.host),info,top+18,0xffbbbbbb);
+		}
+		c.clearClip();
+	}
+	void mouseClicked(int x,int y,int button) override {
+		Screen::mouseClicked(x,y,button);
+		pressedRow=clickedButton || joining ? -1 : rowAt(x,y);
+		pressedEdit=overEdit(pressedRow,x); dragging=false; startY=lastY=y;
+	}
+	void mouseMoved(int,int y) override {
+		if (pressedRow<0) return;
+		dragging=dragging || std::abs(y-startY)>4;
+		if (dragging) scroll=std::clamp(scroll+lastY-y,0,maxScroll());
+		lastY=y;
+	}
+	void mouseScrolled(int x,int y,double steps) override {
+		if (x>=listX && x<width-listX && y>=32 && y<height-6)
+			scroll=std::clamp(scroll-int(steps*rowHeight),0,maxScroll());
+	}
+	void lostFocus() override { pressedRow=-1; dragging=false; Screen::lostFocus(); }
+	void mouseReleased(int x,int y,int button) override {
+		const int row=rowAt(x,y);
+		const bool activate=!dragging && row>=0 && row==pressedRow && pressedEdit==overEdit(row,x);
+		pressedRow=-1; dragging=false;
+		if (clickedButton) { Screen::mouseReleased(x,y,button); return; }
+		if (!activate || joining) return;
+		minecraft->playGuiClick();
+		const auto& target=displayed[row];
+		if (pressedEdit) { minecraft->setScreen(new LanServerEditScreen(saved,target.saved)); return; }
+		joining=true;
+		if (target.saved>=0) {
+			// A packaged task's future can be discarded on Cancel without waiting for DNS.
+			std::packaged_task<std::optional<LanClient::Host>()> resolve([entry=saved[target.saved]] { return entry.resolve(); });
+			try {
+				auto pending=resolve.get_future();
+				std::thread(std::move(resolve)).detach();
+				lookup=std::move(pending);
+			} catch (const std::system_error&) {
+				minecraft->setScreen(new DisconnectionScreen("disconnectionScreen.cantConnect"));
+			}
+		} else if (!minecraft->joinLan(target.host)) {
+			minecraft->setScreen(new DisconnectionScreen("disconnectionScreen.cantConnect"));
+		}
+		setupPositions();
+	}
+};
+Screen* makeLanScreen() { return new LanScreen(); }
+#endif
 
 std::string fit(GuiRenderContext& context, std::string text, int width)
 {
@@ -52,8 +356,17 @@ void patch(NinePatchLayer* layer, GuiRenderContext& context, int x, int y, int w
 }
 }
 
-PlayScreen::PlayScreen(bool localPlay) : localPlay(localPlay) {}
+PlayScreen::PlayScreen(bool localPlay,bool openFailed) : localPlay(localPlay),openFailed(openFailed) {}
 PlayScreen::~PlayScreen() = default;
+
+Screen* PlayScreen::multiplayer()
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	return makeLanScreen();
+#else
+	return new PlayScreen();
+#endif
+}
 
 // PlayScreen::init @ 0x1bf0a4; LocalServerListItemElement::init @ 0x1d81c8.
 void PlayScreen::init()
@@ -62,6 +375,7 @@ void PlayScreen::init()
 	if (buttons.empty()) {
 		buttons.push_back(new Button(1, lang.get("gui.back")));
 		if (localPlay) buttons.push_back(new Button(2, lang.get("playscreen.new")));
+		if (localPlay && minecraft->supportsLocalServer()) buttons.push_back(new Button(3,lang.get("reconstruction.lanTitle")));
 	}
 	if (localPlay && minecraft && minecraft->getPlatform()) {
 		LevelStorageSource storage(minecraft->getPlatform()->getDataPath());
@@ -88,6 +402,7 @@ void PlayScreen::setupPositions()
 		button->width = 10 + (renderContext ? renderContext->getTextWidth(button->msg, 1) : 28);
 		button->height = 18;
 		button->x = button->id == 1 ? 4 : width - 4 - button->width;
+		if (button->id==3) button->x-=buttons[1]->width+4;
 		button->y = 4;
 	}
 	listWidth = std::max(0, width - 20);
@@ -172,6 +487,9 @@ void PlayScreen::buttonClicked(Button* button)
 {
 	if (!minecraft || !button) return;
 	if (button->id == 1) handleBackEvent(false);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	else if (button->id==3) minecraft->setScreen(makeLanScreen());
+#endif
 	else minecraft->setScreen(new CreateWorldScreen());
 }
 
@@ -209,12 +527,7 @@ void PlayScreen::mouseReleased(int x, int y, int button)
 		// LocalServerListItemElement plays random.click on row activation.
 		minecraft->playGuiClick();
 		if (pressedEdit) minecraft->setScreen(new CreateWorldScreen(worlds[row]));
-		else if (!minecraft->startLocalGame(worlds[row].id)) {
-			openFailed = true;
-			LevelStorageSource storage(minecraft->getPlatform()->getDataPath());
-			storage.getLevelList(worlds);
-			setupPositions();
-		}
+		else minecraft->setScreen(new WorldLoadingScreen(worlds[row].id));
 	}
 }
 

@@ -20,6 +20,12 @@ TileItem::TileItem(int id)
 	}
 }
 
+bool TileItem::isPlaceable(int) const
+{
+	const auto* placed = Tile::tiles[tileId];
+	return placed && placed != Tile::info_updateGame1 && placed != Tile::info_updateGame2 && placed != Tile::info_reserved6;
+}
+
 // _ZN8TileItem5useOnEP12ItemInstanceP6Playeriiiafff @ 0x197c10
 int TileItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, int face,
                     float clickX, float clickY, float clickZ)
@@ -28,8 +34,7 @@ int TileItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, in
 	auto& source = *player->region;
 	auto* placed = Tile::tiles[tileId];
 	// Update blocks are save-compatibility placeholders, not placeable items.
-	if (!placed || placed != stack->tile || placed == Tile::info_updateGame1 ||
-	    placed == Tile::info_updateGame2 || placed == Tile::info_reserved6) return 0;
+	if (!isPlaceable(stack->getAuxValue()) || placed != stack->tile) return 0;
 	const auto* clicked = source.getTilePtr(x, y, z);
 	if ((clicked && clicked->isReplaceable) || (!clicked && placed == Tile::trapdoor)) face = Facing::UP;
 	else {
