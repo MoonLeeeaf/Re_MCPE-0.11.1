@@ -60,8 +60,9 @@ void OptionSwitch::render(GuiRenderContext& context, int, int)
 {
 	if (!visible) return;
 	const bool on = read();
-	const int iconHeight = std::min(height, 20);
-	const int iconWidth = 38 * iconHeight / 20;
+	// Keep the switch the same size in both compact and full-height rows.
+	constexpr int iconHeight = 14;
+	constexpr int iconWidth = 38 * iconHeight / 20;
 	const int left = x + width - iconWidth, top = y + (height - iconHeight) / 2;
 	context.drawTextScaled(msg, x, y + (height - 8) / 2, 0xFFFFFFFFu, 1, true);
 	// OptionsGroup::createToggle @ 0x2197a0 and ImageButton::render:

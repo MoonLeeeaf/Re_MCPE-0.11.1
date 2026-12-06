@@ -297,8 +297,8 @@ void MenuSettingsScreen::setupPositions()
 					const bool compact = height < 166;
 					if ((id == 4 || id == UsernameOption) && compact) { button->y = 48; button->height = 17; }
 					if (id == SoundVolume && compact) { button->y = 65; button->height = 20; }
-					if (id == LocalServerMultiplayer) { button->y = compact ? 85 : 107; button->height = compact ? 13 : 17; }
-					if (id == LanProtocolOption) { button->y = compact ? 98 : 126; button->height = compact ? 14 : 17; }
+					if (id == LocalServerMultiplayer) { button->y = compact ? 85 : 107; button->height = compact ? 14 : 17; }
+					if (id == LanProtocolOption) { button->y = compact ? 99 : 126; button->height = compact ? 13 : 17; }
 				}
 				if (id==4 || id==UsernameOption) {
 					const int half=button->width/2;
