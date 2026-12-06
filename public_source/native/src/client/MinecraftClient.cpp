@@ -12,6 +12,7 @@
 #include "gui/Screen.h"
 #include "gui/StartMenuScreen.h"
 #include "gui/DisconnectionScreen.h"
+#include "CustomSkin.h"
 #include "../world/level/LightLayer.h"
 #include "gui/InGameScreen.h"
 #include "gui/PauseScreen.h"
@@ -213,6 +214,9 @@ void MinecraftClient::init()
 	initialized = true;
 
 	loadGameOptions();
+	if (platform && !platform->getDataPath().empty())
+		customSkinPixels=CustomSkin::decode(CustomSkin::readFile(platform->getDataPath()+"/custom.png"));
+	if (customSkin(playerSkin) && customSkinPixels.empty()) playerSkin=PlayerSkin::Steve;
 	Language::instance().load(platform);
 	handRenderer.loadAtlases(platform);
 
@@ -256,7 +260,7 @@ void MinecraftClient::tick(int, int)
 		catch (const std::exception& error) { std::cerr << "LAN: " << error.what() << '\n'; }
 	}
 	if (lanHost) {
-		lanHost->poll(level->getLevelData()->getLevelName(),level.get(),lanAnnouncement,localWorldPath,player,handRenderer.swingSerial(),playerSkin);
+		lanHost->poll(level->getLevelData()->getLevelName(),level.get(),lanAnnouncement,localWorldPath,player,handRenderer.swingSerial(),playerSkin,customSkinPixels);
 		if (worldRenderer) worldRenderer->lanPlayers=lanHost->playerViews();
 	} else if (!lanClient && worldRenderer) worldRenderer->lanPlayers.clear();
 #endif
@@ -351,6 +355,7 @@ void MinecraftClient::renderFrame(float partialTick)
 	if (platform->consumeContextReset()) renderer->onContextReset();
 
 	renderer->beginFrame(displayWidth, displayHeight, width, height);
+	if (customSkin(playerSkin)) renderer->setSkinTexture("@skin/local",customSkinPixels);
 	renderer->setWorldBrightness(brightness);
 	renderer->clear(0xFF87CEEBu);
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
@@ -588,6 +593,7 @@ bool MinecraftClient::stopLocalGame()
 	lastLanSwing=handRenderer.swingSerial();
 	remoteHotbar.fill(0);
 	lastLanSkin=PlayerSkin::Steve;
+	lanSkinOffset=0;
 	remoteSelectedSlot=0;
 #endif
 	cancelMining();
@@ -736,14 +742,20 @@ void MinecraftClient::pollLan()
 				if (old!=previous.end()) {
 					pose.swungAt=old->swing==pose.swing ? old->swungAt : std::chrono::steady_clock::now();
 					pose.skin=old->skin;
+					pose.skinPixels=old->skinPixels;
 				}
 				if (std::abs(pose.x)<30000000 && std::abs(pose.z)<30000000 && pose.y>=-64 && pose.y<=256 &&
 				    std::isfinite(pose.yaw) && std::isfinite(pose.pitch)) views.push_back(pose);
 			}
 			worldRenderer->lanPlayers=std::move(views);
 		} else if (p[0]==LanProtocol::PlayerSkinUpdate && n<=41 && (n-1)%5==0 && worldRenderer) {
-			for (size_t i=1;i<n;i+=5) if (p[i+4]<=uint8_t(PlayerSkin::Alex)) {
+			for (size_t i=1;i<n;i+=5) if (p[i+4]<=uint8_t(PlayerSkin::CustomSlim)) {
 				for (auto& pose:worldRenderer->lanPlayers) if (pose.id==lanInt(p+i)) pose.skin=PlayerSkin(p[i+4]);
+			}
+		} else if (p[0]==LanProtocol::PlayerSkinPixels && n==5+CustomSkin::Bytes && worldRenderer) {
+			for (auto& pose:worldRenderer->lanPlayers) if (pose.id==lanInt(p+1)) {
+				pose.skinPixels=CustomSkin::normalize({reinterpret_cast<const char*>(p+5),CustomSkin::Bytes});
+				break;
 			}
 		} else if (p[0]==0xbf && n==83218 && p[9]==0 && lanInt(p+10)==83204 && player && level) {
 			const int x=int32_t(lanInt(p+1)),z=int32_t(lanInt(p+5));
@@ -831,6 +843,12 @@ void MinecraftClient::pollLan()
 	lanClient->inbox.clear();
 	if (remoteReady && player) {
 		if (lastLanSkin!=playerSkin && lanClient->sendGame({LanProtocol::PlayerSkinUpdate,uint8_t(playerSkin)})) lastLanSkin=playerSkin;
+		if (customSkin(playerSkin) && lanSkinOffset<customSkinPixels.size()) {
+			constexpr auto piece=LanProtocol::SkinPieceBytes;
+			LanClient::Packet packet{LanProtocol::PlayerSkinPixels,uint8_t(lanSkinOffset/piece)};
+			packet.insert(packet.end(),customSkinPixels.begin()+lanSkinOffset,customSkinPixels.begin()+lanSkinOffset+piece);
+			if (lanClient->sendGame(packet)) lanSkinOffset+=piece;
+		}
 		LanClient::Packet move{0x9d}; move.resize(9);
 		for (float value:{player->posX,player->bb.y0+1.62f,player->posZ,-player->yRot,-player->yRot,player->xRot}) lanPutFloat(move,value);
 		move.push_back(0); move.push_back(player->onGround); lanClient->sendMovement(move);
@@ -1075,7 +1093,8 @@ void MinecraftClient::loadGameOptions()
 		} else if (key == "username") {
 			setUsername(value);
 		} else if (key == "player_skin") {
-			setPlayerSkin(value=="alex" ? PlayerSkin::Alex : PlayerSkin::Steve);
+			setPlayerSkin(value=="custom" ? PlayerSkin::Custom : value=="custom_slim" ? PlayerSkin::CustomSlim :
+			              value=="alex" ? PlayerSkin::Alex : PlayerSkin::Steve);
 		} else if (key == "lan_announcement") {
 			setLanAnnouncement(value);
 		} else if (key == "lan_protocol") {
@@ -1147,6 +1166,16 @@ void MinecraftClient::setLanProtocol(int protocol)
 {
 	protocol=LanProtocol::byNumber(protocol).number;
 	if (lanProtocol!=protocol) { lanProtocol=protocol; gameOptionsDirty=true; }
+}
+
+bool MinecraftClient::applyCustomSkin(PlayerSkin skin,const std::string& png)
+{
+	if (!customSkin(skin) || !platform || platform->getDataPath().empty()) return false;
+	auto pixels=CustomSkin::decode(png);
+	if (pixels.empty() || !StorageNbt::replaceFile(platform->getDataPath()+"/custom.png",png)) return false;
+	customSkinPixels=std::move(pixels);
+	setPlayerSkin(skin);
+	return true;
 }
 
 void MinecraftClient::setPlayerSkin(PlayerSkin skin)
@@ -1230,7 +1259,8 @@ void MinecraftClient::saveGameOptions()
 	     << "lan_protocol:" << lanProtocol << '\n'
 	     << "lan_announcement:" << lanAnnouncement << '\n'
 	     << "username:" << username << '\n'
-	     << "player_skin:" << (slimSkin(playerSkin) ? "alex" : "steve") << '\n'
+	     << "player_skin:" << (playerSkin==PlayerSkin::CustomSlim ? "custom_slim" : playerSkin==PlayerSkin::Custom ? "custom" :
+	                             slimSkin(playerSkin) ? "alex" : "steve") << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
 	file.close();

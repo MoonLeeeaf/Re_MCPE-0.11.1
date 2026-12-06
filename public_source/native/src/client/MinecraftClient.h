@@ -142,6 +142,8 @@ public:
 	bool setUsername(const std::string& value);
 	PlayerSkin getPlayerSkin() const { return playerSkin; }
 	void setPlayerSkin(PlayerSkin skin);
+	const std::string& getCustomSkinPixels() const { return customSkinPixels; }
+	bool applyCustomSkin(PlayerSkin skin,const std::string& png);
 	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
 	void saveGameOptions();
@@ -176,6 +178,7 @@ private:
 	std::array<int,9> remoteHotbar{};
 	int remoteSelectedSlot=0;
 	PlayerSkin lastLanSkin=PlayerSkin::Steve;
+	std::size_t lanSkinOffset=0;
 #endif
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
 	unsigned soundVariant = 0;
@@ -221,6 +224,7 @@ private:
 	std::string lanAnnouncement;
 	std::string username = "Steve";
 	PlayerSkin playerSkin=PlayerSkin::Steve;
+	std::string customSkinPixels;
 	bool gameOptionsDirty = false;
 	int pointerX = -9999;
 	int pointerY = -9999;

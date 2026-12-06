@@ -2,6 +2,7 @@
 #include <SDL3/SDL_main.h>
 
 #include "client/MinecraftClient.h"
+#include "client/CustomSkin.h"
 #include "client/LanProtocol.h"
 #include "client/gui/GLGuiRenderContext.h"
 #include "client/gui/Screen.h"
@@ -53,6 +54,24 @@ public:
 
 	bool usesDesktopInput() const override { return true; }
 	bool supportsLocalServer() const override { return true; }
+	bool canPickSkin() const override { return true; }
+	bool pickSkin() override {
+		int idle=0;
+		if (!skinPick->state.compare_exchange_strong(idle,-1)) return false;
+		static const SDL_DialogFileFilter filter{"PNG","png"};
+		SDL_ShowOpenFileDialog([](void* data,const char* const* files,int) {
+			std::unique_ptr<std::shared_ptr<SkinPick>> holder(static_cast<std::shared_ptr<SkinPick>*>(data));
+			auto& result=**holder;
+			if (files && files[0]) result.bytes=CustomSkin::readFile(files[0]);
+			result.state.store(!files ? 3 : !files[0] ? 2 : result.bytes.empty() ? 3 : 1);
+		},new std::shared_ptr<SkinPick>(skinPick),window,&filter,1,nullptr,false);
+		return true;
+	}
+	int pollSkin(std::string& bytes) override {
+		const int state=skinPick->state.load();
+		if (state>0) { bytes=std::move(skinPick->bytes); skinPick->state.store(0); }
+		return std::max(0,state);
+	}
 	int getScreenWidth() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return w; }
 	int getScreenHeight() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return h; }
 	bool hasSurface() const override { return !(SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED) && getScreenWidth()>0 && getScreenHeight()>0; }
@@ -75,6 +94,8 @@ public:
 	}
 
 private:
+	struct SkinPick { std::atomic<int> state{0}; std::string bytes; };
+	std::shared_ptr<SkinPick> skinPick=std::make_shared<SkinPick>();
 	SDL_Window* window;
 	SDL_GLContext context;
 	fs::path assets, data;

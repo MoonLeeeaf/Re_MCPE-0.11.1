@@ -27,6 +27,7 @@ public:
 	virtual ~GuiRenderContext() {}
 
 	virtual void beginFrame(int width, int height) { (void)width; (void)height; }
+	virtual void setSkinTexture(const std::string&,const std::string&) {}
 	virtual void beginFrame(int physicalWidth, int physicalHeight,
 	                        int logicalWidth, int logicalHeight) {
 		beginFrame(logicalWidth, logicalHeight);

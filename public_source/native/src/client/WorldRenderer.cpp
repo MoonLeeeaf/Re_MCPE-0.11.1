@@ -1467,7 +1467,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	};
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
-	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve) {
+	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr) {
 			std::vector<WorldVertex> mesh;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
@@ -1674,20 +1674,28 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
-			context.drawWorld(humanoid ? skinTexture(skin) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
+			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
 			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
 	const auto poseNow=std::chrono::steady_clock::now();
-	for (const auto& player : lanPlayers) {
+	for (size_t i=0;i<lanPlayers.size();++i) {
+		const auto& player=lanPlayers[i];
 		const float dx=player.x-camX, dz=player.z-camZ;
 		if (dx*dx+dz*dz<distance*distance) {
 			ItemInstance held;
 			if (player.heldId>0 && player.heldId<Item::MAX_ITEMS && (player.heldId>=256 || player.heldData<=15))
 				held=ItemInstance(player.heldId,1,player.heldData);
+			std::string texture;
+			if (customSkin(player.skin) && !player.skinPixels.empty()) {
+				// Reuse at most one texture slot per visible network player.
+				texture="@skin/peer/"+std::to_string(i);
+				context.setSkinTexture(texture,player.skinPixels);
+			}
 			drawMobModel(-2,player.x,player.y,player.z,player.yaw,1.f,0,0,false,false,player.pitch,
-			             std::clamp(std::chrono::duration<float>(poseNow-player.swungAt).count()/.3f,0.f,1.f),&held,player.skin);
+			             std::clamp(std::chrono::duration<float>(poseNow-player.swungAt).count()/.3f,0.f,1.f),&held,player.skin,
+			             texture.empty() ? nullptr : texture.c_str());
 		}
 	}
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {

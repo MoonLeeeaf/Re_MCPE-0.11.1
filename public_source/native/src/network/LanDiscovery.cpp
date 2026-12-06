@@ -1,4 +1,5 @@
 #include "LanDiscovery.h"
+#include "client/CustomSkin.h"
 #include "client/LanProtocol.h"
 #include "world/level/Level.h"
 #include "world/level/LevelChunk.h"
@@ -304,12 +305,12 @@ std::vector<LanPlayerView> LanDiscovery::playerViews() const
 	std::vector<LanPlayerView> views;
 	for (const auto& peer : sessions) if (peer.initialReady) {
 		const auto& held=peer.hotbar[peer.selectedSlot];
-		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin});
+		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin,peer.skinPixels});
 	}
 	return views;
 }
 
-void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view customAnnouncement,std::string_view saveDirectory,Player* host,uint32_t hostSwing,PlayerSkin hostSkin)
+void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view customAnnouncement,std::string_view saveDirectory,Player* host,uint32_t hostSwing,PlayerSkin hostSkin,std::string_view hostPixels)
 {
 	const auto profile=LanProtocol::byNumber(advertisedProtocol);
 	const bool discoveryOnly=!profile.format;
@@ -382,7 +383,16 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	const auto handleWorldPacket=[&](Session& peer,const uint8_t* payload,size_t size,bool sequenced,uint32_t sequence) {
 		if (!format.batch || !level || !peer.initialReady || !size) return;
 		if (payload[0]==LanProtocol::PlayerSkinUpdate && size==2 && peer.nativeClient) {
-			if (payload[1]<=uint8_t(PlayerSkin::Alex)) peer.skin=PlayerSkin(payload[1]);
+			if (payload[1]<=uint8_t(PlayerSkin::CustomSlim)) peer.skin=PlayerSkin(payload[1]);
+			return;
+		}
+		if (payload[0]==LanProtocol::PlayerSkinPixels && size==2+LanProtocol::SkinPieceBytes && peer.nativeClient) {
+			const unsigned index=payload[1];
+			if (index>=16 || !peer.skinPixels.empty()) return;
+			if (peer.skinUpload.empty()) peer.skinUpload.resize(CustomSkin::Bytes);
+			std::memcpy(peer.skinUpload.data()+index*LanProtocol::SkinPieceBytes,payload+2,LanProtocol::SkinPieceBytes);
+			peer.skinPieces|=uint16_t(1u<<index);
+			if (peer.skinPieces==0xffff) peer.skinPixels=CustomSkin::normalize(std::move(peer.skinUpload));
 			return;
 		}
 		if (payload[0]==0xf5 && size==1 && peer.nativeClient) {
@@ -583,6 +593,22 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queuePacket(peer,skins);
 					peer.lastSkinSnapshot=std::move(skins);
 				}
+				const auto sendSkin=[&](uint32_t id,std::string_view pixels) {
+					if (pixels.size()!=CustomSkin::Bytes || peer.outgoing.size()>=16) return;
+					auto& sent=peer.sentSkinPixels[id];
+					if (sent==pixels) return;
+					std::vector<uint8_t> packet{LanProtocol::PlayerSkinPixels};
+					putBE(packet,id,4); packet.insert(packet.end(),pixels.begin(),pixels.end());
+					queuePacket(peer,encodeBatch(format.batch,packet));
+					sent=pixels;
+				};
+				for (auto it=peer.sentSkinPixels.begin();it!=peer.sentSkinPixels.end();) {
+					if (it->first && std::none_of(sessions.begin(),sessions.end(),[&](const Session& s) { return s.initialReady && s.viewId==it->first; })) it=peer.sentSkinPixels.erase(it);
+					else ++it;
+				}
+				if (host && host->isAlive() && customSkin(hostSkin)) sendSkin(0,hostPixels);
+				else peer.sentSkinPixels.erase(0);
+				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && customSkin(other.skin)) sendSkin(other.viewId,other.skinPixels);
 			}
 			continue;
 		}

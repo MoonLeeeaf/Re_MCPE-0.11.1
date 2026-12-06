@@ -136,6 +136,20 @@ Java_com_mojang_minecraftpe_MainActivity_nativeLoginData(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativeSkinPicked(JNIEnv* env,jobject,jint status,jbyteArray data)
+{
+	auto* platform=AndroidRuntime_getPlatform();
+	if (!platform) return;
+	std::string bytes;
+	if (status==1 && data && env->GetArrayLength(data)<=256*1024) {
+		bytes.resize(env->GetArrayLength(data));
+		env->GetByteArrayRegion(data,0,bytes.size(),reinterpret_cast<jbyte*>(bytes.data()));
+	}
+	if (status!=2 && (bytes.empty() || env->ExceptionCheck())) status=3;
+	platform->finishSkinPick(status,std::move(bytes));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeOnPickImageCanceled(JNIEnv*, jobject,
                                                                   jlong)
 {

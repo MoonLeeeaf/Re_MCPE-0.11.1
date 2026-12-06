@@ -1,4 +1,5 @@
 #include "client/MinecraftClient.h"
+#include "client/CustomSkin.h"
 #include "client/WorldRenderer.h"
 #include "client/renderer/WaterTextureAnimation.h"
 #include "client/renderer/LavaTextureAnimation.h"
@@ -639,7 +640,21 @@ void verifyUsername(const std::filesystem::path& root)
 
 void verifySkinSelection(const std::filesystem::path& root)
 {
-	Platform platform;
+	struct SkinPlatform : Platform {
+		std::string selected;
+		bool canPickSkin() const override { return true; }
+		bool pickSkin() override { selected=readAssetFile("images/mob/alex.png"); return true; }
+		int pollSkin(std::string& bytes) override {
+			if (selected.empty()) return 0;
+			bytes.swap(selected);
+			return 1;
+		}
+	} platform;
+	std::string legacy(CustomSkin::Bytes/2,0);
+	legacy[4*(20*64+11)]=37;
+	const auto converted=CustomSkin::normalize(legacy);
+	assert(converted.size()==CustomSkin::Bytes && converted[4*(52*64+16)]==37);
+	assert(static_cast<unsigned char>(converted[4*(52*64+16)+3])==255 && converted[4*(40*64)+3]==0);
 	std::filesystem::create_directories(root);
 	platform.root=root.string();
 	Recorder render;
@@ -665,22 +680,32 @@ void verifySkinSelection(const std::filesystem::path& root)
 		click(client,"Alex");
 		click(client,Language::instance().get("gui.done"));
 		assert(client.getPlayerSkin()==PlayerSkin::Alex);
+		openSkins();
+		click(client,Language::instance().get("skins.browse"));
+		client.getScreen()->tick();
+		client.renderFrame();
+		assert(render.drew("@skin/preview") && client.getPlayerSkin()==PlayerSkin::Alex);
+		click(client,Language::instance().get("reconstruction.skinSlim"));
+		click(client,Language::instance().get("gui.done"));
+		assert(client.getPlayerSkin()==PlayerSkin::CustomSlim);
+		assert(!client.applyCustomSkin(PlayerSkin::Custom,"not a PNG"));
 	}
 	MinecraftClient reopened;
 	reopened.setPlatform(&platform);
 	reopened.init();
-	assert(reopened.getPlayerSkin()==PlayerSkin::Alex);
+	assert(reopened.getPlayerSkin()==PlayerSkin::CustomSlim);
+	assert(reopened.getCustomSkinPixels()==CustomSkin::decode(platform.readAssetFile("images/mob/alex.png")));
 	ItemInHandRenderer hand;
 	render.clear(0);
 	hand.render(render,320,180,0.f,false,0,false,reopened.getPlayerSkin());
-	assert(render.drew("mob/alex.png") && !render.drew("mob/steve.png"));
+	assert(render.drew("@skin/local") && !render.drew("mob/steve.png"));
 	Level level(false);
 	WorldRenderer world;
 	world.camX=8.5f; world.camY=6.f; world.camZ=5.f; world.renderChunks=2;
-	world.lanPlayers.push_back({8.5f,4.f,8.5f,0.f,0.f,1,0,{},0,0,PlayerSkin::Alex});
+	world.lanPlayers.push_back({8.5f,4.f,8.5f,0.f,0.f,1,0,{},0,0,PlayerSkin::CustomSlim,reopened.getCustomSkinPixels()});
 	render.clear(0);
 	world.render(render,level.getTileSource(),320,180);
-	assert(render.drew("mob/alex.png") && !render.drew("mob/steve.png"));
+	assert(render.drew("@skin/peer/0") && !render.drew("mob/steve.png"));
 }
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)

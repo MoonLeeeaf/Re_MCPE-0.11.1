@@ -19,6 +19,8 @@ inline constexpr unsigned char PlayerSnapshot = 0xf7;
 inline constexpr std::size_t PlayerSnapshotStride = 32;
 inline constexpr unsigned char ChunkLighting = 0xf8;
 inline constexpr unsigned char PlayerSkinUpdate = 0xf9; // Client: skin ID; host: list of view ID/skin ID pairs.
+inline constexpr unsigned char PlayerSkinPixels = 0xfa;
+inline constexpr std::size_t SkinPieceBytes = 1024;
 struct PacketFormat {
 	unsigned char transport, login, status, start, chunk, spawn, time;
 	bool extendedLogin, dimensionInStart, columnOrder, byteTimeFlag, zeroSelfId;

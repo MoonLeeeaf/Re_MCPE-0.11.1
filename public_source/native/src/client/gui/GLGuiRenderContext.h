@@ -25,6 +25,7 @@ public:
 	virtual ~GLGuiRenderContext();
 
 	void beginFrame(int width, int height) override;
+	void setSkinTexture(const std::string& name,const std::string& rgba) override;
 	void beginFrame(int physicalWidth, int physicalHeight, int logicalWidth,
 	                int logicalHeight) override;
 	void endFrame() override;
@@ -78,6 +79,7 @@ private:
 	void initGL();
 	bool initSkybox();
 	GLuint loadTexture(const std::string& name);
+	std::map<std::string,std::string> skinPixels;
 	void drawTextureUV(const std::string& name, int x, int y, int w, int h,
 	                   float u0, float v0, float u1, float v1,
 	                   unsigned color = 0xFFFFFFFFu);

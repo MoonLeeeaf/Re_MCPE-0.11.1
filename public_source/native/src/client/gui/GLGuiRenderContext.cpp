@@ -1085,6 +1085,24 @@ void GLGuiRenderContext::drawSkybox(float yaw, float pitch)
 	glUseProgram(program);
 }
 
+void GLGuiRenderContext::setSkinTexture(const std::string& name,const std::string& rgba)
+{
+	if (rgba.size()!=64*64*4) return;
+	const auto old=skinPixels.find(name);
+	if (old!=skinPixels.end() && old->second==rgba && textures.count(name)) return;
+	auto& texture=textures[name];
+	if (!texture) glGenTextures(1,&texture);
+	if (!texture) { textures.erase(name); return; }
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D,texture);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,64,64,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+	skinPixels[name]=rgba;
+}
+
 GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 {
 	std::map<std::string, GLuint>::iterator it = textures.find(name);

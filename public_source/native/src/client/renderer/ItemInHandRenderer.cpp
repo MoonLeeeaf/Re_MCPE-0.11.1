@@ -70,10 +70,10 @@ void drawEmptyHand(GuiRenderContext& context, float swing, float equipped, float
 			arm.push_back({p.x, p.y, p.z, u[i] / 64.f, v[i] / 64.f, face.light, face.light, face.light});
 		}
 	}
-	context.drawWorld(skinTexture(skin),arm);
+	context.drawWorld(customSkin(skin) ? "@skin/local" : skinTexture(skin),arm);
 	};
 	drawArm(40,16,0.f);
-	if (slimSkin(skin)) drawArm(40,32,.25f);
+	if (slimSkin(skin) || customSkin(skin)) drawArm(40,32,.25f);
 }
 }
 

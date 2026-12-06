@@ -990,6 +990,22 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
         return screenLayout == 4;
     }
 
+    private static final int RESULT_PICK_SKIN = 6712;
+    private native void nativeSkinPicked(int status, byte[] bytes);
+
+    public void pickSkinPng() {
+        runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("image/png");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(intent, RESULT_PICK_SKIN);
+            } catch (ActivityNotFoundException e) {
+                nativeSkinPicked(3, null);
+            }
+        });
+    }
+
     void pickImage(long callback) {
         this.mCallback = callback;
         try {
@@ -1002,6 +1018,29 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     @Override // android.app.Activity
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RESULT_PICK_SKIN) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                nativeSkinPicked(2, null);
+                return;
+            }
+            final Uri uri = data.getData();
+            new Thread(() -> {
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                    if (in == null) { nativeSkinPicked(3, null); return; }
+                    byte[] buffer = new byte[4096];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        if (out.size() + n > 256 * 1024) { nativeSkinPicked(3, null); return; }
+                        out.write(buffer, 0, n);
+                    }
+                    nativeSkinPicked(1, out.toByteArray());
+                } catch (java.io.IOException | SecurityException e) {
+                    nativeSkinPicked(3, null);
+                }
+            }).start();
+            return;
+        }
         for (ActivityListener listener : this.mActivityListeners) {
             listener.onActivityResult(requestCode, resultCode, data);
         }

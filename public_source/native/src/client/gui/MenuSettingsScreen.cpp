@@ -10,6 +10,7 @@
 #include "TextBox.h"
 #include "../MinecraftClient.h"
 #include "../LanProtocol.h"
+#include "../CustomSkin.h"
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
 #include <algorithm>
@@ -29,6 +30,7 @@ constexpr int LocalServerMultiplayer = 32;
 constexpr int LanProtocolOption = 33;
 constexpr int UsernameOption = 34;
 constexpr int SteveSkin = 35, AlexSkin = 36, SaveSkin = 37;
+constexpr int BrowseSkin=38, CustomSkinOption=39;
 const char* categories[] = {"options.category.game", "options.category.skins",
                             "options.category.input", "options.category.graphics"};
 
@@ -179,6 +181,8 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new Button(SteveSkin,"Steve"));
 			buttons.push_back(new Button(AlexSkin,"Alex"));
 			buttons.push_back(new Button(SaveSkin,strings.get("gui.done")));
+			buttons.push_back(new Button(BrowseSkin,strings.get("skins.browse")));
+			buttons.push_back(new Button(CustomSkinOption,strings.get("skins.custom")));
 			previewSkin=minecraft->getPlayerSkin();
 			buttons.push_back(new OptionSlider(SoundVolume, strings.get("options.sound"),
 				[this] { return minecraft->getSoundVolume(); }, [this](float v) { minecraft->setSoundVolume(v); }));
@@ -244,6 +248,8 @@ void MenuSettingsScreen::updateCategory()
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
 			(pane == Game && (id == 4 || id == UsernameOption || id == SoundVolume || id == LocalServerMultiplayer || id == LanProtocolOption)) ||
 			(pane == Skins && !inGame && id>=SteveSkin && id<=SaveSkin) ||
+			(pane == Skins && !inGame && id==BrowseSkin && minecraft->getPlatform() && minecraft->getPlatform()->canPickSkin()) ||
+			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded ||
 			                      (!minecraft->usesDesktopInput() && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
@@ -252,6 +258,8 @@ void MenuSettingsScreen::updateCategory()
 		if (id==AsyncChunks) button->active=false;
 #endif
 		button->selected = id == pane || (id==SteveSkin && !slimSkin(previewSkin)) || (id==AlexSkin && slimSkin(previewSkin));
+		if (id==CustomSkinOption) button->selected=customSkin(previewSkin);
+		if (id==BrowseSkin && pickingSkin) button->active=false;
 	}
 }
 
@@ -268,11 +276,12 @@ void MenuSettingsScreen::setupPositions()
 				button->width = button->height = size;
 			} else {
 				button->x = 56;
-				if (id>=SteveSkin && id<=SaveSkin) {
+				if (id>=SteveSkin && id<=CustomSkinOption) {
 					const int center=(width+45)/2;
-					button->width=62; button->height=16;
-					button->x=center+(id==SteveSkin ? -64 : id==AlexSkin ? 2 : -31);
-					button->y=height-(id==SaveSkin ? 22 : 42);
+					const int w=std::clamp((width-58)/3-3,18,64);
+					button->width=w; button->height=16;
+					button->x=center-w/2+(id==SteveSkin || id==BrowseSkin ? -w-4 : id==AlexSkin || id==CustomSkinOption ? w+4 : 0);
+					button->y=height-(id==SaveSkin || id==BrowseSkin ? 22 : 42);
 					continue;
 				}
 				const int controlsTop = std::clamp(height - 96, 45, 54);
@@ -327,6 +336,11 @@ void MenuSettingsScreen::setupPositions()
 
 void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 {
+	for (auto* button:buttons) {
+		if (button->id==SteveSkin) button->msg=customSkin(previewSkin) ? Language::instance().get("reconstruction.skinClassic") : "Steve";
+		if (button->id==AlexSkin) button->msg=customSkin(previewSkin) ? Language::instance().get("reconstruction.skinSlim") : "Alex";
+		if (button->id==CustomSkinOption) button->msg=Language::instance().get(customSkin(previewSkin) ? "reconstruction.skinBuiltIn" : "skins.custom");
+	}
 	for (auto* button : buttons) if (button->id == RenderDistance)
 		button->msg = Language::instance().get("options.renderDistance") + ": " + std::to_string(minecraft->getRenderDistance());
 	else if (button->id == SoundVolume)
@@ -392,9 +406,14 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 			const int scale=std::clamp((height-94)/32,1,3), center=(width+45)/2;
 			const int top=48+std::max(0,(height-92-32*scale)/2);
 			const int arm=slimSkin(previewSkin) ? 3 : 4;
+			const char* texture=skinTexture(previewSkin);
+			if (customSkin(previewSkin)) {
+				texture="@skin/preview";
+				context.setSkinTexture(texture,pendingSkinPixels.empty() ? minecraft->getCustomSkinPixels() : pendingSkinPixels);
+			}
 			const auto part=[&](int x,int y,int w,int h,int u,int v,int overlayU,int overlayV) {
 				for (const auto& uv : {std::pair<int,int>{u,v},{overlayU,overlayV}})
-					context.drawTexturePart(skinTexture(previewSkin),center+x*scale,top+y*scale,w*scale,h*scale,
+				context.drawTexturePart(texture,center+x*scale,top+y*scale,w*scale,h*scale,
 					                        uv.first/64.f,uv.second/64.f,(uv.first+w)/64.f,(uv.second+h)/64.f);
 			};
 			part(-4,0,8,8,8,8,40,8);
@@ -403,6 +422,12 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 			part(4,8,arm,12,36,52,52,52);
 			part(-4,20,4,12,4,20,4,36);
 			part(0,20,4,12,20,52,4,52);
+			if (skinError) {
+				const auto message=Language::instance().get(skinError);
+				context.setClip(50,30,std::max(0,width-55),height-30);
+				context.drawTextScaled(message,std::max(53,center-context.getTextWidth(message,1)/2),height-53,0xffffaaaa,1,true);
+				context.clearClip();
+			}
 		}
 	}
 }
@@ -453,11 +478,25 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
 	else if (button->id==SteveSkin || button->id==AlexSkin) {
-		previewSkin=button->id==AlexSkin ? PlayerSkin::Alex : PlayerSkin::Steve;
+		previewSkin=customSkin(previewSkin) ? (button->id==AlexSkin ? PlayerSkin::CustomSlim : PlayerSkin::Custom) :
+		                                   (button->id==AlexSkin ? PlayerSkin::Alex : PlayerSkin::Steve);
+		updateCategory();
+	}
+	else if (button->id==CustomSkinOption) {
+		previewSkin=customSkin(previewSkin) ? PlayerSkin::Steve : PlayerSkin::Custom;
+		updateCategory();
+	}
+	else if (button->id==BrowseSkin) {
+		std::string unused;
+		minecraft->getPlatform()->pollSkin(unused);
+		pickingSkin=minecraft->getPlatform()->pickSkin();
+		skinError=pickingSkin ? nullptr : "reconstruction.skinReadFailed";
 		updateCategory();
 	}
 	else if (button->id==SaveSkin) {
-		minecraft->setPlayerSkin(previewSkin);
+		if (customSkin(previewSkin) && !pendingSkinPng.empty()) {
+			if (!minecraft->applyCustomSkin(previewSkin,pendingSkinPng)) { skinError="reconstruction.skinSaveFailed"; return; }
+		} else minecraft->setPlayerSkin(previewSkin);
 		minecraft->saveGameOptions();
 		handleBackEvent(false);
 	}
@@ -473,6 +512,26 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 	else if (button->id >= Game && button->id <= Graphics) { category = button->id - Game; updateCategory(); }
 	else if (dynamic_cast<OptionSlider*>(button)) return;
 	else handleBackEvent(false);
+}
+
+void MenuSettingsScreen::tick()
+{
+	if (!pickingSkin) return;
+	std::string bytes;
+	const int state=minecraft->getPlatform()->pollSkin(bytes);
+	if (!state) return;
+	pickingSkin=false;
+	if (state==1) {
+		auto pixels=CustomSkin::decode(bytes);
+		if (pixels.empty()) skinError="skins.information.invalidCustomSkin";
+		else {
+			pendingSkinPng=std::move(bytes);
+			pendingSkinPixels=std::move(pixels);
+			previewSkin=PlayerSkin::Custom;
+			skinError=nullptr;
+		}
+	} else if (state==3) skinError="reconstruction.skinReadFailed";
+	updateCategory();
 }
 
 void MenuSettingsScreen::mouseMoved(int x, int y)

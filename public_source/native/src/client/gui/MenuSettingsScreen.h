@@ -18,12 +18,16 @@ public:
 	void mouseReleased(int x, int y, int button) override;
 	void mouseClicked(int x,int y,int button) override;
 	void keyboardNewChar(const std::string& input,bool repeat) override;
+	void tick() override;
 
 private:
 	bool language;
 	bool inGame;
 	int category = 0;
 	PlayerSkin previewSkin=PlayerSkin::Steve;
+	std::string pendingSkinPng, pendingSkinPixels;
+	bool pickingSkin=false;
+	const char* skinError=nullptr;
 	void updateCategory();
 	TextBox* announcement=nullptr;
 	void saveAnnouncement();

@@ -281,6 +281,45 @@ std::string AppPlatform_android::getDataPath() const
 	return std::string();
 }
 
+bool AppPlatform_android::pickSkin()
+{
+	if (!activity || !activity->clazz || !activity->vm) return false;
+	{
+		std::lock_guard<std::mutex> lock(skinMutex);
+		if (skinStatus) return false;
+		skinStatus=-1;
+	}
+	JNIEnv* env=nullptr;
+	const bool attach=activity->vm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)!=JNI_OK;
+	if (attach && activity->vm->AttachCurrentThread(&env,nullptr)!=JNI_OK) { finishSkinPick(3,{}); return true; }
+	jclass cls=env->GetObjectClass(activity->clazz);
+	jmethodID method=cls ? env->GetMethodID(cls,"pickSkinPng","()V") : nullptr;
+	if (method) env->CallVoidMethod(activity->clazz,method);
+	if (env->ExceptionCheck()) { env->ExceptionClear(); method=nullptr; }
+	if (cls) env->DeleteLocalRef(cls);
+	if (attach) activity->vm->DetachCurrentThread();
+	if (!method) finishSkinPick(3,{});
+	return true;
+}
+
+int AppPlatform_android::pollSkin(std::string& bytes)
+{
+	std::lock_guard<std::mutex> lock(skinMutex);
+	if (skinStatus<=0) return 0;
+	bytes=std::move(skinBytes);
+	const int result=skinStatus;
+	skinStatus=0;
+	return result;
+}
+
+void AppPlatform_android::finishSkinPick(int status,std::string bytes)
+{
+	std::lock_guard<std::mutex> lock(skinMutex);
+	if (skinStatus!=-1) return;
+	skinBytes=std::move(bytes);
+	skinStatus=status;
+}
+
 void AppPlatform_android::showKeyboard(const std::string& text, int maxLength)
 {
 	if (!activity || !activity->clazz || !activity->vm) return;

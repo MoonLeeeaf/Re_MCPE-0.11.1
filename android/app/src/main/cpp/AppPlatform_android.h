@@ -36,6 +36,10 @@ public:
 	void finish() override;
 	std::string getDataPath() const override;
 	void showKeyboard(const std::string& text, int maxLength) override;
+	bool canPickSkin() const override { return true; }
+	bool pickSkin() override;
+	int pollSkin(std::string&) override;
+	void finishSkinPick(int status,std::string bytes);
 	void hideKeyboard() override;
 	void playSoundAsset(const std::string& path, float left, float right, float pitch) override;
 	std::string readAssetFile(const std::string& name) override;
@@ -43,6 +47,9 @@ public:
 	static AppPlatform_android* instance;
 
 private:
+	std::mutex skinMutex;
+	int skinStatus=0;
+	std::string skinBytes;
 	bool createContext();
 	void destroyContext();
 	void resetContext();
