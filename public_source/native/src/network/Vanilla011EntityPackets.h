@@ -3,6 +3,21 @@
 #include "Vanilla011PacketWriter.h"
 
 namespace Vanilla011 {
+struct MovePlayerPacket {
+	static constexpr uint8_t Id=0x8f;
+	uint64_t entityId;
+	std::array<float,3> position;
+	float yaw, headYaw, pitch;
+	uint8_t mode=0;
+	void write(Bytes& out) const
+	{
+		out.push_back(Id);
+		detail::integer(out,entityId,8); detail::vector(out,position);
+		for (float value:{yaw,headYaw,pitch}) detail::real(out,value);
+		out.insert(out.end(),{mode,0});
+	}
+};
+
 struct AddEntityPacket {
 	static constexpr uint8_t Id=0x8a;
 	uint64_t entityId;

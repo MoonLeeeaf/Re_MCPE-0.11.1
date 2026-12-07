@@ -1,6 +1,7 @@
 #include "LanDiscovery.h"
 #include "Vanilla011InventoryPackets.h"
 #include "Vanilla011BlockPackets.h"
+#include "Vanilla011CombatPackets.h"
 #include "client/CustomSkin.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Arrow.h"
@@ -131,6 +132,21 @@ uint64_t chunkRevision(const LevelChunk& chunk)
 	return revision;
 }
 
+TilePos safeRespawnPosition(Level& level)
+{
+	const auto spawn=level.getSharedSpawnPos();
+	auto& source=level.getTileSource();
+	for (int radius=0;radius<=4;++radius)
+		for (int dx=-radius;dx<=radius;++dx) for (int dz=-radius;dz<=radius;++dz) {
+			if (std::max(std::abs(dx),std::abs(dz))!=radius) continue;
+			const int x=spawn.x+dx,z=spawn.z+dz;
+			level.getChunkAt(x,z);
+			const int y=source.getHeightmap(x,z)+1;
+			if (y>0 && y<127 && source.isSolidBlockingTile(x,y-1,z) && source.isEmptyTile(x,y,z) && source.isEmptyTile(x,y+1,z)) return TilePos(x,y,z);
+		}
+	return spawn;
+}
+
 // The batch contains a BE compressed length followed by a zlib stream of
 // BE length-prefixed game packets.
 bool decodeBatch(const uint8_t* payload,size_t size,std::vector<uint8_t>& decoded,bool lengthPrefixed=true)
@@ -227,7 +243,7 @@ std::vector<uint8_t> startGame(const Level& level,uint64_t entityId,const LanPro
 }
 
 constexpr uint8_t vanillaBatch=0xb1;
-constexpr uint8_t vanillaMovePlayer=0x8f;
+constexpr uint8_t vanillaMovePlayer=Vanilla011::MovePlayerPacket::Id;
 constexpr uint8_t vanillaUpdateBlock=0x91;
 constexpr uint8_t vanillaAddPlayer=0x88, vanillaRemovePlayer=0x89;
 constexpr uint64_t vanillaHostEntity=0x10000;
@@ -250,7 +266,7 @@ bool vanillaInventoryItem(const ItemInstance& item)
 	       (id>=256 || vanillaBlock(uint8_t(id),0).first==id);
 }
 
-std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::PacketFormat& format)
+std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::PacketFormat& format,const BiomeTint::Palette& palette)
 {
 	// FullChunkDataPacket::read @ 0x19b518 / LevelChunk::deserializeTerrain @ 0x1d5964.
 	std::vector<uint8_t> packet{format.chunk};
@@ -273,7 +289,16 @@ std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::Packet
 	for (int z=0;z<16;++z) for (int x=0;x<16;++x) packet.push_back(uint8_t(chunk.getHeightmap(x,z)+1));
 	for (int z=0;z<16;++z) for (int x=0;x<16;++x) {
 		const auto id=chunk.getBiomeId(x,z);
-		putBE(packet,0x0080bc52u|(uint32_t(id==LevelChunk::UnknownBiome ? 1 : id)<<24),4);
+		auto tint=chunk.getGrassColor(x,z);
+		if (tint==BiomeTint::Unset) {
+			const auto base=palette[id][0];
+			tint=base ? BiomeTint::blend(chunk.chunkX*16+x,chunk.chunkZ*16+z,false,base,[&](int bx,int bz) {
+				const auto* neighbor=chunk.level->getChunkSource()->getExistingChunk(ChunkPos(bx>>4,bz>>4));
+				const auto color=neighbor ? palette[neighbor->getBiomeId(bx,bz)][0] : 0;
+				return color ? color : BiomeTint::Unset;
+			}) : BiomeTint::DefaultGrass;
+		}
+		putBE(packet,tint|(uint32_t(id==LevelChunk::UnknownBiome && &format!=&LanProtocol::nativeFormat ? 1 : id)<<24),4);
 	}
 	if (format.columnOrder) putBE(packet,0,4); // Empty extra block data (LE zero).
 	if (&format==&LanProtocol::legacy) {
@@ -446,6 +471,13 @@ std::vector<LanPlayerView> LanDiscovery::playerViews() const
 	return views;
 }
 
+std::vector<std::string> LanDiscovery::guestNames() const
+{
+	std::vector<std::string> names;
+	for (const auto& peer:sessions) if (peer.initialReady) names.push_back(peer.username);
+	return names;
+}
+
 void LanDiscovery::worldSound(float x,float y,float z,std::string_view name,float volume,float pitch)
 {
 	if (worldEffects.size()>=64 || name.empty() || name.size()>64 || !(volume>0.f && volume<=16.f && pitch>0.f && pitch<=8.f) ||
@@ -520,7 +552,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	};
 	const auto queueChunk=[&](Session& peer,const LevelChunk& chunk) {
 		const auto& format=*peer.wire;
-		const auto packet=fullChunk(chunk,format);
+		const auto packet=fullChunk(chunk,format,biomeColors);
 		if (&format==&LanProtocol::legacy) {
 			queueLevelPacket(peer,packet);
 			auto& sent=peer.chunks[{chunk.chunkX,chunk.chunkZ}];
@@ -601,9 +633,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			queueLevelPacket(peer,update);
 		}
 	};
-	const auto handleVanillaMove=[](Session& peer,const uint8_t* payload,size_t size,uint32_t sequence) {
+	const auto handleVanillaMove=[&](Session& peer,const uint8_t* payload,size_t size,uint32_t sequence) {
 		// MovePlayerPacket::read: entity ID, XYZ, yaw, head yaw, pitch, mode, on-ground.
-		if (!peer.initialReady || size!=35 || payload[0]!=vanillaMovePlayer ||
+		if (!peer.initialReady || !peer.player || !peer.player->isAlive() || size!=35 || payload[0]!=vanillaMovePlayer ||
 		    getBE(payload+1,8)!=peer.vanillaEntityId || payload[33]>2) return;
 		const auto advance=(sequence-peer.lastMove)&0xffffff;
 		if (peer.hasMove && (!advance || advance>=0x800000)) return;
@@ -613,9 +645,35 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		    !std::isfinite(yaw) || !std::isfinite(headYaw) || !std::isfinite(pitch)) return;
 		// A preview peer may move within terrain the host has sent, not request remote terrain by teleporting.
 		if (!peer.chunks.count({int(std::floor(x/16.f)),int(std::floor(z/16.f))})) return;
+		const float oldY=peer.y;
 		peer.hasMove=true; peer.lastMove=sequence;
 		// Vanilla forward X is -sin(yaw); Re: MCPE uses +sin(yaw).
 		peer.x=x; peer.y=y; peer.z=z; peer.yaw=std::fmod(-yaw,360.f); peer.pitch=std::clamp(pitch,-90.f,90.f);
+		if (peer.mayFly || !level) return;
+		auto& player=*peer.player;
+		player.setPos(x,y-1.62f+player.yOffset-player.stepHeight,z);
+		auto& source=level->getTileSource();
+		const auto feet=player.bb.translated(0,-.06f,0);
+		std::vector<AABB> support;
+		for (int bx=int(std::floor(feet.x0));bx<=int(std::floor(feet.x1));++bx)
+			for (int bz=int(std::floor(feet.z0));bz<=int(std::floor(feet.z1));++bz)
+				for (int by=int(std::floor(feet.y0))-1;by<=int(std::floor(player.bb.y0));++by)
+					if (auto* tile=source.getTilePtr(bx,by,bz)) tile->addAABBs(&source,bx,by,bz,&feet,support);
+		const bool grounded=y<=oldY+.001f && std::any_of(support.begin(),support.end(),[&](const AABB& box) {
+			return box.y1<=player.bb.y0+.015f && box.y1>=feet.y0 && box.intersects(feet);
+		});
+		const auto* foot=source.getTilePtr(int(std::floor(x)),int(std::floor(player.bb.y0)),int(std::floor(z)));
+		if (y>oldY+.001f || player.isInLava() || LiquidTile::getWaterContact(source,player.bb) || foot==Tile::ladder || foot==Tile::vine)
+			peer.falling=0.f;
+		else peer.falling+=std::max(0.f,oldY-y);
+		if (grounded) {
+			if (!peer.grounded && peer.falling>3.f) {
+				auto cause=EntityDamageSource::ofCause(5);
+				player.hurt(cause,int(std::ceil(peer.falling-3.f)));
+			}
+			peer.falling=0.f;
+		}
+		peer.grounded=grounded;
 	};
 	const auto syncVanillaPlayers=[&](Session& peer) {
 		std::map<uint64_t,Session::VanillaPlayer> visible;
@@ -625,10 +683,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			      std::isfinite(yaw) && std::isfinite(pitch))) return;
 			if (!peer.chunks.count({int(std::floor(x/16.f)),int(std::floor(z/16.f))})) return;
 			const float wireYaw=-yaw;
-			std::vector<uint8_t> move{vanillaMovePlayer};
-			putBE(move,id,8);
-			for (float value:{x,feetY+1.62f,z,wireYaw,wireYaw,pitch}) putFloat(move,value);
-			move.insert(move.end(),{0,0});
+			Vanilla011::Bytes move;
+			Vanilla011::MovePlayerPacket{id,{x,feetY+1.62f,z},wireYaw,wireYaw,pitch}.write(move);
 			const auto old=peer.vanillaPlayers.find(id);
 			if (old==peer.vanillaPlayers.end()) {
 				if (pixels.size()!=8192 && pixels.size()!=CustomSkin::Bytes) {
@@ -675,7 +731,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			    uint64_t(entity->uniqueID)>=vanillaNonPlayerNamespace) continue;
 			const auto* animal=dynamic_cast<const SpawnedAnimal*>(entity);
 			const auto* drop=dynamic_cast<const ItemEntity*>(entity);
-			if ((!animal && !drop) || (animal && animal->health<=0)) continue;
+			const auto* arrow=dynamic_cast<const Arrow*>(entity);
+			if ((!animal && !drop && !arrow) || (animal && animal->health<=0)) continue;
 			const float x=entity->posX,y=entity->posY,z=entity->posZ,yaw=entity->yRot,pitch=entity->xRot;
 			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && std::isfinite(y) &&
 			      std::isfinite(yaw) && std::isfinite(pitch)) ||
@@ -686,7 +743,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (!SpawnedAnimal::supportsType(type)) continue;
 				// MobFactory in 0.11.1 assigns 33 to creepers and 34 to skeletons.
 				if (type==SpawnedAnimal::SkeletonType) type=34;
-			} else {
+			} else if (arrow) type=80;
+			else {
 				if (drop->item.isNull() || !drop->item.count) continue;
 				itemId=drop->item.getId(); itemData=drop->item.getAuxValue();
 				if (itemId<=0 || itemId>459) continue;
@@ -758,8 +816,15 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 	};
 	const auto syncHealth=[&](Session& peer) {
-		if (!peer.nativeClient || peer.mayFly || !peer.player) return;
+		if (peer.mayFly || !peer.player) return;
 		const auto& p=*peer.player;
+		if (peer.wire==&LanProtocol::legacy) {
+			Vanilla011::Bytes packet;
+			Vanilla011::SetHealthPacket{p.health}.write(packet);
+			if (packet!=peer.lastHealth) { queueLevelPacket(peer,packet); peer.lastHealth=std::move(packet); }
+			return;
+		}
+		if (!peer.nativeClient) return;
 		std::vector<uint8_t> packet{LanProtocol::SurvivalHealth,uint8_t(p.health)};
 		putBE(packet,uint16_t(p.air),2);
 		if (packet!=peer.lastHealth) { queuePacket(peer,packet); peer.lastHealth=std::move(packet); }
@@ -876,11 +941,60 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		       source.getWritableChunk(ChunkPos(m.x>>4,m.z>>4)) ? block : nullptr;
 	};
 	const auto handleVanillaBlockAction=[&](Session& peer,const uint8_t* payload,size_t size,uint32_t sequence) {
-		if (!peer.initialReady || !level || !peer.player || !peer.player->isAlive() || peer.outgoing.size()>=16) return;
+		if (!peer.initialReady || !level || !peer.player || peer.outgoing.size()>=16) return;
 		const bool creative=peer.mayFly && level->getLevelData()->getGameType()==GameType::Creative;
 		const bool survival=!peer.mayFly && level->getLevelData()->getGameType()==GameType::Survival;
 		auto& remote=*peer.player;
 		auto& inventory=*remote.inventory;
+		Vanilla011::PlayerActionPacket combatAction;
+		const bool actionPacket=combatAction.read(payload,size) && combatAction.entity==peer.vanillaEntityId;
+		if (!remote.isAlive()) {
+			if (!survival || !actionPacket || combatAction.action!=7 || !acceptInventoryAction(peer,sequence)) return;
+			const auto spawn=peer.vanillaRespawnOffered ? peer.vanillaRespawnPos : safeRespawnPosition(*level);
+			peer.vanillaRespawnOffered=false;
+			remote.respawn(); remote.fire=remote.hurtTime=0; remote.air=remote.airCapacity;
+			peer.x=spawn.x+.5f; peer.y=spawn.y+1.62f; peer.z=spawn.z+.5f;
+			peer.falling=0.f; peer.grounded=false; positionPlayer(peer);
+			syncHealth(peer); syncVanillaInventory(peer);
+			return;
+		}
+		const int combatSlot=peer.vanillaHotbar[peer.selectedSlot];
+		if (survival && actionPacket && combatAction.action==5) {
+			if (!acceptInventoryAction(peer,sequence)) return;
+			const int armed=peer.bowSlot;
+			peer.bowSlot=-1;
+			auto* stack=inventory.getItem(combatSlot);
+			if (armed<0 || armed!=combatSlot || !stack || stack->item!=Item::bow ||
+			    peer.bowStack!=heldStack(&remote,combatSlot) || !remote.hasResource(Item::arrow->id)) return;
+			const int ticks=int(std::min<int64_t>(20,duration_cast<milliseconds>(now-peer.bowStarted).count()/50));
+			positionPlayer(peer);
+			Item::bow->releaseUsing(stack,&remote,BowItem::useDuration-ticks);
+			if (stack->isNull()) inventory.setItem(combatSlot,nullptr);
+			peer.vanillaSlotEdits.clear(); syncVanillaInventory(peer);
+			return;
+		}
+		Vanilla011::InteractPacket interact;
+		if (survival && interact.read(payload,size)) {
+			if (interact.action!=2 || now<peer.nextAttack || !peer.vanillaEntities.count(interact.target) ||
+			    !acceptInventoryAction(peer,sequence)) return;
+			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(interact.target^vanillaNonPlayerNamespace),false));
+			if (!mob || !mob->isAlive() || mob->removed || mob->isRemoved || mob->hurtTime) return;
+			const Vec3 eye(peer.x,peer.y,peer.z);
+			const Vec3 target(mob->posX,(mob->bb.y0+mob->bb.y1)*.5f,mob->posZ);
+			if (!(eye.distanceToSqr(target)<=25.f)) return;
+			auto& source=level->getTileSource();
+			for (int x=int(std::floor(std::min(eye.x,target.x)));x<=int(std::floor(std::max(eye.x,target.x)));++x)
+				for (int z=int(std::floor(std::min(eye.z,target.z)));z<=int(std::floor(std::max(eye.z,target.z)));++z) {
+					if (!peer.chunks.count({x>>4,z>>4})) return;
+					for (int y=int(std::floor(std::min(eye.y,target.y)))-1;y<=int(std::floor(std::max(eye.y,target.y)));++y)
+						if (auto* block=source.getTilePtr(x,y,z); block && block->mayPick(source.getData(x,y,z),false) &&
+						    block->clip(&source,x,y,z,eye,target,false,0).isHit()) return;
+				}
+			peer.nextAttack=now+milliseconds(250); peer.mining={}; peer.vanillaSlotEdits.clear();
+			positionPlayer(peer); inventory.selectedSlot=combatSlot; remote.attack(mob);
+			++peer.swing; peer.swungAt=now;
+			return;
+		}
 		Vanilla011::ContainerClosePacket close;
 		if (close.read(payload,size)) {
 			if (peer.chest.token && close.window==peer.chest.token && acceptInventoryAction(peer,sequence)) closeVanillaContainer(peer,false);
@@ -1037,6 +1151,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				peer.lastInventory.clear(); syncVanillaInventory(peer); return;
 			}
 			peer.selectedSlot=equipment.hotbar;
+			peer.bowSlot=-1;
 			peer.vanillaHotbar[equipment.hotbar]=equipment.item ? slot : -1;
 			if (remote.useSlot!=peer.vanillaHotbar[equipment.hotbar]) remote.stopUsingItem();
 			peer.mining={};
@@ -1075,6 +1190,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		auto& source=level->getTileSource();
 		if (survival && placing && face==255) {
 			auto* stack=inventory.getItem(slot);
+			if (stack && stack->item==Item::bow && use.item==Item::bow->id && stack->getAuxValue()==use.data &&
+			    !peer.chest.token && remote.hasResource(Item::arrow->id)) {
+				if (peer.bowSlot!=slot) { peer.bowSlot=slot; peer.bowStarted=now; peer.bowStack=heldStack(&remote,slot); }
+				peer.mining={}; return;
+			}
 			if (!stack || !vanillaInventoryItem(*stack) || stack->getId()!=use.item || stack->getAuxValue()!=use.data ||
 			    (!dynamic_cast<FoodItem*>(stack->item) && !(stack->item==Item::bucket && use.data==1))) { resync(); return; }
 			positionPlayer(peer);
@@ -1240,7 +1360,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (!raw || raw>uint64_t(INT64_MAX)) return;
 			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(raw),false));
 			if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || mob->hurtTime ||
-			    (mob->getEntityTypeId()!=32 && mob->getEntityTypeId()!=SpawnedAnimal::SkeletonType)) return;
+			    !SpawnedAnimal::supportsType(mob->getEntityTypeId())) return;
 			const Vec3 eye(peer.x,peer.y,peer.z), direction(getFloat(payload+10),getFloat(payload+14),getFloat(payload+18));
 			const float length=direction.length();
 			if (!(length>.99f && length<1.01f)) return;
@@ -1537,7 +1657,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
 		if (peer.connected) {
 			const auto& format=peer.wire ? *peer.wire : advertisedFormat;
-			if (peer.initialReady && peer.nativeClient && !peer.mayFly && peer.player && level) {
+			if (peer.initialReady && !peer.mayFly && peer.player && level) {
 				auto& p=*peer.player;
 				if (p.isAlive() && now>=peer.nextEnvironmentTick) {
 					peer.nextEnvironmentTick=now+milliseconds(50);
@@ -1556,9 +1676,25 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (!p.isAlive()) {
 					peer.mining={};
 					peer.bowSlot=-1;
-					if (peer.chest.token) { closeChest(peer,peer.chest.token); releaseChest(peer,*level); }
+					peer.vanillaSlotEdits.clear();
+					if (peer.chest.token) {
+						if (peer.wire==&LanProtocol::legacy) closeVanillaContainer(peer,true);
+						else { closeChest(peer,peer.chest.token); releaseChest(peer,*level); }
+					}
 				}
-				if (peer.outgoing.size()<16) { syncHealth(peer); if (!p.isAlive()) syncInventory(peer); }
+				if (peer.outgoing.size()<16) {
+					syncHealth(peer);
+					if (!p.isAlive() && peer.wire==&LanProtocol::legacy) {
+						if (!peer.vanillaRespawnOffered) {
+							const auto spawn=safeRespawnPosition(*level);
+							peer.vanillaRespawnPos=spawn; peer.vanillaRespawnOffered=true;
+							Vanilla011::Bytes packet;
+							Vanilla011::RespawnPacket{{spawn.x+.5f,spawn.y+1.62f,spawn.z+.5f}}.write(packet);
+							queueLevelPacket(peer,packet);
+						}
+						syncVanillaInventory(peer);
+					} else if (!p.isAlive()) syncInventory(peer);
+				}
 			}
 			if (peer.nativeClient && peer.chest.token && peer.outgoing.size()<16) {
 				auto& view=peer.chest;
@@ -1623,10 +1759,16 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (chunk && !chunk->terrainReadFailed) queueChunk(peer,*chunk);
 				} else if (!peer.initialReady) {
 					peer.initialReady=true;
-					if (peer.nativeClient && !peer.mayFly && peer.player) {
+					if (!peer.mayFly && peer.player) {
 						positionPlayer(peer);
 						level->addEntity(peer.player.get());
 						peer.playerAttached=true;
+					}
+					if (&format==&LanProtocol::legacy) {
+						// StartGame has no angles. Apply the saved pose before PlayerSpawn.
+						Vanilla011::Bytes pose;
+						Vanilla011::MovePlayerPacket{peer.vanillaEntityId,{peer.x,peer.y,peer.z},-peer.yaw,-peer.yaw,peer.pitch,1}.write(pose);
+						queueLevelPacket(peer,pose);
 					}
 					queuePacket(peer,{format.status,0,0,0,3});
 					std::clog << "LAN session: initial chunk transfer finished; queued spawn status\n";
@@ -1747,6 +1889,17 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				peer.nextPing=now+seconds(3);
 			}
 			if (peer.nativeClient && peer.initialReady && peer.outgoing.size()<16) {
+				std::vector<uint8_t> roster{LanProtocol::PlayerRoster,0};
+				const auto addName=[&](std::string_view name) {
+					if (!LanProtocol::validUsername(name)) name="Steve";
+					++roster[1]; roster.push_back(uint8_t(name.size()));
+					roster.insert(roster.end(),name.begin(),name.end());
+				};
+				if (host) addName(host->getName());
+				for (const auto& other:sessions) if (&other!=&peer && other.initialReady) addName(other.username);
+				if (roster!=peer.lastRoster) {
+					queuePacket(peer,roster); peer.lastRoster=std::move(roster);
+				}
 				std::vector<uint8_t> hostiles{LanProtocol::Hostiles,0,0};
 				const auto visible=[&](float x,float y,float z) {
 					return std::abs(x-peer.x)<48.f && std::abs(z-peer.z)<48.f && y>=-64.f && y<=256.f &&
@@ -1758,7 +1911,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
 						if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || !visible(mob->posX,mob->bb.y0,mob->posZ) || !std::isfinite(mob->yRot)) continue;
 						const int type=mob->getEntityTypeId();
-						if (type!=32 && type!=SpawnedAnimal::SkeletonType) continue;
+						if (!SpawnedAnimal::supportsType(type)) continue;
 						++hostiles[1];
 						hostiles.push_back(uint8_t(type));
 						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(mob->isAimingBow() ? 2 : 0)));
@@ -2087,7 +2240,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (vanilla) {
 						queueLevelPacket(*peer,{0xb0,0,0,0,0}); // Peaceful preview.
 						queueLevelPacket(*peer,{0xac,0,0,0,uint8_t(peer->mayFly ? 0x80 : 0)});
-						queueLevelPacket(*peer,{0xa1,0,0,0,20});
+						if (peer->mayFly) queueLevelPacket(*peer,{0xa1,0,0,0,20});
+						else syncHealth(*peer);
 						syncVanillaInventory(*peer);
 					}
 					if (peer->nativeClient) {

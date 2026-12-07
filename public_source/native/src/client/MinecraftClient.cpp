@@ -266,6 +266,7 @@ void MinecraftClient::tick(int, int)
 		lanHost.reset();
 		if (protocol) try {
 			lanHost=std::make_unique<LanDiscovery>(ignoreLanVersion,protocol);
+			if (worldRenderer) lanHost->setBiomeColors(worldRenderer->getBiomeColors());
 			if (protocol==LanProtocol::NativeProtocol && platform)
 				lanHost->setVanillaDefaultSkin(CustomSkin::decode(platform->readAssetFile("images/mob/steve.png")));
 		}
@@ -603,6 +604,7 @@ bool MinecraftClient::stopLocalGame()
 	if (lanHost && level) lanHost->detachWorld(*level);
 	lanHost.reset(); activeLanProtocol=0;
 	lanClient.reset(); remoteReady=remoteFlying=false;
+	remoteRoster.clear();
 	remoteRespawnGeneration=0;
 	pendingChest=pendingChestClose=0;
 	lastLanSwing=handRenderer.swingSerial();
@@ -673,6 +675,15 @@ bool MinecraftClient::saveLocalGame()
 	if (!StorageNbt::replaceFile(localInventoryPath, bytes)) return false;
 	savedInventory = std::move(bytes);
 	return true;
+}
+
+std::vector<std::string> MinecraftClient::getLanGuestNames() const
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (lanHost) return lanHost->guestNames();
+	if (lanClient) return remoteRoster;
+#endif
+	return {};
 }
 
 void MinecraftClient::configureLanHosting(bool force,bool ignoreVersion)
@@ -749,6 +760,17 @@ void MinecraftClient::pollLan()
 			worldRenderer=std::make_unique<WorldRenderer>(); worldRenderer->loadCloudMask(platform);
 			inGame=std::make_unique<InGameScreen>(); inGame->init(*this,width,height);
 			captureCameraPosition(); updateLocalPlayer();
+		} else if (p[0]==LanProtocol::PlayerRoster && n>=2 && p[1]<=8) {
+			std::vector<std::string> names;
+			size_t offset=2;
+			while (names.size()<p[1] && offset<n) {
+				const size_t bytes=p[offset++];
+				if (bytes>n-offset) break;
+				const std::string_view name(reinterpret_cast<const char*>(p+offset),bytes);
+				if (!LanProtocol::validUsername(name)) break;
+				names.emplace_back(name); offset+=bytes;
+			}
+			if (names.size()==p[1] && offset==n) remoteRoster=std::move(names);
 		} else if (p[0]==LanProtocol::PlayerSnapshot && n>=2 && p[1]<=8 && n==2+size_t(p[1])*LanProtocol::PlayerSnapshotStride && worldRenderer) {
 			std::vector<LanPlayerView> views;
 			for (size_t i=2;i<n;i+=LanProtocol::PlayerSnapshotStride) {
@@ -777,7 +799,7 @@ void MinecraftClient::pollLan()
 			size_t i=3;
 			for (;i<3+size_t(p[1])*LanProtocol::HostileStride;i+=LanProtocol::HostileStride) {
 				const float x=lanFloat(p+i+2),y=lanFloat(p+i+6),z=lanFloat(p+i+10),yaw=lanFloat(p+i+14);
-				if ((p[i]==32 || p[i]==SpawnedAnimal::SkeletonType) && valid(x,y,z) && std::isfinite(yaw))
+				if (SpawnedAnimal::supportsType(p[i]) && valid(x,y,z) && std::isfinite(yaw))
 					mobs.push_back({x,y,z,yaw,p[i],p[i+1],(uint64_t(lanInt(p+i+18))<<32)|lanInt(p+i+22)});
 			}
 			for (;i<n;i+=24) {
@@ -863,7 +885,11 @@ void MinecraftClient::pollLan()
 				std::memcpy(dest,read,bytes); read+=bytes;
 			}
 			read+=256;
-			for (int j=0;j<256;++j) chunk->setBiomeId(j%16,j/16,read[j*4]);
+			for (int j=0;j<256;++j) {
+				const auto color=lanInt(read+j*4);
+				chunk->setBiomeId(j%16,j/16,uint8_t(color>>24));
+				chunk->setGrassColor(j%16,j/16,color&0xffffff);
+			}
 			chunk->recalcHeightmap();
 			for (auto& known : chunk->sectionTilesKnown) known=false;
 			for (auto& row : chunk->meshRevision) for (auto& revision : row) ++revision;
@@ -1689,7 +1715,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	                       (item->item == Item::boat || item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
 	uint64_t hostileId=0;
-	auto hit = worldRenderer->pick(source,width,height,x,y,reach,pickWater,isRemoteSurvival() ? &hostileId : nullptr);
+	bool hitPlayer=false;
+	auto hit = worldRenderer->pick(source,width,height,x,y,reach,pickWater,isRemoteSurvival() ? &hostileId : nullptr,&hitPlayer);
 	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {
 		const Vec3 eye=worldRenderer->playerEye;
 		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
@@ -1711,6 +1738,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	}
 	if (hit.type == ENTITY) {
 		cancelMining();
+		if (hitPlayer) {
+			if (destroy || !usesDesktopInput()) handRenderer.swing();
+			return;
+		}
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 		if (hostileId && isRemoteSurvival()) {
 			if (destroy || !usesDesktopInput()) {

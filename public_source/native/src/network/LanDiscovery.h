@@ -12,6 +12,7 @@
 #include "client/LanPlayerView.h"
 #include "client/LanProtocol.h"
 #include "network/Vanilla011EntityPackets.h"
+#include "world/level/BiomeTint.h"
 #include "world/entity/player/Player.h"
 
 class Level;
@@ -25,11 +26,13 @@ public:
 	LanDiscovery& operator=(const LanDiscovery&) = delete;
 	void poll(std::string_view worldName, Level* level=nullptr, std::string_view customAnnouncement={}, std::string_view saveDirectory={}, Player* host=nullptr, uint32_t hostSwing=0, PlayerSkin hostSkin=PlayerSkin::Steve, std::string_view hostPixels={});
 	std::vector<LanPlayerView> playerViews() const;
+	std::vector<std::string> guestNames() const;
 	void savePlayers() const;
 	void detachWorld(Level& level);
 	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
 	void blockDebris(int x,int y,int z,int id,int data);
 	void setVanillaDefaultSkin(std::string pixels) { vanillaDefaultSkin=std::move(pixels); }
+	void setBiomeColors(const BiomeTint::Palette& colors) { biomeColors=colors; }
 private:
 	struct Outgoing {
 		std::vector<uint8_t> frame;
@@ -62,6 +65,8 @@ private:
 		bool loggedIn=false;
 		const LanProtocol::PacketFormat* wire=nullptr;
 		uint64_t vanillaEntityId=0;
+		bool vanillaRespawnOffered=false;
+		TilePos vanillaRespawnPos{};
 		std::array<int,9> vanillaHotbar{0,1,2,3,4,5,6,7,8};
 		std::map<int,ItemInstance> vanillaSlotEdits;
 		std::chrono::steady_clock::time_point vanillaSlotDeadline{};
@@ -120,6 +125,7 @@ private:
 		uint32_t swing=0, viewId=0;
 		std::chrono::steady_clock::time_point swungAt{};
 		std::vector<uint8_t> lastPlayerSnapshot;
+		std::vector<uint8_t> lastRoster;
 		PlayerSkin skin=PlayerSkin::Steve;
 		std::vector<uint8_t> lastSkinSnapshot;
 		std::string skinUpload, skinPixels;
@@ -132,6 +138,7 @@ private:
 	std::string world;
 	std::string playerDirectory;
 	std::string vanillaDefaultSkin;
+	BiomeTint::Palette biomeColors{};
 	std::chrono::steady_clock::time_point nextSave{};
 	uint32_t nextViewId=1;
 	void savePlayer(const Session&) const;

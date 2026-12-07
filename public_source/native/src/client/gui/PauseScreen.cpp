@@ -18,6 +18,8 @@ void PauseScreen::init()
 	}
 	if (!renderContext) return;
 	NinePatchFactory factory(renderContext, "gui/spritesheet.png");
+	listPanel.reset(factory.createSymmetrical({0,53,3,4},1,1));
+	listRow.reset(factory.createSymmetrical({0,54,3,3},1,1));
 	for (Button* button : buttons) {
 		button->setTextScale(1);
 		button->setNinePatch(factory.createSymmetrical(IntRectangle(8, 32, 8, 8), 2, 2, 100, 26));
@@ -43,17 +45,24 @@ void PauseScreen::render(GuiRenderContext& context, int x, int y, float)
 	const std::string title = Language::instance().get("pauseScreen.header");
 	const int margin = width / 20, columnWidth = 8 * margin;
 	context.drawTextScaled(title, margin + (columnWidth - context.getTextWidth(title, 1)) / 2, 31, 0xFFFFFFFFu, 1, true);
-	// The original PackedScrollContainer lists session players. This client
-	// only has a local session; its single entry uses the same panel bounds.
+	// PauseScreen::init / rebuildPlayerList @ 0x29ccec: packed 15-unit rows.
 	if (const auto* player = minecraft ? minecraft->getPlayer() : nullptr) {
 		const int left = width - margin - columnWidth, top = height / 10;
 		const int panelHeight = 8 * top;
 		if (columnWidth > 2 && panelHeight > 2) {
-			context.drawTexturePart("gui/spritesheet.png", left, top, columnWidth, panelHeight,
-			                        1.f/256, 54.f/256, 2.f/256, 56.f/256);
-			context.setClip(left + 1, top + 1, columnWidth - 2, panelHeight - 2);
-			const std::string name = player->getName().empty() ? "Steve" : player->getName();
-			context.drawTextScaled(name, left + 5, top + 5, 0xFFFFFFFFu, 1, true);
+			if (listPanel) { listPanel->setSize(columnWidth,panelHeight); listPanel->draw(context,left,top); }
+			const auto names=minecraft->getLanGuestNames();
+			listScrollMax=std::max(0,15*(1+int(names.size()))-panelHeight);
+			listScroll=std::clamp(listScroll,0,listScrollMax);
+			context.setClip(left,top,columnWidth,panelHeight);
+			const auto row=[&](const std::string& name,int i,uint32_t color) {
+				const int rowY=top+i*15-listScroll;
+				if (rowY+15<=top || rowY>=top+panelHeight) return;
+				if (listRow) { listRow->setSize(columnWidth,15); listRow->draw(context,left,rowY); }
+				context.drawTextScaled(name,left+3,rowY+4,color,1,true);
+			};
+			row(player->getName().empty() ? "Steve" : player->getName(),0,0xff808080u);
+			for (size_t i=0;i<names.size();++i) row(names[i],int(i)+1,0xffffffffu);
 			context.clearClip();
 		}
 	}
@@ -62,6 +71,45 @@ void PauseScreen::render(GuiRenderContext& context, int x, int y, float)
 		const auto error = Language::instance().get("reconstruction.chunkSaveFailed");
 		context.drawTextScaled(error, 5, height - 12, 0xFFFFBBBBu, 1, true);
 	}
+}
+
+bool PauseScreen::inPlayerList(int x,int y) const
+{
+	const int margin=width/20, top=height/10;
+	return x>=width-9*margin && x<width-margin && y>=top && y<9*top;
+}
+
+void PauseScreen::mouseScrolled(int x,int y,double steps)
+{
+	if (inPlayerList(x,y)) listScroll=std::clamp(listScroll-int(std::clamp(steps,-100.,100.)*15),0,listScrollMax);
+}
+
+void PauseScreen::mouseClicked(int x,int y,int button)
+{
+	if (inPlayerList(x,y)) { listDragging=true; listDragY=y; return; }
+	Screen::mouseClicked(x,y,button);
+}
+
+void PauseScreen::mouseReleased(int x,int y,int button)
+{
+	if (listDragging) { listDragging=false; return; }
+	Screen::mouseReleased(x,y,button);
+}
+
+void PauseScreen::mouseMoved(int x,int y)
+{
+	if (listDragging) {
+		listScroll=std::clamp(listScroll+listDragY-y,0,listScrollMax);
+		listDragY=y;
+		return;
+	}
+	Screen::mouseMoved(x,y);
+}
+
+void PauseScreen::lostFocus()
+{
+	listDragging=false;
+	Screen::lostFocus();
 }
 
 bool PauseScreen::handleBackEvent(bool isDown)

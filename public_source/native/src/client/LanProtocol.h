@@ -39,6 +39,7 @@ inline constexpr unsigned char DropHotbarItem = 0xea;
 inline constexpr unsigned char Hostiles = 0xe9;
 inline constexpr unsigned char AttackHostile = 0xe8;
 inline constexpr unsigned char UseBow = 0xe7; // Action (draw/release/cancel), selected slot.
+inline constexpr unsigned char PlayerRoster = 0xe6; // Count, then byte-length-prefixed usernames, excluding the recipient.
 inline constexpr std::size_t HostileStride = 26;
 inline constexpr unsigned char MaxHostiles = 24;
 inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;

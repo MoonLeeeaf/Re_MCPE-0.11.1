@@ -1,17 +1,23 @@
 // Linux loopback test. Link native sources with -Wl,--wrap=bind -pthread -lz.
 #include "client/LanProtocol.h"
 #include "client/MinecraftClient.h"
+#include "client/WorldRenderer.h"
 #include "platform/AppPlatform.h"
 #include "network/LanClient.h"
 #include "network/LanDiscovery.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/SpawnedAnimal.h"
+#include "world/entity/EntityDamageSource.h"
+#include "world/entity/item/Arrow.h"
+#include "world/entity/player/Inventory.h"
 #include "world/item/Item.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
+#include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/level/material/Material.h"
 #include "world/level/tile/Tile.h"
+#include "world/level/tile/DoorTile.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/storage/LevelStorageSource.h"
@@ -22,6 +28,7 @@
 #include <limits>
 #include <map>
 #include <netinet/in.h>
+#include <optional>
 #include <set>
 #include <thread>
 #include <tuple>
@@ -47,6 +54,13 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	host.setName("PreviewHost");
 	host.setPos(.5f,5.62f,.5f);
 	server.setVanillaDefaultSkin(std::string(8192,'\xff'));
+	BiomeTint::Palette palette{};
+	palette[6][0]=0x697f37;
+	server.setBiomeColors(palette);
+	auto* tintChunk=level.getChunkAt(0,0);
+	tintChunk->setBiomeId(3,5,6);
+	tintChunk->setGrassColor(3,5,0x326b49);
+	tintChunk->setBiomeId(4,5,6);
 	bool hostVisible=true;
 	const auto poll=[&] { server.poll("survival",&level,{},folder,hostVisible ? &host : nullptr); };
 	const int fd=socket(AF_INET,SOCK_DGRAM|SOCK_NONBLOCK,0);
@@ -65,6 +79,11 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	};
 	Bytes first{5}; first.insert(first.end(),magic.begin(),magic.end()); first.push_back(5); first.resize(reconnect ? 548 : 1200); sendPacket(first);
 	bool accepted=false,started=false,ready=false;
+	bool sawSpawnPose=false;
+	bool droppedSpawnPose=false, pendingSpawnStatus=false;
+	std::optional<std::array<uint8_t,3>> lostPoseSequence;
+	std::unique_ptr<LanClient> mixedClient;
+	bool mixedRoster=false;
 	uint64_t entityId=0;
 	int movementStage=0;
 	std::set<std::pair<int,int>> chunks;
@@ -79,6 +98,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	int editStage=0;
 	bool dropped=false;
 	int interactionStage=0;
+	bool sawDeath=false;
+	std::chrono::steady_clock::time_point releaseBow{};
 	uint8_t window=0;
 	ChestTileEntity* testChest=nullptr;
 	std::chrono::steady_clock::time_point finishMining{};
@@ -102,7 +123,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	const auto move=[&](uint64_t id,float x,float z) {
 		Bytes packet{0x8f};
 		for (int i=7;i>=0;--i) packet.push_back(uint8_t(id>>(8*i)));
-		for (float value:{x,5.62f,z,90.f,90.f,0.f}) {
+		for (float value:{x,5.62f,z,90.f,90.f,15.f}) {
 			uint32_t bits; std::memcpy(&bits,&value,sizeof(bits));
 			for (int i=3;i>=0;--i) packet.push_back(uint8_t(bits>>(8*i)));
 		}
@@ -131,8 +152,15 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		packet.push_back(uint8_t(y)); frame(packet);
 	};
 	std::vector<Bytes> fragments;
-	for (int i=0;i<4000 && (reconnect ? interactionStage<5 : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<4 || (!creative && (!dropped || editStage<4)));++i) {
+	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<4 || (!creative && (!dropped || editStage<4)));++i) {
 		poll();
+		if (mixedClient) {
+			mixedClient->poll();
+			assert(!mixedClient->failed);
+			const Bytes roster{LanProtocol::PlayerRoster,2,11,'P','r','e','v','i','e','w','H','o','s','t',6,'L','e','g','a','c','y'};
+			for (const auto& packet:mixedClient->inbox) if (packet==roster) mixedRoster=true;
+			mixedClient->inbox.clear();
+		}
 		uint8_t bytes[1500];
 		for (ssize_t n;(n=recv(fd,bytes,sizeof(bytes),0))>0;) {
 			if (bytes[0]==6) {
@@ -143,11 +171,21 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 			} else if (bytes[0]==8) {
 				frame({9,0,0,0,0,0,0,0,42,0,0,0,0,0,0,0,1,0});
 			} else if (bytes[0]==0x84 && n>=7) {
-				sendPacket({0xc0,0,1,1,bytes[1],bytes[2],bytes[3]});
 				const bool split=bytes[4]==0x70;
 				auto* payload=bytes+(bytes[4]==0 ? 7 : split ? 24 : 14);
 				assert(payload<bytes+n);
 				Bytes packet(payload,bytes+n);
+				if (reconnect && !droppedSpawnPose && !split && packet.size()>5 && packet[0]==0xb1) {
+					std::array<uint8_t,35> pose{};
+					uLongf length=pose.size();
+					if (uncompress(pose.data(),&length,packet.data()+5,packet.size()-5)==Z_OK &&
+					    length==pose.size() && pose[0]==0x8f && pose[33]==1) {
+						droppedSpawnPose=true;
+						lostPoseSequence=std::array<uint8_t,3>{bytes[1],bytes[2],bytes[3]};
+						continue; // Simulate losing the datagram before RakNet can ACK it.
+					}
+				}
+				sendPacket({0xc0,0,1,1,bytes[1],bytes[2],bytes[3]});
 				if (split) {
 					const unsigned count=bytes[17], index=bytes[23];
 					assert(count>1 && index<count);
@@ -185,7 +223,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						frame(Bytes(login.begin()+part*size,login.begin()+std::min(login.size(),size_t((part+1)*size))),true,part,total);
 				} else if (packet[0]==0x83) {
 					assert(packet.size()==5);
-					if (packet[4]==3) ready=true;
+					if (packet[4]==3) {
+						if (sawSpawnPose) ready=true;
+						else { assert(lostPoseSequence); pendingSpawnStatus=true; }
+					}
 					else assert(packet[4]==0);
 				} else if (packet[0]==0xb1) {
 					const auto be=[](const uint8_t* p){return uint32_t(p[0])<<24 | uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3];};
@@ -202,11 +243,26 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 					else if (plain[0]==0xaf) {
 						assert(started && len>=13+0x8000+3*0x4000+1280 && be(plain.data()+9)==len-13);
 						const int x=int32_t(be(plain.data()+1)), z=int32_t(be(plain.data()+5));
+						if (x==0 && z==0) {
+							constexpr size_t columns=13+0x8000+3*0x4000+256;
+							assert(be(plain.data()+columns+4*(5*16+3))==0x06326b49);
+							assert(be(plain.data()+columns+4*(5*16+4))==0x06697f37);
+						}
 						assert(chunks.emplace(x,z).second);
 						if (!ready) assert(x>=(reconnect ? -4 : -2) && x<=(reconnect ? 0 : 2) && z>=-2 && z<=2);
 						else if (movementStage==1) assert(x==-3 && z>=-2 && z<=2);
 						else if (movementStage==2) assert(x==-4 && z>=-2 && z<=2);
 						else assert(false);
+					} else if (plain[0]==0x8f && len==35 && be64(plain.data()+1)==entityId) {
+						assert(!ready && !sawSpawnPose && plain[33]==1 && chunks.size()==25);
+						if (reconnect) {
+							assert((lostPoseSequence==std::array<uint8_t,3>{bytes[1],bytes[2],bytes[3]}));
+							assert(be(plain.data()+9)==0xc1840000);
+							assert(be(plain.data()+21)==0x42b40000 && be(plain.data()+25)==0x42b40000);
+							assert(be(plain.data()+29)==0x41700000);
+						}
+						sawSpawnPose=true;
+						if (pendingSpawnStatus) ready=true; // Reliable-ordered delivery waits for the missing pose.
 					} else if (reconnect && plain[0]==0xa6) {
 						assert(interactionStage==1 && len==17 && plain[1] && plain[2]==0 && plain[4]==27);
 						window=plain[1];
@@ -223,6 +279,26 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 							frame({0xa8,0,0,0,0,uint8_t(Tile::wood->id),4,0,0});
 							interactionStage=3;
 						}
+					} else if (reconnect && interactionStage==5 && (plain[0]==0x8a || plain[0]==0x8c)) {
+						for (size_t offset=0;offset<len;) {
+							const auto* entry=plain.data()+offset;
+							if (entry[0]==0x8c && len-offset>=38) { offset+=38; continue; }
+							if (entry[0]!=0x8a || len-offset<48) break;
+							if (be(entry+9)==32) {
+								Bytes attack{0x9a,2}; appendBE(attack,be64(entry+1),8); frame(attack);
+								interactionStage=6; break;
+							}
+							offset+=48;
+						}
+					} else if (reconnect && ready && plain[0]==0xa1) {
+						assert(len==5);
+						if (be(plain.data()+1)==0) sawDeath=true;
+						else if (interactionStage==9) { assert(sawDeath && be(plain.data()+1)==20); interactionStage=10; }
+					} else if (reconnect && interactionStage==8 && plain[0]==0xa4) {
+						assert(len==13 && sawDeath);
+						Bytes respawn{0x9c}; appendBE(respawn,entityId,8);
+						for (int value:{7,0,0,0,-1}) appendBE(respawn,uint32_t(value),4);
+						frame(respawn); interactionStage=9;
 					} else if (reconnect && ready && plain[0]!=0xaa) {
 						// Existing world entities may arrive while the container is open.
 					} else if (plain[0]==0x88) {
@@ -245,7 +321,9 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						assert(!creative && len==222 && plain[1]==0 && plain[2]==0 && plain[3]==36);
 						assert(plain[184]==0 && plain[185]==9);
 						++inventoryUpdates;
-						if (reconnect) {
+						if (reconnect && interactionStage>=5) {
+							// Combat updates inventory independently of crafting.
+						} else if (reconnect) {
 							assert(plain[60]==Tile::cloth->id && plain[61]==1 && plain[63]==9);
 							assert(be(plain.data()+186+4*4)==20);
 							if (inventoryUpdates==1) assert(!ready && plain[6]==0);
@@ -330,7 +408,36 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 			}
 		}
 		if (reconnect) {
+			if (ready && !mixedClient) {
+				mixedClient=std::make_unique<LanClient>();
+				assert(mixedClient->join({htonl(INADDR_LOOPBACK),port,"survival",LanProtocol::NativeProtocol},{21},"MixedGuest"));
+			}
 			if (ready && interactionStage==0) { place(0,0); interactionStage=1; }
+			if (interactionStage==5 && !skeleton) {
+				assert(SpawnedAnimal::spawn(source,32,-19.5f,4.f,.5f));
+				skeleton=dynamic_cast<SpawnedAnimal*>(level.getEntities().back());
+			}
+			if (interactionStage==6 && skeleton->health<skeleton->getMaxHealth()) {
+				auto& inventory=*level.players.front()->inventory;
+				ItemInstance bow(Item::bow), arrows(Item::arrow,2); inventory.setItem(2,&bow); inventory.setItem(3,&arrows);
+				Bytes equipment{0x98}; appendBE(equipment,entityId,8);
+				appendBE(equipment,Item::bow->id,2); appendBE(equipment,0,2); equipment.insert(equipment.end(),{11,2}); frame(equipment);
+				Bytes use{0x9b}; use.resize(14); use[13]=255;
+				appendBE(use,Item::bow->id,2); appendBE(use,0,2); appendBE(use,entityId,8); use.resize(50); frame(use);
+				releaseBow=std::chrono::steady_clock::now()+std::chrono::milliseconds(550);
+				interactionStage=7;
+			}
+			if (interactionStage==7 && releaseBow!=std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now()>=releaseBow) {
+				Bytes release{0x9c}; appendBE(release,entityId,8);
+				for (int value:{5,0,0,0,-1}) appendBE(release,uint32_t(value),4);
+				frame(release); releaseBow={};
+			}
+			if (interactionStage==7 && std::any_of(level.getEntities().begin(),level.getEntities().end(),[](auto* e){return dynamic_cast<Arrow*>(e)!=nullptr;})) {
+				auto* player=level.players.front();
+				assert(player->inventory->getItem(3)->count==1 && player->inventory->getItem(2)->getAuxValue()==1);
+				auto cause=EntityDamageSource::ofCause(12); player->hurt(cause,100);
+				interactionStage=8;
+			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(2));
 			continue;
 		}
@@ -376,7 +483,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 				expectedBlocks[{-64,111,0}]={Tile::rock->id,0};
 				remove(-64,111,0); ++actionStage;
 			} else if (playerStage==3 && entityStage==0) {
-				assert(SpawnedAnimal::spawn(source,SpawnedAnimal::SkeletonType,-17.f,4.f,1.f));
+				assert(SpawnedAnimal::spawn(source,SpawnedAnimal::SkeletonType,-18.5f,6.f,1.5f));
 				skeleton=dynamic_cast<SpawnedAnimal*>(level.getEntities().back());
 				assert(skeleton);
 				auto item=std::make_unique<ItemEntity>(&source,-17.f,5.f,2.f,ItemInstance(Tile::cloth,2,9));
@@ -427,7 +534,9 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		std::this_thread::sleep_for(std::chrono::milliseconds(2));
 	}
 	if (reconnect) {
-		assert(ready && inventoryUpdates==3 && chunks.size()==25 && interactionStage==5);
+		if (interactionStage!=10) std::fprintf(stderr,"vanilla combat stalled at stage %d, death=%d\n",interactionStage,sawDeath);
+		assert(ready && interactionStage==10 && level.players.front()->isAlive());
+		assert(droppedSpawnPose && mixedRoster);
 		frame({21}); poll(); close(fd); return;
 	}
 	assert(accepted && started && ready && movementStage==3 && chunks.size()==35);
@@ -437,7 +546,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
 	assert(source.getTile(-3,110,0)==Tile::observer->id && source.getData(-3,110,0)==3);
-	assert(server.playerViews().size()==1 && level.players.empty());
+	assert(server.playerViews().size()==1 && level.players.size()==(creative ? 0u : 1u));
 	assert(server.playerViews().front().yaw==-90.f);
 	frame({21});
 	poll();
@@ -459,11 +568,205 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		for (int z=0;z<=7;++z) for (int y=4;y<=6;++y) for (int x:{-1,1})
+			assert(source.setTile(x,y,z,TileID(Tile::rock->id),2));
+		for (int y=4;y<=6;++y) assert(source.setTile(0,y,-1,TileID(Tile::rock->id),2));
+		assert(source.setTileAndData(0,4,2,TileID(Tile::door_wood->id),1,2));
+		assert(source.setTileAndData(0,5,2,TileID(Tile::door_wood->id),8,2));
+		assert(source.setTile(0,4,4,TileID(Tile::calmWater->id),2));
+		Entity walker(&source,false);
+		walker.setSize(.6f,1.8f);
+		walker.yOffset=walker.stepHeight=0.f;
+		walker.setPos(.5f,4.f,.5f);
+		walker.onGround=true;
+		MobNavigation navigation;
+		const auto walk=[&](bool doors,bool water) {
+			navigation.stop();
+			for (int i=0;i<160;++i) {
+				navigation.tick();
+				navigation.moveTo(source,walker,TilePos(0,4,6),.1f,doors,water);
+			}
+		};
+		walk(false,false);
+		assert(walker.posZ<2.f && !DoorTile::isOpen(source.getData(0,4,2)));
+		walk(true,false);
+		assert(DoorTile::isOpen(source.getData(0,4,2)) && walker.posZ>2.f && walker.posZ<4.f);
+		walk(true,true);
+		assert(walker.posZ>6.f);
+		assert(source.setTile(0,4,4,TileID(Tile::calmLava->id),2));
+		walker.setPos(.5f,4.f,3.5f);
+		walk(true,true);
+		assert(walker.posZ<4.f);
+	}
+	{
+		// A zombie must go around the wall, then climb a one-block platform.
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		world.getLevelData()->setStopTime(18000);
+		auto& source=world.getTileSource();
+		const auto rock=TileID(Tile::rock->id);
+		for (int x=-2;x<=2;++x) for (int y=4;y<=6;++y)
+			assert(source.setTile(x,y,3,rock,2));
+		for (int x=-1;x<=1;++x) for (int z=6;z<=8;++z)
+			assert(source.setTile(x,4,z,rock,2));
+		Player target(world,false);
+		target.setPos(.5f,5.f+target.yOffset-target.stepHeight,7.5f);
+		world.addEntity(&target);
+		assert(SpawnedAnimal::spawn(source,32,.5f,4.f,.5f));
+		auto* zombie=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		bool wentAround=false, climbed=false;
+		for (int i=0;i<220 && target.health==20;++i) {
+			world.tick();
+			if (zombie->posZ>=3.f && zombie->posZ<4.f) {
+				assert(zombie->posX< -2.f || zombie->posX>3.f);
+				wentAround=true;
+			}
+			if (zombie->posZ>6.f && zombie->bb.y0>=4.99f) climbed=true;
+		}
+		assert(wentAround && climbed && target.health<20);
+		world.removeEntity(&target);
+	}
+	{
+		const auto path=(std::filesystem::path(folder)/"initial-animals").string();
+		assert(std::filesystem::create_directory(path));
+		LevelData data;
+		data.setSeed(117);
+		data.setGeneratorVersionLock(LevelData::JavaTerrainVersion);
+		data.setSpawnMobs(true);
+		const auto loadArea=[](Level& world,bool reverse) {
+			for (int i=0;i<64;++i) {
+				const int n=reverse ? 63-i : i;
+				world.getChunkAt((n%8+4)*16,(n/8+4)*16);
+			}
+		};
+		const auto population=[](const Level& world) {
+			std::set<std::tuple<int,float,float,float>> result;
+			for (const auto* e:world.getEntities()) if (const auto* mob=dynamic_cast<const SpawnedAnimal*>(e); mob && !mob->removed)
+				result.emplace(mob->getEntityTypeId(),mob->posX,mob->posY,mob->posZ);
+			return result;
+		};
+		using Population=std::set<std::tuple<int,float,float,float>>;
+		Population expected;
+		{
+			Level fresh(false,path,&data);
+			loadArea(fresh,false);
+			expected=population(fresh);
+			assert(!expected.empty());
+			assert(fresh.saveDirtyChunks() && fresh.saveLocalAnimals(path));
+		}
+		{
+			Level reopened(false,path,&data);
+			assert(reopened.loadLocalAnimals(path));
+			loadArea(reopened,true);
+			assert(population(reopened)==expected && reopened.getEntities().size()==expected.size());
+		}
+		{
+			Level reversed(false,"",&data);
+			loadArea(reversed,true);
+			assert(population(reversed)==expected);
+		}
+	}
+	{
+		Level world(false);
+		world.getRandom().setSeed(117);
+		world.getLevelData()->setStopTime(6000);
+		Player observer(world,false);
+		observer.setPos(.5f,5.62f,.5f);
+		world.addEntity(&observer);
+		for (int z=-4;z<=4;++z) for (int x=-4;x<=4;++x) world.getChunkAt(x*16,z*16);
+		const auto count=[&](bool hostile) {
+			return std::count_if(world.getEntities().begin(),world.getEntities().end(),[&](auto* e) {
+				const auto* mob=dynamic_cast<SpawnedAnimal*>(e);
+				return mob && ((mob->getEntityTypeId()>=32)==hostile);
+			});
+		};
+		world.getLevelData()->setSpawnMobs(false);
+		for (int i=0;i<60;++i) world.tick();
+		assert(count(false)==0 && count(true)==0);
+		world.getLevelData()->setSpawnMobs(true);
+		const auto setBiome=[&](uint8_t id) {
+			for (int z=-4;z<=4;++z) for (int x=-4;x<=4;++x) {
+				auto* chunk=world.getChunkAt(x*16,z*16);
+				for (int iz=0;iz<16;++iz) for (int ix=0;ix<16;++ix) chunk->setBiomeId(ix,iz,id);
+			}
+		};
+		setBiome(2); // Even an artificial grass surface in a desert is excluded.
+		for (int i=0;i<60;++i) world.tick();
+		assert(count(false)==0 && count(true)==0);
+		setBiome(1);
+		for (int i=0;i<60;++i) world.tick();
+		assert(count(false)>0 && count(false)<=10 && count(true)==0);
+		world.getLevelData()->setStopTime(18000);
+		for (int i=0;i<60;++i) world.tick();
+		assert(count(true)>0 && count(true)<=20);
+		world.getLevelData()->setSpawnMobs(false);
+		assert(SpawnedAnimal::spawn(world.getTileSource(),32,.5f,4.f,5.5f));
+		const auto persistentId=world.getEntities().back()->uniqueID;
+		const auto landCount=count(false);
+		observer.setPos(200.f,5.62f,.5f);
+		world.tick();
+		assert(count(true)==1 && world.getEntity(persistentId,false) && count(false)==landCount);
+		LevelChunk sample(world,ChunkPos(0,0),false), restored(world,ChunkPos(0,0),false);
+		sample.setBiomeId(3,5,6); sample.setGrassColor(3,5,0x326b49);
+		assert(restored.loadContainerData(sample.saveContainerData()));
+		assert(restored.getBiomeId(3,5)==6 && restored.getGrassColor(3,5)==0x326b49 && restored.getGrassColor(4,5)==BiomeTint::Unset);
+		world.removeEntity(&observer);
+	}
+	{
+		Level ocean(false);
+		ocean.getRandom().setSeed(117);
+		ocean.getLevelData()->setStopTime(6000);
+		Player observer(ocean,false);
+		observer.setPos(.5f,57.62f,.5f);
+		ocean.addEntity(&observer);
+		for (int z=-4;z<=4;++z) for (int x=-4;x<=4;++x) {
+			auto* chunk=ocean.getChunkAt(x*16,z*16);
+			for (int iz=0;iz<16;++iz) for (int ix=0;ix<16;++ix) {
+				chunk->setBiomeId(ix,iz,0);
+				for (int y=46;y<64;++y) {
+					int oldTile,oldData;
+					chunk->setTileAndData(ix,y,iz,Tile::water->id,0,nullptr,oldTile,oldData);
+				}
+			}
+		}
+		const auto squid=[&] {
+			return std::count_if(ocean.getEntities().begin(),ocean.getEntities().end(),[](auto* entity) {
+				return dynamic_cast<SpawnedAnimal*>(entity) && entity->getEntityTypeId()==17;
+			});
+		};
+		for (int i=0;i<100;++i) ocean.tick();
+		assert(squid()>0 && squid()<=3);
+		ocean.getLevelData()->setSpawnMobs(false);
+		observer.setPos(200.f,57.62f,.5f);
+		ocean.tick();
+		assert(squid()==0);
+		ocean.removeEntity(&observer);
+	}
 	Level level(false);
 	level.getLevelData()->setGameType(GameType::Survival);
 	level.setDefaultSpawn(TilePos(0,4,0));
 	auto& source=level.getTileSource();
 	const auto id=Tile::rock->id;
+	{
+		Level pickingWorld(false);
+		auto& terrain=pickingWorld.getTileSource();
+		WorldRenderer view;
+		view.camX=.5f; view.camY=110.6f; view.camZ=.5f;
+		view.yaw=view.pitch=0.f;
+		view.lanPlayers.push_back({.5f,109.f,2.5f,0.f,0.f,1});
+		view.lanHostiles.push_back({.5f,109.f,3.5f,0.f,32,0,2});
+		assert(terrain.setTile(0,110,4,TileID(id),2));
+		bool playerHit=false;
+		uint64_t hostile=0;
+		assert(view.pick(terrain,100,100,50,50,5.f,false,&hostile,&playerHit).type==ENTITY);
+		assert(playerHit && !hostile);
+		assert(terrain.setTile(0,110,1,TileID(id),2));
+		assert(view.pick(terrain,100,100,50,50,5.f,false,&hostile,&playerHit).type==TILE);
+		assert(!playerHit && !hostile);
+	}
 	const auto pickaxe=Item::pickAxe_wood->id;
 	const int chestplate=Item::chestplate_iron->id;
 	{
@@ -477,6 +780,9 @@ int main() {
 	{
 		LanDiscovery server;
 		checkVanilla011(server,level,folder,true);
+		Player rosterHost(level,false);
+		rosterHost.setName("RosterHost");
+		rosterHost.setPos(200.f,100.f,200.f);
 		unsigned hostTaps=0;
 		level.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch) {
 			if (name=="step.stone" && volume<.5f) ++hostTaps;
@@ -494,7 +800,7 @@ int main() {
 		assert(!browser.hosts.empty() && browser.hosts.front().port==port &&
 		       browser.hosts.front().protocol==27 && browser.hosts.front().version=="0.11.1");
 		for (int pass=0;pass<2;++pass) {
-			bool ready=false, visible=false, selected=false;
+			bool ready=false, visible=false, selected=false, sawRoster=false;
 			std::array<int,36> counts{};
 			std::array<int,36> ids{}, data{};
 			int wornChestplate=-1, wornDamage=-1;
@@ -512,8 +818,10 @@ int main() {
 				LanClient client;
 				assert(client.join({htonl(INADDR_LOOPBACK),port,"survival",LanProtocol::NativeProtocol},{17},pass ? "Renamed" : "Player"));
 				const auto pump=[&] {
-					server.poll("survival",&level,{},folder); client.poll();
+					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (p.size()==13 && p[0]==LanProtocol::PlayerRoster && p[1]==1 && p[2]==10)
+							sawRoster=std::string(p.begin()+3,p.end())=="RosterHost";
 						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
 							for (int i=0;i<p[1];++i) {
 								sawZombie|=p[3+LanProtocol::HostileStride*i]==32;
@@ -567,7 +875,8 @@ int main() {
 					}
 					assert(condition());
 				};
-				wait([&]{return ready;});
+				wait([&]{return ready && sawRoster;});
+				assert(server.guestNames()==std::vector<std::string>{pass ? "Renamed" : "Player"});
 				const auto countItem=[&](int id) {
 					int total=0;
 					for (size_t i=0;i<ids.size();++i) if (ids[i]==id) total+=counts[i];
@@ -866,6 +1175,7 @@ int main() {
 			}
 			server.poll("survival",&level,{},folder);
 			assert(server.playerViews().empty());
+			assert(server.guestNames().empty());
 			assert(level.players.empty());
 		}
 	}

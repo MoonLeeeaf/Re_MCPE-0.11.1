@@ -88,7 +88,21 @@ public:
 		for (int dx=0;dx<Width;++dx) for (int dz=0;dz<Width;++dz) {
 			const int x=x0+dx,z=z0+dz;
 			const auto* chunk=neighbors[(x>>4)-sx+1][(z>>4)-sz+1];
-			if (chunk) colors[dx*Width+dz]=palette[chunk->getBiomeId(x,z)];
+			if (chunk && dx>=2 && dx<18 && dz>=2 && dz<18) {
+				auto& color=colors[dx*Width+dz];
+				const auto base=palette[chunk->getBiomeId(x,z)];
+				for (int channel=0;channel<2;++channel) {
+					if (!channel && chunk->getGrassColor(x,z)!=BiomeTint::Unset) {
+						color[0]=chunk->getGrassColor(x,z); continue;
+					}
+					if (!base[channel]) continue;
+					color[channel]=BiomeTint::blend(x,z,channel!=0,base[channel],[&](int bx,int bz) {
+						const auto* neighbor=neighbors[(bx>>4)-sx+1][(bz>>4)-sz+1];
+						const auto tint=neighbor ? palette[neighbor->getBiomeId(bx,bz)][channel] : 0;
+						return tint ? tint : BiomeTint::Unset;
+					});
+				}
+			}
 			for (int dy=0;dy<Width;++dy) {
 				const int y=y0+dy;
 				auto& c=cells[(dx*Width+dz)*Width+dy];
@@ -121,15 +135,7 @@ public:
 			}
 	}
 	unsigned biomeColor(int x,int z,bool foliage) const {
-		const unsigned center=colors[(x-x0)*Width+z-z0][foliage];
-		if (!center) return 0;
-		unsigned r=0,g=0,b=0;
-		for (int dx=-1;dx<=1;++dx) for (int dz=-1;dz<=1;++dz) {
-			const unsigned neighbor=colors[(x-x0+dx)*Width+z-z0+dz][foliage];
-			const unsigned color=neighbor ? neighbor : center;
-			r+=(color>>16)&255; g+=(color>>8)&255; b+=color&255;
-		}
-		return (r/9<<16)|(g/9<<8)|(b/9);
+		return colors[(x-x0)*Width+z-z0][foliage];
 	}
 	const AABB* chestShape(int x,int y,int z) const {
 		const auto it=chestShapes.find({x,y,z});
@@ -325,9 +331,20 @@ void WorldRenderer::offsetCamera(TileSource& source,int perspective)
 	if (perspective==2) { yaw=aimYaw+180.f; pitch=-aimPitch; }
 }
 
-HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids,uint64_t* hostileId) const
+std::array<float,5> WorldRenderer::sampleRemoteMotion(const RemoteMotion& motion,float fraction)
+{
+	auto result=motion.from;
+	for (size_t i=0;i<result.size();++i) {
+		const float delta=motion.target[i]-motion.from[i];
+		result[i]+=fraction*(i==3 ? std::remainder(delta,360.f) : delta);
+	}
+	return result;
+}
+
+HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids,uint64_t* hostileId,bool* hitPlayer) const
 {
 	if (hostileId) *hostileId=0;
+	if (hitPlayer) *hitPlayer=false;
 	if (width <= 0 || height <= 0 || range <= 0) return {};
 	const Vec3 start=cameraPlayer ? playerEye : Vec3(camX,camY,camZ);
 	const float viewFov = LiquidTile::isWaterAt(source,start.x,start.y,start.z) ? 60.f : fov;
@@ -388,6 +405,19 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		if (distance>=closest) continue;
 		closest=distance;
 		*hostileId=mob.id;
+		result=HitResult(); result.type=ENTITY; result.pos=hit.pos;
+	}
+	const auto now=std::chrono::steady_clock::now();
+	for (const auto& player:lanPlayers) {
+		std::array<float,5> pose{player.x,player.y,player.z,player.yaw,player.pitch};
+		if (const auto it=remoteMotion.find(player.id); it!=remoteMotion.end())
+			pose=sampleRemoteMotion(it->second,std::clamp(std::chrono::duration<float>(now-it->second.start).count()/.15f,0.f,1.f));
+		const auto [px,py,pz,heading,lookPitch]=pose;
+		const auto hit=AABB(px-.3f,py,pz-.3f,px+.3f,py+1.8f,pz+.3f).clip(start,end);
+		if (!hit.isHit() || start.distanceToSqr(hit.pos)>=closest) continue;
+		closest=start.distanceToSqr(hit.pos);
+		if (hostileId) *hostileId=0;
+		if (hitPlayer) *hitPlayer=true;
 		result=HitResult(); result.type=ENTITY; result.pos=hit.pos;
 	}
 	return result;
@@ -1480,7 +1510,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
-	                              const std::array<uint16_t,4>* remoteArmor=nullptr) {
+	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f) {
 			std::vector<WorldVertex> mesh;
 			std::array<std::vector<WorldVertex>,4> armorMeshes;
 			std::array<std::string,4> armorTextures;
@@ -1556,7 +1586,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			if (humanoid) {
 				const bool riding=localPlayer && cameraPlayer->riding;
 				const float stride=riding ? .9f : localPlayer ?
-				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ)) : 0.f;
+				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ)) : remoteStride;
 				const bool leftHanded=localPlayer && playerLeftHanded;
 				const float headPitch=(localPlayer ? aimPitch : remotePitch)*DEG2RAD;
 				const auto* heldItem=localPlayer ? playerHeld : remoteHeld;
@@ -1725,9 +1755,27 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
 	const auto poseNow=std::chrono::steady_clock::now();
+	for (auto it=remoteMotion.begin();it!=remoteMotion.end();) {
+		if (std::none_of(lanPlayers.begin(),lanPlayers.end(),[&](const auto& p){return p.id==it->first;})) it=remoteMotion.erase(it);
+		else ++it;
+	}
 	for (size_t i=0;i<lanPlayers.size();++i) {
 		const auto& player=lanPlayers[i];
-		const float dx=player.x-camX, dz=player.z-camZ;
+		const std::array<float,5> target{player.x,player.y,player.z,player.yaw,player.pitch};
+		auto& motion=remoteMotion.try_emplace(player.id,RemoteMotion{target,target,poseNow}).first->second;
+		const auto fraction=[&] { return std::clamp(std::chrono::duration<float>(poseNow-motion.start).count()/.15f,0.f,1.f); };
+		if (target!=motion.target) {
+			const float t=fraction();
+			const auto current=sampleRemoteMotion(motion,t);
+			motion.phase=std::fmod(motion.phase+4.f*t*std::hypot(motion.target[0]-motion.from[0],motion.target[2]-motion.from[2]),6.2831853f);
+			motion.from=std::hypot(target[0]-current[0],target[1]-current[1],target[2]-current[2])>4.f ? target : current;
+			motion.target=target; motion.start=poseNow;
+		}
+		const float t=fraction();
+		const auto [px,py,pz,heading,lookPitch]=sampleRemoteMotion(motion,t);
+		const float travel=std::hypot(motion.target[0]-motion.from[0],motion.target[2]-motion.from[2]);
+		const float stride=std::sin(motion.phase+4.f*t*travel)*std::min(.7f,2.f*travel)*std::min(1.f,4.f*(1.f-t));
+		const float dx=px-camX, dz=pz-camZ;
 		if (dx*dx+dz*dz<distance*distance) {
 			ItemInstance held;
 			if (player.heldId>0 && player.heldId<Item::MAX_ITEMS && (player.heldId>=256 || player.heldData<=15))
@@ -1738,9 +1786,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				texture="@skin/peer/"+std::to_string(i);
 				context.setSkinTexture(texture,player.skinPixels);
 			}
-			drawMobModel(-2,player.x,player.y,player.z,player.yaw,1.f,0,0,false,false,player.pitch,
+			drawMobModel(-2,px,py,pz,heading,1.f,0,0,false,false,lookPitch,
 			             std::clamp(std::chrono::duration<float>(poseNow-player.swungAt).count()/.3f,0.f,1.f),&held,player.skin,
-			             texture.empty() ? nullptr : texture.c_str(),&player.armor);
+			             texture.empty() ? nullptr : texture.c_str(),&player.armor,stride);
 		}
 	}
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {

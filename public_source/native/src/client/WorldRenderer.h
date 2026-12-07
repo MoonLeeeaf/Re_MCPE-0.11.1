@@ -6,6 +6,7 @@
 #include "../world/phys/HitResult.h"
 #include "gui/GuiRenderContext.h"
 #include "LanPlayerView.h"
+#include "../world/level/BiomeTint.h"
 #include "../world/item/ItemInstance.h"
 #include <array>
 #include <chrono>
@@ -27,6 +28,7 @@ public:
 	~WorldRenderer();
 	void clearMeshes(GuiRenderContext& context);
 	void loadCloudMask(AppPlatform* platform);
+	const BiomeTint::Palette& getBiomeColors() const { return biomeColors; }
 
 	// Camera position in block coordinates and view angles in degrees.
 	float camX;
@@ -63,9 +65,16 @@ public:
 	void render(GuiRenderContext& context, TileSource& source, int width,
 	            int height, const HitResult& selection = HitResult(), int crackStage = -1);
 	HitResult pick(TileSource& source, int width, int height, int x, int y, float range, bool liquids = false,
-	               uint64_t* hostileId=nullptr) const;
+	               uint64_t* hostileId=nullptr, bool* hitPlayer=nullptr) const;
 
 private:
+	struct RemoteMotion {
+		std::array<float,5> from{}, target{};
+		std::chrono::steady_clock::time_point start{};
+		float phase=0.f;
+	};
+	std::map<uint32_t,RemoteMotion> remoteMotion;
+	static std::array<float,5> sampleRemoteMotion(const RemoteMotion&,float fraction);
 	std::chrono::steady_clock::time_point lastFovUpdate{};
 	using SectionPos = std::array<int, 3>;
 	static constexpr unsigned DustSideLayer = 4;
@@ -82,7 +91,7 @@ private:
 	std::unique_ptr<MeshWorkers> workers;
 	std::map<SectionPos, Section> sections;
 	std::vector<unsigned char> cloudMask;
-	std::array<std::array<unsigned,2>,256> biomeColors{};
+	BiomeTint::Palette biomeColors{};
 };
 
 #endif /*NET_MINECRAFT_CLIENT__WORLDRENDERER_H__*/

@@ -159,6 +159,7 @@ public:
 	const std::string& getLanAnnouncement() const { return lanAnnouncement; }
 	void setLanAnnouncement(std::string value);
 	const std::string& getUsername() const { return username; }
+	std::vector<std::string> getLanGuestNames() const;
 	bool setUsername(const std::string& value);
 	PlayerSkin getPlayerSkin() const { return playerSkin; }
 	void setPlayerSkin(PlayerSkin skin);
@@ -206,6 +207,7 @@ private:
 	std::chrono::steady_clock::time_point remoteMiningFeedback{};
 	PlayerSkin lastLanSkin=PlayerSkin::Steve;
 	std::size_t lanSkinOffset=0;
+	std::vector<std::string> remoteRoster;
 #endif
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
 	void bindWorldAudio();
