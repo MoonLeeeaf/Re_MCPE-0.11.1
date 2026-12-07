@@ -42,6 +42,8 @@ public:
 	unsigned char layers[LEVEL_HEIGHT];
 
 private:
+	bool loadOrGenerateChunk(LevelChunk& chunk);
+	void populateAnimals(LevelChunk& chunk);
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
 	bool generatorSupported = false;

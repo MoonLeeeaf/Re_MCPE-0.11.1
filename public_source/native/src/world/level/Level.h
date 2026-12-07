@@ -159,6 +159,9 @@ class Level
 	LevelData levelData;
 
 private:
+	void tickNaturalSpawning();
+	unsigned spawnTick=0;
+	std::size_t nextSpawnPlayer=0;
 	std::vector<Particle> particles;
 	Random particleRandom{7319};
 	SoundListener soundListener;

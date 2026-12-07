@@ -55,19 +55,27 @@ bool DoorTile::use(Player* player, int x, int y, int z)
 {
 	if (material == Material::metal || !player || !player->region) return true;
 	auto& source = *player->region;
+	setOpen(source,TilePos(x,y,z),!isOpen(getCompositeData(&source,TilePos(x,y,z))));
+	return true;
+}
+
+bool DoorTile::setOpen(TileSource& source,const TilePos& pos,bool open)
+{
+	auto [x,y,z]=pos;
 	if (isUpper(source.getData(x, y, z))) --y;
 	if (source.getTile(x, y, z) == id && source.getTile(x, y + 1, z) == id) {
 		const int data = source.getData(x, y, z);
-		const int next = data ^ 4;
-		if (!isUpper(data) && isUpper(source.getData(x, y + 1, z)) &&
+		const int next = (data&~4)|(open ? 4 : 0);
+		if (data!=next && !isUpper(data) && isUpper(source.getData(x, y + 1, z)) &&
 		    source.setTileAndData(x, y, z, static_cast<TileID>(id), next, 3)) {
 			if (auto* level = source.getLevel()) {
 				level->playSound(x + .5f, y + .5f, z + .5f,
 				                 isOpen(next) ? "random.door_open" : "random.door_close", 1.f, 1.f);
 			}
+			return true;
 		}
 	}
-	return true;
+	return false;
 }
 
 void DoorTile::neighborChanged(TileSource* level, int x, int y, int z, int, int, int)

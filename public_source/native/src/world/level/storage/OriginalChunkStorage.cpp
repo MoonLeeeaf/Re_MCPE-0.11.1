@@ -200,6 +200,14 @@ void loadArrays(LevelChunk& chunk, std::string_view bytes)
 		copy(chunk.skyLight);
 		copy(chunk.blockLight);
 	}
+	if (bytes.size()>=256+1024) {
+		bytes.remove_prefix(256);
+		const auto* p=reinterpret_cast<const uint8_t*>(bytes.data());
+		for (int z=0;z<16;++z) for (int x=0;x<16;++x,p+=4) {
+			chunk.setBiomeId(x,z,p[0]);
+			chunk.setGrassColor(x,z,uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3]);
+		}
+	}
 	chunk.restoreTerrainTileEntities();
 	chunk.setSaved();
 }

@@ -25,6 +25,7 @@ LevelChunk::LevelChunk(Level& level_, const ChunkPos& pos_, bool isClientSide_)
 {
 	std::memset(tileData, 0, sizeof(tileData));
 	std::memset(biomes, UnknownBiome, sizeof(biomes));
+	std::fill(std::begin(grassColors),std::end(grassColors),BiomeTint::Unset);
 	std::memset(dataArray, 0, sizeof(dataArray));
 	std::memset(skyLight, 0, sizeof(skyLight));
 	std::memset(blockLight, 0, sizeof(blockLight));
@@ -306,6 +307,13 @@ bool LevelChunk::loadContainerData(std::string_view bytes)
 			if (ids.size != sizeof(biomes)) return false;
 			std::memcpy(biomes, ids.getData(), sizeof(biomes));
 		}
+		if (tag->contains("ReconstructedGrassColors",Tag::TAG_Byte_Array)) {
+			const auto colors=tag->getByteArray("ReconstructedGrassColors");
+			if (colors.size!=sizeof(grassColors)) return false;
+			const auto* p=reinterpret_cast<const uint8_t*>(colors.getData());
+			for (size_t i=0;i<std::size(grassColors);++i,p+=4)
+				grassColors[i]=p[0] ? BiomeTint::Unset : uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3];
+		}
 		if (!tag->contains("x", Tag::TAG_Int) || !tag->contains("y", Tag::TAG_Int) || !tag->contains("z", Tag::TAG_Int)) continue;
 		const int x = tag->getInt("x"), y = tag->getInt("y"), z = tag->getInt("z");
 		if (!contains(x, y, z)) continue;
@@ -326,12 +334,21 @@ bool LevelChunk::loadContainerData(std::string_view bytes)
 std::string LevelChunk::saveContainerData() const
 {
 	std::string bytes;
+	if (std::any_of(std::begin(grassColors),std::end(grassColors),[](uint32_t color){return color!=BiomeTint::Unset;})) {
+		TagMemoryChunk colors(sizeof(grassColors));
+		auto* p=reinterpret_cast<uint8_t*>(colors.getData());
+		for (uint32_t color:grassColors) {
+			*p++=color==BiomeTint::Unset; *p++=color>>16; *p++=color>>8; *p++=color;
+		}
+		CompoundTag tag; tag.putByteArray("ReconstructedGrassColors",colors);
+		bytes=StorageNbt::write(tag);
+	}
 	if (std::any_of(std::begin(biomes), std::end(biomes), [](uint8_t id) { return id != UnknownBiome; })) {
 		TagMemoryChunk ids(sizeof(biomes));
 		std::memcpy(ids.getData(), biomes, sizeof(biomes));
 		CompoundTag tag;
 		tag.putByteArray("ReconstructedBiomes", ids);
-		bytes = StorageNbt::write(tag);
+		bytes += StorageNbt::write(tag);
 	}
 	for (const auto& entry : tileEntities) {
 		auto* entity = entry.second;

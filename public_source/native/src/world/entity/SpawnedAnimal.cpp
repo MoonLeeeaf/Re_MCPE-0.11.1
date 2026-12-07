@@ -20,17 +20,7 @@
 #include <vector>
 
 namespace {
-std::vector<AABB> solidBoxes(TileSource& source, const AABB& area)
-{
-	std::vector<AABB> boxes;
-	for (int x = int(std::floor(area.x0)); x <= int(std::floor(area.x1)); ++x)
-		for (int z = int(std::floor(area.z0)); z <= int(std::floor(area.z1)); ++z)
-			for (int y = int(std::floor(area.y0)) - 1; y <= int(std::floor(area.y1)); ++y) {
-				auto* tile = source.getTilePtr(x, y, z);
-				if (tile && tile->material->blocksMotion()) tile->addAABBs(&source, x, y, z, &area, boxes);
-			}
-	return boxes;
-}
+using MobMovement::solidBoxes;
 
 bool clearSight(TileSource& source, const Vec3& start, const Vec3& end)
 {
@@ -42,6 +32,7 @@ bool clearSight(TileSource& source, const Vec3& start, const Vec3& end)
 			}
 	return true;
 }
+
 }
 
 SpawnedAnimal::SpawnedAnimal(TileSource& source, int type)
@@ -55,12 +46,13 @@ SpawnedAnimal::SpawnedAnimal(TileSource& source, int type)
 	if (type==10) eggTimer=6000+source.getLevel()->getRandom().nextInt(6000);
 }
 
-bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float z)
+bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float z, bool natural)
 {
 	auto* level = source.getLevel();
 	if (!level || level->isClientSide || !supportsType(type) || y < 0.f || y >= 128.f ||
 	    !source.getWritableChunk(ChunkPos(int(std::floor(x)) >> 4, int(std::floor(z)) >> 4))) return false;
 	auto animal = std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source, type));
+	animal->naturallySpawned=natural;
 	animal->setPos(x, y, z);
 	if (!solidBoxes(source, animal->bb).empty()) return false;
 	for (auto* other : level->getEntities()) {
@@ -87,24 +79,27 @@ void SpawnedAnimal::hatchChickens(TileSource& source,const Vec3& pos,int count)
 	}
 }
 
-void SpawnedAnimal::moveToward(TileSource& source, float dx, float dz, float speed, float stopDistance)
+void SpawnedAnimal::checkNaturalDespawn(Level& level)
 {
-	const float d=std::hypot(dx,dz);
-	if (d<=stopDistance || d<=.01f) return;
-	const float scale=std::min(speed,d-stopDistance)/d;
-	float mx=dx*scale,mz=dz*scale;
-	const AABB area(std::min(bb.x0,bb.x0+mx),bb.y0,std::min(bb.z0,bb.z0+mz),
-	                std::max(bb.x1,bb.x1+mx),bb.y1,std::max(bb.z1,bb.z1+mz));
-	const auto obstacles=solidBoxes(source,area);
-	for (const auto& box : obstacles) mx=box.clipXCollide(bb,mx);
-	for (const auto& box : obstacles) mz=box.clipZCollide(bb.translated(mx,0,0),mz);
-	setPos(posX+mx,posY,posZ+mz);
+	// Mob::checkDespawn uses 96 blocks for immediate removal and a
+	// 1/800 chance after 600 ticks beyond 32 blocks. Land animals persist.
+	if (!level.isClientSide && naturallySpawned && (type>=32 || type==17)) {
+		if (auto* player=level.getNearestPlayer(this,-1.f)) {
+			const float distance=Vec3(posX,posY,posZ).distanceToSqr(Vec3(player->posX,player->posY,player->posZ));
+			if (distance<=32.f*32.f) farFromPlayerTicks=0;
+			else if (farFromPlayerTicks<601) ++farFromPlayerTicks;
+			if (distance>96.f*96.f || (farFromPlayerTicks>600 && level.getRandom().nextInt(800)==0)) { remove(); return; }
+		} else farFromPlayerTicks=0;
+	}
 }
 
 void SpawnedAnimal::tick(TileSource& source)
 {
 	if (hurtTime > 0) --hurtTime;
 	auto& level=*source.getLevel();
+	checkNaturalDespawn(level);
+	if (removed) return;
+	navigation.tick();
 	if (type==17) {
 		Vec3 flow;
 		if (LiquidTile::getWaterContact(source,bb,&flow)) {
@@ -138,6 +133,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));
 		eggTimer=6000+level.getRandom().nextInt(6000);
 	}
+	bool pursuing=false;
 	if ((type==32 || type==SkeletonType) && !level.isClientSide) {
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
@@ -149,6 +145,8 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (removed) return;
 		}
 		if (auto* target=level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable) {
+			pursuing=true;
+			if (strolling) { strolling=false; navigation.stop(); }
 			const float dx=target->posX-posX,dz=target->posZ-posZ,d=std::hypot(dx,dz);
 			if (d>.01f) yRot=std::atan2(dx,dz)*57.29578f;
 			if (type==SkeletonType) {
@@ -159,7 +157,7 @@ void SpawnedAnimal::tick(TileSource& source)
 				const bool inRange=eyes.distanceToSqr(aim)<=100.f;
 				xRot=-std::atan2(aim.y-eyes.y,d)*57.29578f;
 				visibleTargetTicks=visible ? std::min(20,visibleTargetTicks+1) : 0;
-				if (!inRange || visibleTargetTicks<20) moveToward(source,dx,dz,.10f,.65f);
+				if (!inRange || visibleTargetTicks<20) navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
 				// ArrowAttackGoal stops navigation after 20 visible ticks and fires every 60 ticks in range.
 				if (inRange && visible && !attackCooldown) {
 					level.addOwnedEntity(std::make_unique<Arrow>(source,*this,*target));
@@ -167,7 +165,7 @@ void SpawnedAnimal::tick(TileSource& source)
 					attackCooldown=60;
 				}
 			} else {
-				moveToward(source,dx,dz,.10f,.65f);
+				if (d>.65f || std::abs(bb.y0-target->bb.y0)>.5f) navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
 					EntityDamageSource cause(this);
 					if (target->hurt(cause,3)) attackCooldown=20;
@@ -175,9 +173,24 @@ void SpawnedAnimal::tick(TileSource& source)
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
 	}
+	if (!pursuing && !level.isClientSide && type!=17) {
+		if (!strolling && navigation.active()) navigation.stop();
+		if (strollCooldown>0) --strollCooldown;
+		if (!strolling && onGround && !strollCooldown) {
+			auto& random=level.getRandom();
+			const auto start=MobMovement::feetCell(*this);
+			strollGoal=TilePos(start.x+random.nextInt(13)-6,start.y,start.z+random.nextInt(13)-6);
+			strollCooldown=80+random.nextInt(120);
+			strolling=true; navigation.stop();
+		}
+		if (strolling) {
+			navigation.moveTo(source,*this,strollGoal,.045f,type==15,false);
+			if (!navigation.active() || !strollCooldown) { strolling=false; navigation.stop(); }
+		}
+	}
 	const float drift=std::hypot(motionX,motionZ);
 	if (drift>.01f) {
-		moveToward(source,motionX,motionZ,drift,0.f);
+		MobMovement::moveToward(source,*this,motionX,motionZ,drift,0.f);
 		motionX*=.7f; motionZ*=.7f;
 	} else motionX=motionZ=0.f;
 	motionY = std::max(type==10 ? -.16f : -1.2f, (motionY - .08f) * .98f);
@@ -266,6 +279,7 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("Pitch", xRot);
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
+	if (naturallySpawned) tag.putBoolean("NaturalSpawn",true);
 	if (type==10) { tag.putInt("EggTimer",eggTimer); tag.putInt("GrowthTicks",growthTicks); }
 	if (type==32 || type==SkeletonType) tag.putInt("Fire",fire);
 	if (type == 13) tag.putInt("Color", woolColor);
@@ -290,6 +304,7 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->setRot(tag.getFloat("Yaw"), std::clamp(tag.getFloat("Pitch"), -90.f, 90.f));
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
+	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
 	if (type==10) {
 		animal->growthTicks=std::clamp(tag.getInt("GrowthTicks"),0,24000);

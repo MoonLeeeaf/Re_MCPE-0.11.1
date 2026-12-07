@@ -28,6 +28,7 @@ public:
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
 	bool isCubeShaped() override { return false; }
 	bool use(Player* player, int x, int y, int z) override;
+	bool setOpen(TileSource& source,const TilePos& pos,bool open);
 	void neighborChanged(TileSource* level, int x, int y, int z, int tileId, int, int) override;
 	AABB* getShape(TileSource* level, int x, int y, int z, AABB& out, bool unknown) override;
 	int getSecondPart(TileSource& level, const TilePos& pos, TilePos& out) override;

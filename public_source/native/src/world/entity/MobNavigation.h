@@ -1,0 +1,26 @@
+#pragma once
+
+#include "../level/TilePos.h"
+#include "../phys/AABB.h"
+#include <vector>
+
+class Entity;
+class TileSource;
+
+namespace MobMovement {
+std::vector<AABB> solidBoxes(TileSource&,const AABB&);
+void moveToward(TileSource&,Entity&,float dx,float dz,float speed,float stopDistance);
+TilePos feetCell(const Entity&);
+}
+
+class MobNavigation {
+public:
+	void tick() { if (cooldown>0) --cooldown; }
+	void stop() { route.clear(); cooldown=0; }
+	bool active() const { return !route.empty(); }
+	void moveTo(TileSource&,Entity&,const TilePos&,float speed,bool openWoodDoors,bool wade);
+private:
+	std::vector<TilePos> route;
+	TilePos destination{};
+	int cooldown=0;
+};

@@ -1,4 +1,5 @@
 #include "Level.h"
+#include "BiomeSpawns.h"
 
 #include "ChunkSource.h"
 #include "FlatLevelSource.h"
@@ -6,6 +7,7 @@
 #include "TileSource.h"
 #include "TileTickingQueue.h"
 #include "tile/Tile.h"
+#include "material/Material.h"
 #include "../entity/Entity.h"
 #include "../item/Item.h"
 #include "../entity/Mob.h"
@@ -297,6 +299,7 @@ void Level::tick()
 	if (levelData.getStopTime() < 0) ++time;
 	tickTiles();
 	tickEntities();
+	tickNaturalSpawning();
 	if (!isClientSide && levelData.getStopTime()<0 && !players.empty()) {
 		bool allAsleep=true, anyAsleep=false;
 		for (auto* player : players) if (player && player->isAlive() && !player->removed) {
@@ -311,6 +314,75 @@ void Level::tick()
 	}
 
 	skyDarken = getOldSkyDarken(1.f);
+}
+
+void Level::tickNaturalSpawning()
+{
+	if (isClientSide || !levelData.getSpawnMobs() || players.empty() || !tileSource || !chunkSource || ++spawnTick%20) return;
+	// MobFactory::tick samples a ring 24–54 blocks out and tries five
+	// nearby positions per cluster. Keep the work bounded to loaded terrain.
+	std::vector<Player*> active;
+	for (auto* p:players) if (p && p->isAlive() && !p->removed && !p->isRemoved) active.push_back(p);
+	if (active.empty()) return;
+	const auto& center=*active[nextSpawnPlayer++%active.size()];
+	int passive=0, hostile=0, aquatic=0;
+	for (auto* entity:entities) if (auto* mob=dynamic_cast<SpawnedAnimal*>(entity); mob && mob->isAlive() && !mob->removed && !mob->isRemoved) {
+		if (mob->getEntityTypeId()>=32) ++hostile;
+		else if (mob->getEntityTypeId()==17) ++aquatic;
+		else ++passive;
+	}
+	constexpr int passiveCap=10, hostileCap=20, aquaticCap=3;
+	if (passive>=passiveCap && hostile>=hostileCap && aquatic>=aquaticCap) return;
+	auto& source=*tileSource;
+	using namespace BiomeSpawns;
+	for (int attempt=0;attempt<3;++attempt) {
+		const float angle=random.nextFloat()*Mth::TWO_PI;
+		const float radius=24.f+30.f*random.nextFloat();
+		const int baseX=int(std::floor(center.posX+radius*std::cos(angle)));
+		const int baseZ=int(std::floor(center.posZ+radius*std::sin(angle)));
+		const auto* origin=chunkSource->getExistingChunk(ChunkPos(baseX>>4,baseZ>>4));
+		if (!origin || origin->terrainReadFailed) continue;
+		const int originBiome=origin->getBiomeId(baseX,baseZ), group=landGroup(originBiome);
+		const auto [passiveType,passiveSize]=landAnimals(group,random);
+		const int hostileType=random.nextInt(16)<12 ? 32 : SpawnedAnimal::SkeletonType;
+		const int hostileSize=hostileType==32 ? 2+random.nextInt(3) : 1;
+		const int squidSize=1+random.nextInt(2);
+		int landSpawned=0, hostileSpawned=0, squidSpawned=0;
+		int spawned=0;
+		for (int member=0;member<5;++member) {
+			const int x=baseX+random.nextInt(4)-2,z=baseZ+random.nextInt(4)-2;
+			const auto* chunk=chunkSource->getExistingChunk(ChunkPos(x>>4,z>>4));
+			if (!chunk || chunk->terrainReadFailed) continue;
+			const auto distant=[&](int y) {
+				for (const auto* p:active) {
+					const auto dx=x+.5f-p->posX, dy=y-p->bb.y0, dz=z+.5f-p->posZ;
+					if (dx*dx+dy*dy+dz*dz<24.f*24.f) return false;
+				}
+				return true;
+			};
+			const int top=std::min(126,chunk->getHeightmap(x&15,z&15)+1);
+			const auto biome=chunk->getBiomeId(x,z);
+			if (group && landGroup(biome)==group && passive<passiveCap && landSpawned<passiveSize && top>0 && distant(top)) {
+				const auto* ground=source.getTilePtr(x,top-1,z);
+				if (ground==(group==2 ? Tile::mycelium : Tile::grass) && source.getRawBrightness(x,top,z,true)>=9 &&
+				    source.isEmptyTile(x,top,z) && source.isEmptyTile(x,top+1,z) &&
+				    SpawnedAnimal::spawn(source,passiveType,x+.5f,float(top),z+.5f,true)) { ++passive; ++landSpawned; ++spawned; }
+			}
+			if (aquatic<aquaticCap && squidSpawned<squidSize && squidBiome(originBiome) && squidBiome(biome)) {
+				const int y=46+random.nextInt(getSeaLevel()-46);
+				if (distant(y) && source.getMaterial(x,y,z)==Material::water && !source.isSolidBlockingTile(x,y+1,z) &&
+				    SpawnedAnimal::spawn(source,17,x+.5f,float(y),z+.5f,true)) { ++aquatic; ++squidSpawned; ++spawned; }
+			}
+			if (hostile>=hostileCap || hostileSpawned>=hostileSize || group==2 || landGroup(biome)==2) continue;
+			// Check the surface first, then a bounded underground sample.
+			for (int y:{top,1+random.nextInt(std::max(1,top-1))}) {
+				if (y<=0 || y>=127 || !distant(y) || source.getRawBrightness(x,y,z,true)>7 ||
+				    !source.isSolidBlockingTile(x,y-1,z) || !source.isEmptyTile(x,y,z) || !source.isEmptyTile(x,y+1,z)) continue;
+				if (SpawnedAnimal::spawn(source,hostileType,x+.5f,float(y),z+.5f,true)) { ++hostile; ++hostileSpawned; ++spawned; break; }
+			}
+		}
+		if (spawned) break;
+	}
 }
 
 void Level::tickTiles()

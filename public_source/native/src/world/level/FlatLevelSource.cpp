@@ -1,4 +1,5 @@
 #include "FlatLevelSource.h"
+#include "BiomeSpawns.h"
 
 #include "Level.h"
 #include "LevelChunk.h"
@@ -7,6 +8,9 @@
 #include "TileTickingQueue.h"
 #include "LightLayer.h"
 #include "tile/Tile.h"
+#include "material/Material.h"
+#include "../entity/SpawnedAnimal.h"
+#include <algorithm>
 #include <cstdio>
 
 // _ZN15FlatLevelSourceC2EP5LevelRKSs @ 0x188914 (layer part)
@@ -65,7 +69,7 @@ LevelChunk* FlatLevelSource::requestChunk(const ChunkPos& pos, LoadMode)
 	if (existing) return existing;
 
 	LevelChunk* chunk = new LevelChunk(*level, pos, level ? level->isClientSide : false);
-	loadChunk(chunk);
+	const bool generated=loadOrGenerateChunk(*chunk);
 	chunk->initializeLighting();
 	chunks[pos] = chunk;
 	auto& source=level->getTileSource();
@@ -86,13 +90,19 @@ LevelChunk* FlatLevelSource::requestChunk(const ChunkPos& pos, LoadMode)
 				source.runLightUpdates(*layer,TilePos(x,0,z+k),TilePos(x+15,127,z+k));
 		}
 	}
+	if (generated && !level->isClientSide && level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
 	return chunk;
 }
 
 // _ZN15FlatLevelSource9loadChunkER10LevelChunk @ 0x166168
 void FlatLevelSource::loadChunk(LevelChunk* chunk)
 {
-	if (!chunk) return;
+	if (chunk) loadOrGenerateChunk(*chunk);
+}
+
+bool FlatLevelSource::loadOrGenerateChunk(LevelChunk& value)
+{
+	auto* chunk=&value;
 	auto result = storage.load(*chunk);
 	if (result == LocalChunkStorage::LoadResult::Missing) result = original.load(*chunk);
 	if (result == LocalChunkStorage::LoadResult::Loaded) {
@@ -124,7 +134,7 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 					}
 		}
-		return;
+		return false;
 	}
 	if (result == LocalChunkStorage::LoadResult::Error || !generatorSupported) {
 		chunk->terrainReadFailed = true;
@@ -149,6 +159,47 @@ void FlatLevelSource::loadChunk(LevelChunk* chunk)
 	// compatibility preview transient unless the player actually edits it.
 	if (storage.enabled() && !chunk->terrainReadFailed && !original.hasOriginalTerrain()) chunk->setUnsaved();
 	else chunk->setSaved();
+	return terrain && !chunk->terrainReadFailed && !original.hasOriginalTerrain();
+}
+
+void FlatLevelSource::populateAnimals(LevelChunk& chunk)
+{
+	// MobFactory::postProcessSpawnMobs: roll the biome's creature probability,
+	// pick a weighted group, then try up to four positions per group member.
+	const int biome=chunk.getBiomeId(0,0);
+	const bool water=BiomeSpawns::squidBiome(biome);
+	const int land=BiomeSpawns::landGroup(biome);
+	if (!water && !land) return;
+	// Separate stream: request order must not change the initial group roll.
+	uint32_t seed=level->getLevelData()->getSeed()^0xc2b2ae35u;
+	seed^=uint32_t(chunk.chunkX)*0x9e3779b9u;
+	seed^=uint32_t(chunk.chunkZ)*0x85ebca6bu;
+	Random random(static_cast<int32_t>(seed));
+	auto& source=level->getTileSource();
+	for (int group=0;group<4 && random.nextFloat()<.08f;++group) {
+		const auto [type,count]=water ? BiomeSpawns::Group{17,1+random.nextInt(2)} : BiomeSpawns::landAnimals(land,random);
+		const int anchorX=random.nextInt(16), anchorZ=random.nextInt(16);
+		int lx=anchorX,lz=anchorZ;
+		for (int member=0;member<count;++member) for (int attempt=0;attempt<4;++attempt) {
+			const int x=chunk.pos.x+lx,z=chunk.pos.z+lz;
+			const int column=chunk.getBiomeId(lx,lz);
+			bool spawned=false;
+			if (water && BiomeSpawns::squidBiome(column)) {
+				const int y=46+random.nextInt(level->getSeaLevel()-46);
+				if (source.getMaterial(x,y,z)==Material::water && !source.isSolidBlockingTile(x,y+1,z))
+					spawned=SpawnedAnimal::spawn(source,type,x+.5f,float(y),z+.5f,true);
+			} else if (!water && BiomeSpawns::landGroup(column)==land) {
+				const int y=chunk.getTopSolidBlock(lx,lz,true)+1;
+				if (y>0 && y<127 && source.getTilePtr(x,y-1,z)==(land==2 ? Tile::mycelium : Tile::grass) &&
+				    source.isEmptyTile(x,y,z) && source.isEmptyTile(x,y+1,z))
+					spawned=SpawnedAnimal::spawn(source,type,x+.5f,float(y),z+.5f,true);
+			}
+			lx+=random.nextInt(5)-random.nextInt(5);
+			lz+=random.nextInt(5)-random.nextInt(5);
+			if (lx<0 || lx>=16 || lz<0 || lz>=16) { lx=anchorX; lz=anchorZ; }
+			if (spawned) break;
+		}
+	}
 }
 
 void FlatLevelSource::setLayers(const unsigned char* source, int count)
