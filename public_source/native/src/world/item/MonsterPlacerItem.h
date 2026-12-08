@@ -14,6 +14,7 @@ public:
 	explicit MonsterPlacerItem(int id);
 	inline static constexpr int creativeTypes[] = {15,10,11,12,13,14,16,19,33,38,39,34,37,35,32,36,17,40,42};
 	const TextureUVCoordinateSet& getIconForData(int data) const override;
+	bool isPlaceable(int data) const override;
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;

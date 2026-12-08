@@ -46,16 +46,16 @@ void PrimedTnt::tick(TileSource& source)
 	motionY=onGround ? motionY*-.49f : dy*.98f;
 	if (onGround) { motionX*=.7f; motionZ*=.7f; }
 	auto& level=*source.getLevel();
-	if (--fuse<=0 && !level.isClientSide) { remove(); explode(source); }
+	if (--fuse<=0 && !level.isClientSide) { remove(); explode(source,*this,3.1f); }
 	else if (fuse>0) level.addParticle(Level::ParticleKind::Smoke,Vec3(posX,posY+.5f,posZ),Vec3(0,.015f,0));
 }
 
-void PrimedTnt::explode(TileSource& source)
+void PrimedTnt::explode(TileSource& source,Entity& origin,float power)
 {
 	// Explosion::explode: gather impacted voxel positions before mutating terrain.
 	auto& level=*source.getLevel();
 	auto& rng=level.getRandom();
-	constexpr float power=3.1f;
+	const float posX=origin.posX,posY=origin.posY,posZ=origin.posZ;
 	std::set<std::tuple<int,int,int>> blocks;
 	for (int x=0;x<16;++x) for (int y=0;y<16;++y) for (int z=0;z<16;++z) {
 		if (x && x!=15 && y && y!=15 && z && z!=15) continue;
@@ -65,7 +65,7 @@ void PrimedTnt::explode(TileSource& source)
 		for (float energy=power*(.7f+.6f*rng.nextFloat());energy>0;energy-=.225f,p=p+direction) {
 			const int bx=Mth::floor(p.x),by=Mth::floor(p.y),bz=Mth::floor(p.z);
 			if (auto* tile=source.getTilePtr(bx,by,bz)) {
-				energy-=(tile->getExplosionResistance(this)+.3f)*.3f;
+				energy-=(tile->getExplosionResistance(&origin)+.3f)*.3f;
 				if (energy>0 && tile->destroyTime>=0) blocks.emplace(bx,by,bz);
 			}
 		}
@@ -76,7 +76,7 @@ void PrimedTnt::explode(TileSource& source)
 	level.addParticle(Level::ParticleKind::Explosion,center,Vec3(0,.03f,0));
 	const auto entities=level.getEntities();
 	for (auto* entity : entities) {
-		if (!entity || entity==this || entity->removed || entity->isRemoved) continue;
+		if (!entity || entity==&origin || entity->removed || entity->isRemoved) continue;
 		const Vec3 delta(entity->posX-posX,(entity->bb.y0+entity->bb.y1)*.5f-posY,entity->posZ-posZ);
 		const float distance=std::sqrt(delta.dot(delta));
 		if (distance>=2.f*power) continue;
@@ -87,7 +87,7 @@ void PrimedTnt::explode(TileSource& source)
 		}
 		if (covered) continue;
 		const float impact=1.f-distance/(2.f*power);
-		auto damage=EntityDamageSource(this);
+		auto damage=EntityDamageSource(&origin);
 		entity->hurt(damage,int((impact*impact+impact)*7.f*power+1.f));
 		if (distance>.001f) {
 			entity->motionX+=delta.x*impact/distance;

@@ -570,6 +570,33 @@ int main() {
 	host.init();
 	{
 		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		world.getLevelData()->setStopTime(18000);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		player.setPos(.5f,5.62f,.5f);
+		int x=0;
+		for (const auto* stack:Item::creativeList) if (stack->item==Item::mobPlacer) {
+			world.getChunkAt(x,0);
+			ItemInstance egg=*stack;
+			assert(egg.useOn(&player,x,3,0,1,.5f,1.f,.5f));
+			assert(SpawnedAnimal::toVanillaType(world.getEntities().back()->getEntityTypeId())==stack->getAuxValue());
+			x+=2;
+		}
+		assert(x==20);
+		ItemInstance unsupported(Item::mobPlacer,1,19);
+		assert(!unsupported.useOn(&player,0,3,4,1,.5f,1.f,.5f) && unsupported.count==1);
+		assert(SpawnedAnimal::spawn(source,SpawnedAnimal::CreeperType,.5f,4.f,2.5f));
+		const auto creeper=world.getEntities().back()->uniqueID;
+		world.addEntity(&player);
+		for (int i=0;i<29;++i) world.tick();
+		assert(world.getEntity(creeper,false) && player.health==20);
+		world.tick();
+		assert(!world.getEntity(creeper,false) && player.health<20);
+		world.removeEntity(&player);
+	}
+	{
+		Level world(false);
 		auto& source=world.getTileSource();
 		for (int z=0;z<=7;++z) for (int y=4;y<=6;++y) for (int x:{-1,1})
 			assert(source.setTile(x,y,z,TileID(Tile::rock->id),2));

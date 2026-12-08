@@ -4,6 +4,7 @@
 #include "player/Inventory.h"
 #include "item/Arrow.h"
 #include "item/ItemEntity.h"
+#include "item/PrimedTnt.h"
 #include "../item/Item.h"
 #include "../level/LightLayer.h"
 
@@ -60,6 +61,7 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 			return false;
 	}
 	animal->setRot(level->getRandom().nextFloat() * 360.f, 0.f);
+	animal->prevPosX=x; animal->prevPosY=y; animal->prevPosZ=z; animal->yRotO=animal->yRot;
 	// Villager::finalizeMobSpawn @ 0x29e4e0 chooses one of five professions.
 	if (type == 15) animal->profession = level->getRandom().nextInt(5);
 	level->addOwnedEntity(std::move(animal));
@@ -75,6 +77,7 @@ void SpawnedAnimal::hatchChickens(TileSource& source,const Vec3& pos,int count)
 		chick->growthTicks=24000;
 		chick->setSize(.15f,.35f);
 		chick->setPos(pos);
+		chick->prevPosX=pos.x; chick->prevPosY=pos.y; chick->prevPosZ=pos.z;
 		level.addOwnedEntity(std::move(chick));
 	}
 }
@@ -95,6 +98,7 @@ void SpawnedAnimal::checkNaturalDespawn(Level& level)
 
 void SpawnedAnimal::tick(TileSource& source)
 {
+	prevPosX=posX; prevPosY=posY; prevPosZ=posZ; yRotO=yRot;
 	if (hurtTime > 0) --hurtTime;
 	auto& level=*source.getLevel();
 	checkNaturalDespawn(level);
@@ -134,10 +138,10 @@ void SpawnedAnimal::tick(TileSource& source)
 		eggTimer=6000+level.getRandom().nextInt(6000);
 	}
 	bool pursuing=false;
-	if ((type==32 || type==SkeletonType) && !level.isClientSide) {
+	if (type>=32 && !level.isClientSide) {
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
-		if (fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
+		if (type!=CreeperType && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
 		if (source.getMaterial(x,y,z)==Material::water) fire=0;
 		if (fire>0 && --fire%20==0) {
 			auto cause=EntityDamageSource::ofCause(8);
@@ -164,6 +168,17 @@ void SpawnedAnimal::tick(TileSource& source)
 					level.playSound(this,"random.bow",1.f,1.f/(.8f+.4f*level.getRandom().nextFloat()));
 					attackCooldown=60;
 				}
+			} else if (type==CreeperType) {
+				const Vec3 eye(posX,bb.y0+1.3f,posZ), aim(target->posX,target->bb.y0+1.4f,target->posZ);
+				const float limit=swellTicks ? 7.f : 3.f;
+				if (eye.distanceToSqr(aim)<limit*limit && clearSight(source,eye,aim)) {
+					navigation.stop();
+					if (!swellTicks) level.playSound(this,"random.fuse",1.f,.5f);
+					if (++swellTicks>=30) { remove(); PrimedTnt::explode(source,*this,2.4f); return; }
+				} else {
+					if (swellTicks) --swellTicks;
+					navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
+				}
 			} else {
 				if (d>.65f || std::abs(bb.y0-target->bb.y0)>.5f) navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
@@ -173,6 +188,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
 	}
+	if (!pursuing && swellTicks) --swellTicks;
 	if (!pursuing && !level.isClientSide && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;
@@ -207,6 +223,10 @@ void SpawnedAnimal::tick(TileSource& source)
 		fallDistance = 0.f;
 	}
 	if (dy!=motionY) motionY=0.f;
+	yRot=yRotO+std::clamp(std::remainder(yRot-yRotO,360.f),-30.f,30.f);
+	const float traveled=std::hypot(posX-prevPosX,posZ-prevPosZ);
+	walkAmount+=.4f*(std::min(1.f,8.f*traveled)-walkAmount);
+	walkPhase=std::fmod(walkPhase+8.f*traveled,6.2831853f);
 	if (posY < -40.f) remove();
 }
 
@@ -302,6 +322,7 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 		return nullptr;
 	animal->setPos(x, y, z);
 	animal->setRot(tag.getFloat("Yaw"), std::clamp(tag.getFloat("Pitch"), -90.f, 90.f));
+	animal->prevPosX=x; animal->prevPosY=y; animal->prevPosZ=z; animal->yRotO=animal->yRot;
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");

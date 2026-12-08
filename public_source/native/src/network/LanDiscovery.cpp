@@ -742,7 +742,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				type=animal->getEntityTypeId();
 				if (!SpawnedAnimal::supportsType(type)) continue;
 				// MobFactory in 0.11.1 assigns 33 to creepers and 34 to skeletons.
-				if (type==SpawnedAnimal::SkeletonType) type=34;
+				type=SpawnedAnimal::toVanillaType(type);
 			} else if (arrow) type=80;
 			else {
 				if (drop->item.isNull() || !drop->item.count) continue;
@@ -751,7 +751,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (itemId<256) {
 					const auto [id,data]=vanillaBlock(uint8_t(itemId),uint8_t(itemData));
 					if (id!=itemId) { itemId=id; itemData=data; }
-				} else if (drop->item.item==Item::mobPlacer && itemData==SpawnedAnimal::SkeletonType) itemData=34;
+				}
 			}
 			const uint64_t wireId=vanillaNonPlayerNamespace|uint64_t(entity->uniqueID);
 			const Vanilla011::MoveEntityPacket::Pose pose{{x,y,z},yaw,yaw,pitch};
@@ -1274,7 +1274,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				const auto allowed=[&](const ItemInstance* item) {
 					return item && vanillaInventoryItem(*item) && item->getId()==id && item->getAuxValue()==data && item->item && item->item->isPlaceable(data);
 				};
-				if (id>0 && id<248 && vanillaBlock(uint8_t(id),0).first==id &&
+				if (((id>0 && id<248 && vanillaBlock(uint8_t(id),0).first==id) || id==Item::mobPlacer->id) &&
 				    fx>=0 && fx<=1 && fy>=0 && fy<=1 && fz>=0 && fz<=1) {
 					if (creative && std::any_of(Item::creativeList.begin(),Item::creativeList.end(),allowed)) {
 						ItemInstance item(int(id),1,int(data));

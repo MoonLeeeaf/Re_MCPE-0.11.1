@@ -121,6 +121,7 @@ private:
 	GLint worldBrightness = -1;
 	float worldBrightnessValue = 0.f;
 	GLint worldWater = -1;
+	GLint worldColorMask = -1;
 	WaterTextureAnimation waterAnimation;
 	LavaTextureAnimation lavaAnimation;
 	FireTextureAnimation fireAnimation;

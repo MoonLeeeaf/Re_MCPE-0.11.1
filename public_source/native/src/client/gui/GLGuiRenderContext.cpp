@@ -74,10 +74,12 @@ const char* WORLD_FRAGMENT_SHADER =
 	"uniform vec4 uFog; uniform bool uWater; varying mediump float vDepth;\n"
 	"uniform vec2 uDistanceFade; uniform float uLight; varying mediump vec3 vWorldOffset;\n"
 	"uniform float uBrightness;\n"
+	"uniform bool uColorMask;\n"
 	"void main() {\n"
 	"  vec4 c = uTextured ? texture2D(uTex, vTex) : vec4(1.0);\n"
-	"  if (c.a < (uTranslucent ? 0.01 : 0.5)) discard;\n"
-	"  vec4 tint = vec4(vColor, 1.0);\n"
+	"  if (uColorMask) { c.rgb = mix(c.rgb, c.rgb*vColor, c.a); c.a = 1.0; }\n"
+	"  else if (c.a < (uTranslucent ? 0.01 : 0.5)) discard;\n"
+	"  vec4 tint = vec4(uColorMask ? vec3(1.0) : vColor, 1.0);\n"
 	// Adapt renderchunk.vertex's FANCY/NEAR_WATER branch to the world shader.
 	"  if (uWater) {\n"
 	"    vec3 offset = vWorldOffset * 0.25;\n"
@@ -332,6 +334,7 @@ void GLGuiRenderContext::initGL()
 		worldLight = glGetUniformLocation(worldProgram, "uLight");
 		worldBrightness = glGetUniformLocation(worldProgram, "uBrightness");
 		worldWater = glGetUniformLocation(worldProgram, "uWater");
+		worldColorMask = glGetUniformLocation(worldProgram, "uColorMask");
 		worldSampler = glGetUniformLocation(worldProgram, "uTex");
 		worldTextured = glGetUniformLocation(worldProgram, "uTextured");
 		worldTranslucent = glGetUniformLocation(worldProgram, "uTranslucent");
@@ -380,7 +383,7 @@ void GLGuiRenderContext::onContextReset()
 	worldLightCoord = -1;
 	worldView = -1;
 	worldFog = -1;
-	worldWater = -1;
+	worldWater = worldColorMask = -1;
 	waterAtlas = 0;
 	worldMeshes.clear();
 	retiredWorldMeshes.clear();
@@ -585,6 +588,7 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 	glUniform1i(worldTextured, texture != 0);
 	glUniform1i(worldTranslucent, translucent);
 	glUniform1i(worldWater, translucent && name == "terrain-atlas.tga");
+	glUniform1i(worldColorMask, name == "mob/sheep.tga");
 	glDepthMask(translucent || lines ? GL_FALSE : GL_TRUE);
 	if (translucent) glEnable(GL_BLEND); else glDisable(GL_BLEND);
 	glBindBuffer(GL_ARRAY_BUFFER, buffer);

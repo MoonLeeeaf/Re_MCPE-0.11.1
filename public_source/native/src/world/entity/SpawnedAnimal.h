@@ -10,12 +10,16 @@ class SpawnedAnimal final : public Mob
 {
 public:
 	static constexpr int SkeletonType=33;
-	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || type == 32 || type == SkeletonType; }
+	static constexpr int CreeperType=41; // Internal ID; original 0.11.1 uses 33.
+	static constexpr int fromVanillaType(int type) { return type==33 ? CreeperType : type==34 ? SkeletonType : type; }
+	static constexpr int toVanillaType(int type) { return type==CreeperType ? 33 : type==SkeletonType ? 34 : type; }
+	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || type == 32 || type == SkeletonType || type==CreeperType; }
 	static bool spawn(TileSource& source, int type, float x, float y, float z, bool natural=false);
 	static void hatchChickens(TileSource&,const Vec3&,int count);
 	bool isBabyChicken() const { return type==10 && growthTicks>0; }
 	int getEntityTypeId() const override { return type; }
-	int getMaxHealth() override { return type == 10 ? 4 : type == 15 || type == 32 || type == SkeletonType ? 20 : type == 13 ? 8 : 10; }
+	int getMaxHealth() override { return type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
+	float walkPhase=0.f, walkAmount=0.f;
 	bool isAimingBow() const { return type==SkeletonType && visibleTargetTicks>0; }
 	void tick(TileSource& source) override;
 	bool hurt(EntityDamageSource& source, int damage) override;
@@ -32,6 +36,7 @@ private:
 	MobNavigation navigation;
 	TilePos strollGoal{};
 	int strollCooldown=0;
+	int swellTicks=0;
 	bool strolling=false;
 	int type;
 	int woolColor = 0;

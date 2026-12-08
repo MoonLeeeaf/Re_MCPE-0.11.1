@@ -1519,6 +1519,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
+			const bool creeper=type==SpawnedAnimal::CreeperType;
 			const bool localPlayer=type==-1, humanoid=localPlayer || type==-2;
 			const auto skin=localPlayer ? playerSkin : remoteSkin;
 			const float angle = yawDegrees * DEG2RAD;
@@ -1703,7 +1704,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-4,-8,-4,8,8,8,0,0);
 				box(-4,0,-2,8,12,4,16,16);
 				for (int px : {-6,4}) box(px,0,-1,2,12,2,40,16,0xffffff,0.f,false,false,aiming);
-				for (int px : {-3,1}) box(px,12,-1,2,12,2,0,16);
+				for (int px : {-3,1}) box(px,12,-1,2,12,2,0,16,0xffffff,0.f,false,false,false,px<0 ? remoteStride : -remoteStride,12);
 				const auto& uv=Item::bow->getIconForData(0);
 				const Vec3 center((c*-5.f+s*(aiming ? 11.f : 1.f))*scale/16.f,
 				                  (aiming ? 22.f : 13.f)*scale/16.f,
@@ -1714,11 +1715,16 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				quad(bow,view,points,uv.u0,uv.v0,uv.u1,uv.v1);
 				for (auto& vertex : bow) { vertex.blockLight=blockLight; vertex.skyLight=skyLight; }
 				context.drawWorld("items-opaque.png",bow);
+			} else if (creeper) {
+				box(-4,-8,-4,8,8,8,0,0);
+				box(-4,0,-2,8,12,4,16,16);
+				for (int px:{-4,0}) for (int pz:{-4,2})
+					box(px,12,pz,4,6,4,0,16,0xffffff,0.f,false,false,false,remoteStride*(px<0 ? 1.f : -1.f)*(pz<0 ? 1.f : -1.f),12);
 			} else if (zombie) {
 				box(-4,-8,-4,8,8,8,0,0);
 				box(-4,0,-2,8,12,4,16,16);
 				for (int px : {-8,4}) box(px,0,-12,4,4,12,40,16);
-				for (int px : {-4,0}) box(px,12,-2,4,12,4,0,16);
+				for (int px : {-4,0}) box(px,12,-2,4,12,4,0,16,0xffffff,0.f,false,false,false,px<0 ? remoteStride : -remoteStride,12);
 			} else if (villager) {
 				// VillagerModel @ 0x2f37a4: head, nose, robe, folded arms and legs.
 				box(-4,-10,-4,8,10,8,0,0);
@@ -1730,7 +1736,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				for (int x : {-4,0}) box(x,12,-2,4,12,4,0,22);
 			} else if (sheep) {
 				box(-4,-10,-7,8,16,6,28,40,wool,1.75f,true);
-				box(-3,2,-14,6,6,8,0,0);
+				box(-3,2,-14,6,6,8,0,0,wool);
 				box(-3,2,-12,6,6,6,0,32,wool,.6f);
 			} else if (pig) {
 				box(-5,-10,-7,10,16,8,28,8,0xffffff,0.f,true);
@@ -1742,15 +1748,17 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton) for (int x : {-5,1}) for (int z : {-7,5}) {
-				box(x,pig ? 18 : 12,z,4,pig ? 6 : 12,4,0,16);
-				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f);
+			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper) for (int x : {-5,1}) for (int z : {-7,5}) {
+				const int top=pig ? 18 : 12;
+				const float stride=remoteStride*(x<0 ? 1.f : -1.f)*(z<0 ? 1.f : -1.f);
+				box(x,top,z,4,pig ? 6 : 12,4,0,16,sheep ? wool : 0xffffff,0.f,false,false,false,stride,top);
+				if (sheep) box(x,12,z,4,6,4,0,48,wool,.5f,false,false,false,stride,12);
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
-			                  mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
+			                  creeper ? "mob/creeper.png" : mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
@@ -1935,9 +1943,14 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			continue;
 		}
 		if (auto* animal = dynamic_cast<SpawnedAnimal*>(entity); animal && !animal->removed && animal->isAlive()) {
-			drawMobModel(animal->getEntityTypeId(), animal->posX, animal->bb.y0, animal->posZ,
-			             animal->yRot, animal->isBabyChicken() ? .5f : 1.f, animal->getWoolColor(), animal->getProfession(),
-			             animal->hurtTime > 0,animal->isAimingBow());
+			const float t=entityPartialTick;
+			const auto lerp=[&](float a,float b) { return a+(b-a)*t; };
+			drawMobModel(animal->getEntityTypeId(),lerp(animal->prevPosX,animal->posX),
+			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
+			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
+			             animal->isBabyChicken() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
+			             animal->hurtTime>0,animal->isAimingBow(),0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
+			             .7f*animal->walkAmount*std::sin(animal->walkPhase));
 			continue;
 		}
 		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {

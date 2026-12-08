@@ -28,18 +28,24 @@ const TextureUVCoordinateSet& MonsterPlacerItem::getIconForData(int data) const
 	}
 	return frame < textures.uvCount() ? textures[frame] : icon;
 }
+
+bool MonsterPlacerItem::isPlaceable(int data) const
+{
+	return SpawnedAnimal::supportsType(SpawnedAnimal::fromVanillaType(data)) &&
+	       SpawnedAnimal::toVanillaType(SpawnedAnimal::fromVanillaType(data))==data;
+}
 // _ZN17MonsterPlacerItem5useOnEP12ItemInstanceP6Playeriiiafff @ 0x2cfdd0
 int MonsterPlacerItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, int face,
                              float, float, float)
 {
-	if (!stack || stack->isNull() || !player || !player->region || face < 0 || face >= 6) return 0;
+	if (!stack || stack->isNull() || !isPlaceable(stack->getAuxValue()) || !player || !player->region || face < 0 || face >= 6) return 0;
 	auto& source = *player->region;
 	auto* level = source.getLevel();
 	if (!level || level->isClientSide || !level->mayInteract(player, x, y, z)) return 0;
 	const auto* clicked = source.getTilePtr(x, y, z);
 	if (clicked == Tile::mobSpawner) {
 		auto* spawner = dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(x, y, z));
-		return spawner && spawner->setEntityId(stack->getAuxValue());
+		return spawner && spawner->setEntityId(SpawnedAnimal::fromVanillaType(stack->getAuxValue()));
 	}
 	const float lift = face == Facing::UP && clicked == Tile::fence ? .5f : 0.f;
 	if (!spawnMobAt(source, stack->getAuxValue(), x + Facing::STEP_X[face] + .5f,
@@ -51,5 +57,5 @@ int MonsterPlacerItem::useOn(ItemInstance* stack, Player* player, int x, int y, 
 // _ZN17MonsterPlacerItem10spawnMobAtER10TileSourceifff @ 0x2cfbd0
 bool MonsterPlacerItem::spawnMobAt(TileSource& source, int type, float x, float y, float z)
 {
-	return SpawnedAnimal::spawn(source, type, x, y, z);
+	return isPlaceable(type) && SpawnedAnimal::spawn(source, SpawnedAnimal::fromVanillaType(type), x, y, z);
 }
