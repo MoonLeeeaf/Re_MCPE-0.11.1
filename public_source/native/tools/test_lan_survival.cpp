@@ -3,6 +3,7 @@
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
 #include "platform/AppPlatform.h"
+#include "nbt/CompoundTag.h"
 #include "network/LanClient.h"
 #include "network/LanDiscovery.h"
 #include "world/entity/item/ItemEntity.h"
@@ -586,6 +587,39 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		world.getChunkAt(0,0);
+		Player player(world,false);
+		player.abilities.instabuild=false;
+		assert(SpawnedAnimal::spawn(source,11,2.5f,4.f,2.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		ItemInstance bucket(Item::bucket,1,0);
+		assert(cow->interact(player,bucket) && bucket.count==1 && bucket.getAuxValue()==1);
+		assert(!cow->interact(player,bucket));
+		ItemInstance buckets(Item::bucket,2,0);
+		assert(cow->interact(player,buckets) && buckets.count==1 && buckets.getAuxValue()==0);
+		const auto* milk=player.inventory->getItem(0);
+		assert(milk && milk->item==Item::bucket && milk->getAuxValue()==1 && milk->count==1);
+		assert(SpawnedAnimal::spawn(source,13,4.5f,4.f,4.5f));
+		auto* sheep=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(sheep->dyeWool(5));
+		ItemInstance shears(Item::shears);
+		const auto before=world.getEntities().size();
+		assert(sheep->interact(player,shears) && sheep->isSheared() && shears.getAuxValue()==1);
+		const auto after=world.getEntities().size();
+		assert(after>before && after<=before+3);
+		for (size_t i=before;i<after;++i) {
+			const auto& item=static_cast<ItemEntity*>(world.getEntities()[i])->item;
+			assert(item.getId()==Tile::cloth->id && item.getAuxValue()==5 && item.count==1);
+		}
+		assert(!sheep->interact(player,shears) && shears.getAuxValue()==1 && world.getEntities().size()==after);
+		CompoundTag tag;
+		sheep->saveLocal(tag);
+		const auto restored=SpawnedAnimal::loadLocal(source,tag);
+		assert(restored && restored->isSheared() && restored->getWoolColor()==5);
+	}
 	{
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);

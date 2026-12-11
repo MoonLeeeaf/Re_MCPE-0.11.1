@@ -279,14 +279,39 @@ bool SpawnedAnimal::hurt(EntityDamageSource&, int damage)
 
 bool SpawnedAnimal::dyeWool(int color)
 {
-	if (type != 13 || removed || color < 0 || color >= 16 || woolColor == color) return false;
+	if (type != 13 || removed || sheared || color < 0 || color >= 16 || woolColor == color) return false;
 	woolColor = color;
 	return true;
 }
 
 bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
 {
-	if (type!=16 || removed || !isAlive() || !region || region->getLevel()->isClientSide) return false;
+	if (removed || !isAlive() || held.isNull() || !region || region->getLevel()->isClientSide) return false;
+	auto& level=*region->getLevel();
+	if ((type==11 || type==16) && held.item==Item::bucket && held.getAuxValue()==0) {
+		ItemInstance milk(Item::bucket,1,1);
+		if (!player.abilities.instabuild && held.count==1) held=milk;
+		else {
+			if (!player.inventory || !player.inventory->addItem(&milk)) return false;
+			if (!player.abilities.instabuild) held.remove(1);
+		}
+		return true;
+	}
+	if (type==13 && held.item==Item::shears && !sheared) {
+		sheared=true;
+		auto& rng=level.getRandom();
+		const int count=1+rng.nextInt(3);
+		for (int i=0;i<count;++i) {
+			auto drop=std::make_unique<ItemEntity>(region,posX,posY+1.f,posZ,ItemInstance(Tile::cloth,1,woolColor));
+			drop->motionX+=(rng.nextFloat()-rng.nextFloat())*.1f;
+			drop->motionY+=rng.nextFloat()*.05f;
+			drop->motionZ+=(rng.nextFloat()-rng.nextFloat())*.1f;
+			level.addOwnedEntity(std::move(drop));
+		}
+		if (!player.abilities.instabuild) held.hurtAndBreak(1,&player);
+		return true;
+	}
+	if (type!=16) return false;
 	if (held.item==Item::bowl) {
 		ItemInstance stew(Item::mushroomStew);
 		if (!player.abilities.instabuild && held.count==1) held=stew;
@@ -316,7 +341,7 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	if (naturallySpawned) tag.putBoolean("NaturalSpawn",true);
 	if (type==10) { tag.putInt("EggTimer",eggTimer); tag.putInt("GrowthTicks",growthTicks); }
 	if (type==32 || type==SkeletonType) tag.putInt("Fire",fire);
-	if (type == 13) tag.putInt("Color", woolColor);
+	if (type == 13) { tag.putInt("Color", woolColor); tag.putBoolean("Sheared",sheared); }
 	if (type == 15) tag.putInt("Profession", profession);
 }
 
@@ -347,6 +372,7 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	}
 	if (type==32 || type==SkeletonType) animal->fire=std::clamp(tag.getInt("Fire"),0,160);
 	animal->woolColor = color;
+	animal->sheared = type==13 && tag.getBoolean("Sheared");
 	animal->profession = profession;
 	return animal;
 }

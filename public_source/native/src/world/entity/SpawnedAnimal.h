@@ -26,6 +26,7 @@ public:
 	void tick(TileSource& source) override;
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
+	bool isSheared() const { return sheared; }
 	int getProfession() const { return profession; }
 	bool dyeWool(int color);
 	bool interact(Player& player, ItemInstance& held);
@@ -44,6 +45,7 @@ private:
 	bool strolling=false;
 	int type;
 	int woolColor = 0;
+	bool sheared = false;
 	int profession = 0;
 	int eggTimer = 0, attackCooldown = 0;
 	int visibleTargetTicks = 0;
