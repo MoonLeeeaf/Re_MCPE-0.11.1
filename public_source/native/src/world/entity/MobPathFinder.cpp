@@ -24,7 +24,7 @@ AABB nodeBounds(const Entity& e,const TilePos& p)
 	return e.bb.translated(p.x+.5f-e.posX,p.y-e.bb.y0,p.z+.5f-e.posZ);
 }
 
-bool openBody(TileSource& source,const AABB& body,bool openWoodDoors,bool wade)
+bool openBody(TileSource& source,const AABB& body,bool openWoodDoors,bool wade,bool swim)
 {
 	if (body.y0<1.f || body.y1>128.f) return false;
 	std::vector<AABB> boxes;
@@ -36,7 +36,7 @@ bool openBody(TileSource& source,const AABB& body,bool openWoodDoors,bool wade)
 				auto* tile=source.getTilePtr(x,y,z);
 				if (!tile) continue;
 				if (y+1>body.y0 && tile->material->isLiquid() &&
-				    (!wade || tile->material!=Material::water || y>int(std::floor(body.y0)))) return false;
+				    (tile->material!=Material::water || (!swim && (!wade || y>int(std::floor(body.y0)))))) return false;
 				if (tile==Tile::door_wood || tile==Tile::door_iron) {
 					if (y+1<=body.y0) continue;
 					const auto* door=static_cast<DoorTile*>(tile);

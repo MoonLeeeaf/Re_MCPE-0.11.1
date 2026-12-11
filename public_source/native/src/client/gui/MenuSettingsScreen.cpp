@@ -13,6 +13,7 @@
 #include "../CustomSkin.h"
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
+#include "../../world/level/Level.h"
 #include <algorithm>
 #include <cmath>
 
@@ -22,6 +23,7 @@ constexpr int Dpad = 20, LeftHanded = 21, Sensitivity = 22, RenderDistance = 23;
 constexpr int AsyncChunks = 24, SmoothLighting = 25;
 constexpr int CrosshairAim = 26;
 constexpr int InputMode = 40;
+constexpr int WorldDifficulty = 41;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
@@ -179,6 +181,8 @@ void MenuSettingsScreen::init()
 			for (int id = Game; id <= Graphics; ++id) buttons.push_back(new Button(id, ""));
 			buttons.push_back(new Button(4, strings.get("options.language")));
 			buttons.push_back(new Button(UsernameOption,strings.get("reconstruction.username")));
+			if (inGame && minecraft->getLevel() && !minecraft->getLevel()->isClientSide)
+				buttons.push_back(new Button(WorldDifficulty,""));
 			buttons.push_back(new Button(SteveSkin,"Steve"));
 			buttons.push_back(new Button(AlexSkin,"Alex"));
 			buttons.push_back(new Button(SaveSkin,strings.get("gui.done")));
@@ -248,7 +252,7 @@ void MenuSettingsScreen::updateCategory()
 	for (auto* button : buttons) {
 		const int id = button->id;
 		button->visible = button->active = id == 0 || (id >= Game && id <= Graphics) ||
-			(pane == Game && (id == 4 || id == UsernameOption || id == SoundVolume || id == LocalServerMultiplayer || id == LanProtocolOption)) ||
+			(pane == Game && (id == 4 || id == UsernameOption || id == SoundVolume || id == LocalServerMultiplayer || id == LanProtocolOption || id==WorldDifficulty)) ||
 			(pane == Skins && !inGame && id>=SteveSkin && id<=SaveSkin) ||
 			(pane == Skins && !inGame && id==BrowseSkin && minecraft->getPlatform() && minecraft->getPlatform()->canPickSkin()) ||
 			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
@@ -305,6 +309,15 @@ void MenuSettingsScreen::setupPositions()
 					if (id==UsernameOption) button->x+=half+2;
 					button->width=std::max(1,half-2);
 				}
+				if (id==WorldDifficulty || (id==LocalServerMultiplayer && inGame && minecraft->getLevel() && !minecraft->getLevel()->isClientSide)) {
+					button->y=height<166 ? 85 : 107;
+					button->height=height<166 ? 14 : 17;
+					if (minecraft->supportsLocalServer()) {
+						const int half=button->width/2;
+						if (id==WorldDifficulty) button->x+=half+2;
+						button->width=std::max(1,half-2);
+					}
+				}
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
 				if (minecraft->supportsHybridInput() && (id==InputMode || id==Sensitivity || id==Dpad || id==LeftHanded || id==CrosshairAim)) {
@@ -349,6 +362,11 @@ void MenuSettingsScreen::setupPositions()
 void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 {
 	for (auto* button:buttons) {
+		if (button->id==WorldDifficulty && minecraft->getLevel()) {
+			const char* names[]={"options.difficulty.peaceful","options.difficulty.easy","options.difficulty.normal","options.difficulty.hard"};
+			auto& strings=Language::instance();
+			button->msg=strings.get("options.difficulty")+": "+strings.get(names[minecraft->getLevel()->getLevelData()->getDifficulty()]);
+		}
 		if (button->id==InputMode) {
 			const char* modes[]={"reconstruction.inputAuto","reconstruction.inputDesktop","reconstruction.inputTouch"};
 			button->msg=Language::instance().get("reconstruction.inputMode")+": "+Language::instance().get(modes[minecraft->getInputMode()]);
@@ -493,6 +511,12 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
+	else if (button->id==WorldDifficulty) {
+		if (auto* level=minecraft->getLevel(); level && !level->isClientSide) {
+			auto* data=level->getLevelData();
+			data->setDifficulty(data->getDifficulty()==3 ? 2 : 3);
+		}
+	}
 	else if (button->id==InputMode) { minecraft->setInputMode((minecraft->getInputMode()+1)%3); minecraft->saveGameOptions(); }
 	else if (button->id==SteveSkin || button->id==AlexSkin) {
 		previewSkin=customSkin(previewSkin) ? (button->id==AlexSkin ? PlayerSkin::CustomSlim : PlayerSkin::Custom) :

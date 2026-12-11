@@ -6,6 +6,7 @@
 
 class Entity;
 class TileSource;
+class BreakDoorGoal;
 
 namespace MobMovement {
 std::vector<AABB> solidBoxes(TileSource&,const AABB&);
@@ -18,7 +19,7 @@ public:
 	void tick() { if (cooldown>0) --cooldown; }
 	void stop() { route.clear(); cooldown=0; }
 	bool active() const { return !route.empty(); }
-	void moveTo(TileSource&,Entity&,const TilePos&,float speed,bool openWoodDoors,bool wade);
+	void moveTo(TileSource&,Entity&,const TilePos&,float speed,bool openWoodDoors,bool wade,BreakDoorGoal* breakDoor=nullptr);
 private:
 	std::vector<TilePos> route;
 	TilePos destination{};

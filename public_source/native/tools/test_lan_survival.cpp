@@ -80,6 +80,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	Bytes first{5}; first.insert(first.end(),magic.begin(),magic.end()); first.push_back(5); first.resize(reconnect ? 548 : 1200); sendPacket(first);
 	bool accepted=false,started=false,ready=false;
 	bool sawSpawnPose=false;
+	bool sawHardDifficulty=false;
 	bool droppedSpawnPose=false, pendingSpawnStatus=false;
 	std::optional<std::array<uint8_t,3>> lostPoseSequence;
 	std::unique_ptr<LanClient> mixedClient;
@@ -111,6 +112,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	auto& source=level.getTileSource();
 	level.getLevelData()->setGameType(creative ? GameType::Creative : GameType::Survival);
 	if (!reconnect) {
+		if (creative) {
+			assert(source.setTileAndData(-20,4,0,TileID(Tile::door_wood->id),1,2));
+			assert(source.setTileAndData(-20,5,0,TileID(Tile::door_wood->id),8,2));
+		}
 		assert(source.setTile(-17,4,2,TileID(Tile::rock->id),2));
 		assert(source.setTile(-1,110,0,TileID(Tile::rock->id),2));
 		assert(source.setTileAndData(-2,110,0,TileID(Tile::cloth->id),1,2));
@@ -400,7 +405,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 							assert(it->second.first==record[9] && it->second.second==(record[10]&15));
 							expectedBlocks.erase(it);
 						}
-					} else assert(plain[0]==0xa2 || plain[0]==0x86 || plain[0]==0xb0 || plain[0]==0xac || plain[0]==0xa1);
+					} else if (plain[0]==0xb0) {
+						assert(len==5 && be(plain.data()+1)<=3);
+						sawHardDifficulty|=be(plain.data()+1)==3;
+					} else assert(plain[0]==0xa2 || plain[0]==0x86 || plain[0]==0xac || plain[0]==0xa1);
 				} else if (packet[0]!=0 && packet[0]!=16) {
 					std::fprintf(stderr,"unexpected vanilla packet %u at interaction stage %d\n",unsigned(packet[0]),interactionStage);
 					assert(false);
@@ -455,6 +463,15 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 			movementStage=2;
 		} else if (movementStage==2 && chunks.size()==35) {
 			movementStage=3;
+			if (creative) {
+				level.getLevelData()->setDifficulty(3);
+				Entity zombie(&source,false);
+				zombie.setPos(-19.5f,4.f+zombie.yOffset-zombie.stepHeight,.5f);
+				BreakDoorGoal goal;
+				for (int tick=0;tick<240;++tick) assert(goal.tick(source,zombie,TilePos(-20,4,0)));
+				expectedBlocks[{-20,4,0}]={0,0};
+				expectedBlocks[{-20,5,0}]={0,0};
+			}
 			assert(source.setTile(-1,110,0,TileID::AIR,2));
 			expectedBlocks[{-1,110,0}]={0,0};
 			assert(source.setTileAndData(-2,110,0,TileID(Tile::cloth->id),9,2));
@@ -540,6 +557,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		frame({21}); poll(); close(fd); return;
 	}
 	assert(accepted && started && ready && movementStage==3 && chunks.size()==35);
+	if (creative) assert(sawHardDifficulty);
 	assert(expectedBlocks.empty() && updatePackets>=2);
 	assert(playerStage==3);
 	assert(entityStage==4);
@@ -568,6 +586,76 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
+		// Three blocks of water with a dry, one-block-high rim.
+		for (int x=-3;x<=3;++x) for (int z=-3;z<=3;++z) {
+			const bool bank=std::abs(x)==3 || std::abs(z)==3;
+			for (int y=4;y<=6;++y)
+				assert(source.setTile(x,y,z,TileID(bank ? Tile::rock->id : Tile::calmWater->id),2));
+		}
+		assert(SpawnedAnimal::spawn(source,13,.5f,4.f,.5f));
+		auto* sheep=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		const auto ashore=[&] {
+			return sheep->bb.y0>=6.99f && sheep->onGround &&
+			       std::max(std::abs(sheep->posX-.5f),std::abs(sheep->posZ-.5f))>=2.95f;
+		};
+		for (int i=0;i<110 && !ashore();++i) sheep->tick(source);
+		assert(ashore());
+		// Once ashore, normal land gravity resumes rather than lifting the mob.
+		sheep->tick(source);
+		assert(sheep->bb.y0<7.01f);
+		// An enclosed pool has no reachable bank, but the mob still floats.
+		for (int x=-3;x<=3;++x) for (int z=-3;z<=3;++z) {
+			if (std::abs(x)!=3 && std::abs(z)!=3) continue;
+			for (int y=7;y<=9;++y) {
+				const auto rock=TileID(Tile::rock->id);
+				if (source.getTile(x,y,z)!=rock) assert(source.setTile(x,y,z,rock,2));
+			}
+		}
+		assert(SpawnedAnimal::spawn(source,13,.5f,4.f,.5f));
+		auto* trapped=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		for (int i=0;i<60;++i) trapped->tick(source);
+		assert(trapped->bb.y0>6.4f && trapped->bb.y0<7.f && !trapped->onGround);
+	}
+	{
+		Level world(false);
+		auto& data=*world.getLevelData();
+		data.setSpawnMobs(false);
+		data.setStopTime(18000);
+		auto& source=world.getTileSource();
+		const auto rock=TileID(Tile::rock->id), wood=TileID(Tile::door_wood->id);
+		for (int y=4;y<=6;++y) for (int z=0;z<=6;++z) for (int x:{-1,1}) assert(source.setTile(x,y,z,rock,2));
+		for (int y=4;y<=6;++y) assert(source.setTile(0,y,-1,rock,2));
+		assert(source.setTileAndData(0,4,2,wood,1,2));
+		assert(source.setTileAndData(0,5,2,wood,8,2));
+		Player target(world,false);
+		target.setPos(.5f,4.f+target.yOffset-target.stepHeight,5.5f);
+		world.addEntity(&target);
+		assert(SpawnedAnimal::spawn(source,32,.5f,4.f,1.5f));
+		const auto advance=[&](int ticks) { while (ticks--) world.tick(); };
+		advance(260);
+		assert(source.getTile(0,4,2)==wood && source.getTile(0,5,2)==wood);
+		data.setDifficulty(3);
+		advance(180);
+		assert(source.getTile(0,4,2)==wood);
+		auto* door=static_cast<DoorTile*>(Tile::door_wood);
+		assert(door->setOpen(source,TilePos(0,4,2),true));
+		advance(1);
+		assert(door->setOpen(source,TilePos(0,4,2),false));
+		advance(180);
+		assert(source.getTile(0,4,2)==wood);
+		advance(90);
+		assert(source.isEmptyTile(0,4,2) && source.isEmptyTile(0,5,2));
+		LevelStorageSource storage(folder);
+		assert(storage.createLevel("door-difficulty",LevelData{}));
+		assert(storage.saveLevelData("door-difficulty",data));
+		LevelData restored;
+		assert(storage.getLevelData("door-difficulty",restored) && restored.getDifficulty()==3);
+		world.removeEntity(&target);
+	}
 	{
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);

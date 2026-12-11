@@ -2,6 +2,7 @@
 #include "Vanilla011InventoryPackets.h"
 #include "Vanilla011BlockPackets.h"
 #include "Vanilla011CombatPackets.h"
+#include "Vanilla011WorldPackets.h"
 #include "client/CustomSkin.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Arrow.h"
@@ -571,6 +572,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			sent.skyLight.assign(std::begin(chunk.skyLight),std::end(chunk.skyLight));
 			sent.blockLight.assign(std::begin(chunk.blockLight),std::end(chunk.blockLight));
 		}
+	};
+	const auto syncVanillaDifficulty=[&](Session& peer) {
+		const int difficulty=level->getLevelData()->getDifficulty();
+		if (peer.lastDifficulty==difficulty) return;
+		Vanilla011::Bytes packet;
+		Vanilla011::SetDifficultyPacket{difficulty}.write(packet);
+		queueLevelPacket(peer,packet);
+		peer.lastDifficulty=difficulty;
 	};
 	const auto queueTime=[&](Session& peer) {
 		const auto& format=*peer.wire;
@@ -1773,6 +1782,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queuePacket(peer,{format.status,0,0,0,3});
 					std::clog << "LAN session: initial chunk transfer finished; queued spawn status\n";
 				} else if (&format==&LanProtocol::legacy) {
+					syncVanillaDifficulty(peer);
 					if (!peer.vanillaSlotEdits.empty() && now>=peer.vanillaSlotDeadline) {
 						peer.vanillaSlotEdits.clear(); peer.lastInventory.clear();
 						peer.vanillaContainerData.clear();
@@ -2238,7 +2248,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queueLevelPacket(*peer,spawnPacket);
 					queueTime(*peer);
 					if (vanilla) {
-						queueLevelPacket(*peer,{0xb0,0,0,0,0}); // Peaceful preview.
+						syncVanillaDifficulty(*peer);
 						queueLevelPacket(*peer,{0xac,0,0,0,uint8_t(peer->mayFly ? 0x80 : 0)});
 						if (peer->mayFly) queueLevelPacket(*peer,{0xa1,0,0,0,20});
 						else syncHealth(*peer);

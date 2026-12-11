@@ -60,6 +60,7 @@ private:
 		bool accepted=false, connected=false;
 		std::chrono::steady_clock::time_point deadline{}, nextReply{}, nextPing{};
 		std::chrono::steady_clock::time_point nextTime{};
+		int lastDifficulty=-1;
 		std::array<uint8_t,8> requestTime{};
 		uint64_t serverTime=0;
 		bool loggedIn=false;

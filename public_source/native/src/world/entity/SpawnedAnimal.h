@@ -2,6 +2,8 @@
 
 #include "Mob.h"
 #include "MobNavigation.h"
+#include "BreakDoorGoal.h"
+#include "SwimToShoreGoal.h"
 #include <memory>
 
 class CompoundTag;
@@ -34,6 +36,8 @@ private:
 	void checkNaturalDespawn(Level&);
 	SpawnedAnimal(TileSource& source, int type);
 	MobNavigation navigation;
+	BreakDoorGoal breakDoor;
+	SwimToShoreGoal swimToShore;
 	TilePos strollGoal{};
 	int strollCooldown=0;
 	int swellTicks=0;

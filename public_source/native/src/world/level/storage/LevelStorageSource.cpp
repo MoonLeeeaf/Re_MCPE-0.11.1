@@ -455,6 +455,7 @@ bool LevelStorageSource::saveLevelData(const std::string& id,
 	const LevelData before(*tag);
 	if (data.getLevelName() != before.getLevelName()) tag->putString("LevelName", data.getLevelName());
 	if (data.getGameType() != before.getGameType()) tag->putInt("GameType", data.getGameType());
+	if (data.getDifficulty() != before.getDifficulty()) tag->putInt("Difficulty",data.getDifficulty());
 	if (data.getSpawnMobs() != before.getSpawnMobs()) tag->putBoolean("spawnMobs", data.getSpawnMobs());
 	if (data.getStopTime() != before.getStopTime()) tag->putInt("DayCycleStopTime", data.getStopTime());
 	if (data.getGeneratorVersionLock() != before.getGeneratorVersionLock())

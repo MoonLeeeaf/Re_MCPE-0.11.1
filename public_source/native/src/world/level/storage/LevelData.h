@@ -118,6 +118,8 @@ public:
 	// _ZN9LevelData11setGameTypeEi @ 0x23309c
 	int getGameType() const { return gameType; }
 	void setGameType(int value) { gameType = value; }
+	int getDifficulty() const { return difficulty; }
+	void setDifficulty(int value) { difficulty=value<0 ? 0 : value>3 ? 3 : value; }
 
 	bool getSpawnMobs() const { return spawnMobs; }
 	// _ZN9LevelData12setSpawnMobsEb @ 0x2330a8
@@ -179,6 +181,7 @@ private:
 	CompoundTag loadedPlayerTag;
 	int dimension;
 	int gameType;
+	int difficulty;
 	bool spawnMobs;
 	int dayCycleStopTime;
 	int generator;

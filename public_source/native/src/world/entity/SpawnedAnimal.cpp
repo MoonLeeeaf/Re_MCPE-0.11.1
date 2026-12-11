@@ -137,6 +137,15 @@ void SpawnedAnimal::tick(TileSource& source)
 		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));
 		eggTimer=6000+level.getRandom().nextInt(6000);
 	}
+	if (type!=17 && !level.isClientSide && swimToShore.tick(source,*this)) {
+		navigation.stop(); breakDoor.stop(); strolling=false;
+		if (swellTicks) --swellTicks;
+		visibleTargetTicks=0;
+		fire=0;
+		walkAmount*=.6f;
+		yRot=yRotO+std::clamp(std::remainder(yRot-yRotO,360.f),-30.f,30.f);
+		return;
+	}
 	bool pursuing=false;
 	if (type>=32 && !level.isClientSide) {
 		if (attackCooldown>0) --attackCooldown;
@@ -180,7 +189,11 @@ void SpawnedAnimal::tick(TileSource& source)
 					navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
 				}
 			} else {
-				if (d>.65f || std::abs(bb.y0-target->bb.y0)>.5f) navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
+				const bool hard=level.getLevelData()->getDifficulty()==3;
+				if (!hard) breakDoor.stop();
+				if (d>.65f || std::abs(bb.y0-target->bb.y0)>.5f)
+					navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true,hard ? &breakDoor : nullptr);
+				else breakDoor.stop();
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
 					EntityDamageSource cause(this);
 					if (target->hurt(cause,3)) attackCooldown=20;
@@ -189,6 +202,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
 	}
 	if (!pursuing && swellTicks) --swellTicks;
+	if (!pursuing) breakDoor.stop();
 	if (!pursuing && !level.isClientSide && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;

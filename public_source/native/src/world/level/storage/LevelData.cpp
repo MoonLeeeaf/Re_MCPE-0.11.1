@@ -26,6 +26,7 @@ void LevelData::initDefaults()
 	loadedPlayerTag.deleteChildren();
 	dimension = 0;
 	gameType = GameType::Creative;
+	difficulty = 2;
 	spawnMobs = false;
 	dayCycleStopTime = -1;
 	generator = GeneratorType::NORMAL;
@@ -88,6 +89,7 @@ LevelData::LevelData(const LevelData& rhs)
 	  loadedPlayerTag(),
 	  dimension(rhs.dimension),
 	  gameType(rhs.gameType),
+	  difficulty(rhs.difficulty),
 	  spawnMobs(rhs.spawnMobs),
 	  dayCycleStopTime(rhs.dayCycleStopTime),
 	  generator(rhs.generator),
@@ -116,6 +118,7 @@ LevelData& LevelData::operator=(const LevelData& rhs)
 	loadedPlayerTag.copyFrom(rhs.loadedPlayerTag);
 	dimension = rhs.dimension;
 	gameType = rhs.gameType;
+	difficulty = rhs.difficulty;
 	spawnMobs = rhs.spawnMobs;
 	dayCycleStopTime = rhs.dayCycleStopTime;
 	generator = rhs.generator;
@@ -152,6 +155,7 @@ void LevelData::getTagData(const CompoundTag& tag)
 {
 	seed = (uint32_t)tag.getInt64("RandomSeed");
 	gameType = tag.getInt("GameType");
+	if (tag.contains("Difficulty",Tag::TAG_Int)) setDifficulty(tag.getInt("Difficulty"));
 	xSpawn = tag.getInt("SpawnX");
 	ySpawn = tag.getInt("SpawnY");
 	zSpawn = tag.getInt("SpawnZ");
@@ -211,6 +215,7 @@ std::unique_ptr<CompoundTag> LevelData::createTag() const
 
 	tag->putInt64("RandomSeed", (long long)seed);
 	tag->putInt("GameType", gameType);
+	tag->putInt("Difficulty",difficulty);
 	tag->putInt("SpawnX", xSpawn);
 	tag->putInt("SpawnY", ySpawn);
 	tag->putInt("SpawnZ", zSpawn);
