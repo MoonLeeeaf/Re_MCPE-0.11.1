@@ -161,6 +161,9 @@ void FireTile::tick(TileSource* level, int x, int y, int z, Random* random)
 void FireTile::animateTick(TileSource* source, int x, int y, int z, Random* random)
 {
 	auto& level=*source->getLevel();
+	const float volume=1.f+random->nextFloat();
+	const float pitch=.3f+.7f*random->nextFloat();
+	level.playSound(x+.5f,y+.5f,z+.5f,"fire.fire",volume,pitch);
 	const auto smoke=[&](float px,float py,float pz) {
 		level.addParticle(Level::ParticleKind::LargeSmoke,Vec3(x+px,y+py,z+pz),Vec3());
 	};

@@ -1644,7 +1644,7 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	         name != "random.door_open" && name != "random.door_close" &&
 	         name != "random.chestopen" && name != "random.chestclosed" &&
 	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
-	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite" &&
+	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite" && name != "fire.fire" &&
 	         name != "random.fizz" && name != "random.fuse" && name != "random.explode" && name != "random.burp" && name != "random.bow") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
