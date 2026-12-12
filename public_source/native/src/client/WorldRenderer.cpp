@@ -398,7 +398,10 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		result.pos = hit.pos;
 	}
 	if (hostileId) for (const auto& mob:lanHostiles) {
-		const AABB bounds(mob.x-.3f,mob.y,mob.z-.3f,mob.x+.3f,mob.y+1.8f,mob.z+.3f);
+		const float scale=(mob.flags&128) ? .5f : 1.f;
+		const auto [width,height]=SpawnedAnimal::adultSize(mob.type);
+		const float half=width*scale*.5f;
+		const AABB bounds(mob.x-half,mob.y,mob.z-half,mob.x+half,mob.y+height*scale,mob.z+half);
 		const auto hit=bounds.clip(start,end);
 		if (!hit.isHit()) continue;
 		const float distance=start.distanceToSqr(hit.pos);
@@ -1854,7 +1857,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
 	for (const auto& mob:lanHostiles)
-		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
+		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
 		             (mob.flags&1)!=0,(mob.flags&2)!=0,0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,0.f,(mob.flags&64)!=0);
 	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
 		const auto view=viewAt(pos.x,pos.y,pos.z);
@@ -1949,7 +1952,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			drawMobModel(animal->getEntityTypeId(),lerp(animal->prevPosX,animal->posX),
 			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
-			             animal->isBabyChicken() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
+			             animal->isBaby() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
 			             animal->hurtTime>0,animal->isAimingBow(),0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared());
 			continue;

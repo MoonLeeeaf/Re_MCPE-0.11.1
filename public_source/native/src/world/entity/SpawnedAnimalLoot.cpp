@@ -8,7 +8,7 @@
 void SpawnedAnimal::dropDeathLoot()
 {
 	auto* level=region ? region->getLevel() : nullptr;
-	if (!level || level->isClientSide || isBabyChicken()) return;
+	if (!level || level->isClientSide || isBaby()) return;
 	auto& rng=level->getRandom();
 	const auto drop=[&](const ItemInstance& stack) {
 		if (!stack.isNull()) level->addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,stack));

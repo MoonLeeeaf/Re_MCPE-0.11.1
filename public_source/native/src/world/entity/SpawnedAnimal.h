@@ -6,6 +6,7 @@
 #include "SwimToShoreGoal.h"
 #include "EatTileGoal.h"
 #include <memory>
+#include <utility>
 
 class CompoundTag;
 
@@ -20,6 +21,9 @@ public:
 	static bool spawn(TileSource& source, int type, float x, float y, float z, bool natural=false);
 	static void hatchChickens(TileSource&,const Vec3&,int count);
 	bool isBabyChicken() const { return type==10 && growthTicks>0; }
+	bool isBaby() const { return growthTicks>0; }
+	static bool isBreedingFood(int type,const ItemInstance&);
+	static std::pair<float,float> adultSize(int type);
 	int getEntityTypeId() const override { return type; }
 	int getMaxHealth() override { return type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
 	float walkPhase=0.f, walkAmount=0.f;
@@ -35,6 +39,13 @@ public:
 	static std::unique_ptr<SpawnedAnimal> loadLocal(TileSource& source, const CompoundTag& tag);
 
 private:
+	bool canBreed();
+	void tickAge();
+	void updateAgeSize();
+	bool feed(Player&,ItemInstance&);
+	bool tickBreeding(TileSource&);
+	bool tickTemptation(TileSource&);
+	static bool spawnBaby(TileSource&,int,const Vec3&,int color=0);
 	void dropDeathLoot();
 	void checkNaturalDespawn(Level&);
 	SpawnedAnimal(TileSource& source, int type);
@@ -54,6 +65,8 @@ private:
 	int visibleTargetTicks = 0;
 	EntityUniqueID rangedTarget{0};
 	int growthTicks = 0;
+	int breedingCooldown=0, loveTicks=0, courtshipTicks=0;
+	EntityUniqueID mateId=0;
 	int swimTimer = 0;
 	bool naturallySpawned = false;
 	int farFromPlayerTicks = 0;

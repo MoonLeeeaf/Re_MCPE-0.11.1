@@ -732,7 +732,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	const auto syncVanillaEntities=[&](Session& peer) {
 		constexpr size_t maxEntities=48;
 		decltype(peer.vanillaEntities) visible;
-		decltype(peer.vanillaSheepData) sheepData;
+		decltype(peer.vanillaAnimalData) animalData;
 		std::vector<uint8_t> batch;
 		Vanilla011::MoveEntityPacket movement;
 		for (const auto* entity:level->getEntities()) {
@@ -768,18 +768,20 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (!visible.emplace(wireId,pose).second) continue;
 			const auto old=peer.vanillaEntities.find(wireId);
 			const int wool=type==13 ? animal->getWoolColor()|(animal->isSheared() ? 16 : 0) : -1;
-			if (wool>=0) sheepData.emplace(wireId,uint8_t(wool));
+			const int flags=(type>=10 && type<=13) || type==16 ? int(animal->isBaby()) : -1;
+			const auto metadata=std::make_pair(wool,flags);
+			if (wool>=0 || flags>=0) animalData.emplace(wireId,metadata);
 			if (old==peer.vanillaEntities.end()) {
 				const auto finite=[](float v) { return std::isfinite(v) ? v : 0.f; };
 				const std::array<float,3> velocity{finite(entity->motionX),finite(entity->motionY),finite(entity->motionZ)};
 				if (drop) Vanilla011::AddItemEntityPacket{wireId,uint16_t(itemId),uint16_t(itemData),drop->item.count,pose.position,velocity}.write(batch);
-				else Vanilla011::AddEntityPacket{wireId,uint32_t(type),pose.position,velocity,yaw,pitch,wool}.write(batch);
+				else Vanilla011::AddEntityPacket{wireId,uint32_t(type),pose.position,velocity,yaw,pitch,wool,flags}.write(batch);
 			} else {
 				if (!(old->second==pose)) movement.entries.push_back({wireId,pose});
-				if (wool>=0) {
-					const auto previous=peer.vanillaSheepData.find(wireId);
-					if (previous==peer.vanillaSheepData.end() || previous->second!=wool)
-						Vanilla011::SetSheepDataPacket{wireId,uint8_t(wool)}.write(batch);
+				if (wool>=0 || flags>=0) {
+					const auto previous=peer.vanillaAnimalData.find(wireId);
+					if (previous==peer.vanillaAnimalData.end() || previous->second!=metadata)
+						Vanilla011::SetAnimalDataPacket{wireId,wool,flags}.write(batch);
 				}
 			}
 		}
@@ -788,7 +790,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (!movement.entries.empty()) movement.write(batch);
 		if (!batch.empty()) queueLevelPacket(peer,batch);
 		peer.vanillaEntities=std::move(visible);
-		peer.vanillaSheepData=std::move(sheepData);
+		peer.vanillaAnimalData=std::move(animalData);
 	};
 	const auto syncInventory=[&](Session& peer) {
 		if (!peer.player || !peer.nativeClient) return;
@@ -1052,7 +1054,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (!stack || !vanillaInventoryItem(*stack)) { resync(); return; }
 				mapped[i]=slot;
 			}
-			peer.vanillaHotbar=mapped; peer.mining={}; syncVanillaInventory(peer);
+			peer.vanillaHotbar=mapped;
+			inventory.selectedSlot=mapped[peer.selectedSlot];
+			peer.mining={}; syncVanillaInventory(peer);
 			return;
 		}
 		Vanilla011::ContainerSetSlotPacket edit;
@@ -1178,6 +1182,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			peer.selectedSlot=equipment.hotbar;
 			peer.bowSlot=-1;
 			peer.vanillaHotbar[equipment.hotbar]=equipment.item ? slot : -1;
+			inventory.selectedSlot=peer.vanillaHotbar[equipment.hotbar];
 			if (remote.useSlot!=peer.vanillaHotbar[equipment.hotbar]) remote.stopUsingItem();
 			peer.mining={};
 			return;
@@ -1536,6 +1541,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (!peer.mayFly && !acceptInventoryAction(peer,sequence)) return;
 			if (peer.selectedSlot!=payload[1]) { peer.mining={}; peer.bowSlot=-1; }
 			peer.selectedSlot=payload[1];
+			if (peer.player) peer.player->inventory->selectSlot(peer.selectedSlot);
 			return;
 		}
 		if (payload[0]==LanProtocol::SwapInventorySlot && size==3 && peer.nativeClient && !peer.mayFly && peer.player) {
@@ -1944,7 +1950,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						if (!SpawnedAnimal::supportsType(type)) continue;
 						++hostiles[1];
 						hostiles.push_back(uint8_t(type));
-						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(mob->isAimingBow() ? 2 : 0)|
+						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(mob->isAimingBow() ? 2 : 0)|(mob->isBaby() ? 128 : 0)|
 						                          (type==13 ? (mob->getWoolColor()<<2)|(mob->isSheared() ? 64 : 0) : 0)));
 						for (float v:{mob->posX,mob->bb.y0,mob->posZ,mob->yRot}) putFloat(hostiles,v);
 						putBE(hostiles,mob->uniqueID,8);

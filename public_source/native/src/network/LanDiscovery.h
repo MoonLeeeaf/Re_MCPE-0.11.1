@@ -95,7 +95,7 @@ private:
 		};
 		std::map<uint64_t,VanillaPlayer> vanillaPlayers;
 		std::map<uint64_t,Vanilla011::MoveEntityPacket::Pose> vanillaEntities;
-		std::map<uint64_t,uint8_t> vanillaSheepData;
+		std::map<uint64_t,std::pair<int,int>> vanillaAnimalData;
 		std::unique_ptr<Player> player;
 		bool playerAttached=false;
 		std::vector<uint8_t> lastHostiles;

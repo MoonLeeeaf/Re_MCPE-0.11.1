@@ -25,6 +25,7 @@ struct AddEntityPacket {
 	std::array<float,3> position, velocity;
 	float yaw, pitch;
 	int sheepMetadata=-1;
+	int animalFlags=-1;
 	void write(Bytes& out) const
 	{
 		out.push_back(Id);
@@ -32,18 +33,21 @@ struct AddEntityPacket {
 		detail::vector(out,position); detail::vector(out,velocity);
 		detail::real(out,yaw); detail::real(out,pitch);
 		if (sheepMetadata>=0) out.insert(out.end(),{0x10,uint8_t(sheepMetadata)});
+		if (animalFlags>=0) out.insert(out.end(),{0x0e,uint8_t(animalFlags)});
 		out.insert(out.end(),{0x7f,0,0}); // Metadata terminator, zero riding links.
 	}
 };
 
-struct SetSheepDataPacket {
+struct SetAnimalDataPacket {
 	uint64_t entityId;
-	uint8_t wool;
+	int wool, flags;
 	void write(Bytes& out) const
 	{
 		out.push_back(0x9e);
 		detail::integer(out,entityId,8);
-		out.insert(out.end(),{0x10,wool,0x7f});
+		if (wool>=0) out.insert(out.end(),{0x10,uint8_t(wool)});
+		if (flags>=0) out.insert(out.end(),{0x0e,uint8_t(flags)});
+		out.push_back(0x7f);
 	}
 };
 

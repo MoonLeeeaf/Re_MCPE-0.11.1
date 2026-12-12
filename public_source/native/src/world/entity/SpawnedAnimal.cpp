@@ -39,9 +39,7 @@ bool clearSight(TileSource& source, const Vec3& start, const Vec3& end)
 SpawnedAnimal::SpawnedAnimal(TileSource& source, int type)
 	: Mob(&source), type(type)
 {
-	const bool humanoid=type==15 || type==32 || type==SkeletonType;
-	setSize(type==10 ? .3f : humanoid ? .6f : type==17 ? .8f : .9f,
-	        type==10 ? .7f : humanoid ? 1.8f : type==12 ? .9f : type==17 ? .8f : 1.3f);
+	updateAgeSize();
 	yOffset = stepHeight = 0.f;
 	health = getMaxHealth();
 	if (type==10) eggTimer=6000+source.getLevel()->getRandom().nextInt(6000);
@@ -72,14 +70,7 @@ void SpawnedAnimal::hatchChickens(TileSource& source,const Vec3& pos,int count)
 {
 	auto& level=*source.getLevel();
 	if (level.isClientSide) return;
-	for (int i=0;i<count;++i) {
-		auto chick=std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source,10));
-		chick->growthTicks=24000;
-		chick->setSize(.15f,.35f);
-		chick->setPos(pos);
-		chick->prevPosX=pos.x; chick->prevPosY=pos.y; chick->prevPosZ=pos.z;
-		level.addOwnedEntity(std::move(chick));
-	}
+	for (int i=0;i<count;++i) spawnBaby(source,10,pos);
 }
 
 void SpawnedAnimal::checkNaturalDespawn(Level& level)
@@ -132,7 +123,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (removed) return;
 		}
 	}
-	if (isBabyChicken() && --growthTicks==0) setSize(.3f,.7f);
+	if (!level.isClientSide) tickAge();
 	if (type==10 && !isBabyChicken() && !level.isClientSide && --eggTimer<=0) {
 		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));
 		eggTimer=6000+level.getRandom().nextInt(6000);
@@ -205,7 +196,8 @@ void SpawnedAnimal::tick(TileSource& source)
 	if (!pursuing) breakDoor.stop();
 	const bool grazing=type==13 && !level.isClientSide && eatTile.tick(source,*this,sheared);
 	if (grazing) { strolling=false; navigation.stop(); }
-	if (!pursuing && !grazing && !level.isClientSide && type!=17) {
+	const bool seeking=!pursuing && !grazing && !level.isClientSide && (tickBreeding(source) || tickTemptation(source));
+	if (!pursuing && !grazing && !seeking && !level.isClientSide && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;
 		if (!strolling && onGround && !strollCooldown) {
@@ -251,6 +243,8 @@ bool SpawnedAnimal::hurt(EntityDamageSource&, int damage)
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
 	health -= damage;
 	hurtTime = 10;
+	loveTicks=courtshipTicks=0;
+	mateId=0;
 	if (type==SkeletonType) playSound("mob.skeletonhurt",1.f,1.f);
 	if (health <= 0) {
 		dropDeathLoot();
@@ -269,8 +263,9 @@ bool SpawnedAnimal::dyeWool(int color)
 bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
 {
 	if (removed || !isAlive() || held.isNull() || !region || region->getLevel()->isClientSide) return false;
+	if (feed(player,held)) return true;
 	auto& level=*region->getLevel();
-	if ((type==11 || type==16) && held.item==Item::bucket && held.getAuxValue()==0) {
+	if ((type==11 || type==16) && !isBaby() && held.item==Item::bucket && held.getAuxValue()==0) {
 		ItemInstance milk(Item::bucket,1,1);
 		if (!player.abilities.instabuild && held.count==1) held=milk;
 		else {
@@ -279,7 +274,7 @@ bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
 		}
 		return true;
 	}
-	if (type==13 && held.item==Item::shears && !sheared) {
+	if (type==13 && !isBaby() && held.item==Item::shears && !sheared) {
 		sheared=true;
 		auto& rng=level.getRandom();
 		const int count=1+rng.nextInt(3);
@@ -293,7 +288,7 @@ bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
 		if (!player.abilities.instabuild) held.hurtAndBreak(1,&player);
 		return true;
 	}
-	if (type!=16) return false;
+	if (type!=16 || isBaby()) return false;
 	if (held.item==Item::bowl) {
 		ItemInstance stew(Item::mushroomStew);
 		if (!player.abilities.instabuild && held.count==1) held=stew;
@@ -321,7 +316,10 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
 	if (naturallySpawned) tag.putBoolean("NaturalSpawn",true);
-	if (type==10) { tag.putInt("EggTimer",eggTimer); tag.putInt("GrowthTicks",growthTicks); }
+	if (type==10) tag.putInt("EggTimer",eggTimer);
+	if (growthTicks) tag.putInt("GrowthTicks",growthTicks);
+	if (breedingCooldown) tag.putInt("BreedingCooldown",breedingCooldown);
+	if (loveTicks) tag.putInt("LoveTicks",loveTicks);
 	if (type==32 || type==SkeletonType) tag.putInt("Fire",fire);
 	if (type == 13) { tag.putInt("Color", woolColor); tag.putBoolean("Sheared",sheared); }
 	if (type == 15) tag.putInt("Profession", profession);
@@ -348,9 +346,11 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->health = health;
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
-	if (type==10) {
+	if (type==10 || type==11 || type==12 || type==13 || type==16) {
 		animal->growthTicks=std::clamp(tag.getInt("GrowthTicks"),0,24000);
-		if (animal->isBabyChicken()) animal->setSize(.15f,.35f);
+		animal->breedingCooldown=std::clamp(tag.getInt("BreedingCooldown"),0,6000);
+		animal->loveTicks=animal->growthTicks || animal->breedingCooldown ? 0 : std::clamp(tag.getInt("LoveTicks"),0,600);
+		animal->updateAgeSize();
 	}
 	if (type==32 || type==SkeletonType) animal->fire=std::clamp(tag.getInt("Fire"),0,160);
 	animal->woolColor = color;

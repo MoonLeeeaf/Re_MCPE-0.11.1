@@ -589,6 +589,48 @@ int main() {
 	host.init();
 	{
 		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
+		world.getChunkAt(0,0);
+		Player player(world,false);
+		player.abilities.instabuild=false;
+		player.setPos(4.5f,4.f+player.yOffset-player.stepHeight,4.5f);
+		world.addEntity(&player);
+		assert(SpawnedAnimal::spawn(source,11,10.5f,4.f,4.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		ItemInstance wheat(Item::wheat,3);
+		assert(SpawnedAnimal::isBreedingFood(13,wheat) && SpawnedAnimal::isBreedingFood(16,wheat));
+		assert(!SpawnedAnimal::isBreedingFood(12,wheat) && !SpawnedAnimal::isBreedingFood(10,wheat));
+		for (auto* crop:{Item::carrot,Item::potato,Item::beetroot})
+			assert(SpawnedAnimal::isBreedingFood(12,ItemInstance(crop)));
+		assert(SpawnedAnimal::isBreedingFood(10,ItemInstance(Item::seeds_wheat)));
+		player.inventory->setItem(0,&wheat);
+		for (int i=0;i<25;++i) world.tick();
+		assert(cow->posX<9.5f && player.inventory->getItem(0)->count==3);
+		assert(SpawnedAnimal::spawn(source,11,cow->posX+2.f,4.f,4.5f));
+		auto* mate=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(cow->interact(player,wheat) && !cow->interact(player,wheat));
+		assert(mate->interact(player,wheat) && wheat.count==1);
+		const auto before=world.getEntities().size();
+		for (int i=0;i<59;++i) world.tick();
+		assert(world.getEntities().size()==before);
+		world.tick();
+		assert(world.getEntities().size()==before+1);
+		auto* calf=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(calf->isBaby() && calf->getEntityTypeId()==11 && calf->bbWidth<cow->bbWidth);
+		assert(!cow->interact(player,wheat) && !mate->interact(player,wheat));
+		CompoundTag age;
+		calf->saveLocal(age);
+		assert(age.getInt("GrowthTicks")==24000);
+		age.putInt("GrowthTicks",1);
+		auto nearAdult=SpawnedAnimal::loadLocal(source,age);
+		assert(nearAdult && nearAdult->isBaby());
+		nearAdult->tick(source);
+		assert(!nearAdult->isBaby() && nearAdult->bbWidth==cow->bbWidth);
+		world.removeEntity(&player);
+	}
+	{
+		Level world(false);
 		auto& source=world.getTileSource();
 		world.getChunkAt(0,0);
 		const auto kill=[&](int type,bool burning,int color=-1,bool shear=false) {
@@ -1204,6 +1246,19 @@ int main() {
 					}
 					assert(client.sendGame(milk));
 					wait([&]{return ids[bucketSlot]==Item::bucket->id && data[bucketSlot]==1;});
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,spawn.x,spawn.y+.3f,spawn.z,ItemInstance(Item::wheat,2)));
+					wait([&]{return countItem(Item::wheat->id)==2;});
+					const auto wheatSlot=uint8_t(std::find(ids.begin(),ids.end(),Item::wheat->id)-ids.begin());
+					assert(wheatSlot<9 && client.sendGame({0xf3,wheatSlot}));
+					auto feed=milk;
+					feed[9]=wheatSlot;
+					std::this_thread::sleep_for(std::chrono::milliseconds(260));
+					assert(client.sendGame(feed));
+					wait([&]{return countItem(Item::wheat->id)==1;});
+					auto* cow=static_cast<SpawnedAnimal*>(level.getEntity(EntityUniqueID(cowId),false));
+					CompoundTag fed;
+					cow->saveLocal(fed);
+					assert(fed.getInt("LoveTicks")==600);
 				}
 				else {
 					const auto use=[&](int x) {

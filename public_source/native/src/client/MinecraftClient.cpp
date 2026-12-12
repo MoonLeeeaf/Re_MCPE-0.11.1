@@ -1749,7 +1749,9 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 				const auto slot=player->inventory->getSelectedSlot();
 				if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
 				const bool useMob=!destroy && item && !item->isNull() &&
-				    (item->item==Item::bucket || item->item==Item::shears || item->item==Item::bowl);
+				    (item->item==Item::bucket || item->item==Item::shears || item->item==Item::bowl ||
+				     item->item==Item::wheat || item->item==Item::seeds_wheat || item->item==Item::carrot ||
+				     item->item==Item::potato || item->item==Item::beetroot);
 				if (!useMob && !destroy && usesDesktopInput()) return;
 				LanClient::Packet packet{useMob ? LanProtocol::InteractMob : LanProtocol::AttackHostile};
 				lanPut(packet,uint32_t(hostileId>>32)); lanPut(packet,uint32_t(hostileId));
