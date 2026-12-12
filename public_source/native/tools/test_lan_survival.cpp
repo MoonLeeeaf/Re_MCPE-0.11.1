@@ -117,6 +117,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	uint64_t skeletonId=0, dropId=0;
 	uint64_t sheepId=0;
 	uint64_t squidId=0;
+	uint64_t cartId=0;
+	Minecart* vanillaCart=nullptr;
 	bool sawInk=false;
 	int grazingEvents=0, grazingPolls=0;
 	SpawnedAnimal* skeleton=nullptr;
@@ -128,6 +130,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	level.getLevelData()->setGameType(creative ? GameType::Creative : GameType::Survival);
 	if (!reconnect) {
 		if (creative) {
+			assert(source.setTileAndDataNoUpdate(-19,4,4,TileID(Tile::rail->id),1));
 			assert(source.setTileAndData(-20,4,0,TileID(Tile::door_wood->id),1,2));
 			assert(source.setTileAndData(-20,5,0,TileID(Tile::door_wood->id),8,2));
 			assert(source.setTile(-19,3,3,TileID(Tile::grass->id),2) || source.getTile(-19,3,3)==Tile::grass->id);
@@ -173,7 +176,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		packet.push_back(uint8_t(y)); frame(packet);
 	};
 	std::vector<Bytes> fragments;
-	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 9 : 4) || (!creative && (!dropped || editStage<4)));++i) {
+	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 12 : 4) || (!creative && (!dropped || editStage<4)));++i) {
 		poll();
 		if (mixedClient) {
 			mixedClient->poll();
@@ -395,6 +398,20 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 							assert(entityStage==5 && sheepId && be64(plain.data()+1)==sheepId && plain[9]==10);
 							++grazingEvents;
 						}
+					} else if (creative && entityStage==9 && plain[0]==0x8a) {
+						assert(len==48 && be(plain.data()+9)==84);
+						cartId=be64(plain.data()+1);
+						vanillaCart->motionX=.1f;
+						vanillaCart->tick(source);
+						assert(vanillaCart->posX> -18.5f);
+						entityStage=10;
+					} else if (creative && entityStage==10 && plain[0]==0x8e) {
+						assert(len==37 && be(plain.data()+1)==1 && be64(plain.data()+5)==cartId);
+						vanillaCart->breakCart(false);
+						entityStage=11;
+					} else if (creative && entityStage==11 && plain[0]==0x8b) {
+						assert(len==9 && be64(plain.data()+1)==cartId);
+						entityStage=12;
 					} else if (plain[0]==0x8a || plain[0]==0x8c) {
 						assert(entityStage==1 && len==48+38);
 						for (size_t offset=0;offset<len;) {
@@ -427,6 +444,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						entityStage=7;
 					} else if (creative && entityStage==8 && plain[0]==0x8b) {
 						assert(sawInk && len==9 && be64(plain.data()+1)==squidId);
+						assert(Minecart::place(source,TilePos(-19,4,4)));
+						vanillaCart=static_cast<Minecart*>(level.getEntities().back());
 						entityStage=9;
 					} else if (plain[0]==0x8b && pickupStage==2) {
 						assert(len==9 && be64(plain.data()+1)==pickupId && inventoryUpdates==2);
@@ -616,7 +635,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	if (creative) assert(sawHardDifficulty);
 	assert(expectedBlocks.empty() && updatePackets>=2);
 	assert(playerStage==3);
-	assert(creative ? entityStage==9 && grazingEvents==1 && sawInk : entityStage==4);
+	assert(creative ? entityStage==12 && grazingEvents==1 && sawInk : entityStage==4);
 	if (creative) level.setSquidInkListener({});
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
@@ -654,9 +673,36 @@ int main() {
 		assert(cart.useOn(&player,8,4,8,1,.5f,0.f,.5f) && cart.count==1);
 		assert(!cart.useOn(&player,8,4,8,1,.5f,0.f,.5f) && cart.count==1);
 		assert(world.getEntities().size()==1);
+		struct CartMeshCapture final : GuiRenderContext {
+			std::vector<WorldVertex> mesh;
+			void fill(int,int,int,int,unsigned) override {}
+			void drawText(const std::string&,int,int,unsigned,bool) override {}
+			void drawTexture(const std::string&,int,int,int,int,int,int) override {}
+			void drawItem(const ItemInstance*,float,float) override {}
+			void drawWorld(const std::string& texture,const std::vector<WorldVertex>& vertices,bool,bool) override {
+				if (texture=="entity/minecart.png") mesh=vertices;
+			}
+		} capture;
+		WorldRenderer renderer;
+		renderer.renderChunks=2;
+		renderer.camX=8.5f; renderer.camY=4.5f; renderer.camZ=5.5f;
+		renderer.yaw=renderer.pitch=0.f;
+		const auto checkShellHeight=[&] {
+			capture.mesh.clear();
+			renderer.render(capture,source,320,240);
+			assert(capture.mesh.size()==5*36);
+			const auto bounds=std::minmax_element(capture.mesh.begin(),capture.mesh.end(),
+			    [](const WorldVertex& a,const WorldVertex& b) { return a.y<b.y; });
+			// The original model extends five pixels above and below its origin.
+			assert(std::abs(bounds.first->y+5.f/16.f)<.001f && std::abs(bounds.second->y-5.f/16.f)<.001f);
+		};
+		checkShellHeight();
 		const auto path=std::filesystem::path(folder)/"minecart-save";
 		assert(std::filesystem::create_directory(path));
 		assert(world.saveLocalAnimals(path.string()));
+		world.getEntities().front()->remove();
+		renderer.lanHostiles.push_back({8.5f,4.5f,8.5f,0.f,Minecart::Type,0,1});
+		checkShellHeight();
 		Level reopened(false);
 		assert(reopened.loadLocalAnimals(path.string()) && reopened.getEntities().size()==1);
 		auto* restored=dynamic_cast<Minecart*>(reopened.getEntities().front());
@@ -1606,6 +1652,7 @@ int main() {
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
 			int inkEvents=0;
+			std::optional<float> cartX;
 			bool sawSwimmingSquid=false, sawDrySquid=false;
 			int drowningEvents=0;
 			int crack=-1;
@@ -1636,8 +1683,16 @@ int main() {
 						if (p.size()==13 && p[0]==LanProtocol::PlayerRoster && p[1]==1 && p[2]==10)
 							sawRoster=std::string(p.begin()+3,p.end())=="RosterHost";
 						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
+							cartX.reset();
 							for (int i=0;i<p[1];++i) {
 								const auto offset=3+LanProtocol::HostileStride*i;
+								if (p[offset]==Minecart::Type) {
+									uint32_t bits=0;
+									for (size_t j=2;j<6;++j) bits=(bits<<8)|p[offset+j];
+									float x;
+									std::memcpy(&x,&bits,sizeof(x));
+									cartX=x;
+								}
 								sawZombie|=p[offset]==32;
 								sawSkeleton|=p[offset]==SpawnedAnimal::SkeletonType;
 								if (p[offset]==13) {
@@ -1738,6 +1793,16 @@ int main() {
 					assert(squid->removed);
 					for (auto i=beforeLoot;i<level.getEntities().size();++i) level.getEntities()[i]->remove();
 					wait([&]{return inkEvents==1;});
+					assert(source.setTileAndDataNoUpdate(8,4,7,TileID(Tile::rail->id),1));
+					assert(Minecart::place(source,TilePos(8,4,7)));
+					auto* cart=static_cast<Minecart*>(level.getEntities().back());
+					wait([&]{return cartX==8.5f;});
+					cart->motionX=.1f;
+					cart->tick(source);
+					assert(cart->posX>8.5f);
+					wait([&]{return cartX==cart->posX;});
+					cart->breakCart(false);
+					wait([&]{return !cartX;});
 				}
 				const auto countItem=[&](int id) {
 					int total=0;

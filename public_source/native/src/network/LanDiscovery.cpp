@@ -8,6 +8,7 @@
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Arrow.h"
 #include "world/entity/SpawnedAnimal.h"
+#include "world/entity/item/Minecart.h"
 #include "world/item/WeaponItem.h"
 #include "world/item/BowItem.h"
 #include "world/item/FoodItem.h"
@@ -760,7 +761,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto* animal=dynamic_cast<const SpawnedAnimal*>(entity);
 			const auto* drop=dynamic_cast<const ItemEntity*>(entity);
 			const auto* arrow=dynamic_cast<const Arrow*>(entity);
-			if ((!animal && !drop && !arrow) || (animal && animal->health<=0)) continue;
+			const auto* cart=dynamic_cast<const Minecart*>(entity);
+			if ((!animal && !drop && !arrow && !cart) || (animal && animal->health<=0)) continue;
 			const float x=entity->posX,y=entity->posY,z=entity->posZ,yaw=entity->yRot,pitch=entity->xRot;
 			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && std::isfinite(y) &&
 			      std::isfinite(yaw) && std::isfinite(pitch)) ||
@@ -772,6 +774,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				// MobFactory in 0.11.1 assigns 33 to creepers and 34 to skeletons.
 				type=SpawnedAnimal::toVanillaType(type);
 			} else if (arrow) type=80;
+			else if (cart) type=Minecart::Type;
 			else {
 				if (drop->item.isNull() || !drop->item.count) continue;
 				itemId=drop->item.getId(); itemData=drop->item.getAuxValue();
@@ -1992,16 +1995,19 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					for (auto* entity:level->getEntities()) {
 						if (hostiles[1]>=LanProtocol::MaxHostiles) break;
 						auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
-						if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || !visible(mob->posX,mob->bb.y0,mob->posZ) || !std::isfinite(mob->yRot)) continue;
-						const int type=mob->getEntityTypeId();
-						if (!SpawnedAnimal::supportsType(type)) continue;
+						const bool cart=dynamic_cast<Minecart*>(entity)!=nullptr;
+						if ((!mob && !cart) || entity->removed || entity->isRemoved || !entity->isAlive() ||
+						    !std::isfinite(entity->posX) || !std::isfinite(entity->posZ) ||
+						    !visible(entity->posX,entity->bb.y0,entity->posZ) || !std::isfinite(entity->yRot)) continue;
+						const int type=entity->getEntityTypeId();
+						if (!cart && !SpawnedAnimal::supportsType(type)) continue;
 						++hostiles[1];
 						hostiles.push_back(uint8_t(type));
-						const bool action=type==13 ? mob->getGrazingTicks()>0 : type==17 ? mob->isInWater : mob->isAimingBow();
-						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(action ? LanProtocol::MobActionFlag : 0)|(mob->isBaby() ? 128 : 0)|
+						const bool action=mob && (type==13 ? mob->getGrazingTicks()>0 : type==17 ? mob->isInWater : mob->isAimingBow());
+						hostiles.push_back(cart ? 0 : uint8_t((mob->hurtTime>0 ? 1 : 0)|(action ? LanProtocol::MobActionFlag : 0)|(mob->isBaby() ? 128 : 0)|
 						                          (type==13 ? (mob->getWoolColor()<<2)|(mob->isSheared() ? 64 : 0) : 0)));
-						for (float v:{mob->posX,mob->bb.y0,mob->posZ,mob->yRot}) putFloat(hostiles,v);
-						putBE(hostiles,mob->uniqueID,8);
+						for (float v:{entity->posX,entity->bb.y0,entity->posZ,entity->yRot}) putFloat(hostiles,v);
+						putBE(hostiles,entity->uniqueID,8);
 					}
 					for (auto* entity:level->getEntities()) {
 						if (hostiles[2]>=LanProtocol::MaxHostiles) break;

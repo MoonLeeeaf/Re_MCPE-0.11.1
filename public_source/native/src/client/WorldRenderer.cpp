@@ -401,6 +401,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		result.pos = hit.pos;
 	}
 	if (hostileId) for (const auto& mob:lanHostiles) {
+		if (mob.type==Minecart::Type) continue;
 		const float scale=(mob.flags&128) ? .5f : 1.f;
 		const auto [width,height]=SpawnedAnimal::adultSize(mob.type);
 		const float half=width*scale*.5f;
@@ -1581,7 +1582,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						if (pose) { const auto p=pose->apply({px,py,pz}); px=p.x; py=p.y; pz=p.z; }
 						const float headingX = (c * px - s * pz) * scale / 16.f;
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
-						py = (24.f - py) * scale / 16.f;
+						// MinecartRenderer flips Y around the cart origin, not the humanoid foot plane.
+						py = ((minecart ? 0.f : 24.f) - py) * scale / 16.f;
 						const float light = hurt ? .8f : 1.f;
 						vertices->push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
@@ -1696,13 +1698,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				}
 			} else if (minecart) {
 				// MinecartModel's floor and four walls, using the original 64x32 atlas.
-				const PartPose floor{Vec3(0,23,0),Vec3(),1.5707963f,0,0};
-				box(-10,15,-1,20,16,2,0,10,0xffffff,0.f,false,false,false,0.f,0.f,&floor);
+				const PartPose floor{Vec3(),Vec3(0,4,0),1.5707963f,0,0};
+				box(-10,-8,-1,20,16,2,0,10,0xffffff,0.f,false,false,false,0.f,0.f,&floor);
 				for (int side:{-1,1}) {
-					const PartPose wall{Vec3(0,23,0),Vec3(9.f*side,0,0),0,1.5707963f*side,0};
-					box(-8,14,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&wall);
-					const PartPose end{Vec3(0,23,0),Vec3(0,0,7.f*side),0,side<0 ? 3.14159265f : 0.f,0};
-					box(-8,14,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&end);
+					const PartPose wall{Vec3(),Vec3(9.f*side,4,0),0,1.5707963f*side,0};
+					box(-8,-9,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&wall);
+					const PartPose end{Vec3(),Vec3(0,4,7.f*side),0,side<0 ? 3.14159265f : 0.f,0};
+					box(-8,-9,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&end);
 				}
 			} else if (squid) {
 				box(-6,-10,-6,12,16,12,0,0);
@@ -1890,6 +1892,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
 	for (const auto& mob:lanHostiles) {
+		if (mob.type==Minecart::Type) {
+			drawMobModel(Minecart::Type,mob.x,mob.y,mob.z,mob.yaw+90.f,1.f,0,0,false);
+			continue;
+		}
 		const bool action=(mob.flags&LanProtocol::MobActionFlag)!=0;
 		int grazingTicks=0;
 		if (mob.type==13 && action && mob.grazingStart!=std::chrono::steady_clock::time_point{}) {
@@ -1937,7 +1943,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float t=entityPartialTick;
 			const auto lerp=[t](float a,float b) { return a+(b-a)*t; };
 			drawMobModel(Minecart::Type,lerp(cart->prevPosX,cart->posX),lerp(cart->prevPosY,cart->posY),
-			             lerp(cart->prevPosZ,cart->posZ),90.f+lerp(cart->yRotO,cart->yRot),.75f,0,0,false);
+			             lerp(cart->prevPosZ,cart->posZ),90.f+lerp(cart->yRotO,cart->yRot),1.f,0,0,false);
 			continue;
 		}
 		if (const auto* boat=dynamic_cast<const Boat*>(entity); boat && !boat->removed && !boat->isRemoved) {

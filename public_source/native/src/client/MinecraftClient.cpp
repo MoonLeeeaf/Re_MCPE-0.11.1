@@ -804,7 +804,7 @@ void MinecraftClient::pollLan()
 			size_t i=3;
 			for (;i<3+size_t(p[1])*LanProtocol::HostileStride;i+=LanProtocol::HostileStride) {
 				const float x=lanFloat(p+i+2),y=lanFloat(p+i+6),z=lanFloat(p+i+10),yaw=lanFloat(p+i+14);
-				if (SpawnedAnimal::supportsType(p[i]) && valid(x,y,z) && std::isfinite(yaw)) {
+				if ((SpawnedAnimal::supportsType(p[i]) || p[i]==Minecart::Type) && valid(x,y,z) && std::isfinite(yaw)) {
 					WorldRenderer::LanHostile mob{x,y,z,yaw,p[i],p[i+1],(uint64_t(lanInt(p+i+18))<<32)|lanInt(p+i+22)};
 					if (mob.type==13 && (mob.flags&LanProtocol::MobActionFlag)) {
 						const auto& old=worldRenderer->lanHostiles;
