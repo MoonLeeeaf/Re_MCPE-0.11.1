@@ -1,6 +1,9 @@
 #include "CactusTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../../entity/Entity.h"
+#include "../../entity/EntityDamageSource.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 
 // _ZN10CactusTileC1Ei @ 0x2f86d4
@@ -101,8 +104,10 @@ void CactusTile::neighborChanged(TileSource* level, int x, int y, int z,
 }
 
 // _ZN10CactusTile12entityInsideEP10TileSourceiiiP6Entity @ 0x2dd37c
-void CactusTile::entityInside(TileSource*, int, int, int, Entity*)
+void CactusTile::entityInside(TileSource* source, int, int, int, Entity* entity)
 {
-	// TODO(reconstruction): damage entities touching the cactus (Entity::hurt
-	// and mob-specific checks are in the decompile at 0x2dd37c).
+	if (source->getLevel()->isClientSide || entity->removed || entity->isRemoved ||
+	    (entity->isMob() && entity->hurtTime>0)) return;
+	auto cause=EntityDamageSource::ofCause(1);
+	entity->hurt(cause,1);
 }

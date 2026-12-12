@@ -591,6 +591,27 @@ int main() {
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
+		assert(source.setTile(8,3,8,TileID(Tile::sand->id),3));
+		assert(source.setTile(8,4,8,TileID(Tile::cactus->id),3));
+		assert(SpawnedAnimal::spawn(source,11,7.58f,4.f,8.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		const int health=cow->health;
+		world.tick();
+		assert(cow->health==health-1);
+		world.tick();
+		assert(cow->health==health-1);
+		cow->setPos(6.5f,4.f,8.5f);
+		auto drop=std::make_unique<ItemEntity>(&source,8.5f,5.1f,8.5f,ItemInstance(Item::stick));
+		drop->motionX=drop->motionY=drop->motionZ=0.f;
+		const auto itemID=drop->uniqueID;
+		world.addOwnedEntity(std::move(drop));
+		for (int i=0;i<6;++i) world.tick();
+		assert(!world.getEntity(itemID,false));
+	}
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
 		int cowFallTicks=0;
 		const auto drop=[&](int type,float x,float y) {
 			assert(SpawnedAnimal::spawn(source,type,x,y,8.5f));

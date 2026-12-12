@@ -414,6 +414,8 @@ void Level::tickEntities()
 		Entity* entity = snapshot[i];
 		if (!entity || entity->isRemoved || entity->removed) continue;
 		if (tileSource) entity->tick(*tileSource);
+		if (tileSource && !isClientSide && !entity->removed && !entity->isRemoved &&
+		    (entity->isMob() || entity->isItemEntity())) tickCactusContact(*entity);
 	}
 	entities.erase(std::remove_if(entities.begin(), entities.end(),
 	                              [this](Entity* e) {
@@ -431,6 +433,22 @@ void Level::tickEntities()
 	ownedEntities.erase(std::remove_if(ownedEntities.begin(), ownedEntities.end(), [](const auto& entity) {
 		return entity->removed || entity->isRemoved;
 	}), ownedEntities.end());
+}
+
+void Level::tickCactusContact(Entity& entity)
+{
+	// Use occupied block cells, not the solid collision shape: cactus sides
+	// are inset, so an entity can touch the plant without crossing its box.
+	const auto box=entity.bb.grow(-.001f,-.001f,-.001f);
+	for (int y=int(std::floor(box.y0)); y<=int(std::floor(box.y1)); ++y)
+		for (int x=int(std::floor(box.x0)); x<=int(std::floor(box.x1)); ++x)
+			for (int z=int(std::floor(box.z0)); z<=int(std::floor(box.z1)); ++z) {
+				auto* tile=tileSource->getTilePtr(x,y,z);
+				if (tile && tile==Tile::cactus) {
+					tile->entityInside(tileSource,x,y,z,&entity);
+					return;
+				}
+			}
 }
 
 void Level::animateTick(Entity* entity)

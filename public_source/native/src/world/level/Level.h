@@ -159,6 +159,7 @@ class Level
 	LevelData levelData;
 
 private:
+	void tickCactusContact(Entity&);
 	void tickNaturalSpawning();
 	unsigned spawnTick=0;
 	std::size_t nextSpawnPlayer=0;
