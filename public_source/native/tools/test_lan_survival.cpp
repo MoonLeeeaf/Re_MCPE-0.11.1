@@ -591,6 +591,27 @@ int main() {
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
+		const auto drop=[&](int type,float x,float y) {
+			assert(SpawnedAnimal::spawn(source,type,x,y,8.5f));
+			auto* mob=static_cast<SpawnedAnimal*>(world.getEntities().back());
+			const int health=mob->health;
+			for (int i=0;i<80 && !mob->onGround;++i) {
+				assert(mob->health==health);
+				mob->tick(source);
+			}
+			assert(mob->onGround && mob->isAlive());
+			return health-mob->health;
+		};
+		assert(drop(11,4.5f,6.f)==0);
+		assert(drop(11,7.5f,9.25f)==3);
+		assert(drop(10,10.5f,9.25f)==0);
+		assert(source.setTile(13,4,8,TileID(Tile::calmWater->id),2));
+		assert(drop(11,13.5f,9.25f)==0);
+	}
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
 		for (int x:{0,16}) for (int z:{0,16}) world.getChunkAt(x,z);
 		Player player(world,false);
 		player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,10.5f);

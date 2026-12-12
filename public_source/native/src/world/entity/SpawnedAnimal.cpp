@@ -99,6 +99,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		Vec3 flow;
 		if (LiquidTile::getWaterContact(source,bb,&flow)) {
 			air=300;
+			fallDistance=0.f;
 			if (--swimTimer<=0) {
 				auto& random=level.getRandom();
 				const float angle=random.nextFloat()*6.283185f;
@@ -240,10 +241,19 @@ void SpawnedAnimal::tick(TileSource& source)
 	onGround = dy != motionY && motionY<0.f;
 	setPos(posX,posY+dy,posZ);
 	if (dy < 0.f) fallDistance -= dy;
+	if (fallDistance>0.f && LiquidTile::getWaterContact(source,bb)) fallDistance=0.f;
 	if (onGround && fallDistance > 0.f) {
+		const float landed=fallDistance;
+		fallDistance=0.f;
 		const TilePos support(int(std::floor(posX)),int(std::floor(bb.y0-.01f)),int(std::floor(posZ)));
-		if (auto* tile = source.getTilePtr(support)) tile->fallOn(&source,support.x,support.y,support.z,this,fallDistance);
-		fallDistance = 0.f;
+		if (auto* tile = source.getTilePtr(support)) tile->fallOn(&source,support.x,support.y,support.z,this,landed);
+		// Mob::causeFallDamage charges one point per block past three, rounded up.
+		// Chicken::causeFallDamage is a no-op.
+		if (type!=10 && !level.isClientSide && landed>3.f) {
+			auto cause=EntityDamageSource::ofCause(5);
+			hurt(cause,int(std::ceil(landed-3.f)));
+			if (removed) return;
+		}
 	}
 	if (dy!=motionY) motionY=0.f;
 	yRot=yRotO+std::clamp(std::remainder(yRot-yRotO,360.f),-30.f,30.f);
