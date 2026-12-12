@@ -109,6 +109,7 @@ class Level
 	void setBlockDebrisListener(BlockDebrisListener listener) { blockDebrisListener=std::move(listener); }
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	void addWaterEntryBubbles(const Entity&,const Vec3& velocity);
+	void addDrowningBubbles(const Entity&);
 	const std::vector<Particle>& getParticles() const { return particles; }
 	Random& getParticleRandom() { return particleRandom; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;

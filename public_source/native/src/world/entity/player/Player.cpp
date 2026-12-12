@@ -170,6 +170,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 
 	if (sleeping) stopSleepInBed(true, false);
 
+	if (source.cause==9 && getLevel()) getLevel()->addDrowningBubbles(*this);
 	health -= damage;
 	hurtTime = 10;
 	hurtCameraDirection = source.source && source.source != this

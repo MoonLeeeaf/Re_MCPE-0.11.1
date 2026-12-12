@@ -614,6 +614,24 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		for (int y=4;y<=7;++y) assert(source.setTile(8,y,8,TileID(Tile::calmWater->id),3));
+		LocalPlayer player(world);
+		player.setPos(8.5f,4.2f+player.yOffset-player.stepHeight,8.5f);
+		player.tick(source); // Establish water contact before checking drowning.
+		const auto before=world.getParticles().size();
+		const int health=player.health;
+		player.air=-18;
+		player.tick(source);
+		assert(player.air==-19 && player.health==health && world.getParticles().size()==before);
+		player.tick(source);
+		assert(player.air==0 && player.health==health-2);
+		const auto& particles=world.getParticles();
+		assert(particles.size()==before+8);
+		for (auto i=before;i<particles.size();++i) assert(particles[i].kind==Level::ParticleKind::Bubble);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		assert(source.setTile(8,6,8,TileID(Tile::rock->id),3));
 		assert(source.setTile(8,7,8,TileID(Tile::calmWater->id),3));
 		int seed=0;
