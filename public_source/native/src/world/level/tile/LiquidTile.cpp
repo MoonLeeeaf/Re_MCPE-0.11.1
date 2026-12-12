@@ -163,10 +163,23 @@ bool LiquidTile::solidifyLava(TileSource& source,int x,int y,int z) const
 		const auto* tile = data == 0 ? Tile::obsidian : Tile::stoneBrick;
 		if (!source.setTile(x,y,z,static_cast<TileID>(tile->id),3)) return false;
 		const auto* queue = source.getTickQueue(TilePos(x,y,z));
-		if (!queue || !queue->ticking) source.getLevel()->playSound(x+.5f,y+.5f,z+.5f,"random.fizz",.5f,2.6f);
+		if (!queue || !queue->ticking) emitFizz(source,TilePos(x,y,z));
 		return true;
 	}
 	return false;
+}
+
+// LiquidTile::_emitFizzParticle @ 0x2c2a48.
+void LiquidTile::emitFizz(TileSource& source,const TilePos& pos)
+{
+	auto& level=*source.getLevel();
+	auto& rng=level.getParticleRandom();
+	const float a=rng.nextFloat(), b=rng.nextFloat();
+	level.playSound(pos.x+.5f,pos.y+.5f,pos.z+.5f,"random.fizz",.5f,2.6f+.8f*(a-b));
+	for (int i=0;i<8;++i) {
+		const float x=pos.x+rng.nextFloat(), z=pos.z+rng.nextFloat();
+		level.addParticle(Level::ParticleKind::LargeSmoke,Vec3(x,pos.y+1.2f,z),Vec3());
+	}
 }
 
 AABB* LiquidTile::getShape(TileSource*, int, int, int, AABB& out, bool)

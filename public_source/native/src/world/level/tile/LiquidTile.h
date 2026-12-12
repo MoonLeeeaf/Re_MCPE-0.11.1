@@ -34,6 +34,7 @@ public:
 	Vec3 getFlow(const TileSource& source, int x, int y, int z) const;
 	static bool getWaterContact(const TileSource& source, const AABB& box, Vec3* flow = nullptr);
 	bool solidifyLava(TileSource& source, int x, int y, int z) const;
+	static void emitFizz(TileSource& source, const TilePos& pos);
 	AABB* getShape(TileSource*, int, int, int, AABB&, bool) override;
 	bool isCubeShaped() override { return false; }
 	int getDepth(TileSource* level, int x, int y, int z);

@@ -113,7 +113,7 @@ void LiquidTileDynamic::tick(TileSource* source,int x,int y,int z,Random* random
 	};
 	if (!water && s.getMaterial(below)==Material::water) {
 		if (s.setTile(below.x,below.y,below.z,static_cast<TileID>(Tile::rock->id),3))
-			s.getLevel()->playSound(below.x+.5f,below.y+.5f,below.z+.5f,"random.fizz",.5f,2.6f);
+			emitFizz(s,below);
 	} else if (canSpread(s,below,material)) spread(below,data | 8,false);
 	else if ((data == 0 || blocked(s,below)) && (data >= 8 || data+decay < 8)) {
 		const int lateral = data >= 8 ? 1 : data+decay;

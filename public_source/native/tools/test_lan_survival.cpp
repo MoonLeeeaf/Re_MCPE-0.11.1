@@ -592,6 +592,23 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		assert(source.setTile(8,4,8,TileID(Tile::calmLava->id),3));
+		int fizz=0;
+		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch) {
+			if (name!="random.fizz") return;
+			assert(x==8.5f && y==4.5f && z==8.5f && volume==.5f && pitch>=1.8f && pitch<=3.4f);
+			++fizz;
+		});
+		assert(source.setTile(9,4,8,TileID(Tile::calmWater->id),3));
+		assert(source.getTile(8,4,8)==Tile::obsidian->id && fizz==1);
+		assert(world.getParticles().size()==8);
+		for (const auto& p:world.getParticles())
+			assert(p.kind==Level::ParticleKind::LargeSmoke && p.pos.y==5.2f &&
+			       p.pos.x>=8.f && p.pos.x<=9.f && p.pos.z>=8.f && p.pos.z<=9.f);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		const auto sampleFire=[&](const TilePos& pos) {
 			assert(source.setTile(pos.x,pos.y,pos.z,TileID(Tile::fire->id),3));
 			Tile::fire->animateTick(&source,pos.x,pos.y,pos.z,&world.getParticleRandom());
