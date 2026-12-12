@@ -1,11 +1,11 @@
 #include "WebTile.h"
+#include "../../entity/Entity.h"
 #include "../../phys/Vec3.h"
 
 // _ZN7WebTile12entityInsideEP10TileSourceiiiP6Entity @ 0x1c1a28
-void WebTile::entityInside(TileSource*, int, int, int, Entity*)
+void WebTile::entityInside(TileSource*, int, int, int, Entity* entity)
 {
-	// TODO(reconstruction): dispatches to Entity's vtable+160
-	// (makeStuckInWeb). Restored once Entity is reconstructed.
+	entity->makeStuckInWeb();
 }
 
 // _ZN7WebTile11getResourceEiP6Random @ 0x1c1a38

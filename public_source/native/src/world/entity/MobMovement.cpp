@@ -27,7 +27,7 @@ void moveToward(TileSource& source,Entity& e,float dx,float dz,float speed,float
 {
 	const float d=std::hypot(dx,dz);
 	if (d<=stopDistance || d<=.01f) return;
-	const float scale=std::min(speed,d-stopDistance)/d;
+	const float scale=std::min(speed,d-stopDistance)/d*(e.stuckInWeb ? .25f : 1.f);
 	float mx=dx*scale,mz=dz*scale;
 	const auto& b=e.bb;
 	const AABB area(std::min(b.x0,b.x0+mx),b.y0,std::min(b.z0,b.z0+mz),

@@ -591,6 +591,23 @@ int main() {
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
+		assert(source.setTile(8,7,8,TileID(Tile::web->id),3));
+		assert(SpawnedAnimal::spawn(source,11,8.5f,7.5f,8.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		cow->motionX=.2f;
+		cow->fallDistance=5.f;
+		cow->tick(source);
+		assert(cow->posX>8.5f && cow->posX<8.57f);
+		assert(cow->posY<7.5f && cow->posY>7.49f && cow->fallDistance<.01f);
+		assert(source.setTile(8,7,8,TileID::AIR,3));
+		const float before=cow->posY;
+		cow->tick(source);
+		assert(before-cow->posY>.07f);
+	}
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
 		assert(source.setTile(8,3,8,TileID(Tile::sand->id),3));
 		assert(source.setTile(8,4,8,TileID(Tile::cactus->id),3));
 		assert(SpawnedAnimal::spawn(source,11,7.58f,4.f,8.5f));

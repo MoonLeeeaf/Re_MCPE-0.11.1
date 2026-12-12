@@ -416,7 +416,15 @@ bool Entity::intersects(float x0, float y0, float z0, float x1, float y1, float 
 }
 bool Entity::isFree(float, float, float, float) { return true; }
 bool Entity::isFree(float, float, float) { return true; }
-void Entity::makeStuckInWeb() { stuckInWeb = true; }
+void Entity::makeStuckInWeb() { stuckInWeb = true; fallDistance=0.f; }
+
+void Entity::applyWebDrag(float& dx,float& dy,float& dz)
+{
+	if (!stuckInWeb) return;
+	stuckInWeb=false;
+	dx*=.25f; dy*=.05f; dz*=.25f;
+	motionX=motionY=motionZ=0.f;
+}
 void Entity::playerTouch(Player*) {}
 void Entity::push(Entity*) {}
 void Entity::push(float, float, float) {}

@@ -110,6 +110,8 @@ public:
 	virtual bool isInLava();
 
 	virtual void makeStuckInWeb();
+	void checkWebContact(TileSource&);
+	void applyWebDrag(float& dx,float& dy,float& dz);
 
 	virtual float getHeadHeight();
 	virtual float getShadowHeightOffs();

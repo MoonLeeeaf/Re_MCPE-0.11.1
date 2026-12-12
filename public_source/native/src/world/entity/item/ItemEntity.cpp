@@ -85,6 +85,8 @@ void ItemEntity::tick(TileSource&)
 
 void ItemEntity::moveDrop(float dx, float dy, float dz)
 {
+	if (region) checkWebContact(*region);
+	applyWebDrag(dx,dy,dz);
 	const auto next = bb.translated(dx, dy, dz);
 	const auto area = bb.merge(Vec3(next.x0, next.y0, next.z0)).merge(Vec3(next.x1, next.y1, next.z1));
 	std::vector<AABB> obstacles;

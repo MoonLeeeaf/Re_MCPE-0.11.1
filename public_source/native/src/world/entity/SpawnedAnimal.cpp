@@ -141,6 +141,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		return;
 	}
 	bool pursuing=false;
+	checkWebContact(source);
 	if (type>=32 && !level.isClientSide) {
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
@@ -237,11 +238,13 @@ void SpawnedAnimal::tick(TileSource& source)
 	// Chicken::aiStep damps the downward velocity before the land movement step.
 	if (type==10 && !onGround && motionY<0.f && !LiquidTile::getWaterContact(source,bb)) motionY*=.6f;
 	motionY = std::max(-1.2f, (motionY - .08f) * .98f);
-	const AABB area(bb.x0,bb.y0+std::min(0.f,motionY),bb.z0,
-	                bb.x1,bb.y1+std::max(0.f,motionY),bb.z1);
-	float dy = motionY;
+	float dx=0.f, dz=0.f, wantedY=motionY;
+	applyWebDrag(dx,wantedY,dz);
+	const AABB area(bb.x0,bb.y0+std::min(0.f,wantedY),bb.z0,
+	                bb.x1,bb.y1+std::max(0.f,wantedY),bb.z1);
+	float dy = wantedY;
 	for (const auto& obstacle : solidBoxes(source, area)) dy=obstacle.clipYCollide(bb,dy);
-	onGround = dy != motionY && motionY<0.f;
+	onGround = dy != wantedY && wantedY<0.f;
 	setPos(posX,posY+dy,posZ);
 	if (type==10) chickenFlight.tick(onGround);
 	if (dy < 0.f) fallDistance -= dy;
@@ -259,7 +262,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (removed) return;
 		}
 	}
-	if (dy!=motionY) motionY=0.f;
+	if (dy!=wantedY) motionY=0.f;
 	yRot=yRotO+std::clamp(std::remainder(yRot-yRotO,360.f),-30.f,30.f);
 	const float traveled=std::hypot(posX-prevPosX,posZ-prevPosZ);
 	walkAmount+=.4f*(std::min(1.f,8.f*traveled)-walkAmount);

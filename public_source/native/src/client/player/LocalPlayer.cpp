@@ -245,6 +245,8 @@ void LocalPlayer::tick(TileSource& region)
 	motionZ += (fz * forward + rz * strafe) * amount;
 	const float sprint = isSprinting() && !swimmingInLava ? SPRINT_MULTIPLIER : 1.f;
 	const auto moveAndCheckWater = [&](float dx, float dy, float dz) {
+		checkWebContact(region);
+		applyWebDrag(dx,dy,dz);
 		const float falling = fallDistance;
 		const float oldFeet = bb.y0;
 		const bool wasGrounded = onGround;
