@@ -386,7 +386,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	}
 	float closest = result.isHit() ? start.distanceToSqr(result.pos) : range * range;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
-		if (!entity || entity->removed || entity->isRemoved || !entity->isAlive() ||
+		if (!entity || entity->removed || entity->isRemoved || !entity->isAlive() || (entity->riddenBy && dynamic_cast<Minecart*>(entity)) ||
 		    (!dynamic_cast<SpawnedAnimal*>(entity) && !dynamic_cast<Painting*>(entity) &&
 		     !dynamic_cast<Minecart*>(entity) &&
 		     (!dynamic_cast<Boat*>(entity) || entity->riddenBy))) continue;

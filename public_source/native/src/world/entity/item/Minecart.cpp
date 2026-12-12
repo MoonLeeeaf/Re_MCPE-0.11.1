@@ -37,6 +37,7 @@ bool Minecart::place(TileSource& source,const TilePos& pos)
 void Minecart::breakCart(bool drop)
 {
 	if (removed || isRemoved || region->getLevel()->isClientSide) return;
+	if (riddenBy && !dismount()) riddenBy->stopRiding(true);
 	remove();
 	if (drop) region->getLevel()->addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,ItemInstance(Item::minecart)));
 }

@@ -1794,6 +1794,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		if (isRemoteSurvival()) return;
 		if (auto* cart=dynamic_cast<Minecart*>(hit.entity)) {
 			if (destroy) { cart->breakCart(!creative); handRenderer.swing(); }
+			else if (cart->mount(*player)) { captureCameraPosition(); handRenderer.swing(); }
 			return;
 		}
 		if (auto* boat=dynamic_cast<Boat*>(hit.entity)) {

@@ -700,6 +700,35 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		for (int x=7;x<=10;++x)
+			assert(source.setTileAndDataNoUpdate(x,4,8,TileID(Tile::rail->id),1));
+		assert(Minecart::place(source,TilePos(8,4,8)));
+		auto* cart=static_cast<Minecart*>(world.getEntities().back());
+		LocalPlayer rider(world), other(world);
+		rider.setPos(7.5f,4.f+rider.yOffset-rider.stepHeight,8.5f);
+		rider.setRot(90.f,0.f);
+		assert(source.setTileAndDataNoUpdate(8,6,8,TileID(Tile::rock->id),0));
+		assert(!cart->mount(rider) && !rider.riding);
+		assert(source.removeTile(8,6,8));
+		assert(cart->mount(rider) && rider.riding==cart && cart->riddenBy==&rider);
+		assert(!cart->mount(other));
+		assert(source.setTileAndDataNoUpdate(10,6,8,TileID(Tile::rock->id),0));
+		rider.setInput(1.f,0.f,false,false);
+		for (int i=0;i<8;++i) { rider.tick(source); cart->tick(source); }
+		assert(cart->posX>9.25f && rider.posX==cart->posX && rider.posZ==cart->posZ);
+		for (int i=0;i<20;++i) { rider.tick(source); cart->tick(source); }
+		assert(cart->posX<9.71f && cart->motionX==0.f);
+		rider.setInput(0.f,0.f,false,true);
+		rider.tick(source);
+		assert(!rider.riding && !cart->riddenBy && !rider.bb.intersects(cart->bb));
+		assert(std::abs(rider.bb.y0-4.f)<.001f);
+		assert(cart->mount(rider));
+		cart->breakCart(false);
+		assert(cart->removed && !rider.riding && !cart->riddenBy);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));
 		assert(SpawnedAnimal::spawn(source,17,8.5f,4.f,8.5f));
 		auto* squid=static_cast<SpawnedAnimal*>(world.getEntities().back());

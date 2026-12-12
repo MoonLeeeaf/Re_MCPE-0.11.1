@@ -41,20 +41,27 @@ AABB sweep(const AABB& box,const Vec3& delta)
 void Minecart::tick(TileSource& source)
 {
 	if (source.getLevel()->isClientSide) return;
+	updateRider();
+	const float input=forwardInput;
+	forwardInput=0.f;
 	prevPosX=posX; prevPosY=posY; prevPosZ=posZ; yRotO=yRot;
 	const TilePos cell(Vec3(posX,posY,posZ));
 	auto track=trackAt(source,TilePos(cell.x,cell.y-1,cell.z));
 	if (!track) track=trackAt(source,cell);
-	if (!track) { moveOffTrack(source); return; }
+	if (!track) { moveOffTrack(source); updateRider(); return; }
 
 	const Vec3 line=track->ends[1]-track->ends[0];
 	const float length=std::hypot(line.x,line.z);
 	const Vec3 axis(line.x/length,0.f,line.z/length);
 	float along=std::clamp((Vec3(posX,posY,posZ)-track->ends[0]).dot(axis),0.f,length);
 	float speed=Vec3(motionX,0.f,motionZ).dot(axis)-line.y*SlopeImpulse;
+	if (riddenBy && input>0.f && std::abs(speed)<.1f) {
+		const float yaw=riddenBy->yRot*.0174532925f;
+		speed+=.1f*std::min(input,1.f)*Vec3(std::sin(yaw),0.f,std::cos(yaw)).dot(axis);
+	}
 	// A walking player can start an empty cart without a powered launch rail.
 	for (auto* player:source.getLevel()->players) {
-		if (!player || !player->isAlive() || player->removed || player->isRemoved || !bb.intersects(player->bb)) continue;
+		if (!player || player->riding || riddenBy || !player->isAlive() || player->removed || player->isRemoved || !bb.intersects(player->bb)) continue;
 		const float push=Vec3(player->motionX,0.f,player->motionZ).dot(axis);
 		const float side=(Vec3(posX,0,posZ)-Vec3(player->posX,0,player->posZ)).dot(axis);
 		if (push*side>0.f && std::abs(push)>std::abs(speed)) speed=push*.5f;
@@ -98,23 +105,28 @@ void Minecart::tick(TileSource& source)
 		if (!connected) target=target+heading*remainder;
 	}
 	const Vec3 delta=target-Vec3(posX,posY,posZ);
-	for (const auto& box:MobMovement::solidBoxes(source,sweep(bb,delta))) {
-		if (box.intersects(bb.translated(delta.x,delta.y,delta.z)) ||
-		    box.clipXCollide(bb.translated(0,delta.y,0),delta.x)!=delta.x ||
-		    box.clipZCollide(bb.translated(delta.x,delta.y,0),delta.z)!=delta.z) {
-			motionX=motionY=motionZ=0.f;
-			return;
-		}
+	const auto blocked=[&](const AABB& body) {
+		for (const auto& box:MobMovement::solidBoxes(source,sweep(body,delta)))
+			if (box.intersects(body.translated(delta.x,delta.y,delta.z)) ||
+			    box.clipYCollide(body,delta.y)!=delta.y ||
+			    box.clipXCollide(body.translated(0,delta.y,0),delta.x)!=delta.x ||
+			    box.clipZCollide(body.translated(delta.x,delta.y,0),delta.z)!=delta.z) return true;
+		return false;
+	};
+	if (blocked(bb) || (riddenBy && blocked(riddenBy->bb))) {
+		motionX=motionY=motionZ=0.f;
+		return;
 	}
 	setPos(target);
 	onGround=false;
 	motionY=0.f;
-	const float retained=std::abs(speed)*.96f;
+	const float retained=std::abs(speed)*(riddenBy ? .997f : .96f);
 	motionX=heading.x*retained; motionZ=heading.z*retained;
 	if (std::abs(speed)>.001f) {
 		const float yaw=std::atan2(heading.x,heading.z)*57.2957795f;
 		yRot=yRotO+std::remainder(yaw-yRotO,180.f);
 	}
+	updateRider();
 }
 
 void Minecart::moveOffTrack(TileSource& source)
@@ -125,6 +137,13 @@ void Minecart::moveOffTrack(TileSource& source)
 	for (const auto& box:boxes) delta.y=box.clipYCollide(bb,delta.y);
 	for (const auto& box:boxes) delta.x=box.clipXCollide(bb.translated(0,delta.y,0),delta.x);
 	for (const auto& box:boxes) delta.z=box.clipZCollide(bb.translated(delta.x,delta.y,0),delta.z);
+	if (riddenBy) {
+		const auto& body=riddenBy->bb;
+		const auto riderBoxes=MobMovement::solidBoxes(source,sweep(body,delta));
+		for (const auto& box:riderBoxes) delta.y=box.clipYCollide(body,delta.y);
+		for (const auto& box:riderBoxes) delta.x=box.clipXCollide(body.translated(0,delta.y,0),delta.x);
+		for (const auto& box:riderBoxes) delta.z=box.clipZCollide(body.translated(delta.x,delta.y,0),delta.z);
+	}
 	onGround=down<0.f && delta.y!=down;
 	setPos(posX+delta.x,posY+delta.y,posZ+delta.z);
 	const float drag=onGround ? .5f : .95f;
