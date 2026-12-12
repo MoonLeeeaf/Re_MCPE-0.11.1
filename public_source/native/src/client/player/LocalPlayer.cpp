@@ -257,6 +257,7 @@ void LocalPlayer::tick(TileSource& region)
 			auto& random = region.getLevel()->getRandom();
 			const float pitch = 1.f + .4f*(random.nextFloat()-random.nextFloat());
 			playSound("random.splash", std::min(1.f, volume), pitch);
+			region.getLevel()->addWaterEntryBubbles(*this,Vec3(dx,dy,dz));
 			stepDistance = 0.f;
 		}
 		const bool lavaContact=swimmingInLava || isInLava();

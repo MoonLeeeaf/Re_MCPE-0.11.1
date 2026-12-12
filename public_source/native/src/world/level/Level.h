@@ -96,7 +96,7 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
-	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust, Flame, LargeSmoke, LavaSplash, WaterDrip, LavaDrip, WaterSplash };
+	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust, Flame, LargeSmoke, LavaSplash, WaterDrip, LavaDrip, WaterSplash, Bubble };
 	struct Particle {
 		Vec3 pos, previous, velocity;
 		ParticleKind kind;
@@ -108,6 +108,7 @@ class Level
 	using BlockDebrisListener=std::function<void(const TilePos&,int,int)>;
 	void setBlockDebrisListener(BlockDebrisListener listener) { blockDebrisListener=std::move(listener); }
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
+	void addWaterEntryBubbles(const Entity&,const Vec3& velocity);
 	const std::vector<Particle>& getParticles() const { return particles; }
 	Random& getParticleRandom() { return particleRandom; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
@@ -160,6 +161,7 @@ class Level
 	LevelData levelData;
 
 private:
+	void tickBubble(Particle&);
 	void tickLiquidDrip(Particle&);
 	void tickTileParticles();
 	void tickCactusContact(Entity&);

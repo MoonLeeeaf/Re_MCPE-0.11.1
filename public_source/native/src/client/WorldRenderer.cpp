@@ -2125,9 +2125,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const bool lavaDrip=particle.kind==Level::ParticleKind::LavaDrip;
 			const bool drip=waterDrip || lavaDrip;
 			const bool waterSplash=particle.kind==Level::ParticleKind::WaterSplash;
-			const bool fixedSprite=fragment || flame || lavaSplash || drip || waterSplash;
+			const bool bubble=particle.kind==Level::ParticleKind::Bubble;
+			const bool fixedSprite=fragment || flame || lavaSplash || drip || waterSplash || bubble;
 			const float age=std::clamp((particle.age+skyPartialTick)/particle.life,0.f,1.f);
-			const float r=particle.size*(fragment || drip ? 1.f : lavaSplash ? 1.f-age*age :
+			const float r=particle.size*(fragment || drip || bubble ? 1.f : lavaSplash ? 1.f-age*age :
 			    flame ? 1.f-.5f*age*age : redDust ? std::min(1.f,age*32.f) : .5f+age);
 			const float frame=(7-std::min(7,int(age*8)))/16.f;
 			const float left=fixedSprite ? particle.u0 : frame, top=fixedSprite ? particle.v0 : 0.f;

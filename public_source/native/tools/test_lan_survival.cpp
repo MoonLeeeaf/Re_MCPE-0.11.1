@@ -2,6 +2,7 @@
 #include "client/LanProtocol.h"
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
+#include "client/player/LocalPlayer.h"
 #include "platform/AppPlatform.h"
 #include "nbt/CompoundTag.h"
 #include "network/LanClient.h"
@@ -21,6 +22,7 @@
 #include "world/level/material/Material.h"
 #include "world/level/tile/Tile.h"
 #include "world/level/tile/DoorTile.h"
+#include "world/level/tile/LiquidTile.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/storage/LevelStorageSource.h"
@@ -589,6 +591,26 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));
+		LocalPlayer player(world);
+		player.setPos(8.5f,5.1f+player.yOffset-player.stepHeight,8.5f);
+		player.motionY=-.4f;
+		player.tick(source);
+		const auto& particles=world.getParticles();
+		assert(!particles.empty());
+		for (const auto& bubble:particles)
+			assert(bubble.kind==Level::ParticleKind::Bubble &&
+			       LiquidTile::isWaterAt(source,bubble.pos.x,bubble.pos.y,bubble.pos.z));
+		const auto count=particles.size();
+		player.tick(source);
+		assert(particles.size()==count);
+		assert(source.removeTile(8,4,8));
+		world.tick();
+		assert(particles.empty());
+	}
 	{
 		Level world(false);
 		auto& source=world.getTileSource();

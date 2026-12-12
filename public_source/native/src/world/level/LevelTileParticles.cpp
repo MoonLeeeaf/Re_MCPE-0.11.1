@@ -6,6 +6,7 @@
 #include "../entity/player/Player.h"
 #include "tile/LiquidTile.h"
 #include "tile/Tile.h"
+#include <cmath>
 
 void Level::tickTileParticles()
 {
@@ -55,4 +56,34 @@ void Level::tickLiquidDrip(Particle& drip)
 	if (material->blocksMotion() || (material->isLiquid() &&
 	    drip.pos.y<cell.y+LiquidTile::surfaceHeight(*tileSource,cell.x,cell.y,cell.z)))
 		drip.age=drip.life;
+}
+
+void Level::addWaterEntryBubbles(const Entity& entity,const Vec3& velocity)
+{
+	if (!tileSource) return;
+	const auto& box=entity.bb;
+	// Entity::baseTick emits a width-scaled burst on entering water.
+	const int count=int(std::ceil(1.f+20.f*(box.x1-box.x0)));
+	for (int i=0;i<count;++i) {
+		const float x=box.x0+(box.x1-box.x0)*particleRandom.nextFloat();
+		const float z=box.z0+(box.z1-box.z0)*particleRandom.nextFloat();
+		const int bx=int(std::floor(x)), bz=int(std::floor(z));
+		for (int y=int(std::floor(box.y0));y<box.y1;++y) {
+			if (tileSource->getMaterial(bx,y,bz)!=Material::water) continue;
+			const float surface=y+LiquidTile::surfaceHeight(*tileSource,bx,y,bz);
+			if (surface<=box.y0) continue;
+			addParticle(ParticleKind::Bubble,Vec3(x,surface-.05f,z),
+			            Vec3(velocity.x,velocity.y-.2f*particleRandom.nextFloat(),velocity.z));
+			break;
+		}
+	}
+}
+
+void Level::tickBubble(Particle& bubble)
+{
+	bubble.velocity.y+=.002f;
+	bubble.pos=bubble.pos+bubble.velocity;
+	bubble.velocity=bubble.velocity*.85f;
+	if (!tileSource || !LiquidTile::isWaterAt(*tileSource,bubble.pos.x,bubble.pos.y,bubble.pos.z))
+		bubble.age=bubble.life;
 }

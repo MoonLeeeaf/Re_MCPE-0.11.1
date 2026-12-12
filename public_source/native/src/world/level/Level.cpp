@@ -292,6 +292,10 @@ void Level::tick()
 		auto& particle=particles[i];
 		++particle.age;
 		particle.previous=particle.pos;
+		if (particle.kind==ParticleKind::Bubble) {
+			tickBubble(particle);
+			continue;
+		}
 		if (particle.kind==ParticleKind::WaterDrip || particle.kind==ParticleKind::LavaDrip) {
 			tickLiquidDrip(particle);
 			continue;
@@ -584,6 +588,12 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.life=4; p.size=.075f; p.shade=1.f;
 		p.u0=(4+rng.nextInt(4))/16.f; p.u1=p.u0+1.f/16.f;
 		p.v0=1.f/16.f; p.v1=2.f/16.f;
+	} else if (kind==ParticleKind::Bubble) {
+		const auto jitter=[&] { return .04f*rng.nextFloat()-.02f; };
+		p.velocity=velocity*.2f+Vec3(jitter(),jitter(),jitter());
+		p.life=int(8.f/(.2f+.8f*rng.nextFloat()));
+		p.size=.025f+.035f*rng.nextFloat(); p.shade=1.f;
+		p.u0=0.f; p.u1=1.f/16.f; p.v0=2.f/16.f; p.v1=3.f/16.f;
 	}
 	particles.push_back(p);
 }
