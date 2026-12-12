@@ -16,6 +16,7 @@
 #include "world/level/Level.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/LevelChunk.h"
+#include "world/level/LightLayer.h"
 #include "world/level/TileSource.h"
 #include "world/level/material/Material.h"
 #include "world/level/tile/Tile.h"
@@ -588,6 +589,24 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		const TilePos ore(8,4,8);
+		assert(source.setTile(ore.x,ore.y,ore.z,TileID(Tile::redStoneOre->id),3));
+		assert(SpawnedAnimal::spawn(source,11,8.5f,5.25f,8.5f));
+		for (int i=0;i<8 && source.getTile(ore)==Tile::redStoneOre->id;++i) world.tick();
+		assert(source.getTile(ore)==Tile::redStoneOre_lit->id);
+		assert(source.getBrightness(LightLayer::Block,ore.x,ore.y,ore.z).value>0);
+		auto* cow=world.getEntities().back();
+		cow->setPos(5.5f,4.f,8.5f);
+		for (int i=0;i<32;++i) world.tick();
+		assert(source.getTile(ore)==Tile::redStoneOre->id);
+		assert(!Tile::redStoneOre->use(&player,ore.x,ore.y,ore.z));
+		assert(source.getTile(ore)==Tile::redStoneOre_lit->id);
+	}
 	{
 		Level world(false);
 		world.getLevelData()->setGameType(GameType::Survival);

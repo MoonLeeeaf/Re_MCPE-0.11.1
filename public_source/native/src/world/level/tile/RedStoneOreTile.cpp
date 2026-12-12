@@ -1,12 +1,27 @@
 #include "RedStoneOreTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../../entity/player/Player.h"
 
 RedStoneOreTile::RedStoneOreTile(int id, const std::string& name, bool lit_)
 	: Tile(id, name, Material::stone),
 	  lit(lit_)
 {
-	if (lit) renderLayer = 4;
+	Tile::shouldTick[id]=lit;
+}
+
+int RedStoneOreTile::miningId(int id)
+{
+	return Tile::redStoneOre_lit && id==Tile::redStoneOre_lit->id ? Tile::redStoneOre->id : id;
+}
+
+void RedStoneOreTile::lightUp(Entity* entity, int x, int y, int z)
+{
+	if (lit || !entity || !entity->region) return;
+	auto& source=*entity->region;
+	if (!source.getLevel()->isClientSide && source.getTilePtr(x,y,z)==this)
+		source.setTile(x,y,z,TileID(Tile::redStoneOre_lit->id),2);
 }
 
 // _ZN15RedStoneOreTile12getTickDelayEv @ 0x1c1900
@@ -34,8 +49,9 @@ void RedStoneOreTile::animateTick(TileSource*, int, int, int, Random*)
 }
 
 // _ZN15RedStoneOreTile3useEP6Playeriii @ 0x203e70
-bool RedStoneOreTile::use(Player*, int, int, int)
+bool RedStoneOreTile::use(Player* player, int x, int y, int z)
 {
+	lightUp(player,x,y,z);
 	return false;
 }
 
@@ -48,11 +64,13 @@ void RedStoneOreTile::tick(TileSource* level, int x, int y, int z, Random*)
 }
 
 // _ZN15RedStoneOreTile6stepOnEP6Entityiii @ 0x204344
-void RedStoneOreTile::stepOn(Entity*, int, int, int)
+void RedStoneOreTile::stepOn(Entity* entity, int x, int y, int z)
 {
+	lightUp(entity,x,y,z);
 }
 
 // _ZN15RedStoneOreTile6attackEP6Playeriii @ 0x2043b0
-void RedStoneOreTile::attack(Player*, int, int, int)
+void RedStoneOreTile::attack(Player* player, int x, int y, int z)
 {
+	lightUp(player,x,y,z);
 }

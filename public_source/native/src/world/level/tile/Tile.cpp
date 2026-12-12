@@ -69,6 +69,7 @@
 #include "PotatoTile.h"
 #include "PoweredRailTile.h"
 #include "RedStoneWireTile.h"
+#include "RedStoneOreTile.h"
 #include "RedstoneDeviceTile.h"
 #include "DiodeTile.h"
 #include "RedstoneMachineTile.h"
@@ -1430,7 +1431,7 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setNameId("doorIron");
 
-	Tile::redStoneOre = (new Tile(73, "oreRedstone", Material::stone))
+	Tile::redStoneOre = (new RedStoneOreTile(73, "oreRedstone", false))
 		->init()
 		->setDestroyTime(3.0f)
 		->setExplodeable(5.0f)
@@ -1438,7 +1439,7 @@ void Tile::initTiles()
 		->setCategory(1)
 		->setNameId("oreRedstone");
 
-	Tile::redStoneOre_lit = (new Tile(74, "oreRedstone", Material::stone))
+	Tile::redStoneOre_lit = (new RedStoneOreTile(74, "oreRedstone", true))
 		->init()
 		->setDestroyTime(3.0f)
 		->setLightEmission(0.625f)

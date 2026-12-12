@@ -415,7 +415,14 @@ void Level::tickEntities()
 		if (!entity || entity->isRemoved || entity->removed) continue;
 		if (tileSource) entity->tick(*tileSource);
 		if (tileSource && !isClientSide && !entity->removed && !entity->isRemoved &&
-		    (entity->isMob() || entity->isItemEntity())) tickCactusContact(*entity);
+		    (entity->isMob() || entity->isItemEntity())) {
+			if (entity->onGround && (entity->posX!=entity->prevPosX || entity->posZ!=entity->prevPosZ ||
+			    entity->posY!=entity->prevPosY)) {
+				const TilePos pos(Vec3(entity->posX,entity->bb.y0-.01f,entity->posZ));
+				if (auto* tile=tileSource->getTilePtr(pos)) tile->stepOn(entity,pos.x,pos.y,pos.z);
+			}
+			tickCactusContact(*entity);
+		}
 	}
 	entities.erase(std::remove_if(entities.begin(), entities.end(),
 	                              [this](Entity* e) {

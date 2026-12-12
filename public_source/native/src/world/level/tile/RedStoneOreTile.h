@@ -16,6 +16,7 @@ class RedStoneOreTile : public Tile
 {
 public:
 	RedStoneOreTile(int id, const std::string& name, bool lit);
+	static int miningId(int id);
 
 	int getTickDelay() override;
 	int getResource(int data, Random* random) override;
@@ -26,7 +27,9 @@ public:
 	void stepOn(Entity* entity, int x, int y, int z) override;
 	void attack(Player* player, int x, int y, int z) override;
 
-	bool lit; // +140
+private:
+	void lightUp(Entity*, int x, int y, int z);
+	bool lit;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_TILE__REDSTONEORETILE_H__*/

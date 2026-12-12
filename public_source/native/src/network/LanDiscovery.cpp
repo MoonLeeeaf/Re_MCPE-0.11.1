@@ -11,6 +11,7 @@
 #include "world/item/BowItem.h"
 #include "world/item/FoodItem.h"
 #include "world/level/BreakBlock.h"
+#include "world/level/tile/RedStoneOreTile.h"
 #include "client/LanProtocol.h"
 #include "world/level/Level.h"
 #include "world/level/LevelChunk.h"
@@ -1205,7 +1206,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (ticks>12000) return;
 			peer.vanillaMiningReady=now+milliseconds(50*int(ticks-1));
 			request.expires=peer.vanillaMiningReady+seconds(5);
-			request.id=block->id; request.slot=slot; request.tool=heldStack(&remote,slot);
+			if (block==Tile::redStoneOre) block->attack(&remote,action.x,action.y,action.z);
+			request.id=RedStoneOreTile::miningId(block->id); request.slot=slot; request.tool=heldStack(&remote,slot);
 			request.data=level->getTileSource().getData(action.x,action.y,action.z);
 			peer.mining=request;
 			return;
@@ -1290,7 +1292,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				auto* block=source.getTilePtr(x,y,z);
 				const int id=uint8_t(source.getTile(x,y,z));
 				const auto m=peer.mining;
-				const bool finished=survival && m.id && m.x==x && m.y==y && m.z==z && m.id==id &&
+				const bool finished=survival && m.id && m.x==x && m.y==y && m.z==z && m.id==RedStoneOreTile::miningId(id) &&
 				    m.slot==slot && m.tool==heldStack(&remote,slot) && m.data==source.getData(x,y,z) &&
 				    now>=peer.vanillaMiningReady && now<m.expires && miningBlock(peer,m)==block;
 				if (finished) peer.mining={};
@@ -1501,7 +1503,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			request.x=int32_t(getBE(payload+5,4)); request.y=int32_t(getBE(payload+9,4)); request.z=int32_t(getBE(payload+13,4));
 			request.slot=payload[17];
 			auto* block=miningBlock(peer,request);
-			if (!block || block->id!=payload[18] || level->getTileSource().getData(request.x,request.y,request.z)!=payload[19] ||
+			if (!block || RedStoneOreTile::miningId(block->id)!=RedStoneOreTile::miningId(payload[18]) || level->getTileSource().getData(request.x,request.y,request.z)!=payload[19] ||
 			    request.slot>=9 || request.slot!=peer.selectedSlot || now<peer.miningCooldown) {
 				std::vector<uint8_t> clear{LanProtocol::Mining};
 				putBE(clear,gesture,4); clear.push_back(255);
@@ -1510,13 +1512,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			}
 			const auto* stack=peer.player->inventory->getItem(request.slot);
 			if (stack && !stack->isNull() && dynamic_cast<WeaponItem*>(stack->item)) { m={}; return; }
-			request.id=block->id;
+			request.id=RedStoneOreTile::miningId(block->id);
 			request.data=level->getTileSource().getData(request.x,request.y,request.z);
 			request.tool=heldStack(peer.player.get(),request.slot);
 			request.expires=now+milliseconds(250);
 			if (m.gesture==gesture && m.x==request.x && m.y==request.y && m.z==request.z &&
 			    m.slot==request.slot && m.id==request.id && m.data==request.data && m.tool==request.tool && now<m.expires)
 				{ request.progress=m.progress; request.ticks=m.ticks; }
+			else if (block==Tile::redStoneOre) block->attack(peer.player.get(),request.x,request.y,request.z);
 			m=request;
 			return;
 		}
@@ -1765,7 +1768,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					sendFrame(peer,to,p,false);
 				};
 				auto* block=now<m.expires && m.slot==peer.selectedSlot && m.tool==heldStack(peer.player.get(),m.slot) ? miningBlock(peer,m) : nullptr;
-				if (!block || block->id!=m.id || level->getTileSource().getData(m.x,m.y,m.z)!=m.data) {
+				if (!block || RedStoneOreTile::miningId(block->id)!=m.id || level->getTileSource().getData(m.x,m.y,m.z)!=m.data) {
 					feedback(255); m={};
 				} else {
 					auto& remote=*peer.player;

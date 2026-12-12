@@ -31,6 +31,7 @@
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
 #include "../world/level/BreakBlock.h"
+#include "../world/level/tile/RedStoneOreTile.h"
 #include "../world/level/LevelChunk.h"
 #include "../world/level/ChunkSource.h"
 #include "../world/level/material/Material.h"
@@ -398,7 +399,8 @@ void MinecraftClient::renderFrame(float partialTick)
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 		if (isRemoteSurvival() && selection.type==TILE && selection.x==miningX && selection.y==miningY && selection.z==miningZ && miningRequested && miningTile &&
 		    std::chrono::steady_clock::now()-remoteMiningFeedback<std::chrono::milliseconds(250) &&
-		    level->getTileSource().getTile(miningX,miningY,miningZ)==miningTile && level->getTileSource().getData(miningX,miningY,miningZ)==miningData)
+		    RedStoneOreTile::miningId(level->getTileSource().getTile(miningX,miningY,miningZ))==miningTile &&
+		    level->getTileSource().getData(miningX,miningY,miningZ)==miningData)
 			stage=remoteMiningStage;
 		else if (isRemoteSurvival()) stage=-1;
 #endif
@@ -1818,10 +1820,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			const int slot=player->inventory->getSelectedSlot(), tool=item && !item->isNull() ? item->getId() : 0;
 			const int aux=tool ? item->getAuxValue() : 0, data=source.getData(hit.x,hit.y,hit.z);
 			if (!miningRequested || miningX!=hit.x || miningY!=hit.y || miningZ!=hit.z || miningSlot!=slot ||
-			    miningTile!=block->id || miningData!=data || miningTool!=tool || miningAux!=aux) {
+			    miningTile!=RedStoneOreTile::miningId(block->id) || miningData!=data || miningTool!=tool || miningAux!=aux) {
 				++miningGesture;
 				remoteMiningStage=-1;
-				miningX=hit.x; miningY=hit.y; miningZ=hit.z; miningTile=block->id; miningData=data;
+				miningX=hit.x; miningY=hit.y; miningZ=hit.z; miningTile=RedStoneOreTile::miningId(block->id); miningData=data;
 				miningSlot=slot; miningTool=tool; miningAux=aux;
 			}
 			if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
@@ -1866,7 +1868,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			return;
 		}
 		const int data = source.getData(hit.x, hit.y, hit.z);
-		const int id = block->id;
+		const int id = RedStoneOreTile::miningId(block->id);
 		if (!creative) {
 			const int slot = player->inventory->selectedSlot;
 			const int tool = item && !item->isNull() ? item->getId() : 0;
@@ -1882,6 +1884,11 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 				miningTile = id; miningData = data;
 				miningX = hit.x; miningY = hit.y; miningZ = hit.z;
 				miningSlot = slot; miningTool = tool; miningAux = aux;
+				if (block==Tile::redStoneOre) {
+					block->attack(player,hit.x,hit.y,hit.z);
+					block=source.getTilePtr(hit.x,hit.y,hit.z);
+					if (!block) { cancelMining(); return; }
+				}
 			}
 			miningProgress += block->destroyTime == 0.f ? 1.f : block->getDestroyProgress(player);
 			// SurvivalMode::continueDestroyBlock @ 0x2935a0 checks the
@@ -1890,7 +1897,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			const int miningTick = miningSoundTicks++;
 			if (miningProgress<1.f) {
 				const Vec3 outward(Facing::STEP_X[hit.f],Facing::STEP_Y[hit.f],Facing::STEP_Z[hit.f]);
-				level->addParticle(Level::ParticleKind::Debris,hit.pos+outward*.08f,outward*.06f+Vec3(0,.04f,0),id,data,hit.f);
+				level->addParticle(Level::ParticleKind::Debris,hit.pos+outward*.08f,outward*.06f+Vec3(0,.04f,0),block->id,data,hit.f);
 			}
 			if (miningTick % 4 == 0 && (miningTick > 0 || miningProgress < 1.f) &&
 			    block->soundType && block->soundType->getVolume() > 0.f) {
