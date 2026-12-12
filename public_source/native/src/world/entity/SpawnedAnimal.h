@@ -5,6 +5,7 @@
 #include "BreakDoorGoal.h"
 #include "SwimToShoreGoal.h"
 #include "EatTileGoal.h"
+#include "FollowParentGoal.h"
 #include <memory>
 #include <utility>
 
@@ -50,6 +51,7 @@ private:
 	void checkNaturalDespawn(Level&);
 	SpawnedAnimal(TileSource& source, int type);
 	MobNavigation navigation;
+	FollowParentGoal followParent;
 	BreakDoorGoal breakDoor;
 	SwimToShoreGoal swimToShore;
 	EatTileGoal eatTile;

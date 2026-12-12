@@ -129,7 +129,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		eggTimer=6000+level.getRandom().nextInt(6000);
 	}
 	if (type!=17 && !level.isClientSide && swimToShore.tick(source,*this)) {
-		navigation.stop(); breakDoor.stop(); strolling=false;
+		navigation.stop(); breakDoor.stop(); followParent.stop(); strolling=false;
 		if (swellTicks) --swellTicks;
 		visibleTargetTicks=0;
 		fire=0;
@@ -197,7 +197,10 @@ void SpawnedAnimal::tick(TileSource& source)
 	const bool grazing=type==13 && !level.isClientSide && eatTile.tick(source,*this,sheared);
 	if (grazing) { strolling=false; navigation.stop(); }
 	const bool seeking=!pursuing && !grazing && !level.isClientSide && (tickBreeding(source) || tickTemptation(source));
-	if (!pursuing && !grazing && !seeking && !level.isClientSide && type!=17) {
+	const bool following=!pursuing && !grazing && !seeking && !level.isClientSide && followParent.tick(source,*this,navigation);
+	if (following) strolling=false;
+	else followParent.stop();
+	if (!pursuing && !grazing && !seeking && !following && !level.isClientSide && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;
 		if (!strolling && onGround && !strollCooldown) {

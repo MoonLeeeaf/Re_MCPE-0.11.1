@@ -627,6 +627,22 @@ int main() {
 		assert(nearAdult && nearAdult->isBaby());
 		nearAdult->tick(source);
 		assert(!nearAdult->isBaby() && nearAdult->bbWidth==cow->bbWidth);
+
+		// With no wheat in hand, the calf should follow the nearest adult
+		// of its own species and stop once it gets within three blocks.
+		player.inventory->setItem(0,nullptr);
+		calf->setPos(4.5f,4.f,4.5f);
+		cow->setPos(10.5f,4.f,4.5f);
+		mate->setPos(4.5f,4.f,11.5f);
+		assert(SpawnedAnimal::spawn(source,12,4.5f,4.f,8.5f));
+		for (int i=0;i<25;++i) calf->tick(source);
+		assert(calf->posX>5.5f && std::abs(calf->posZ-4.5f)<.1f);
+		for (int i=0;i<70 && cow->posX-calf->posX>=3.f;++i) calf->tick(source);
+		assert(cow->posX-calf->posX<3.f && cow->posX-calf->posX>2.8f);
+		const float stopX=calf->posX;
+		FollowParentGoal goal;
+		MobNavigation navigation;
+		assert(!goal.tick(source,*calf,navigation) && calf->posX==stopX);
 		world.removeEntity(&player);
 	}
 	{
