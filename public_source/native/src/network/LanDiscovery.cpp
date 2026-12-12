@@ -501,8 +501,9 @@ void LanDiscovery::blockDebris(int x,int y,int z,int id,int data)
 
 void LanDiscovery::squidInk(const Entity& squid)
 {
-	if (squidInkEvents.size()<64 && squid.uniqueID>=0 && uint64_t(squid.uniqueID)<vanillaNonPlayerNamespace)
-		squidInkEvents.push_back(vanillaNonPlayerNamespace|uint64_t(squid.uniqueID));
+	const LanSquidInkPacket effect{Vec3(squid.posX,squid.posY,squid.posZ),squid.yRot};
+	if (squidInkEvents.size()<64 && effect.valid() && squid.uniqueID>=0 && uint64_t(squid.uniqueID)<vanillaNonPlayerNamespace)
+		squidInkEvents.push_back({vanillaNonPlayerNamespace|uint64_t(squid.uniqueID),effect});
 }
 
 void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view customAnnouncement,std::string_view saveDirectory,Player* host,uint32_t hostSwing,PlayerSkin hostSkin,std::string_view hostPixels)
@@ -1704,11 +1705,19 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (!item || !item->useOn(&remote,x,y,z,face,fx,fy,fz)) { correct(x,y,z); correct(tx,ty,tz); }
 	};
 	// Send before the entity snapshot can remove a squid killed by the hit.
-	for (const auto id:squidInkEvents) for (auto& peer:sessions) {
-		if (!peer.initialReady || peer.wire!=&LanProtocol::legacy || !peer.vanillaEntities.count(id) || peer.outgoing.size()>=32) continue;
-		std::vector<uint8_t> event;
-		Vanilla011::EntityEventPacket{id,Vanilla011::EntityEventPacket::SquidInk}.write(event);
-		queueLevelPacket(peer,event);
+	for (const auto& ink:squidInkEvents) for (auto& peer:sessions) {
+		if (!peer.initialReady || peer.outgoing.size()>=32) continue;
+		if (peer.wire==&LanProtocol::legacy && peer.vanillaEntities.count(ink.vanillaId)) {
+			std::vector<uint8_t> event;
+			Vanilla011::EntityEventPacket{ink.vanillaId,Vanilla011::EntityEventPacket::SquidInk}.write(event);
+			queueLevelPacket(peer,event);
+		} else if (peer.nativeClient) {
+			const auto& p=ink.effect.origin;
+			const float dx=p.x-peer.x,dy=p.y-peer.y,dz=p.z-peer.z;
+			if (dx*dx+dy*dy+dz*dz<48.f*48.f &&
+			    peer.chunks.count({int(std::floor(p.x))>>4,int(std::floor(p.z))>>4}))
+				queueLevelPacket(peer,ink.effect.write());
+		}
 	}
 	squidInkEvents.clear();
 	for (auto& peer : sessions) {

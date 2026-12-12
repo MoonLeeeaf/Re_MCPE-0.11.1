@@ -1489,6 +1489,7 @@ int main() {
 		level.setBlockDebrisListener([&](const TilePos& pos,int tile,int data) {
 			server.blockDebris(pos.x,pos.y,pos.z,tile,data);
 		});
+		level.setSquidInkListener([&](const Entity& squid) { server.squidInk(squid); });
 		LanClient browser;
 		browser.probeTargets.push_back({htonl(INADDR_LOOPBACK),port,"survival",LanProtocol::NativeProtocol});
 		for (int i=0;i<150 && browser.hosts.empty();++i) {
@@ -1506,6 +1507,7 @@ int main() {
 			uint32_t respawnGeneration=0;
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
+			int inkEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
 			bool guestBreakSound=false, guestDebris=false;
@@ -1519,6 +1521,12 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (!p.empty() && p[0]==LanProtocol::SquidInk) {
+							LanSquidInkPacket ink;
+							assert(ink.read(p.data(),p.size()));
+							assert(ink.origin.x==6.5f && ink.origin.y==4.f && ink.origin.z==7.5f && ink.yaw==90.f);
+							++inkEvents;
+						}
 						if (p.size()==13 && p[0]==LanProtocol::PlayerRoster && p[1]==1 && p[2]==10)
 							sawRoster=std::string(p.begin()+3,p.end())=="RosterHost";
 						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
@@ -1595,6 +1603,13 @@ int main() {
 					for (int i=0;i<40 && sheep->getGrazingTicks()>0;++i) sheep->tick(source);
 					wait([&]{return sawSheepStopGrazing;});
 					sheep->remove();
+					assert(SpawnedAnimal::spawn(source,17,6.5f,4.f,7.5f));
+					auto* squid=static_cast<SpawnedAnimal*>(level.getEntities().back());
+					squid->setRot(90.f,0.f);
+					EntityDamageSource hit(&rosterHost);
+					assert(squid->hurt(hit,squid->health));
+					assert(squid->removed);
+					wait([&]{return inkEvents==1;});
 				}
 				const auto countItem=[&](int id) {
 					int total=0;

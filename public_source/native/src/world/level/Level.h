@@ -110,6 +110,7 @@ class Level
 	using SquidInkListener=std::function<void(const Entity&)>;
 	void setSquidInkListener(SquidInkListener listener) { squidInkListener=std::move(listener); }
 	void notifySquidInk(const Entity& squid) const { if (squidInkListener) squidInkListener(squid); }
+	void addSquidInkParticles(const Vec3& origin,float yawDegrees);
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	void addWaterEntryBubbles(const Entity&,const Vec3& velocity);
 	void addDrowningBubbles(const Entity&);

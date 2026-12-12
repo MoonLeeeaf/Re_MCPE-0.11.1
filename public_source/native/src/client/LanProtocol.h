@@ -39,6 +39,7 @@ inline constexpr unsigned char DropHotbarItem = 0xea;
 inline constexpr unsigned char Hostiles = 0xe9;
 inline constexpr unsigned char AttackHostile = 0xe8;
 inline constexpr unsigned char InteractMob = 0xe5; // Same target, slot and ray layout as AttackHostile.
+inline constexpr unsigned char SquidInk = 0xe4; // Host effect: XYZ and yaw (BE floats).
 inline constexpr unsigned char UseBow = 0xe7; // Action (draw/release/cancel), selected slot.
 inline constexpr unsigned char PlayerRoster = 0xe6; // Count, then byte-length-prefixed usernames, excluding the recipient.
 inline constexpr std::size_t HostileStride = 26;

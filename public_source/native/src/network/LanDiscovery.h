@@ -13,6 +13,7 @@
 #include "client/LanPlayerView.h"
 #include "client/LanProtocol.h"
 #include "network/Vanilla011EntityPackets.h"
+#include "network/LanSquidInkPacket.h"
 #include "world/level/BiomeTint.h"
 #include "world/entity/player/Player.h"
 
@@ -140,7 +141,8 @@ private:
 	std::array<Session,8> sessions{};
 	struct WorldEffect { float x,y,z,range; std::vector<uint8_t> packet; };
 	std::vector<WorldEffect> worldEffects;
-	std::vector<uint64_t> squidInkEvents;
+	struct SquidInkEvent { uint64_t vanillaId; LanSquidInkPacket effect; };
+	std::vector<SquidInkEvent> squidInkEvents;
 	std::string world;
 	std::string playerDirectory;
 	std::string vanillaDefaultSkin;

@@ -2,6 +2,7 @@
 #include "LanProtocol.h"
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include "network/LanDiscovery.h"
+#include "network/LanSquidInkPacket.h"
 #include <iostream>
 #include <random>
 #include <cstring>
@@ -867,6 +868,9 @@ void MinecraftClient::pollLan()
 			const float x=lanFloat(p+1),y=lanFloat(p+5),z=lanFloat(p+9),volume=lanFloat(p+13),pitch=lanFloat(p+17);
 			if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && volume>0.f && volume<=16.f && pitch>0.f && pitch<=8.f)
 				level->playSound(x,y,z,std::string(reinterpret_cast<const char*>(p+21),n-21),volume,pitch);
+		} else if (p[0]==LanProtocol::SquidInk && remoteReady && level) {
+			LanSquidInkPacket ink;
+			if (ink.read(p,n)) level->addSquidInkParticles(ink.origin,ink.yaw);
 		} else if (p[0]==LanProtocol::BlockBreakEffect && n==15 && remoteReady && level) {
 			const int x=int32_t(lanInt(p+1)),y=int32_t(lanInt(p+5)),z=int32_t(lanInt(p+9));
 			if (std::abs(double(x))<30000000 && std::abs(double(z))<30000000 && y>=0 && y<128 && p[13] && p[14]<16)
