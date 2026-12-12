@@ -287,14 +287,24 @@ Player* Level::getPlayer(const std::string&)
 
 void Level::tick()
 {
-	for (auto& particle : particles) {
+	// Smoke added by a splash starts moving on the next tick.
+	for (size_t i=0,count=particles.size();i<count;++i) {
+		auto& particle=particles[i];
 		++particle.age;
 		particle.previous=particle.pos;
 		const bool debris=particle.kind==ParticleKind::Debris || particle.kind==ParticleKind::ItemFragment;
 		const bool redDust=particle.kind==ParticleKind::RedDust;
-		if (!redDust && particle.kind!=ParticleKind::Flame) particle.velocity.y+=debris ? -.035f : .004f;
+		const bool lavaSplash=particle.kind==ParticleKind::LavaSplash;
+		const bool trail=lavaSplash && particleRandom.nextFloat()>float(particle.age)/particle.life;
+		const Vec3 trailVelocity=trail ? particle.velocity : Vec3();
+		if (lavaSplash) particle.velocity.y-=.03f;
+		else if (!redDust && particle.kind!=ParticleKind::Flame) particle.velocity.y+=debris ? -.035f : .004f;
 		particle.pos=particle.pos+particle.velocity;
-		particle.velocity=particle.velocity*(redDust ? .96f : debris ? .98f : .93f);
+		particle.velocity=particle.velocity*(lavaSplash ? .999f : redDust ? .96f : debris ? .98f : .93f);
+		if (trail) {
+			const Vec3 origin=particle.previous;
+			addParticle(ParticleKind::Smoke,origin,trailVelocity);
+		}
 	}
 	particles.erase(std::remove_if(particles.begin(),particles.end(),[](const Particle& p) { return p.age>=p.life; }),particles.end());
 	if (levelData.getStopTime() < 0) ++time;
@@ -557,6 +567,12 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.u0=0.f; p.v0=3.f/16.f; p.u1=1.f/16.f; p.v1=4.f/16.f;
 	} else if (kind==ParticleKind::LargeSmoke) {
 		p.size*=2.5f;
+	} else if (kind==ParticleKind::LavaSplash) {
+		p.velocity.y=.05f+.4f*rng.nextFloat();
+		p.size=.075f*(.2f+2.f*rng.nextFloat());
+		p.life=int(16.f/(.2f+.8f*rng.nextFloat()));
+		p.shade=1.f;
+		p.u0=1.f/16.f; p.v0=3.f/16.f; p.u1=2.f/16.f; p.v1=4.f/16.f;
 	}
 	particles.push_back(p);
 }

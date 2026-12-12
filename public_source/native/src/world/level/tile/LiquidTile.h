@@ -22,6 +22,7 @@ public:
 
 	bool mayPick(int data, bool liquid) override;
 	int getTickDelay() override;
+	void animateTick(TileSource*, int x, int y, int z, Random*) override;
 	bool isPathfindable(TileSource* level, int x, int y, int z) override;
 	int getResourceCount(Random* random) override;
 	int getResource(int data, Random* random) override;

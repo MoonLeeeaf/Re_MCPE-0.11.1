@@ -2120,13 +2120,16 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const bool fragment=itemFragment || particle.kind==Level::ParticleKind::Debris;
 			const bool redDust=particle.kind==Level::ParticleKind::RedDust;
 			const bool flame=particle.kind==Level::ParticleKind::Flame;
+			const bool lavaSplash=particle.kind==Level::ParticleKind::LavaSplash;
+			const bool fixedSprite=fragment || flame || lavaSplash;
 			const float age=std::clamp((particle.age+skyPartialTick)/particle.life,0.f,1.f);
-			const float r=particle.size*(fragment ? 1.f : flame ? 1.f-.5f*age*age : redDust ? std::min(1.f,age*32.f) : .5f+age);
+			const float r=particle.size*(fragment ? 1.f : lavaSplash ? 1.f-age*age :
+			    flame ? 1.f-.5f*age*age : redDust ? std::min(1.f,age*32.f) : .5f+age);
 			const float frame=(7-std::min(7,int(age*8)))/16.f;
-			const float left=fragment || flame ? particle.u0 : frame, top=fragment || flame ? particle.v0 : 0.f;
-			const float right=fragment || flame ? particle.u1 : frame+1.f/16.f, bottom=fragment || flame ? particle.v1 : 1.f/16.f;
+			const float left=fixedSprite ? particle.u0 : frame, top=fixedSprite ? particle.v0 : 0.f;
+			const float right=fixedSprite ? particle.u1 : frame+1.f/16.f, bottom=fixedSprite ? particle.v1 : 1.f/16.f;
 			const int x=int(std::floor(pos.x)),y=int(std::floor(pos.y)),z=int(std::floor(pos.z));
-			const float block=flame ? 1.f : source.getBrightness(LightLayer::Block,x,y,z).value/15.f;
+			const float block=flame || lavaSplash ? 1.f : source.getBrightness(LightLayer::Block,x,y,z).value/15.f;
 			const float sky=source.getBrightness(LightLayer::Sky,x,y,z).value/15.f;
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, high=i>=2;

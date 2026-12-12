@@ -83,6 +83,16 @@ float LiquidTile::surfaceHeight(const TileSource& source, int x, int y, int z)
 	return 1.f-(data >= 8 ? 1 : data+1)*.11111f;
 }
 
+// LiquidTile::animateTick @ 0x2b9e28: one surface splash per 100 samples.
+void LiquidTile::animateTick(TileSource* source,int x,int y,int z,Random* rng)
+{
+	if (material!=Material::lava || source->getMaterial(x,y+1,z)!=Material::air ||
+	    source->isSolidRenderTile(x,y+1,z) || rng->nextInt(100)!=0) return;
+	const float px=x+rng->nextFloat(), pz=z+rng->nextFloat();
+	source->getLevel()->addParticle(Level::ParticleKind::LavaSplash,
+	    Vec3(px,y+surfaceHeight(*source,x,y,z),pz),Vec3());
+}
+
 bool LiquidTile::isWaterAt(const TileSource& source, float x, float y, float z)
 {
 	const int bx=int(std::floor(x)), by=int(std::floor(y)), bz=int(std::floor(z));

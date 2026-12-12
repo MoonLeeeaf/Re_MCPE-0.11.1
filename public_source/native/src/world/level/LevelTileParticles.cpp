@@ -16,7 +16,8 @@ void Level::tickTileParticles()
 		const auto* chunk=chunkSource->getExistingChunk(ChunkPos(pos.x>>4,pos.z>>4));
 		if (!chunk) continue;
 		auto* tile=Tile::tiles[chunk->getTile(pos.x&15,pos.y,pos.z&15)];
-		if (tile && (tile==Tile::redStoneOre_lit || tile==Tile::furnace_lit || tile==Tile::torch || tile==Tile::fire))
+		if (tile && (tile==Tile::redStoneOre_lit || tile==Tile::furnace_lit || tile==Tile::torch || tile==Tile::fire ||
+		             tile==Tile::lava || tile==Tile::calmLava))
 			tile->animateTick(tileSource,pos.x,pos.y,pos.z,&particleRandom);
 	}
 }
