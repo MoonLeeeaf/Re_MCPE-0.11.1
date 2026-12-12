@@ -1510,6 +1510,7 @@ int main() {
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
 			int inkEvents=0;
+			bool sawSwimmingSquid=false, sawDrySquid=false;
 			int drowningEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
@@ -1546,6 +1547,10 @@ int main() {
 								if (p[offset]==13) {
 									if (p[offset+1]&LanProtocol::MobActionFlag) sawGrazingSheep=true;
 									else if (sawGrazingSheep) sawSheepStopGrazing=true;
+								}
+								if (p[offset]==17) {
+									if (p[offset+1]&LanProtocol::MobActionFlag) sawSwimmingSquid=true;
+									else if (sawSwimmingSquid) sawDrySquid=true;
 								}
 							}
 							sawArrow|=p[2]!=0;
@@ -1623,6 +1628,13 @@ int main() {
 					sheep->remove();
 					assert(SpawnedAnimal::spawn(source,17,6.5f,4.f,7.5f));
 					auto* squid=static_cast<SpawnedAnimal*>(level.getEntities().back());
+					assert(source.setTile(6,4,7,TileID(Tile::calmWater->id),3));
+					squid->tick(source);
+					wait([&]{return sawSwimmingSquid;});
+					assert(source.removeTile(6,4,7));
+					squid->tick(source);
+					wait([&]{return sawDrySquid;});
+					squid->setPos(6.5f,4.f,7.5f);
 					squid->setRot(90.f,0.f);
 					EntityDamageSource hit(&rosterHost);
 					const auto beforeLoot=level.getEntities().size();

@@ -44,7 +44,7 @@ inline constexpr unsigned char DrowningBubbles = 0xe3;
 inline constexpr unsigned char UseBow = 0xe7; // Action (draw/release/cancel), selected slot.
 inline constexpr unsigned char PlayerRoster = 0xe6; // Count, then byte-length-prefixed usernames, excluding the recipient.
 inline constexpr std::size_t HostileStride = 26;
-// Bit 1 is type-specific: bow aim for skeletons, grazing for sheep.
+// Bit 1 is type-specific: bow aim for skeletons, grazing for sheep, water contact for squid.
 inline constexpr unsigned char MobActionFlag = 2;
 inline constexpr unsigned char MaxHostiles = 24;
 inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;

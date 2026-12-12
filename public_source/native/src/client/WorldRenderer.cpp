@@ -1883,9 +1883,15 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const auto elapsed=std::chrono::duration<float>(poseNow-mob.grazingStart).count();
 			grazingTicks=40-int(std::clamp(elapsed*20.f,0.f,40.f));
 		}
+		float tentacleAngle=0.f;
+		if (mob.type==17) {
+			const double ticks=std::chrono::duration<double>(poseNow.time_since_epoch()).count()*20.;
+			const float phase=float(std::fmod((ticks+double(mob.id%43))*SquidSwimAnimation::PhaseStep,SquidSwimAnimation::Cycle));
+			tentacleAngle=SquidSwimAnimation::angleAt(phase,action);
+		}
 		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
 		             (mob.flags&1)!=0,mob.type==SpawnedAnimal::SkeletonType && action,0.f,0.f,nullptr,PlayerSkin::Steve,
-		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks);
+		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle);
 	}
 	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
 		const auto view=viewAt(pos.x,pos.y,pos.z);

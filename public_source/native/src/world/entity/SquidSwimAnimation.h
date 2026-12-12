@@ -5,13 +5,20 @@
 
 class SquidSwimAnimation {
 public:
-	void tick(bool inWater,float airFraction) {
-		constexpr float pi=3.14159265f;
-		previousAngle=angle;
-		phase=std::fmod(phase+.15f*std::clamp(airFraction,0.f,1.f),2.f*pi);
-		// Squid::aiStep: a curved stroke in water, a flutter out of water.
+	static constexpr float Cycle=6.2831853f;
+	static constexpr float PhaseStep=.15f;
+
+	static float angleAt(float phase,bool inWater) {
+		constexpr float pi=Cycle*.5f;
 		const float stroke=phase/pi;
-		angle=.25f*pi*(inWater ? (stroke<1.f ? std::sin(pi*stroke*stroke) : 0.f) : std::abs(std::sin(phase)));
+		return .25f*pi*(inWater ? (stroke<1.f ? std::sin(pi*stroke*stroke) : 0.f) : std::abs(std::sin(phase)));
+	}
+
+	void tick(bool inWater,float airFraction) {
+		previousAngle=angle;
+		phase=std::fmod(phase+PhaseStep*std::clamp(airFraction,0.f,1.f),Cycle);
+		// Squid::aiStep: a curved stroke in water, a flutter out of water.
+		angle=angleAt(phase,inWater);
 	}
 	float sample(float partialTick) const { return previousAngle+(angle-previousAngle)*partialTick; }
 
