@@ -2,6 +2,7 @@
 #include "TorchTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
 #include "../../phys/Vec3.h"
 
 // _ZN9TorchTileC2EiRKSs @ 0x16d378
@@ -115,7 +116,18 @@ void TorchTile::tick(TileSource* level, int x, int y, int z, Random*)
 }
 
 // _ZN9TorchTile11animateTickEP10TileSourceiiiP6Random @ 0x16d508
-void TorchTile::animateTick(TileSource*, int, int, int, Random*)
+void TorchTile::animateTick(TileSource* source, int x, int y, int z, Random*)
 {
-	// TODO(reconstruction): flame/smoke particle at the torch tip.
+	Vec3 tip(x+.5f,y+.7f,z+.5f);
+	// Wall torches emit higher, with an offset set by their mounting direction.
+	switch (source->getData(x,y,z)) {
+	case 1: tip.x-=.27f; tip.y+=.22f; break;
+	case 2: tip.x+=.27f; tip.y+=.22f; break;
+	case 3: tip.z-=.27f; tip.y+=.22f; break;
+	case 4: tip.z+=.27f; tip.y+=.22f; break;
+	default: break;
+	}
+	auto& level=*source->getLevel();
+	level.addParticle(Level::ParticleKind::Smoke,tip,Vec3());
+	level.addParticle(Level::ParticleKind::Flame,tip,Vec3());
 }
