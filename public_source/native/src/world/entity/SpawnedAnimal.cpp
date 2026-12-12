@@ -277,6 +277,7 @@ void SpawnedAnimal::tick(TileSource& source)
 bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 {
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
+	if (type==17 && cause.source && cause.source!=this) sprayInk();
 	health -= damage;
 	hurtTime = 10;
 	loveTicks=courtshipTicks=0;

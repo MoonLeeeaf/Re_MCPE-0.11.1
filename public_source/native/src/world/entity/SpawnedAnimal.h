@@ -53,6 +53,7 @@ private:
 	void dropDeathLoot();
 	void checkNaturalDespawn(Level&);
 	void tickLandBreathing(TileSource&);
+	void sprayInk();
 	SpawnedAnimal(TileSource& source, int type);
 	MobNavigation navigation;
 	FollowParentGoal followParent;

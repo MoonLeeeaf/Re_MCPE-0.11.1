@@ -594,6 +594,25 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));
+		assert(SpawnedAnimal::spawn(source,17,8.5f,4.f,8.5f));
+		auto* squid=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		auto drying=EntityDamageSource::ofCause(9);
+		assert(squid->hurt(drying,1) && world.getParticles().empty());
+		for (int i=0;i<10;++i) squid->tick(source);
+		Player attacker(world,false);
+		EntityDamageSource attack(&attacker);
+		assert(squid->hurt(attack,1));
+		const auto& particles=world.getParticles();
+		assert(particles.size()==20);
+		assert(std::count_if(particles.begin(),particles.end(),[](const auto& p) {
+			return p.kind==Level::ParticleKind::Ink;
+		})==15);
+		assert(!squid->hurt(attack,1) && particles.size()==20);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
 		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
 		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));

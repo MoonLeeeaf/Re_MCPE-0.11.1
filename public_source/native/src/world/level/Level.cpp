@@ -303,12 +303,17 @@ void Level::tick()
 		const bool debris=particle.kind==ParticleKind::Debris || particle.kind==ParticleKind::ItemFragment;
 		const bool redDust=particle.kind==ParticleKind::RedDust;
 		const bool lavaSplash=particle.kind==ParticleKind::LavaSplash;
+		const bool ink=particle.kind==ParticleKind::Ink;
 		const bool trail=lavaSplash && particleRandom.nextFloat()>float(particle.age)/particle.life;
 		const Vec3 trailVelocity=trail ? particle.velocity : Vec3();
 		if (lavaSplash || particle.kind==ParticleKind::WaterSplash) particle.velocity.y-=.03f;
-		else if (!redDust && particle.kind!=ParticleKind::Flame) particle.velocity.y+=debris ? -.035f : .004f;
+		else if (!redDust && !ink && particle.kind!=ParticleKind::Flame) particle.velocity.y+=debris ? -.035f : .004f;
 		particle.pos=particle.pos+particle.velocity;
-		particle.velocity=particle.velocity*(lavaSplash ? .999f : redDust ? .96f : debris ? .98f : .93f);
+		if (ink && tileSource) {
+			const TilePos cell(particle.pos);
+			if (tileSource->getMaterial(cell.x,cell.y,cell.z)==Material::air) particle.velocity.y-=.008f;
+		}
+		particle.velocity=particle.velocity*(lavaSplash ? .999f : redDust ? .96f : debris ? .98f : ink ? .92f : .93f);
 		if (trail) {
 			const Vec3 origin=particle.previous;
 			addParticle(ParticleKind::Smoke,origin,trailVelocity);
@@ -594,6 +599,10 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.life=int(8.f/(.2f+.8f*rng.nextFloat()));
 		p.size=.025f+.035f*rng.nextFloat(); p.shade=1.f;
 		p.u0=0.f; p.u1=1.f/16.f; p.v0=2.f/16.f; p.v1=3.f/16.f;
+	} else if (kind==ParticleKind::Ink) {
+		p.life=int(60.f/(.2f+.8f*rng.nextFloat()));
+		p.size=.15f+.15f*rng.nextFloat();
+		p.shade=.05f*rng.nextFloat();
 	}
 	particles.push_back(p);
 }
