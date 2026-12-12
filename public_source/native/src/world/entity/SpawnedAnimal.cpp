@@ -253,27 +253,7 @@ bool SpawnedAnimal::hurt(EntityDamageSource&, int damage)
 	hurtTime = 10;
 	if (type==SkeletonType) playSound("mob.skeletonhurt",1.f,1.f);
 	if (health <= 0) {
-		if (type==32 && region && !region->getLevel()->isClientSide) {
-			// Zombie::getDeathLoot @ 0x286c78 returns rotten flesh.
-			auto& level=*region->getLevel();
-			const int count=level.getRandom().nextInt(3);
-			if (count>0) level.addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,ItemInstance(Item::rotten_flesh,count)));
-		}
-		if (type==10 && !isBabyChicken() && region) {
-			auto* level=region->getLevel();
-			if (!level->isClientSide) {
-				const int feathers=level->getRandom().nextInt(3);
-				if (feathers>0) level->addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,ItemInstance(Item::feather,feathers)));
-				level->addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,ItemInstance(Item::chicken_raw)));
-			}
-		}
-		if (type==SkeletonType && region && !region->getLevel()->isClientSide) {
-			auto& level=*region->getLevel();
-			for (auto* item : {Item::arrow,Item::bone}) {
-				const int count=level.getRandom().nextInt(3);
-				if (count>0) level.addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,ItemInstance(item,count)));
-			}
-		}
+		dropDeathLoot();
 		remove();
 	}
 	return true;

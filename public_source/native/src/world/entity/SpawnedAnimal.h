@@ -35,6 +35,7 @@ public:
 	static std::unique_ptr<SpawnedAnimal> loadLocal(TileSource& source, const CompoundTag& tag);
 
 private:
+	void dropDeathLoot();
 	void checkNaturalDespawn(Level&);
 	SpawnedAnimal(TileSource& source, int type);
 	MobNavigation navigation;

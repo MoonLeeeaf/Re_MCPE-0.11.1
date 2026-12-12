@@ -591,6 +591,40 @@ int main() {
 		Level world(false);
 		auto& source=world.getTileSource();
 		world.getChunkAt(0,0);
+		const auto kill=[&](int type,bool burning,int color=-1,bool shear=false) {
+			assert(SpawnedAnimal::spawn(source,type,4.5f,4.f,4.5f));
+			auto* mob=static_cast<SpawnedAnimal*>(world.getEntities().back());
+			if (color>=0) assert(mob->dyeWool(color));
+			if (shear) {
+				Player player(world,false);
+				ItemInstance shears(Item::shears);
+				assert(mob->interact(player,shears));
+			}
+			if (burning) mob->setOnFire(20);
+			const auto before=world.getEntities().size();
+			auto cause=EntityDamageSource::ofCause(5);
+			assert(mob->hurt(cause,100));
+			assert(!mob->hurt(cause,100));
+			std::map<std::pair<int,int>,int> drops;
+			for (size_t i=before;i<world.getEntities().size();++i) {
+				const auto& stack=static_cast<ItemEntity*>(world.getEntities()[i])->item;
+				drops[{stack.getId(),stack.getAuxValue()}]+=stack.count;
+			}
+			return drops;
+		};
+		const auto cow=kill(11,true);
+		assert(cow.count({Item::beef_cooked->id,0}) && cow.at({Item::beef_cooked->id,0})>=1 &&
+		       cow.at({Item::beef_cooked->id,0})<=3 && !cow.count({Item::beef_raw->id,0}));
+		const auto squid=kill(17,false);
+		assert(squid.size()==1 && squid.at({Item::dye_powder->id,0})>=1 && squid.at({Item::dye_powder->id,0})<=3);
+		const auto sheep=kill(13,false,5);
+		assert(sheep.size()==1 && sheep.at({Tile::cloth->id,5})==1);
+		assert(kill(13,false,5,true).empty());
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		world.getChunkAt(0,0);
 		Player player(world,false);
 		player.abilities.instabuild=false;
 		assert(SpawnedAnimal::spawn(source,11,2.5f,4.f,2.5f));

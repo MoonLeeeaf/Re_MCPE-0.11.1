@@ -1,0 +1,38 @@
+#include "SpawnedAnimal.h"
+#include "item/ItemEntity.h"
+#include "../item/Item.h"
+#include "../level/Level.h"
+#include "../level/TileSource.h"
+#include "../level/tile/Tile.h"
+
+void SpawnedAnimal::dropDeathLoot()
+{
+	auto* level=region ? region->getLevel() : nullptr;
+	if (!level || level->isClientSide || isBabyChicken()) return;
+	auto& rng=level->getRandom();
+	const auto drop=[&](const ItemInstance& stack) {
+		if (!stack.isNull()) level->addOwnedEntity(std::make_unique<ItemEntity>(region,posX,posY,posZ,stack));
+	};
+	const auto roll=[&](Item* item,int minimum=0,int aux=0) {
+		const int count=minimum+rng.nextInt(3);
+		if (count) drop(ItemInstance(item,count,aux));
+	};
+	// Original Pig/Creeper getDeathLoot use Mob::dropDeathLoot (0–2).
+	// Cow, Chicken, Sheep and Squid provide their own drop routines.
+	switch (type) {
+	case 10:
+		roll(Item::feather);
+		drop(ItemInstance(fire>0 ? Item::chicken_cooked : Item::chicken_raw));
+		break;
+	case 11: case 16:
+		roll(Item::leather);
+		roll(fire>0 ? Item::beef_cooked : Item::beef_raw,1);
+		break;
+	case 12: roll(fire>0 ? Item::porkChop_cooked : Item::porkChop_raw); break;
+	case 13: if (!sheared) drop(ItemInstance(Tile::cloth,1,woolColor)); break;
+	case 17: roll(Item::dye_powder,1,0); break;
+	case 32: roll(Item::rotten_flesh); break;
+	case SkeletonType: roll(Item::arrow); roll(Item::bone); break;
+	case CreeperType: roll(Item::sulphur); break;
+	}
+}
