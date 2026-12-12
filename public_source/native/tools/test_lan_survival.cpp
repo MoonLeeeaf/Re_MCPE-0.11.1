@@ -14,6 +14,7 @@
 #include "world/item/Item.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
+#include "world/level/BreakBlock.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/TileSource.h"
 #include "world/level/material/Material.h"
@@ -587,6 +588,21 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		const auto breakIce=[&](int x,int y,bool creative) {
+			assert(source.setTile(x,y,8,TileID(Tile::ice->id),3));
+			assert(breakPlayerBlock(player,source,*Tile::ice,TilePos(x,y,8),0,nullptr,creative));
+			return source.getTile(x,y,8);
+		};
+		assert(breakIce(4,4,false)==Tile::water->id); // Flat ground supports the water.
+		assert(breakIce(6,8,false)==TileID::AIR);
+		assert(source.setTile(8,7,8,TileID(Tile::calmWater->id),3));
+		assert(breakIce(8,8,false)==Tile::water->id);
+		assert(breakIce(10,4,true)==TileID::AIR);
+	}
 	{
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);

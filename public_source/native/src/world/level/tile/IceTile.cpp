@@ -9,11 +9,13 @@ int IceTile::getResourceCount(Random*)
 }
 
 // _ZN7IceTile13playerDestroyEP6Playeriiii @ 0x203d70
-void IceTile::playerDestroy(Player*, int, int, int, int)
+void IceTile::playerDestroy(Player* player, int x, int y, int z, int)
 {
-	// TODO(reconstruction): needs Player::level (offset +48) and
-	// TileSource::getMaterial; then sets water/calmWater. See decompile at
-	// 0x203d70.
+	if (!player || !player->region) return;
+	auto& source=*player->region;
+	const auto* support=source.getMaterial(x,y-1,z);
+	if (support->blocksMotion() || support->isLiquid())
+		source.setTile(x,y,z,TileID(Tile::water->id),3);
 }
 
 // _ZN7IceTile4tickEP10TileSourceiiiP6Random @ 0x203dd0
