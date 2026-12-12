@@ -1744,11 +1744,14 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		}
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 		if (hostileId && isRemoteSurvival()) {
-			if (destroy || !usesDesktopInput()) {
+			if (destroy || !usesDesktopInput() || (item && !item->isNull())) {
 				const Vec3 direction=(hit.pos-worldRenderer->playerEye).normalized();
 				const auto slot=player->inventory->getSelectedSlot();
 				if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
-				LanClient::Packet packet{LanProtocol::AttackHostile};
+				const bool useMob=!destroy && item && !item->isNull() &&
+				    (item->item==Item::bucket || item->item==Item::shears || item->item==Item::bowl);
+				if (!useMob && !destroy && usesDesktopInput()) return;
+				LanClient::Packet packet{useMob ? LanProtocol::InteractMob : LanProtocol::AttackHostile};
 				lanPut(packet,uint32_t(hostileId>>32)); lanPut(packet,uint32_t(hostileId));
 				packet.push_back(uint8_t(slot));
 				for (float value:{direction.x,direction.y,direction.z}) lanPutFloat(packet,value);

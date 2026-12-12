@@ -619,6 +619,15 @@ int main() {
 		sheep->saveLocal(tag);
 		const auto restored=SpawnedAnimal::loadLocal(source,tag);
 		assert(restored && restored->isSheared() && restored->getWoolColor()==5);
+		assert(source.setTile(4,3,4,TileID(Tile::grass->id),3) || source.getTile(4,3,4)==Tile::grass->id);
+		int seed=0;
+		for (Random probe(seed);probe.nextInt(1000)!=0;) probe.setSeed(++seed);
+		world.getRandom().setSeed(seed);
+		sheep->onGround=true;
+		for (int i=0;i<35;++i) sheep->tick(source);
+		assert(sheep->isSheared());
+		sheep->tick(source);
+		assert(!sheep->isSheared() && sheep->getWoolColor()==5 && source.getTile(4,3,4)==Tile::dirt->id);
 	}
 	{
 		Level world(false);
@@ -1145,6 +1154,22 @@ int main() {
 					std::this_thread::sleep_for(std::chrono::milliseconds(600));
 					bowAction(1); bowAction(1);
 					wait([&]{return countItem(Item::arrow->id)==1 && data[bowSlot]==1;});
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,spawn.x,spawn.y+.3f,spawn.z,ItemInstance(Item::bucket)));
+					wait([&]{return countItem(Item::bucket->id)==1;});
+					const auto bucketSlot=uint8_t(std::find(ids.begin(),ids.end(),Item::bucket->id)-ids.begin());
+					assert(bucketSlot<9 && client.sendGame({0xf3,bucketSlot}));
+					assert(SpawnedAnimal::spawn(source,11,spawn.x,spawn.y,spawn.z+3.f));
+					const auto cowId=uint64_t(level.getEntities().back()->uniqueID);
+					LanClient::Packet milk{LanProtocol::InteractMob};
+					for (int shift=56;shift>=0;shift-=8) milk.push_back(uint8_t(cowId>>shift));
+					milk.push_back(bucketSlot);
+					const Vec3 ray=Vec3(0.f,-1.f,3.f).normalized();
+					for (float v:{ray.x,ray.y,ray.z}) {
+						uint32_t bits; std::memcpy(&bits,&v,4);
+						for (int shift:{24,16,8,0}) milk.push_back(uint8_t(bits>>shift));
+					}
+					assert(client.sendGame(milk));
+					wait([&]{return ids[bucketSlot]==Item::bucket->id && data[bucketSlot]==1;});
 				}
 				else {
 					const auto use=[&](int x) {

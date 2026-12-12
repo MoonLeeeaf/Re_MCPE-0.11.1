@@ -203,7 +203,9 @@ void SpawnedAnimal::tick(TileSource& source)
 	}
 	if (!pursuing && swellTicks) --swellTicks;
 	if (!pursuing) breakDoor.stop();
-	if (!pursuing && !level.isClientSide && type!=17) {
+	const bool grazing=type==13 && !level.isClientSide && eatTile.tick(source,*this,sheared);
+	if (grazing) { strolling=false; navigation.stop(); }
+	if (!pursuing && !grazing && !level.isClientSide && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;
 		if (!strolling && onGround && !strollCooldown) {

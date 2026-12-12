@@ -732,6 +732,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	const auto syncVanillaEntities=[&](Session& peer) {
 		constexpr size_t maxEntities=48;
 		decltype(peer.vanillaEntities) visible;
+		decltype(peer.vanillaSheepData) sheepData;
 		std::vector<uint8_t> batch;
 		Vanilla011::MoveEntityPacket movement;
 		for (const auto* entity:level->getEntities()) {
@@ -766,18 +767,28 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const Vanilla011::MoveEntityPacket::Pose pose{{x,y,z},yaw,yaw,pitch};
 			if (!visible.emplace(wireId,pose).second) continue;
 			const auto old=peer.vanillaEntities.find(wireId);
+			const int wool=type==13 ? animal->getWoolColor()|(animal->isSheared() ? 16 : 0) : -1;
+			if (wool>=0) sheepData.emplace(wireId,uint8_t(wool));
 			if (old==peer.vanillaEntities.end()) {
 				const auto finite=[](float v) { return std::isfinite(v) ? v : 0.f; };
 				const std::array<float,3> velocity{finite(entity->motionX),finite(entity->motionY),finite(entity->motionZ)};
 				if (drop) Vanilla011::AddItemEntityPacket{wireId,uint16_t(itemId),uint16_t(itemData),drop->item.count,pose.position,velocity}.write(batch);
-				else Vanilla011::AddEntityPacket{wireId,uint32_t(type),pose.position,velocity,yaw,pitch}.write(batch);
-			} else if (!(old->second==pose)) movement.entries.push_back({wireId,pose});
+				else Vanilla011::AddEntityPacket{wireId,uint32_t(type),pose.position,velocity,yaw,pitch,wool}.write(batch);
+			} else {
+				if (!(old->second==pose)) movement.entries.push_back({wireId,pose});
+				if (wool>=0) {
+					const auto previous=peer.vanillaSheepData.find(wireId);
+					if (previous==peer.vanillaSheepData.end() || previous->second!=wool)
+						Vanilla011::SetSheepDataPacket{wireId,uint8_t(wool)}.write(batch);
+				}
+			}
 		}
 		for (const auto& entry:peer.vanillaEntities) if (!visible.count(entry.first))
 			Vanilla011::RemoveEntityPacket{entry.first}.write(batch);
 		if (!movement.entries.empty()) movement.write(batch);
 		if (!batch.empty()) queueLevelPacket(peer,batch);
 		peer.vanillaEntities=std::move(visible);
+		peer.vanillaSheepData=std::move(sheepData);
 	};
 	const auto syncInventory=[&](Session& peer) {
 		if (!peer.player || !peer.nativeClient) return;
@@ -984,10 +995,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 		Vanilla011::InteractPacket interact;
 		if (survival && interact.read(payload,size)) {
-			if (interact.action!=2 || now<peer.nextAttack || !peer.vanillaEntities.count(interact.target) ||
+			if ((interact.action!=1 && interact.action!=2) || now<peer.nextAttack || !peer.vanillaEntities.count(interact.target) ||
 			    !acceptInventoryAction(peer,sequence)) return;
 			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(interact.target^vanillaNonPlayerNamespace),false));
-			if (!mob || !mob->isAlive() || mob->removed || mob->isRemoved || mob->hurtTime) return;
+			if (!mob || !mob->isAlive() || mob->removed || mob->isRemoved || (interact.action==2 && mob->hurtTime)) return;
 			const Vec3 eye(peer.x,peer.y,peer.z);
 			const Vec3 target(mob->posX,(mob->bb.y0+mob->bb.y1)*.5f,mob->posZ);
 			if (!(eye.distanceToSqr(target)<=25.f)) return;
@@ -1000,7 +1011,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						    block->clip(&source,x,y,z,eye,target,false,0).isHit()) return;
 				}
 			peer.nextAttack=now+milliseconds(250); peer.mining={}; peer.vanillaSlotEdits.clear();
-			positionPlayer(peer); inventory.selectedSlot=combatSlot; remote.attack(mob);
+			positionPlayer(peer); inventory.selectedSlot=combatSlot;
+			if (interact.action==1) {
+				auto* held=inventory.getSelectedItem();
+				if (!held || !mob->interact(remote,*held)) return;
+				syncVanillaInventory(peer);
+			} else remote.attack(mob);
 			++peer.swing; peer.swungAt=now;
 			return;
 		}
@@ -1360,7 +1376,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			}
 			return;
 		}
-		if (payload[0]==LanProtocol::AttackHostile) {
+		if (payload[0]==LanProtocol::AttackHostile || payload[0]==LanProtocol::InteractMob) {
+			const bool use=payload[0]==LanProtocol::InteractMob;
 			if (size!=22 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || now<peer.nextAttack ||
 			    level->getLevelData()->getGameType()!=GameType::Survival || payload[9]!=peer.selectedSlot ||
 			    !acceptInventoryAction(peer,sequence)) return;
@@ -1368,7 +1385,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto raw=getBE(payload+1,8);
 			if (!raw || raw>uint64_t(INT64_MAX)) return;
 			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(raw),false));
-			if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || mob->hurtTime ||
+			if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || (!use && mob->hurtTime) ||
 			    !SpawnedAnimal::supportsType(mob->getEntityTypeId())) return;
 			const Vec3 eye(peer.x,peer.y,peer.z), direction(getFloat(payload+10),getFloat(payload+14),getFloat(payload+18));
 			const float length=direction.length();
@@ -1386,7 +1403,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			positionPlayer(peer);
 			peer.player->inventory->selectSlot(peer.selectedSlot);
 			peer.mining={};
-			peer.player->attack(mob);
+			if (use) {
+				auto* held=peer.player->inventory->getSelectedItem();
+				if (held && mob->interact(*peer.player,*held)) syncInventory(peer);
+			} else peer.player->attack(mob);
 			return;
 		}
 		if (payload[0]==LanProtocol::DropHotbarItem) {

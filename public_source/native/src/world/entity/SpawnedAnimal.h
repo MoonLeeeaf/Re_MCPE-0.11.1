@@ -4,6 +4,7 @@
 #include "MobNavigation.h"
 #include "BreakDoorGoal.h"
 #include "SwimToShoreGoal.h"
+#include "EatTileGoal.h"
 #include <memory>
 
 class CompoundTag;
@@ -39,6 +40,7 @@ private:
 	MobNavigation navigation;
 	BreakDoorGoal breakDoor;
 	SwimToShoreGoal swimToShore;
+	EatTileGoal eatTile;
 	TilePos strollGoal{};
 	int strollCooldown=0;
 	int swellTicks=0;
