@@ -605,13 +605,24 @@ int main() {
 		assert(world.getParticles().size()==1);
 		const auto start=world.getParticles().front().pos;
 		assert(world.getParticles().front().kind==Level::ParticleKind::WaterDrip && start.y<6.f);
+		// Isolate the drip from water running around its support onto the floor.
+		assert(source.removeTile(8,7,8));
 		for (int i=0;i<40;++i) world.tick();
 		assert(world.getParticles().size()==1 && world.getParticles().front().pos.y>start.y-.1f);
 		world.tick();
 		assert(world.getParticles().front().pos.y<start.y-.1f);
-		for (int i=0;i<20;++i) world.tick();
+		bool splashed=false;
+		for (int i=0;i<20;++i) {
+			world.tick();
+			for (const auto& p:world.getParticles()) if (p.kind==Level::ParticleKind::WaterSplash && p.age==0) {
+				assert(p.pos.y>=4.f && p.pos.y<4.1f);
+				splashed=true;
+			}
+		}
+		assert(splashed);
 		assert(world.getParticles().empty());
 		assert(source.setTile(8,5,8,TileID(Tile::rock->id),3));
+		assert(source.setTile(8,7,8,TileID(Tile::calmWater->id),3));
 		sample.setSeed(seed);
 		Tile::calmWater->animateTick(&source,8,7,8,&sample);
 		assert(world.getParticles().empty());

@@ -301,7 +301,7 @@ void Level::tick()
 		const bool lavaSplash=particle.kind==ParticleKind::LavaSplash;
 		const bool trail=lavaSplash && particleRandom.nextFloat()>float(particle.age)/particle.life;
 		const Vec3 trailVelocity=trail ? particle.velocity : Vec3();
-		if (lavaSplash) particle.velocity.y-=.03f;
+		if (lavaSplash || particle.kind==ParticleKind::WaterSplash) particle.velocity.y-=.03f;
 		else if (!redDust && particle.kind!=ParticleKind::Flame) particle.velocity.y+=debris ? -.035f : .004f;
 		particle.pos=particle.pos+particle.velocity;
 		particle.velocity=particle.velocity*(lavaSplash ? .999f : redDust ? .96f : debris ? .98f : .93f);
@@ -580,6 +580,10 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 	} else if (kind==ParticleKind::WaterDrip || kind==ParticleKind::LavaDrip) {
 		p.life=60; p.size=.055f; p.shade=1.f;
 		p.u0=7.f/256.f; p.u1=9.f/256.f; p.v0=7.f/16.f; p.v1=p.v0+4.f/256.f;
+	} else if (kind==ParticleKind::WaterSplash) {
+		p.life=4; p.size=.075f; p.shade=1.f;
+		p.u0=(4+rng.nextInt(4))/16.f; p.u1=p.u0+1.f/16.f;
+		p.v0=1.f/16.f; p.v1=2.f/16.f;
 	}
 	particles.push_back(p);
 }
