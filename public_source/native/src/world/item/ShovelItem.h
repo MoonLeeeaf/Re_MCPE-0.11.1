@@ -9,6 +9,7 @@ class ShovelItem : public DiggerItem
 {
 public:
 	ShovelItem(int id, const Tier& tier);
+	bool canDestroySpecial(Tile* tile) const override;
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;

@@ -2,6 +2,8 @@
 
 #include "../TileSource.h"
 #include "../LightLayer.h"
+#include "../../entity/player/Player.h"
+#include "../../item/ItemInstance.h"
 #include "../../phys/Vec3.h"
 
 TopSnowTile::TopSnowTile(int id)
@@ -69,8 +71,8 @@ void TopSnowTile::tick(TileSource* level, int x, int y, int z, Random*)
 }
 
 // _ZN11TopSnowTile13playerDestroyEP6Playeriiii @ 0x204038
-void TopSnowTile::playerDestroy(Player*, int, int, int, int)
+void TopSnowTile::playerDestroy(Player* player, int x, int y, int z, int)
 {
-	// TODO(reconstruction): only the server drops snowballs when the player
-	// has no silk-touch-like tool state.
+	if (player && Item::snowBall)
+		popResource(player->region,x,y,z,ItemInstance(Item::snowBall));
 }

@@ -13,6 +13,11 @@ ShovelItem::ShovelItem(int id, const Tier& tier)
 {
 }
 
+bool ShovelItem::canDestroySpecial(Tile* tile) const
+{
+	return tile && (tile==Tile::topSnow || tile==Tile::snow);
+}
+
 // _ZN10ShovelItem5useOnEP12ItemInstanceP6Playeriiiafff @ 0x20ef18
 int ShovelItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z, int face,
                       float, float, float)

@@ -590,6 +590,32 @@ int main() {
 	host.init();
 	{
 		Level world(false);
+		world.getLevelData()->setGameType(GameType::Survival);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		const auto dig=[&](int x,Tile& snow,bool shovel,bool creative,int expected) {
+			ItemInstance tool(Item::shovel_wood);
+			player.inventory->setItem(0,shovel ? &tool : nullptr);
+			assert(source.setTile(x,4,8,TileID(snow.id),3));
+			const auto before=world.getEntities().size();
+			assert(breakPlayerBlock(player,source,snow,TilePos(x,4,8),0,player.inventory->getSelectedItem(),creative));
+			assert(source.getTile(x,4,8)==TileID::AIR);
+			int count=0;
+			for (auto i=before;i<world.getEntities().size();++i) {
+				const auto* drop=dynamic_cast<const ItemEntity*>(world.getEntities()[i]);
+				assert(drop && drop->item.item==Item::snowBall && drop->pickupDelay==10);
+				count+=drop->item.count;
+			}
+			assert(count==expected);
+		};
+		dig(4,*Tile::topSnow,true,false,1);
+		dig(6,*Tile::snow,true,false,4);
+		dig(8,*Tile::topSnow,false,false,0);
+		dig(10,*Tile::snow,false,false,0);
+		dig(12,*Tile::topSnow,true,true,0);
+	}
+	{
+		Level world(false);
 		auto& source=world.getTileSource();
 		Player player(world,false);
 		const auto breakIce=[&](int x,int y,bool creative) {
