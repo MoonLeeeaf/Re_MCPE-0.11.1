@@ -1,0 +1,133 @@
+#include "Minecart.h"
+#include "../MobNavigation.h"
+#include "../player/Player.h"
+#include "../../level/Level.h"
+#include "../../level/TileSource.h"
+#include "../../level/tile/BaseRailTile.h"
+#include <algorithm>
+#include <cmath>
+#include <optional>
+
+namespace {
+constexpr float MaxSpeed=.4f;
+constexpr float SlopeImpulse=.0078125f;
+struct Track {
+	TilePos exits[2];
+	Vec3 ends[2];
+	bool poweredRail, powered;
+};
+
+std::optional<Track> trackAt(TileSource& source,const TilePos& cell)
+{
+	if (!BaseRailTile::isRail(source.getTile(cell))) return {};
+	BaseRailTile::Rail rail(&source,cell.x,cell.y,cell.z);
+	if (rail.connections.size()!=2) return {};
+	Track track{{rail.connections[0],rail.connections[1]},{},
+	            source.getTilePtr(cell)==Tile::goldenRail,(source.getData(cell)&8)!=0};
+	for (int i=0;i<2;++i) {
+		const auto& exit=track.exits[i];
+		track.ends[i]=Vec3(cell.x+.5f+.5f*(exit.x-cell.x),exit.y+.5f,cell.z+.5f+.5f*(exit.z-cell.z));
+	}
+	return track;
+}
+
+AABB sweep(const AABB& box,const Vec3& delta)
+{
+	return AABB(box.x0+std::min(0.f,delta.x),box.y0+std::min(0.f,delta.y),box.z0+std::min(0.f,delta.z),
+	            box.x1+std::max(0.f,delta.x),box.y1+std::max(0.f,delta.y),box.z1+std::max(0.f,delta.z));
+}
+}
+
+void Minecart::tick(TileSource& source)
+{
+	if (source.getLevel()->isClientSide) return;
+	prevPosX=posX; prevPosY=posY; prevPosZ=posZ; yRotO=yRot;
+	const TilePos cell(Vec3(posX,posY,posZ));
+	auto track=trackAt(source,TilePos(cell.x,cell.y-1,cell.z));
+	if (!track) track=trackAt(source,cell);
+	if (!track) { moveOffTrack(source); return; }
+
+	const Vec3 line=track->ends[1]-track->ends[0];
+	const float length=std::hypot(line.x,line.z);
+	const Vec3 axis(line.x/length,0.f,line.z/length);
+	float along=std::clamp((Vec3(posX,posY,posZ)-track->ends[0]).dot(axis),0.f,length);
+	float speed=Vec3(motionX,0.f,motionZ).dot(axis)-line.y*SlopeImpulse;
+	// A walking player can start an empty cart without a powered launch rail.
+	for (auto* player:source.getLevel()->players) {
+		if (!player || !player->isAlive() || player->removed || player->isRemoved || !bb.intersects(player->bb)) continue;
+		const float push=Vec3(player->motionX,0.f,player->motionZ).dot(axis);
+		const float side=(Vec3(posX,0,posZ)-Vec3(player->posX,0,player->posZ)).dot(axis);
+		if (push*side>0.f && std::abs(push)>std::abs(speed)) speed=push*.5f;
+	}
+	if (track->poweredRail) {
+		if (!track->powered) speed=std::abs(speed)<.03f ? 0.f : speed*.5f;
+		else if (std::abs(speed)>.01f) speed+=std::copysign(.06f,speed);
+		else if (line.y==0.f && (line.x==0.f || line.z==0.f)) {
+			const auto& a=track->exits[0];
+			const auto& b=track->exits[1];
+			if (source.isSolidBlockingTile(a.x,a.y,a.z)) speed=.02f;
+			else if (source.isSolidBlockingTile(b.x,b.y,b.z)) speed=-.02f;
+		}
+	}
+	speed=std::clamp(speed,-MaxSpeed,MaxSpeed);
+	const int out=speed<0.f ? 0 : 1;
+	const float step=along+speed;
+	along=std::clamp(step,0.f,length);
+	Vec3 target=track->ends[0]+line*(along/length);
+	Vec3 heading=axis*(out ? 1.f : -1.f);
+	const float remainder=std::abs(step-along);
+	if (remainder>0.f) {
+		const auto& exit=track->exits[out];
+		// The next segment must meet this endpoint at the same height. A
+		// descending slope may be stored one block below the shared endpoint.
+		bool connected=false;
+		for (int y:{exit.y,exit.y-1}) {
+			const auto next=trackAt(source,TilePos(exit.x,y,exit.z));
+			if (!next) continue;
+			for (int i=0;i<2;++i) {
+				if (next->ends[i].distanceToSqr(target)>.001f) continue;
+				const Vec3 nextLine=next->ends[1-i]-next->ends[i];
+				const float nextLength=std::hypot(nextLine.x,nextLine.z);
+				heading=Vec3(nextLine.x/nextLength,0,nextLine.z/nextLength);
+				target=target+nextLine*(remainder/nextLength);
+				connected=true;
+				break;
+			}
+			if (connected) break;
+		}
+		if (!connected) target=target+heading*remainder;
+	}
+	const Vec3 delta=target-Vec3(posX,posY,posZ);
+	for (const auto& box:MobMovement::solidBoxes(source,sweep(bb,delta))) {
+		if (box.intersects(bb.translated(delta.x,delta.y,delta.z)) ||
+		    box.clipXCollide(bb.translated(0,delta.y,0),delta.x)!=delta.x ||
+		    box.clipZCollide(bb.translated(delta.x,delta.y,0),delta.z)!=delta.z) {
+			motionX=motionY=motionZ=0.f;
+			return;
+		}
+	}
+	setPos(target);
+	onGround=false;
+	motionY=0.f;
+	const float retained=std::abs(speed)*.96f;
+	motionX=heading.x*retained; motionZ=heading.z*retained;
+	if (std::abs(speed)>.001f) {
+		const float yaw=std::atan2(heading.x,heading.z)*57.2957795f;
+		yRot=yRotO+std::remainder(yaw-yRotO,180.f);
+	}
+}
+
+void Minecart::moveOffTrack(TileSource& source)
+{
+	Vec3 delta(std::clamp(motionX,-MaxSpeed,MaxSpeed),motionY-.04f,std::clamp(motionZ,-MaxSpeed,MaxSpeed));
+	const auto boxes=MobMovement::solidBoxes(source,sweep(bb,delta));
+	const float down=delta.y;
+	for (const auto& box:boxes) delta.y=box.clipYCollide(bb,delta.y);
+	for (const auto& box:boxes) delta.x=box.clipXCollide(bb.translated(0,delta.y,0),delta.x);
+	for (const auto& box:boxes) delta.z=box.clipZCollide(bb.translated(delta.x,delta.y,0),delta.z);
+	onGround=down<0.f && delta.y!=down;
+	setPos(posX+delta.x,posY+delta.y,posZ+delta.z);
+	const float drag=onGround ? .5f : .95f;
+	motionX=delta.x*drag; motionZ=delta.z*drag; motionY=onGround ? 0.f : delta.y*.95f;
+	if (posY< -40.f) breakCart(false);
+}

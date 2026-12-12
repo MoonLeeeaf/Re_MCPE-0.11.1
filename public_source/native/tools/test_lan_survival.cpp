@@ -10,6 +10,7 @@
 #include "network/LanDiscovery.h"
 #include "network/LanDrowningBubblesPacket.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/item/Minecart.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/entity/EntityDamageSource.h"
 #include "world/entity/item/Arrow.h"
@@ -642,6 +643,60 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		player.abilities.instabuild=false;
+		ItemInstance cart(Item::minecart,2,0);
+		assert(!cart.useOn(&player,8,4,8,1,.5f,0.f,.5f) && cart.count==2);
+		assert(source.setTile(8,4,8,TileID(Tile::rail->id),3));
+		assert(cart.useOn(&player,8,4,8,1,.5f,0.f,.5f) && cart.count==1);
+		assert(!cart.useOn(&player,8,4,8,1,.5f,0.f,.5f) && cart.count==1);
+		assert(world.getEntities().size()==1);
+		const auto path=std::filesystem::path(folder)/"minecart-save";
+		assert(std::filesystem::create_directory(path));
+		assert(world.saveLocalAnimals(path.string()));
+		Level reopened(false);
+		assert(reopened.loadLocalAnimals(path.string()) && reopened.getEntities().size()==1);
+		auto* restored=dynamic_cast<Minecart*>(reopened.getEntities().front());
+		assert(restored && restored->posX==8.5f && restored->posY==4.5f && restored->posZ==8.5f);
+		restored->breakCart(true);
+		const auto* drop=dynamic_cast<ItemEntity*>(reopened.getEntities().back());
+		assert(restored->removed && drop && drop->item.item==Item::minecart && drop->item.count==1);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		// An eastbound line turns south, then climbs onto a raised track.
+		const auto rail=[&](int x,int y,int z,int shape) {
+			assert(source.setTileAndDataNoUpdate(x,y,z,TileID(Tile::rail->id),shape));
+		};
+		rail(4,4,8,1); rail(5,4,8,1); rail(6,4,8,7);
+		assert(source.setTile(6,4,11,TileID(Tile::rock->id),3));
+		rail(6,4,9,0); rail(6,4,10,5);
+		rail(6,5,11,0); rail(6,5,12,0);
+		assert(Minecart::place(source,TilePos(4,4,8)));
+		auto* cart=static_cast<Minecart*>(world.getEntities().back());
+		cart->motionX=.38f;
+		for (int i=0;i<40 && cart->posZ<11.25f;++i) cart->tick(source);
+		assert(cart->posZ>=11.25f && std::abs(cart->posX-6.5f)<.01f && cart->posY>5.4f);
+
+		assert(source.setTileAndDataNoUpdate(9,4,8,TileID(Tile::goldenRail->id),9));
+		assert(Minecart::place(source,TilePos(9,4,8)));
+		auto* powered=static_cast<Minecart*>(world.getEntities().back());
+		powered->motionX=.1f;
+		powered->tick(source);
+		assert(powered->posX>9.64f && powered->motionX>.1f);
+		assert(source.setTileAndDataNoUpdate(9,4,8,TileID(Tile::goldenRail->id),1));
+		powered->tick(source);
+		assert(powered->motionX<.08f);
+		for (int i=0;i<5;++i) powered->tick(source);
+		assert(powered->motionX==0.f && powered->posX<10.f);
+		assert(source.removeTile(9,4,8));
+		for (int i=0;i<10;++i) powered->tick(source);
+		assert(powered->onGround && std::abs(powered->posY-4.f)<.001f);
+	}
 	{
 		Level world(false);
 		auto& source=world.getTileSource();

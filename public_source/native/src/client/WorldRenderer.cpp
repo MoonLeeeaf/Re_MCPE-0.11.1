@@ -47,6 +47,7 @@
 #include "../world/entity/item/FishingHook.h"
 #include "../world/entity/item/Painting.h"
 #include "../world/entity/item/Boat.h"
+#include "../world/entity/item/Minecart.h"
 #include "../world/entity/player/Player.h"
 #include "../world/level/material/Material.h"
 #include "../world/entity/SpawnedAnimal.h"
@@ -387,6 +388,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
 		if (!entity || entity->removed || entity->isRemoved || !entity->isAlive() ||
 		    (!dynamic_cast<SpawnedAnimal*>(entity) && !dynamic_cast<Painting*>(entity) &&
+		     !dynamic_cast<Minecart*>(entity) &&
 		     (!dynamic_cast<Boat*>(entity) || entity->riddenBy))) continue;
 		const auto hit = entity->bb.clip(start, end);
 		if (!hit.isHit()) continue;
@@ -1523,6 +1525,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			bool armorLayer=false;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
+			const bool minecart=type==Minecart::Type;
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
 			const bool creeper=type==SpawnedAnimal::CreeperType;
 			const bool localPlayer=type==-1, humanoid=localPlayer || type==-2;
@@ -1691,6 +1694,16 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					for (auto& p : held) { p.blockLight=blockLight; p.skyLight=skyLight; }
 					if (!held.empty()) context.drawWorld(texture,held);
 				}
+			} else if (minecart) {
+				// MinecartModel's floor and four walls, using the original 64x32 atlas.
+				const PartPose floor{Vec3(0,23,0),Vec3(),1.5707963f,0,0};
+				box(-10,15,-1,20,16,2,0,10,0xffffff,0.f,false,false,false,0.f,0.f,&floor);
+				for (int side:{-1,1}) {
+					const PartPose wall{Vec3(0,23,0),Vec3(9.f*side,0,0),0,1.5707963f*side,0};
+					box(-8,14,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&wall);
+					const PartPose end{Vec3(0,23,0),Vec3(0,0,7.f*side),0,side<0 ? 3.14159265f : 0.f,0};
+					box(-8,14,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&end);
+				}
 			} else if (squid) {
 				box(-6,-10,-6,12,16,12,0,0);
 				for (int i=0;i<8;++i) {
@@ -1768,7 +1781,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper && !minecart) for (int x : {-5,1}) for (int z : {-7,5}) {
 				const int top=pig ? 18 : 12;
 				const float stride=remoteStride*(x<0 ? 1.f : -1.f)*(z<0 ? 1.f : -1.f);
 				if (sheep) {
@@ -1781,7 +1794,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
-			                  creeper ? "mob/creeper.png" : mooshroom ? "mob/mooshroom.png" : "mob/cow.png", mesh);
+			                  creeper ? "mob/creeper.png" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
@@ -1920,6 +1933,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	std::vector<const ItemEntity*> localDrops;
 	std::vector<WorldVertex> paintings;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
+		if (const auto* cart=dynamic_cast<const Minecart*>(entity); cart && !cart->removed && !cart->isRemoved) {
+			const float t=entityPartialTick;
+			const auto lerp=[t](float a,float b) { return a+(b-a)*t; };
+			drawMobModel(Minecart::Type,lerp(cart->prevPosX,cart->posX),lerp(cart->prevPosY,cart->posY),
+			             lerp(cart->prevPosZ,cart->posZ),90.f+lerp(cart->yRotO,cart->yRot),.75f,0,0,false);
+			continue;
+		}
 		if (const auto* boat=dynamic_cast<const Boat*>(entity); boat && !boat->removed && !boat->isRemoved) {
 			const float t=entityPartialTick, a=(boat->yRot-boat->getTurnDelta()*(1.f-t))*DEG2RAD;
 			const auto lerp=[&](float from,float to) { return from+(to-from)*t; };

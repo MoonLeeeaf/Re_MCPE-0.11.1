@@ -44,6 +44,7 @@
 #include "../world/entity/item/FishingHook.h"
 #include "../world/entity/item/Painting.h"
 #include "../world/entity/item/Boat.h"
+#include "../world/entity/item/Minecart.h"
 #include "../world/item/ArmorItem.h"
 #include "../world/item/ItemInstance.h"
 #include "../world/entity/player/Inventory.h"
@@ -1791,6 +1792,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		}
 #endif
 		if (isRemoteSurvival()) return;
+		if (auto* cart=dynamic_cast<Minecart*>(hit.entity)) {
+			if (destroy) { cart->breakCart(!creative); handRenderer.swing(); }
+			return;
+		}
 		if (auto* boat=dynamic_cast<Boat*>(hit.entity)) {
 			if (destroy) { boat->breakBoat(!creative); handRenderer.swing(); }
 			else if (boat->mount(*player)) { captureCameraPosition(); handRenderer.swing(); }
