@@ -8,6 +8,7 @@
 #include "nbt/CompoundTag.h"
 #include "network/LanClient.h"
 #include "network/LanDiscovery.h"
+#include "network/LanDrowningBubblesPacket.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/entity/EntityDamageSource.h"
@@ -1490,6 +1491,7 @@ int main() {
 			server.blockDebris(pos.x,pos.y,pos.z,tile,data);
 		});
 		level.setSquidInkListener([&](const Entity& squid) { server.squidInk(squid); });
+		level.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity) { server.drowningBubbles(origin,velocity); });
 		LanClient browser;
 		browser.probeTargets.push_back({htonl(INADDR_LOOPBACK),port,"survival",LanProtocol::NativeProtocol});
 		for (int i=0;i<150 && browser.hosts.empty();++i) {
@@ -1508,6 +1510,7 @@ int main() {
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
 			int inkEvents=0;
+			int drowningEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
 			bool guestBreakSound=false, guestDebris=false;
@@ -1521,6 +1524,12 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (!p.empty() && p[0]==LanProtocol::DrowningBubbles) {
+							LanDrowningBubblesPacket bubbles;
+							assert(bubbles.read(p.data(),p.size()));
+							assert(bubbles.origin.x==6.5f && bubbles.origin.y==4.f && bubbles.origin.z==6.5f);
+							++drowningEvents;
+						}
 						if (!p.empty() && p[0]==LanProtocol::SquidInk) {
 							LanSquidInkPacket ink;
 							assert(ink.read(p.data(),p.size()));
@@ -1602,13 +1611,24 @@ int main() {
 					wait([&]{return sawGrazingSheep;});
 					for (int i=0;i<40 && sheep->getGrazingTicks()>0;++i) sheep->tick(source);
 					wait([&]{return sawSheepStopGrazing;});
+					sheep->setPos(6.5f,4.f,6.5f);
+					for (int y=4;y<=6;++y) assert(source.setTile(6,y,6,TileID(Tile::calmWater->id),3));
+					sheep->air=-19;
+					const int sheepHealth=sheep->health;
+					sheep->tick(source);
+					assert(sheep->health==sheepHealth-2);
+					wait([&]{return drowningEvents>=1;});
+					assert(drowningEvents==1);
+					for (int y=4;y<=6;++y) assert(source.removeTile(6,y,6));
 					sheep->remove();
 					assert(SpawnedAnimal::spawn(source,17,6.5f,4.f,7.5f));
 					auto* squid=static_cast<SpawnedAnimal*>(level.getEntities().back());
 					squid->setRot(90.f,0.f);
 					EntityDamageSource hit(&rosterHost);
+					const auto beforeLoot=level.getEntities().size();
 					assert(squid->hurt(hit,squid->health));
 					assert(squid->removed);
+					for (auto i=beforeLoot;i<level.getEntities().size();++i) level.getEntities()[i]->remove();
 					wait([&]{return inkEvents==1;});
 				}
 				const auto countItem=[&](int id) {

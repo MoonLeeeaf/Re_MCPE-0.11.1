@@ -15,13 +15,13 @@ void Level::addSquidInkParticles(const Vec3& origin,float yawDegrees)
 {
 	auto& rng=getParticleRandom();
 	const float yaw=std::remainder(yawDegrees,360.f)*.017453293f;
-	const auto [width,height]=SpawnedAnimal::adultSize(17);
+	const auto size=SpawnedAnimal::adultSize(17);
 	const Vec3 rear(-.25f*std::sin(yaw),0.f,-.25f*std::cos(yaw));
 	const auto direction=[&] {
 		const float x=rng.nextFloat()*2.f-1.f;
 		const float y=rng.nextFloat()*2.f-1.f;
 		const float z=rng.nextFloat()*2.f-1.f;
-		return rear+Vec3(x*width,y*height,z*width);
+		return rear+Vec3(x*size.first,y*size.second,z*size.first);
 	};
 	// Squid::spawnInkParticles emits an ink cloud followed by bubbles.
 	for (int i=0;i<15;++i) addParticle(ParticleKind::Ink,origin,direction()*.1f);

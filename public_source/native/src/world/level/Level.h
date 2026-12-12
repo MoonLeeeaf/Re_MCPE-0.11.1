@@ -114,6 +114,9 @@ class Level
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	void addWaterEntryBubbles(const Entity&,const Vec3& velocity);
 	void addDrowningBubbles(const Entity&);
+	void addDrowningBubbles(const Vec3& origin,const Vec3& velocity);
+	using DrowningBubblesListener=std::function<void(const Vec3&,const Vec3&)>;
+	void setDrowningBubblesListener(DrowningBubblesListener listener) { drowningBubblesListener=std::move(listener); }
 	const std::vector<Particle>& getParticles() const { return particles; }
 	Random& getParticleRandom() { return particleRandom; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
@@ -178,6 +181,7 @@ private:
 	SoundListener soundListener;
 	BlockDebrisListener blockDebrisListener;
 	SquidInkListener squidInkListener;
+	DrowningBubblesListener drowningBubblesListener;
 	std::vector<std::unique_ptr<Entity>> ownedEntities;
 };
 

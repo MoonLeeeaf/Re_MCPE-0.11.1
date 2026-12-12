@@ -3,6 +3,7 @@
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include "network/LanDiscovery.h"
 #include "network/LanSquidInkPacket.h"
+#include "network/LanDrowningBubblesPacket.h"
 #include <iostream>
 #include <random>
 #include <cstring>
@@ -871,6 +872,9 @@ void MinecraftClient::pollLan()
 		} else if (p[0]==LanProtocol::SquidInk && remoteReady && level) {
 			LanSquidInkPacket ink;
 			if (ink.read(p,n)) level->addSquidInkParticles(ink.origin,ink.yaw);
+		} else if (p[0]==LanProtocol::DrowningBubbles && remoteReady && level) {
+			LanDrowningBubblesPacket bubbles;
+			if (bubbles.read(p,n)) level->addDrowningBubbles(bubbles.origin,bubbles.velocity);
 		} else if (p[0]==LanProtocol::BlockBreakEffect && n==15 && remoteReady && level) {
 			const int x=int32_t(lanInt(p+1)),y=int32_t(lanInt(p+5)),z=int32_t(lanInt(p+9));
 			if (std::abs(double(x))<30000000 && std::abs(double(z))<30000000 && y>=0 && y<128 && p[13] && p[14]<16)
@@ -1632,6 +1636,9 @@ void MinecraftClient::bindWorldAudio()
 	});
 	if (!level->isClientSide) level->setSquidInkListener([this](const Entity& squid) {
 		if (lanHost) lanHost->squidInk(squid);
+	});
+	if (!level->isClientSide) level->setDrowningBubblesListener([this](const Vec3& origin,const Vec3& velocity) {
+		if (lanHost) lanHost->drowningBubbles(origin,velocity);
 	});
 #endif
 }

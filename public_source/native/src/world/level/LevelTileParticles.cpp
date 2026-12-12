@@ -82,13 +82,20 @@ void Level::addWaterEntryBubbles(const Entity& entity,const Vec3& velocity)
 // Mob::baseTick emits eight bubbles around the entity on a drowning tick.
 void Level::addDrowningBubbles(const Entity& entity)
 {
+	const Vec3 origin(entity.posX,entity.posY,entity.posZ);
 	const Vec3 velocity(entity.motionX,entity.motionY,entity.motionZ);
+	addDrowningBubbles(origin,velocity);
+	if (!isClientSide && drowningBubblesListener) drowningBubblesListener(origin,velocity);
+}
+
+void Level::addDrowningBubbles(const Vec3& origin,const Vec3& velocity)
+{
 	const auto offset=[&] {
 		const float a=particleRandom.nextFloat(), b=particleRandom.nextFloat();
 		return a-b;
 	};
 	for (int i=0;i<8;++i) {
-		const float x=entity.posX+offset(), y=entity.posY+offset(), z=entity.posZ+offset();
+		const float x=origin.x+offset(), y=origin.y+offset(), z=origin.z+offset();
 		addParticle(ParticleKind::Bubble,Vec3(x,y,z),velocity);
 	}
 }

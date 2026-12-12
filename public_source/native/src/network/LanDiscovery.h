@@ -34,6 +34,7 @@ public:
 	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
 	void blockDebris(int x,int y,int z,int id,int data);
 	void squidInk(const Entity& squid);
+	void drowningBubbles(const Vec3& origin,const Vec3& velocity);
 	void setVanillaDefaultSkin(std::string pixels) { vanillaDefaultSkin=std::move(pixels); }
 	void setBiomeColors(const BiomeTint::Palette& colors) { biomeColors=colors; }
 private:

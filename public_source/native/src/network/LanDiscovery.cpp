@@ -1,4 +1,5 @@
 #include "LanDiscovery.h"
+#include "LanDrowningBubblesPacket.h"
 #include "Vanilla011InventoryPackets.h"
 #include "Vanilla011BlockPackets.h"
 #include "Vanilla011CombatPackets.h"
@@ -504,6 +505,13 @@ void LanDiscovery::squidInk(const Entity& squid)
 	const LanSquidInkPacket effect{Vec3(squid.posX,squid.posY,squid.posZ),squid.yRot};
 	if (squidInkEvents.size()<64 && effect.valid() && squid.uniqueID>=0 && uint64_t(squid.uniqueID)<vanillaNonPlayerNamespace)
 		squidInkEvents.push_back({vanillaNonPlayerNamespace|uint64_t(squid.uniqueID),effect});
+}
+
+void LanDiscovery::drowningBubbles(const Vec3& origin,const Vec3& velocity)
+{
+	const LanDrowningBubblesPacket effect{origin,velocity};
+	if (worldEffects.size()<64 && effect.valid())
+		worldEffects.push_back({origin.x,origin.y,origin.z,24.f,effect.write()});
 }
 
 void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view customAnnouncement,std::string_view saveDirectory,Player* host,uint32_t hostSwing,PlayerSkin hostSkin,std::string_view hostPixels)
@@ -2082,7 +2090,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (dx*dx+dy*dy+dz*dz>=effect.range*effect.range) continue;
 		sockaddr_in to{};
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
-		if (effect.packet.front()==LanProtocol::BlockBreakEffect && peer.outgoing.size()<32) queuePacket(peer,effect.packet);
+		if ((effect.packet.front()==LanProtocol::BlockBreakEffect || effect.packet.front()==LanProtocol::DrowningBubbles) && peer.outgoing.size()<32)
+			queuePacket(peer,effect.packet);
 		else sendFrame(peer,to,effect.packet,false);
 	}
 	worldEffects.clear();
