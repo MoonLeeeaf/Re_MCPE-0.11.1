@@ -130,6 +130,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	}
 	if (type!=17 && !level.isClientSide && swimToShore.tick(source,*this)) {
 		navigation.stop(); breakDoor.stop(); followParent.stop(); strolling=false;
+		panic.stop();
 		if (swellTicks) --swellTicks;
 		visibleTargetTicks=0;
 		fire=0;
@@ -194,13 +195,15 @@ void SpawnedAnimal::tick(TileSource& source)
 	}
 	if (!pursuing && swellTicks) --swellTicks;
 	if (!pursuing) breakDoor.stop();
-	const bool grazing=type==13 && !level.isClientSide && eatTile.tick(source,*this,sheared);
+	const bool fleeing=!level.isClientSide && panic.tick(source,*this,navigation);
+	if (fleeing) { strolling=false; eatTile.stop(); }
+	const bool grazing=!fleeing && type==13 && !level.isClientSide && eatTile.tick(source,*this,sheared);
 	if (grazing) { strolling=false; navigation.stop(); }
-	const bool seeking=!pursuing && !grazing && !level.isClientSide && (tickBreeding(source) || tickTemptation(source));
-	const bool following=!pursuing && !grazing && !seeking && !level.isClientSide && followParent.tick(source,*this,navigation);
+	const bool seeking=!fleeing && !pursuing && !grazing && !level.isClientSide && (tickBreeding(source) || tickTemptation(source));
+	const bool following=!fleeing && !pursuing && !grazing && !seeking && !level.isClientSide && followParent.tick(source,*this,navigation);
 	if (following) strolling=false;
 	else followParent.stop();
-	if (!pursuing && !grazing && !seeking && !following && !level.isClientSide && type!=17) {
+	if (!fleeing && !pursuing && !grazing && !seeking && !following && !level.isClientSide && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;
 		if (!strolling && onGround && !strollCooldown) {
@@ -241,7 +244,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	if (posY < -40.f) remove();
 }
 
-bool SpawnedAnimal::hurt(EntityDamageSource&, int damage)
+bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 {
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
 	health -= damage;
@@ -252,6 +255,9 @@ bool SpawnedAnimal::hurt(EntityDamageSource&, int damage)
 	if (health <= 0) {
 		dropDeathLoot();
 		remove();
+	} else if ((type>=10 && type<=13) || type==16) {
+		const auto* attacker=cause.source;
+		panic.trigger(attacker && attacker!=this ? std::optional<Vec3>(Vec3(attacker->posX,attacker->bb.y0,attacker->posZ)) : std::nullopt);
 	}
 	return true;
 }

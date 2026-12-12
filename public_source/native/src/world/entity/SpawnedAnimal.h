@@ -6,6 +6,7 @@
 #include "SwimToShoreGoal.h"
 #include "EatTileGoal.h"
 #include "FollowParentGoal.h"
+#include "PanicGoal.h"
 #include <memory>
 #include <utility>
 
@@ -52,6 +53,7 @@ private:
 	SpawnedAnimal(TileSource& source, int type);
 	MobNavigation navigation;
 	FollowParentGoal followParent;
+	PanicGoal panic;
 	BreakDoorGoal breakDoor;
 	SwimToShoreGoal swimToShore;
 	EatTileGoal eatTile;

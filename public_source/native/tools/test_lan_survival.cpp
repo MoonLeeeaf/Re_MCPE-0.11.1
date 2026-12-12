@@ -591,6 +591,28 @@ int main() {
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
+		for (int x:{0,16}) for (int z:{0,16}) world.getChunkAt(x,z);
+		Player player(world,false);
+		player.setPos(8.5f,4.f+player.yOffset-player.stepHeight,10.5f);
+		world.addEntity(&player);
+		ItemInstance wheat(Item::wheat);
+		player.inventory->setItem(0,&wheat);
+		assert(SpawnedAnimal::spawn(source,11,12.5f,4.f,10.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		world.getRandom().setSeed(117);
+		const Vec3 attacker(player.posX,player.bb.y0,player.posZ);
+		const auto distance=[&] { return attacker.distanceToSqr(Vec3(cow->posX,cow->bb.y0,cow->posZ)); };
+		const float before=distance();
+		EntityDamageSource hit(&player);
+		assert(cow->hurt(hit,1));
+		for (int i=0;i<30;++i) world.tick();
+		assert(distance()>before+4.f); // Fleeing takes precedence over the wheat.
+		world.removeEntity(&player);
+	}
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
 		world.getChunkAt(0,0);
 		Player player(world,false);
 		player.abilities.instabuild=false;
