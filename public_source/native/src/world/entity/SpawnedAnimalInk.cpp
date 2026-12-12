@@ -20,4 +20,5 @@ void SpawnedAnimal::sprayInk()
 	// Squid::spawnInkParticles emits an ink cloud followed by bubbles.
 	for (int i=0;i<15;++i) level->addParticle(Level::ParticleKind::Ink,origin,direction()*.1f);
 	for (int i=0;i<5;++i) level->addParticle(Level::ParticleKind::Bubble,origin,direction());
+	level->notifySquidInk(*this);
 }

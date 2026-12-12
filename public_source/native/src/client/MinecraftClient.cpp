@@ -1626,6 +1626,9 @@ void MinecraftClient::bindWorldAudio()
 	if (!level->isClientSide) level->setBlockDebrisListener([this](const TilePos& pos,int id,int data) {
 		if (lanHost) lanHost->blockDebris(pos.x,pos.y,pos.z,id,data);
 	});
+	if (!level->isClientSide) level->setSquidInkListener([this](const Entity& squid) {
+		if (lanHost) lanHost->squidInk(squid);
+	});
 #endif
 }
 

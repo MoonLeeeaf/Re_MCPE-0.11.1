@@ -499,6 +499,12 @@ void LanDiscovery::blockDebris(int x,int y,int z,int id,int data)
 	worldEffects.push_back({x+.5f,y+.5f,z+.5f,24.f,std::move(packet)});
 }
 
+void LanDiscovery::squidInk(const Entity& squid)
+{
+	if (squidInkEvents.size()<64 && squid.uniqueID>=0 && uint64_t(squid.uniqueID)<vanillaNonPlayerNamespace)
+		squidInkEvents.push_back(vanillaNonPlayerNamespace|uint64_t(squid.uniqueID));
+}
+
 void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view customAnnouncement,std::string_view saveDirectory,Player* host,uint32_t hostSwing,PlayerSkin hostSkin,std::string_view hostPixels)
 {
 	auto profile=LanProtocol::byNumber(advertisedProtocol);
@@ -1697,6 +1703,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		else if (!allowed(item)) return;
 		if (!item || !item->useOn(&remote,x,y,z,face,fx,fy,fz)) { correct(x,y,z); correct(tx,ty,tz); }
 	};
+	// Send before the entity snapshot can remove a squid killed by the hit.
+	for (const auto id:squidInkEvents) for (auto& peer:sessions) {
+		if (!peer.initialReady || peer.wire!=&LanProtocol::legacy || !peer.vanillaEntities.count(id) || peer.outgoing.size()>=32) continue;
+		std::vector<uint8_t> event;
+		Vanilla011::EntityEventPacket{id,Vanilla011::EntityEventPacket::SquidInk}.write(event);
+		queueLevelPacket(peer,event);
+	}
+	squidInkEvents.clear();
 	for (auto& peer : sessions) {
 		if (!peer.port) continue;
 		if (now>=peer.deadline) {

@@ -107,6 +107,9 @@ class Level
 	void addBlockDebris(const TilePos& pos,int tile,int data);
 	using BlockDebrisListener=std::function<void(const TilePos&,int,int)>;
 	void setBlockDebrisListener(BlockDebrisListener listener) { blockDebrisListener=std::move(listener); }
+	using SquidInkListener=std::function<void(const Entity&)>;
+	void setSquidInkListener(SquidInkListener listener) { squidInkListener=std::move(listener); }
+	void notifySquidInk(const Entity& squid) const { if (squidInkListener) squidInkListener(squid); }
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	void addWaterEntryBubbles(const Entity&,const Vec3& velocity);
 	void addDrowningBubbles(const Entity&);
@@ -173,6 +176,7 @@ private:
 	Random particleRandom{7319};
 	SoundListener soundListener;
 	BlockDebrisListener blockDebrisListener;
+	SquidInkListener squidInkListener;
 	std::vector<std::unique_ptr<Entity>> ownedEntities;
 };
 

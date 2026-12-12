@@ -32,6 +32,7 @@ public:
 	void detachWorld(Level& level);
 	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
 	void blockDebris(int x,int y,int z,int id,int data);
+	void squidInk(const Entity& squid);
 	void setVanillaDefaultSkin(std::string pixels) { vanillaDefaultSkin=std::move(pixels); }
 	void setBiomeColors(const BiomeTint::Palette& colors) { biomeColors=colors; }
 private:
@@ -139,6 +140,7 @@ private:
 	std::array<Session,8> sessions{};
 	struct WorldEffect { float x,y,z,range; std::vector<uint8_t> packet; };
 	std::vector<WorldEffect> worldEffects;
+	std::vector<uint64_t> squidInkEvents;
 	std::string world;
 	std::string playerDirectory;
 	std::string vanillaDefaultSkin;

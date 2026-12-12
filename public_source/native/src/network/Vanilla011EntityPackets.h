@@ -6,6 +6,7 @@ namespace Vanilla011 {
 struct EntityEventPacket {
 	static constexpr uint8_t Id=0x96;
 	static constexpr uint8_t SheepGraze=10;
+	static constexpr uint8_t SquidInk=15;
 	uint64_t entity;
 	uint8_t event;
 	bool read(const uint8_t* p,size_t n) {

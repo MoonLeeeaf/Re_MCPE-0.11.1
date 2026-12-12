@@ -114,11 +114,15 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	ItemEntity* pickup=nullptr;
 	uint64_t skeletonId=0, dropId=0;
 	uint64_t sheepId=0;
+	uint64_t squidId=0;
+	bool sawInk=false;
 	int grazingEvents=0, grazingPolls=0;
 	SpawnedAnimal* skeleton=nullptr;
 	SpawnedAnimal* sheep=nullptr;
+	SpawnedAnimal* squid=nullptr;
 	ItemEntity* drop=nullptr;
 	auto& source=level.getTileSource();
+	if (creative) level.setSquidInkListener([&server](const Entity& entity) { server.squidInk(entity); });
 	level.getLevelData()->setGameType(creative ? GameType::Creative : GameType::Survival);
 	if (!reconnect) {
 		if (creative) {
@@ -167,7 +171,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		packet.push_back(uint8_t(y)); frame(packet);
 	};
 	std::vector<Bytes> fragments;
-	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 7 : 4) || (!creative && (!dropped || editStage<4)));++i) {
+	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 9 : 4) || (!creative && (!dropped || editStage<4)));++i) {
 		poll();
 		if (mixedClient) {
 			mixedClient->poll();
@@ -373,9 +377,22 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 					} else if (creative && entityStage==5 && plain[0]==0x8a) {
 						assert(len>=48 && be(plain.data()+9)==13 && !sheepId);
 						sheepId=be64(plain.data()+1);
+					} else if (creative && entityStage==7 && plain[0]==0x8a) {
+						assert(len==48 && be(plain.data()+9)==17);
+						squidId=be64(plain.data()+1);
+						EntityDamageSource attack(&host);
+						assert(squid->hurt(attack,1));
+						squid->remove();
+						entityStage=8;
 					} else if (creative && plain[0]==0x96) {
-						assert(entityStage==5 && len==10 && sheepId && be64(plain.data()+1)==sheepId && plain[9]==10);
-						++grazingEvents;
+						assert(len==10);
+						if (entityStage==8) {
+							assert(!sawInk && be64(plain.data()+1)==squidId && plain[9]==15);
+							sawInk=true;
+						} else {
+							assert(entityStage==5 && sheepId && be64(plain.data()+1)==sheepId && plain[9]==10);
+							++grazingEvents;
+						}
 					} else if (plain[0]==0x8a || plain[0]==0x8c) {
 						assert(entityStage==1 && len==48+38);
 						for (size_t offset=0;offset<len;) {
@@ -403,7 +420,12 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						entityStage=3;
 					} else if (creative && entityStage==6 && plain[0]==0x8b) {
 						assert(len==9 && be64(plain.data()+1)==sheepId);
+						assert(SpawnedAnimal::spawn(source,17,-18.5f,4.f,3.5f));
+						squid=static_cast<SpawnedAnimal*>(level.getEntities().back());
 						entityStage=7;
+					} else if (creative && entityStage==8 && plain[0]==0x8b) {
+						assert(sawInk && len==9 && be64(plain.data()+1)==squidId);
+						entityStage=9;
 					} else if (plain[0]==0x8b && pickupStage==2) {
 						assert(len==9 && be64(plain.data()+1)==pickupId && inventoryUpdates==2);
 						pickupStage=3;
@@ -592,7 +614,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	if (creative) assert(sawHardDifficulty);
 	assert(expectedBlocks.empty() && updatePackets>=2);
 	assert(playerStage==3);
-	assert(creative ? entityStage==7 && grazingEvents==1 : entityStage==4);
+	assert(creative ? entityStage==9 && grazingEvents==1 && sawInk : entityStage==4);
+	if (creative) level.setSquidInkListener({});
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
 	assert(source.getTile(-3,110,0)==Tile::observer->id && source.getData(-3,110,0)==3);
