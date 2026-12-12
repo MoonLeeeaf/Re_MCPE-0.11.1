@@ -801,8 +801,17 @@ void MinecraftClient::pollLan()
 			size_t i=3;
 			for (;i<3+size_t(p[1])*LanProtocol::HostileStride;i+=LanProtocol::HostileStride) {
 				const float x=lanFloat(p+i+2),y=lanFloat(p+i+6),z=lanFloat(p+i+10),yaw=lanFloat(p+i+14);
-				if (SpawnedAnimal::supportsType(p[i]) && valid(x,y,z) && std::isfinite(yaw))
-					mobs.push_back({x,y,z,yaw,p[i],p[i+1],(uint64_t(lanInt(p+i+18))<<32)|lanInt(p+i+22)});
+				if (SpawnedAnimal::supportsType(p[i]) && valid(x,y,z) && std::isfinite(yaw)) {
+					WorldRenderer::LanHostile mob{x,y,z,yaw,p[i],p[i+1],(uint64_t(lanInt(p+i+18))<<32)|lanInt(p+i+22)};
+					if (mob.type==13 && (mob.flags&LanProtocol::MobActionFlag)) {
+						const auto& old=worldRenderer->lanHostiles;
+						const auto previous=std::find_if(old.begin(),old.end(),[&](const auto& entry) {
+							return entry.id==mob.id && entry.type==13 && (entry.flags&LanProtocol::MobActionFlag);
+							});
+						mob.grazingStart=previous==old.end() ? std::chrono::steady_clock::now() : previous->grazingStart;
+					}
+					mobs.push_back(mob);
+				}
 			}
 			for (;i<n;i+=24) {
 				const Vec3 pos(lanFloat(p+i),lanFloat(p+i+4),lanFloat(p+i+8));

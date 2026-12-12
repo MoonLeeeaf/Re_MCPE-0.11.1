@@ -1,4 +1,5 @@
 #include "WorldRenderer.h"
+#include "LanProtocol.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1873,9 +1874,17 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
-	for (const auto& mob:lanHostiles)
+	for (const auto& mob:lanHostiles) {
+		const bool action=(mob.flags&LanProtocol::MobActionFlag)!=0;
+		int grazingTicks=0;
+		if (mob.type==13 && action && mob.grazingStart!=std::chrono::steady_clock::time_point{}) {
+			const auto elapsed=std::chrono::duration<float>(poseNow-mob.grazingStart).count();
+			grazingTicks=40-int(std::clamp(elapsed*20.f,0.f,40.f));
+		}
 		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
-		             (mob.flags&1)!=0,(mob.flags&2)!=0,0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,0.f,(mob.flags&64)!=0);
+		             (mob.flags&1)!=0,mob.type==SpawnedAnimal::SkeletonType && action,0.f,0.f,nullptr,PlayerSkin::Steve,
+		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks);
+	}
 	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
 		const auto view=viewAt(pos.x,pos.y,pos.z);
 		const Vec3 right=forward.cross(std::abs(forward.y)>.99f ? Vec3::UNIT_Z : Vec3::UNIT_Y).normalized();

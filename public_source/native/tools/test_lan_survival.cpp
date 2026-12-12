@@ -1456,6 +1456,7 @@ int main() {
 			int health=-1;
 			uint32_t respawnGeneration=0;
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
+			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
 			int crack=-1;
 			unsigned guestTaps=0;
 			bool guestBreakSound=false, guestDebris=false;
@@ -1473,8 +1474,13 @@ int main() {
 							sawRoster=std::string(p.begin()+3,p.end())=="RosterHost";
 						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
 							for (int i=0;i<p[1];++i) {
-								sawZombie|=p[3+LanProtocol::HostileStride*i]==32;
-								sawSkeleton|=p[3+LanProtocol::HostileStride*i]==SpawnedAnimal::SkeletonType;
+								const auto offset=3+LanProtocol::HostileStride*i;
+								sawZombie|=p[offset]==32;
+								sawSkeleton|=p[offset]==SpawnedAnimal::SkeletonType;
+								if (p[offset]==13) {
+									if (p[offset+1]&LanProtocol::MobActionFlag) sawGrazingSheep=true;
+									else if (sawGrazingSheep) sawSheepStopGrazing=true;
+								}
 							}
 							sawArrow|=p[2]!=0;
 						}
@@ -1526,6 +1532,21 @@ int main() {
 				};
 				wait([&]{return ready && sawRoster;});
 				assert(server.guestNames()==std::vector<std::string>{pass ? "Renamed" : "Player"});
+				if (!pass) {
+					assert(source.setTile(6,3,6,TileID(Tile::grass->id),3) || source.getTile(6,3,6)==Tile::grass->id);
+					assert(SpawnedAnimal::spawn(source,13,6.5f,4.f,6.5f));
+					auto* sheep=static_cast<SpawnedAnimal*>(level.getEntities().back());
+					int seed=0;
+					for (Random probe(seed);probe.nextInt(1000)!=0;) probe.setSeed(++seed);
+					level.getRandom().setSeed(seed);
+					sheep->onGround=true;
+					sheep->tick(source);
+					assert(sheep->getGrazingTicks()>0);
+					wait([&]{return sawGrazingSheep;});
+					for (int i=0;i<40 && sheep->getGrazingTicks()>0;++i) sheep->tick(source);
+					wait([&]{return sawSheepStopGrazing;});
+					sheep->remove();
+				}
 				const auto countItem=[&](int id) {
 					int total=0;
 					for (size_t i=0;i<ids.size();++i) if (ids[i]==id) total+=counts[i];

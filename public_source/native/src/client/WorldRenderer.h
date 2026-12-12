@@ -48,7 +48,12 @@ public:
 	std::vector<LanPlayerView> lanPlayers;
 	struct LanDrop { float posX,posY,posZ; ItemInstance item; };
 	std::vector<LanDrop> lanDrops;
-	struct LanHostile { float x,y,z,yaw; uint8_t type,flags; uint64_t id; };
+	struct LanHostile {
+		float x,y,z,yaw;
+		uint8_t type,flags;
+		uint64_t id;
+		std::chrono::steady_clock::time_point grazingStart{};
+	};
 	struct LanArrow { Vec3 position,direction; };
 	std::vector<LanHostile> lanHostiles;
 	std::vector<LanArrow> lanArrows;

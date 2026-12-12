@@ -1953,7 +1953,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						if (!SpawnedAnimal::supportsType(type)) continue;
 						++hostiles[1];
 						hostiles.push_back(uint8_t(type));
-						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(mob->isAimingBow() ? 2 : 0)|(mob->isBaby() ? 128 : 0)|
+						const bool action=type==13 ? mob->getGrazingTicks()>0 : mob->isAimingBow();
+						hostiles.push_back(uint8_t((mob->hurtTime>0 ? 1 : 0)|(action ? LanProtocol::MobActionFlag : 0)|(mob->isBaby() ? 128 : 0)|
 						                          (type==13 ? (mob->getWoolColor()<<2)|(mob->isSheared() ? 64 : 0) : 0)));
 						for (float v:{mob->posX,mob->bb.y0,mob->posZ,mob->yRot}) putFloat(hostiles,v);
 						putBE(hostiles,mob->uniqueID,8);
