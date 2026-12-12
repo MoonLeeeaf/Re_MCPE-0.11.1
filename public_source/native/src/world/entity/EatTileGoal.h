@@ -5,7 +5,8 @@ class TileSource;
 
 class EatTileGoal {
 public:
-	bool tick(TileSource&,const Entity&,bool& sheared);
+	enum class Result { Idle, Grazing, Ate };
+	Result tick(TileSource&,const Entity&,bool baby);
 	void stop() { remaining=0; }
 private:
 	int remaining=0;

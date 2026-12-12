@@ -742,6 +742,29 @@ int main() {
 		assert(sheep->isSheared());
 		sheep->tick(source);
 		assert(!sheep->isSheared() && sheep->getWoolColor()==5 && source.getTile(4,3,4)==Tile::dirt->id);
+
+		// Use a roll that starts grazing for a lamb but not an adult.
+		int lambSeed=0;
+		for (;;++lambSeed) {
+			Random babyRoll(lambSeed), adultRoll(lambSeed);
+			if (babyRoll.nextInt(50)==0 && adultRoll.nextInt(1000)!=0) break;
+		}
+		for (int age:{2000,1200}) {
+			assert(source.setTile(4,3,4,TileID(Tile::grass->id),3));
+			tag.putInt("GrowthTicks",age);
+			const auto lamb=SpawnedAnimal::loadLocal(source,tag);
+			assert(lamb && lamb->isBaby() && lamb->bbWidth<sheep->bbWidth);
+			world.getRandom().setSeed(lambSeed);
+			lamb->onGround=true;
+			for (int i=0;i<35;++i) lamb->tick(source);
+			assert(lamb->isSheared() && source.getTile(4,3,4)==Tile::grass->id);
+			lamb->tick(source);
+			assert(!lamb->isSheared() && lamb->getWoolColor()==5 && source.getTile(4,3,4)==Tile::dirt->id);
+			CompoundTag saved;
+			lamb->saveLocal(saved);
+			assert(saved.getInt("GrowthTicks")==std::max(0,age-36-1200));
+			if (age==1200) assert(!lamb->isBaby() && lamb->bbWidth==sheep->bbWidth);
+		}
 	}
 	{
 		Level world(false);

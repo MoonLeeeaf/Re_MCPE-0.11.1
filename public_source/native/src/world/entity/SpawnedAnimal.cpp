@@ -197,7 +197,16 @@ void SpawnedAnimal::tick(TileSource& source)
 	if (!pursuing) breakDoor.stop();
 	const bool fleeing=!level.isClientSide && panic.tick(source,*this,navigation);
 	if (fleeing) { strolling=false; eatTile.stop(); }
-	const bool grazing=!fleeing && type==13 && !level.isClientSide && eatTile.tick(source,*this,sheared);
+	const auto grazingResult=!fleeing && type==13 && !level.isClientSide ?
+	    eatTile.tick(source,*this,isBaby()) : EatTileGoal::Result::Idle;
+	const bool grazing=grazingResult!=EatTileGoal::Result::Idle;
+	if (grazingResult==EatTileGoal::Result::Ate) {
+		sheared=false;
+		if (isBaby()) {
+			growthTicks=std::max(0,growthTicks-1200);
+			if (!growthTicks) updateAgeSize();
+		}
+	}
 	if (grazing) { strolling=false; navigation.stop(); }
 	const bool seeking=!fleeing && !pursuing && !grazing && !level.isClientSide && (tickBreeding(source) || tickTemptation(source));
 	const bool following=!fleeing && !pursuing && !grazing && !seeking && !level.isClientSide && followParent.tick(source,*this,navigation);

@@ -5,16 +5,16 @@
 #include "../level/TileSource.h"
 #include "../level/tile/Tile.h"
 
-bool EatTileGoal::tick(TileSource& source,const Entity& mob,bool& sheared)
+EatTileGoal::Result EatTileGoal::tick(TileSource& source,const Entity& mob,bool baby)
 {
 	const auto [x,y,z]=MobMovement::feetCell(mob);
 	const bool tall=source.getTilePtr(x,y,z)==Tile::tallgrass && source.getData(x,y,z)==1;
 	const bool grass=source.getTilePtr(x,y-1,z)==Tile::grass;
-	if (!mob.onGround || mob.hurtTime) { remaining=0; return false; }
-	// EatTileGoal: adults roll 1/1000; consume at four ticks remaining.
+	if (!mob.onGround || mob.hurtTime) { stop(); return Result::Idle; }
+	// Lambs graze more often; consume at four ticks remaining.
 	auto& level=*source.getLevel();
 	if (!remaining) {
-		if ((!tall && !grass) || level.getRandom().nextInt(1000)!=0) return false;
+		if ((!tall && !grass) || level.getRandom().nextInt(baby ? 50 : 1000)!=0) return Result::Idle;
 		remaining=40;
 	}
 	if (--remaining==4 && (tall || grass)) {
@@ -23,8 +23,8 @@ bool EatTileGoal::tick(TileSource& source,const Entity& mob,bool& sheared)
 		const auto data=source.getData(pos);
 		if (source.setTile(pos.x,pos.y,pos.z,tall ? TileID::AIR : TileID(Tile::dirt->id),3)) {
 			level.addBlockDebris(pos,id,data);
-			sheared=false;
+			return Result::Ate;
 		}
 	}
-	return true;
+	return Result::Grazing;
 }
