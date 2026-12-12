@@ -748,6 +748,18 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		assert(SpawnedAnimal::spawn(source,17,8.5f,6.f,8.5f));
+		auto* squid=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		squid->motionX=.2f;
+		squid->motionZ=-.2f;
+		squid->tick(source);
+		assert(!squid->isInWater && squid->posX==8.5f && squid->posZ==8.5f && squid->posY<6.f);
+		for (int i=0;i<20 && !squid->onGround;++i) squid->tick(source);
+		assert(squid->onGround && std::abs(squid->bb.y0-4.f)<.001f);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
 		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
 		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));

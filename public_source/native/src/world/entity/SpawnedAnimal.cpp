@@ -101,7 +101,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		isInWater=wet;
 		squidAnimation.tick(wet,wet ? 1.f : float(air)/airCapacity);
 		if (wet) {
-			air=300;
+			air=airCapacity;
 			fallDistance=0.f;
 			if (--swimTimer<=0) {
 				auto& random=level.getRandom();
@@ -120,6 +120,10 @@ void SpawnedAnimal::tick(TileSource& source)
 			motionY=0.f;
 			return;
 		}
+		// Squid::aiStep drops horizontal motion out of water. Vertical motion
+		// still goes through the normal gravity and landing collision below.
+		motionX=motionZ=0.f;
+		swimTimer=0;
 		if (!level.isClientSide && --air<=-20) {
 			air=0;
 			auto cause=EntityDamageSource::ofCause(9);
