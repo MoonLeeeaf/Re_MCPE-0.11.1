@@ -2,6 +2,7 @@
 
 #include "../TileSource.h"
 #include "../Level.h"
+#include "../ChunkSource.h"
 #include "../TileTickingQueue.h"
 #include <algorithm>
 
@@ -157,9 +158,25 @@ void FireTile::tick(TileSource* level, int x, int y, int z, Random* random)
 }
 
 // _ZN8FireTile11animateTickEP10TileSourceiiiP6Random @ 0x22bbb8
-void FireTile::animateTick(TileSource*, int, int, int, Random*)
+void FireTile::animateTick(TileSource* source, int x, int y, int z, Random* random)
 {
-	// TODO(reconstruction): flame/smoke particles.
+	auto& level=*source->getLevel();
+	const auto smoke=[&](float px,float py,float pz) {
+		level.addParticle(Level::ParticleKind::LargeSmoke,Vec3(x+px,y+py,z+pz),Vec3());
+	};
+	if (source->isSolidBlockingTile(x,y-1,z) || canBurn(source,x,y-1,z)) {
+		for (int i=0;i<3;++i) smoke(random->nextFloat(),.5f+.5f*random->nextFloat(),random->nextFloat());
+		return;
+	}
+	for (const auto& d:neighbors) {
+		if (d[1]<0 || !level.getChunkSource()->getExistingChunk(ChunkPos((x+d[0])>>4,(z+d[2])>>4)) ||
+		    !canBurn(source,x+d[0],y+d[1],z+d[2])) continue;
+		const auto offset=[&](int side) {
+			const float value=random->nextFloat();
+			return side<0 ? .1f*value : side>0 ? 1.f-.1f*value : value;
+		};
+		for (int i=0;i<2;++i) smoke(offset(d[0]),offset(d[1]),offset(d[2]));
+	}
 }
 
 // _ZN8FireTile9tryIgniteEP10TileSourceiii @ 0x22cc3c

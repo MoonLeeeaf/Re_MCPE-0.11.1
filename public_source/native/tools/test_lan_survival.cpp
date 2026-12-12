@@ -592,6 +592,24 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		const auto sampleFire=[&](const TilePos& pos) {
+			assert(source.setTile(pos.x,pos.y,pos.z,TileID(Tile::fire->id),3));
+			Tile::fire->animateTick(&source,pos.x,pos.y,pos.z,&world.getParticleRandom());
+		};
+		sampleFire(TilePos(4,4,8));
+		const auto& particles=world.getParticles();
+		assert(particles.size()==3);
+		for (const auto& smoke:particles)
+			assert(smoke.kind==Level::ParticleKind::LargeSmoke && smoke.pos.y>=4.5f && smoke.pos.y<=5.f);
+		assert(source.setTile(7,8,8,TileID(Tile::wood->id),3));
+		sampleFire(TilePos(8,8,8));
+		assert(particles.size()==5);
+		for (size_t i=3;i<particles.size();++i)
+			assert(particles[i].kind==Level::ParticleKind::LargeSmoke && particles[i].pos.x>=8.f && particles[i].pos.x<=8.1f);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		constexpr int x=8,y=4,z=8;
 		assert(source.setTileAndData(x,y,z,TileID(Tile::furnace->id),4,3));
 		Tile::furnace->animateTick(&source,x,y,z,&world.getParticleRandom());

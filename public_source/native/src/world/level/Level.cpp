@@ -555,6 +555,8 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.life=4+int(8.f/(.2f+.8f*rng.nextFloat()));
 		p.size=.075f; p.shade=1.f;
 		p.u0=0.f; p.v0=3.f/16.f; p.u1=1.f/16.f; p.v1=4.f/16.f;
+	} else if (kind==ParticleKind::LargeSmoke) {
+		p.size*=2.5f;
 	}
 	particles.push_back(p);
 }
