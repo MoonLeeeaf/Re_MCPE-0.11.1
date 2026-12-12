@@ -130,6 +130,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		eggTimer=6000+level.getRandom().nextInt(6000);
 	}
 	if (type!=17 && !level.isClientSide && swimToShore.tick(source,*this)) {
+		if (type==10) chickenFlight.tick(onGround);
 		navigation.stop(); breakDoor.stop(); followParent.stop(); strolling=false;
 		panic.stop();
 		if (swellTicks) --swellTicks;
@@ -233,13 +234,16 @@ void SpawnedAnimal::tick(TileSource& source)
 		MobMovement::moveToward(source,*this,motionX,motionZ,drift,0.f);
 		motionX*=.7f; motionZ*=.7f;
 	} else motionX=motionZ=0.f;
-	motionY = std::max(type==10 ? -.16f : -1.2f, (motionY - .08f) * .98f);
+	// Chicken::aiStep damps the downward velocity before the land movement step.
+	if (type==10 && !onGround && motionY<0.f && !LiquidTile::getWaterContact(source,bb)) motionY*=.6f;
+	motionY = std::max(-1.2f, (motionY - .08f) * .98f);
 	const AABB area(bb.x0,bb.y0+std::min(0.f,motionY),bb.z0,
 	                bb.x1,bb.y1+std::max(0.f,motionY),bb.z1);
 	float dy = motionY;
 	for (const auto& obstacle : solidBoxes(source, area)) dy=obstacle.clipYCollide(bb,dy);
 	onGround = dy != motionY && motionY<0.f;
 	setPos(posX,posY+dy,posZ);
+	if (type==10) chickenFlight.tick(onGround);
 	if (dy < 0.f) fallDistance -= dy;
 	if (fallDistance>0.f && LiquidTile::getWaterContact(source,bb)) fallDistance=0.f;
 	if (onGround && fallDistance > 0.f) {

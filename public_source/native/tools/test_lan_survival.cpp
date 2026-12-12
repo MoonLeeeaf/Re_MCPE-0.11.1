@@ -591,15 +591,24 @@ int main() {
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
+		int cowFallTicks=0;
 		const auto drop=[&](int type,float x,float y) {
 			assert(SpawnedAnimal::spawn(source,type,x,y,8.5f));
 			auto* mob=static_cast<SpawnedAnimal*>(world.getEntities().back());
 			const int health=mob->health;
-			for (int i=0;i<80 && !mob->onGround;++i) {
+			int ticks=0;
+			for (;ticks<80 && !mob->onGround;++ticks) {
 				assert(mob->health==health);
 				mob->tick(source);
 			}
 			assert(mob->onGround && mob->isAlive());
+			if (type==11 && x==7.5f) cowFallTicks=ticks;
+			if (type==10) {
+				assert(cowFallTicks>0 && ticks>2*cowFallTicks);
+				assert(mob->chickenWingAngle(1.f)>0.f);
+				for (int i=0;i<4;++i) mob->tick(source);
+				assert(mob->chickenWingAngle(1.f)==0.f);
+			}
 			return health-mob->health;
 		};
 		assert(drop(11,4.5f,6.f)==0);

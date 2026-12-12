@@ -1513,7 +1513,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
-	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false) {
+	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f) {
 			std::vector<WorldVertex> mesh;
 			std::array<std::vector<WorldVertex>,4> armorMeshes;
 			std::array<std::string,4> armorTextures;
@@ -1701,8 +1701,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-2,11,-8,4,2,2,14,0);
 				box(-1,13,-7,2,2,2,14,4);
 				box(-3,-4,-3,6,8,6,0,9,0xffffff,0.f,true);
-				for (int px : {-3,0}) box(px,19,-2,3,5,3,26,0);
-				for (int px : {-4,3}) box(px,13,-3,1,4,6,24,13);
+				for (int px : {-3,0}) box(px,19,-2,3,5,3,26,0,0xffffff,0.f,false,false,false,px<0 ? remoteStride : -remoteStride,19);
+				for (int px : {-4,3}) {
+					const PartPose wing{Vec3(px<0 ? -3.f : 3.f,13.f,0.f),Vec3(),0.f,0.f,px<0 ? wingAngle : -wingAngle};
+					box(px,13,-3,1,4,6,24,13,0xffffff,0.f,false,false,false,0.f,0.f,&wing);
+				}
 			} else if (skeleton) {
 				box(-4,-8,-4,8,8,8,0,0);
 				box(-4,0,-2,8,12,4,16,16);
@@ -1954,7 +1957,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
 			             animal->isBaby() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
 			             animal->hurtTime>0,animal->isAimingBow(),0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
-			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared());
+			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
+			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f);
 			continue;
 		}
 		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {

@@ -7,6 +7,7 @@
 #include "EatTileGoal.h"
 #include "FollowParentGoal.h"
 #include "PanicGoal.h"
+#include "ChickenFlight.h"
 #include <memory>
 #include <utility>
 
@@ -29,6 +30,7 @@ public:
 	int getEntityTypeId() const override { return type; }
 	int getMaxHealth() override { return type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
 	float walkPhase=0.f, walkAmount=0.f;
+	float chickenWingAngle(float partialTick) const { return chickenFlight.wingAngle(partialTick); }
 	bool isAimingBow() const { return type==SkeletonType && visibleTargetTicks>0; }
 	void tick(TileSource& source) override;
 	bool hurt(EntityDamageSource& source, int damage) override;
@@ -57,6 +59,7 @@ private:
 	BreakDoorGoal breakDoor;
 	SwimToShoreGoal swimToShore;
 	EatTileGoal eatTile;
+	ChickenFlight chickenFlight;
 	TilePos strollGoal{};
 	int strollCooldown=0;
 	int swellTicks=0;
