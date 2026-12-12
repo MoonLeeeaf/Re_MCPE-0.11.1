@@ -124,6 +124,10 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (removed) return;
 		}
 	}
+	if (type!=17 && !level.isClientSide) {
+		tickLandBreathing(source);
+		if (removed) return;
+	}
 	if (!level.isClientSide) tickAge();
 	if (type==10 && !isBabyChicken() && !level.isClientSide && --eggTimer<=0) {
 		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));

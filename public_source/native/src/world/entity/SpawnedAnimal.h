@@ -52,6 +52,7 @@ private:
 	static bool spawnBaby(TileSource&,int,const Vec3&,int color=0);
 	void dropDeathLoot();
 	void checkNaturalDespawn(Level&);
+	void tickLandBreathing(TileSource&);
 	SpawnedAnimal(TileSource& source, int type);
 	MobNavigation navigation;
 	FollowParentGoal followParent;

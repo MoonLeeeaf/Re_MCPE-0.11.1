@@ -594,6 +594,27 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));
+		const int health=cow->health;
+		cow->air=-19;
+		cow->tick(source);
+		assert(cow->air==cow->airCapacity && cow->health==health);
+		for (int y=5;y<=7;++y) assert(source.setTile(8,y,8,TileID(Tile::calmWater->id),3));
+		cow->setPos(8.5f,4.f,8.5f);
+		cow->air=-18;
+		cow->tick(source);
+		assert(cow->air==-19 && cow->health==health && world.getParticles().empty());
+		cow->tick(source);
+		assert(cow->air==0 && cow->health==health-2 && world.getParticles().size()==8);
+		cow->setPos(10.5f,4.f,8.5f);
+		cow->tick(source);
+		assert(cow->air==cow->airCapacity && cow->health==health-2);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		assert(source.setTile(8,4,8,TileID(Tile::calmWater->id),3));
 		LocalPlayer player(world);
 		player.setPos(8.5f,5.1f+player.yOffset-player.stepHeight,8.5f);
