@@ -1513,7 +1513,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
-	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f) {
+	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f,
+	                              int grazingTicks=0) {
 			std::vector<WorldVertex> mesh;
 			std::array<std::vector<WorldVertex>,4> armorMeshes;
 			std::array<std::string,4> armorTextures;
@@ -1742,8 +1743,18 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				for (int x : {-4,0}) box(x,12,-2,4,12,4,0,22);
 			} else if (sheep) {
 				box(-4,-10,-7,8,16,6,28,sheared ? 8 : 40,wool,sheared ? 0.f : 1.75f,true);
-				box(-3,2,-14,6,6,8,0,0,wool);
-				if (!sheared) box(-3,2,-12,6,6,6,0,32,wool,.6f);
+				// SheepModel shares the (0,6,-8) pivot between the face and its wool.
+				const float t=entityPartialTick;
+				const float lower=grazingTicks<=0 ? 0.f : grazingTicks<4 ? (grazingTicks-t)*.25f :
+				    grazingTicks>36 ? (40.f-grazingTicks+t)*.25f : 1.f;
+				float headPitch=remotePitch*DEG2RAD;
+				if (grazingTicks>0) {
+					headPitch=.62832f;
+					if (grazingTicks>=5 && grazingTicks<=36) headPitch+=.21991f*std::sin(.89760f*(grazingTicks-4.f-t));
+				}
+				const PartPose head{Vec3(0,6,-8),Vec3(0,9.f*lower,0),headPitch,0,0};
+				box(-3,2,-14,6,6,8,0,0,wool,0.f,false,false,false,0.f,0.f,&head);
+				if (!sheared) box(-3,2,-12,6,6,6,0,32,wool,.6f,false,false,false,0.f,0.f,&head);
 			} else if (pig) {
 				box(-5,-10,-7,10,16,8,28,8,0xffffff,0.f,true);
 				box(-4,8,-14,8,8,8,0,0);
@@ -1757,8 +1768,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper) for (int x : {-5,1}) for (int z : {-7,5}) {
 				const int top=pig ? 18 : 12;
 				const float stride=remoteStride*(x<0 ? 1.f : -1.f)*(z<0 ? 1.f : -1.f);
-				box(x,top,z,4,pig ? 6 : 12,4,0,16,sheep ? wool : 0xffffff,0.f,false,false,false,stride,top);
-				if (sheep && !sheared) box(x,12,z,4,6,4,0,48,wool,.5f,false,false,false,stride,12);
+				if (sheep) {
+					const PartPose leg{Vec3(x+2.f,12.f,z+2.f),Vec3(),stride,0,0};
+					box(x,12,z,4,12,4,0,16,wool,0.f,false,false,false,0.f,0.f,&leg);
+					if (!sheared) box(x,12,z,4,6,4,0,48,wool,.5f,false,false,false,0.f,0.f,&leg);
+				} else box(x,top,z,4,pig ? 6 : 12,4,0,16,0xffffff,0.f,false,false,false,stride,top);
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
@@ -1956,9 +1970,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
 			             animal->isBaby() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
-			             animal->hurtTime>0,animal->isAimingBow(),0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
+			             animal->hurtTime>0,animal->isAimingBow(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
-			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f);
+			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks());
 			continue;
 		}
 		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {

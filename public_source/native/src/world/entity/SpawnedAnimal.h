@@ -36,6 +36,7 @@ public:
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
 	bool isSheared() const { return sheared; }
+	int getGrazingTicks() const { return eatTile.ticksRemaining(); }
 	int getProfession() const { return profession; }
 	bool dyeWool(int color);
 	bool interact(Player& player, ItemInstance& held);

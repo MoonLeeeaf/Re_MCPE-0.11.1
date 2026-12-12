@@ -2,6 +2,7 @@
 #include "client/LanProtocol.h"
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
+#include "client/gui/GuiRenderContext.h"
 #include "client/player/LocalPlayer.h"
 #include "platform/AppPlatform.h"
 #include "nbt/CompoundTag.h"
@@ -1044,9 +1045,34 @@ int main() {
 		assert(SpawnedAnimal::spawn(source,13,4.5f,4.f,4.5f));
 		auto* sheep=static_cast<SpawnedAnimal*>(world.getEntities().back());
 		assert(sheep->dyeWool(5));
+		struct SheepMeshCapture final : GuiRenderContext {
+			std::vector<WorldVertex> mesh;
+			void fill(int,int,int,int,unsigned) override {}
+			void drawText(const std::string&,int,int,unsigned,bool) override {}
+			void drawTexture(const std::string&,int,int,int,int,int,int) override {}
+			void drawItem(const ItemInstance*,float,float) override {}
+			void drawWorld(const std::string& texture,const std::vector<WorldVertex>& vertices,bool,bool) override {
+				if (texture=="mob/sheep.tga") mesh=vertices;
+			}
+		} capture;
+		WorldRenderer renderer;
+		renderer.renderChunks=1;
+		renderer.camX=4.5f; renderer.camY=5.f; renderer.camZ=1.5f;
+		renderer.yaw=renderer.pitch=0.f;
+		const auto renderSheep=[&] {
+			capture.mesh.clear();
+			renderer.render(capture,source,320,240);
+			return capture.mesh;
+		};
+		const auto woolly=renderSheep();
 		ItemInstance shears(Item::shears);
 		const auto before=world.getEntities().size();
 		assert(sheep->interact(player,shears) && sheep->isSheared() && shears.getAuxValue()==1);
+		const auto shorn=renderSheep();
+		constexpr size_t cubeVertices=36;
+		assert(woolly.size()==11*cubeVertices && shorn.size()==6*cubeVertices);
+		for (size_t i=cubeVertices;i<2*cubeVertices;++i)
+			assert(woolly[i].x==shorn[i].x && woolly[i].y==shorn[i].y && woolly[i].z==shorn[i].z);
 		const auto after=world.getEntities().size();
 		assert(after>before && after<=before+3);
 		for (size_t i=before;i<after;++i) {
@@ -1065,6 +1091,9 @@ int main() {
 		sheep->onGround=true;
 		for (int i=0;i<35;++i) sheep->tick(source);
 		assert(sheep->isSheared());
+		const auto grazing=renderSheep();
+		assert(grazing.size()==shorn.size() && grazing.front().y==shorn.front().y);
+		assert(grazing[cubeVertices].y<shorn[cubeVertices].y-.3f);
 		sheep->tick(source);
 		assert(!sheep->isSheared() && sheep->getWoolColor()==5 && source.getTile(4,3,4)==Tile::dirt->id);
 
