@@ -902,6 +902,8 @@ void MinecraftClient::pollLan()
 				if (auto* chunk=level->getChunkSource()->getExistingChunk(ChunkPos(x>>4,z>>4))) {
 					int tile,data;
 					chunk->setTileAndData(x,y,z,p[i+9],p[i+10]&15,nullptr,tile,data);
+					if (tile==Tile::redStoneOre->id && p[i+9]==Tile::redStoneOre_lit->id)
+						Tile::redStoneOre_lit->animateTick(&level->getTileSource(),x,y,z,&level->getParticleRandom());
 				}
 			}
 		} else if (p[0]==LanProtocol::ChunkLighting && n==9+2*LevelChunk::NIBBLE_COUNT && level) {

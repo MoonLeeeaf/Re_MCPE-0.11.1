@@ -2118,8 +2118,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			if (view[11]<=NEAR_PLANE || view[11]>distance) continue;
 			const bool itemFragment=particle.kind==Level::ParticleKind::ItemFragment;
 			const bool fragment=itemFragment || particle.kind==Level::ParticleKind::Debris;
+			const bool redDust=particle.kind==Level::ParticleKind::RedDust;
 			const float age=std::clamp((particle.age+skyPartialTick)/particle.life,0.f,1.f);
-			const float r=particle.size*(fragment ? 1.f : .5f+age);
+			const float r=particle.size*(fragment ? 1.f : redDust ? std::min(1.f,age*32.f) : .5f+age);
 			const float frame=(7-std::min(7,int(age*8)))/16.f;
 			const float left=fragment ? particle.u0 : frame, top=fragment ? particle.v0 : 0.f;
 			const float right=fragment ? particle.u1 : frame+1.f/16.f, bottom=fragment ? particle.v1 : 1.f/16.f;
@@ -2129,7 +2130,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, high=i>=2;
 				(itemFragment ? fragments : fragment ? debris : smoke).push_back({view[3]+(east ? r:-r),view[7]+(high ? r:-r),view[11],
-				    east ? right:left,high ? top:bottom,particle.shade,particle.shade,particle.shade,block,sky});
+				    east ? right:left,high ? top:bottom,particle.shade,redDust ? 0.f : particle.shade,
+				    redDust ? 0.f : particle.shade,block,sky});
 			}
 		}
 		if (!debris.empty()) context.drawWorld("terrain-atlas.tga",debris);

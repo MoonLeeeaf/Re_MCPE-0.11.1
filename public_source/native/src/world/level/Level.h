@@ -96,7 +96,7 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
-	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion };
+	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust };
 	struct Particle {
 		Vec3 pos, previous, velocity;
 		ParticleKind kind;
@@ -109,6 +109,7 @@ class Level
 	void setBlockDebrisListener(BlockDebrisListener listener) { blockDebrisListener=std::move(listener); }
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	const std::vector<Particle>& getParticles() const { return particles; }
+	Random& getParticleRandom() { return particleRandom; }
 	using SoundListener = std::function<void(float, float, float, const std::string&, float, float)>;
 	void setSoundListener(const SoundListener& listener) { soundListener = listener; }
 	void playSound(Entity* entity, const std::string& name, float volume, float pitch);
@@ -159,6 +160,7 @@ class Level
 	LevelData levelData;
 
 private:
+	void tickRedstoneOreParticles();
 	void tickCactusContact(Entity&);
 	void tickNaturalSpawning();
 	unsigned spawnTick=0;

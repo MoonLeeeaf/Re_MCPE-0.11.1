@@ -606,6 +606,14 @@ int main() {
 		assert(source.getTile(ore)==Tile::redStoneOre->id);
 		assert(!Tile::redStoneOre->use(&player,ore.x,ore.y,ore.z));
 		assert(source.getTile(ore)==Tile::redStoneOre_lit->id);
+		// Surround the ore except for the top; dirt must not emit through the blocked faces.
+		for (const auto pos:{TilePos(7,4,8),TilePos(9,4,8),TilePos(8,4,7),TilePos(8,4,9)})
+			assert(source.setTile(pos.x,pos.y,pos.z,TileID(Tile::dirt->id),3));
+		const auto count=world.getParticles().size();
+		Tile::redStoneOre_lit->attack(&player,ore.x,ore.y,ore.z);
+		assert(world.getParticles().size()==count+1);
+		const auto& dust=world.getParticles().back();
+		assert(dust.kind==Level::ParticleKind::RedDust && dust.pos.y>5.f);
 	}
 	{
 		Level world(false);

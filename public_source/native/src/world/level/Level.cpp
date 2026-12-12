@@ -291,14 +291,16 @@ void Level::tick()
 		++particle.age;
 		particle.previous=particle.pos;
 		const bool debris=particle.kind==ParticleKind::Debris || particle.kind==ParticleKind::ItemFragment;
-		particle.velocity.y+=debris ? -.035f : .004f;
+		const bool redDust=particle.kind==ParticleKind::RedDust;
+		if (!redDust) particle.velocity.y+=debris ? -.035f : .004f;
 		particle.pos=particle.pos+particle.velocity;
-		particle.velocity=particle.velocity*(debris ? .98f : .93f);
+		particle.velocity=particle.velocity*(redDust ? .96f : debris ? .98f : .93f);
 	}
 	particles.erase(std::remove_if(particles.begin(),particles.end(),[](const Particle& p) { return p.age>=p.life; }),particles.end());
 	if (levelData.getStopTime() < 0) ++time;
 	tickTiles();
 	tickEntities();
+	tickRedstoneOreParticles();
 	tickNaturalSpawning();
 	if (!isClientSide && levelData.getStopTime()<0 && !players.empty()) {
 		bool allAsleep=true, anyAsleep=false;
@@ -546,6 +548,9 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.size=.045f+.045f*rng.nextFloat(); p.shade=.7f;
 	} else if (kind==ParticleKind::Explosion) {
 		p.size=.2f+.32f*rng.nextFloat(); p.shade=.65f+.25f*rng.nextFloat();
+	} else if (kind==ParticleKind::RedDust) {
+		p.life=int(8.f/(.2f+.8f*rng.nextFloat()));
+		p.size=.055f; p.shade=(.6f+.4f*rng.nextFloat())*(.8f+.2f*rng.nextFloat());
 	}
 	particles.push_back(p);
 }

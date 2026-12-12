@@ -2,6 +2,8 @@
 
 #include "../TileSource.h"
 #include "../Level.h"
+#include "../ChunkSource.h"
+#include "../../Facing.h"
 #include "../../entity/player/Player.h"
 
 RedStoneOreTile::RedStoneOreTile(int id, const std::string& name, bool lit_)
@@ -18,10 +20,11 @@ int RedStoneOreTile::miningId(int id)
 
 void RedStoneOreTile::lightUp(Entity* entity, int x, int y, int z)
 {
-	if (lit || !entity || !entity->region) return;
+	if (!entity || !entity->region) return;
 	auto& source=*entity->region;
-	if (!source.getLevel()->isClientSide && source.getTilePtr(x,y,z)==this)
-		source.setTile(x,y,z,TileID(Tile::redStoneOre_lit->id),2);
+	if (source.getLevel()->isClientSide || source.getTilePtr(x,y,z)!=this) return;
+	if (lit || source.setTile(x,y,z,TileID(Tile::redStoneOre_lit->id),2))
+		Tile::redStoneOre_lit->animateTick(&source,x,y,z,&source.getLevel()->getParticleRandom());
 }
 
 // _ZN15RedStoneOreTile12getTickDelayEv @ 0x1c1900
@@ -43,9 +46,20 @@ int RedStoneOreTile::getResourceCount(Random* random)
 }
 
 // _ZN15RedStoneOreTile13poofParticlesEP10TileSourceiii @ 0x1ea4f0
-void RedStoneOreTile::animateTick(TileSource*, int, int, int, Random*)
+void RedStoneOreTile::animateTick(TileSource* source, int x, int y, int z, Random* random)
 {
-	// TODO(reconstruction): red dust particles.
+	if (!lit) return;
+	auto& level=*source->getLevel();
+	for (int face=0;face<6;++face) {
+		const int dx=Facing::STEP_X[face],dy=Facing::STEP_Y[face],dz=Facing::STEP_Z[face];
+		if (y+dy>=0 && y+dy<128) {
+			if (!level.getChunkSource()->getExistingChunk(ChunkPos((x+dx)>>4,(z+dz)>>4)) ||
+			    source->isSolidBlockingTile(x+dx,y+dy,z+dz)) continue;
+		}
+		const auto offset=[&](int side) { return side<0 ? -.0625f : side>0 ? 1.0625f : random->nextFloat(); };
+		const Vec3 pos(x+offset(dx),y+offset(dy),z+offset(dz));
+		level.addParticle(Level::ParticleKind::RedDust,pos,Vec3(0,.006f,0));
+	}
 }
 
 // _ZN15RedStoneOreTile3useEP6Playeriii @ 0x203e70
