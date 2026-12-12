@@ -1515,7 +1515,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
 	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f,
-	                              int grazingTicks=0) {
+	                              int grazingTicks=0, float tentacleAngle=0.f) {
 			std::vector<WorldVertex> mesh;
 			std::array<std::vector<WorldVertex>,4> armorMeshes;
 			std::array<std::string,4> armorTextures;
@@ -1695,7 +1695,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-6,-10,-6,12,16,12,0,0);
 				for (int i=0;i<8;++i) {
 					const float a=i*.785398f;
-					box(5.f*std::cos(a)-1.f,6,5.f*std::sin(a)-1.f,2,18,2,48,0);
+					const Vec3 root(5.f*std::cos(a),7.f,5.f*std::sin(a));
+					const PartPose arm{root,Vec3(),tentacleAngle,1.5707963f-a,0.f};
+					box(root.x-1.f,root.y,root.z-1.f,2,18,2,48,0,0xffffff,0.f,false,false,false,0.f,0.f,&arm);
 				}
 			} else if (chicken) {
 				// ChickenModel @ 0x2a1cb0, with part offsets applied to the boxes.
@@ -1981,7 +1983,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             animal->isBaby() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
 			             animal->hurtTime>0,animal->isAimingBow(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
-			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks());
+			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks(),
+			             animal->getEntityTypeId()==17 ? animal->squidTentacleAngle(t) : 0.f);
 			continue;
 		}
 		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {

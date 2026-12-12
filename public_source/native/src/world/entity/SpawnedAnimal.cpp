@@ -97,7 +97,9 @@ void SpawnedAnimal::tick(TileSource& source)
 	navigation.tick();
 	if (type==17) {
 		Vec3 flow;
-		if (LiquidTile::getWaterContact(source,bb,&flow)) {
+		const bool wet=LiquidTile::getWaterContact(source,bb,&flow);
+		squidAnimation.tick(wet,wet ? 1.f : float(air)/airCapacity);
+		if (wet) {
 			air=300;
 			fallDistance=0.f;
 			if (--swimTimer<=0) {
