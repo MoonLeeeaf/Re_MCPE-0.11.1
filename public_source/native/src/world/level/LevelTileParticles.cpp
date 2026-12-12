@@ -1,7 +1,9 @@
 #include "Level.h"
 #include "ChunkSource.h"
 #include "LevelChunk.h"
+#include "TileSource.h"
 #include "../entity/player/Player.h"
+#include "tile/LiquidTile.h"
 #include "tile/Tile.h"
 
 void Level::tickTileParticles()
@@ -20,4 +22,19 @@ void Level::tickTileParticles()
 		             tile==Tile::lava || tile==Tile::calmLava))
 			tile->animateTick(tileSource,pos.x,pos.y,pos.z,&particleRandom);
 	}
+}
+
+void Level::tickLiquidDrip(Particle& drip)
+{
+	// DripParticle hangs for 40 ticks before falling freely.
+	drip.velocity.y-=.06f;
+	if (drip.age<=40) drip.velocity.y*=.02f;
+	drip.pos=drip.pos+drip.velocity;
+	drip.velocity.y*=.98f;
+	const TilePos cell(drip.pos);
+	if (!tileSource) return;
+	const auto* material=tileSource->getMaterial(cell.x,cell.y,cell.z);
+	if (material->blocksMotion() || (material->isLiquid() &&
+	    drip.pos.y<cell.y+LiquidTile::surfaceHeight(*tileSource,cell.x,cell.y,cell.z)))
+		drip.age=drip.life;
 }

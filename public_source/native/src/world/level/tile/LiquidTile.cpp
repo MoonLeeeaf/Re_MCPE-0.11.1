@@ -83,14 +83,29 @@ float LiquidTile::surfaceHeight(const TileSource& source, int x, int y, int z)
 	return 1.f-(data >= 8 ? 1 : data+1)*.11111f;
 }
 
-// LiquidTile::animateTick @ 0x2b9e28: one surface splash per 100 samples.
+// LiquidTile::animateTick @ 0x2b9e28.
 void LiquidTile::animateTick(TileSource* source,int x,int y,int z,Random* rng)
 {
-	if (material!=Material::lava || source->getMaterial(x,y+1,z)!=Material::air ||
-	    source->isSolidRenderTile(x,y+1,z) || rng->nextInt(100)!=0) return;
-	const float px=x+rng->nextFloat(), pz=z+rng->nextFloat();
-	source->getLevel()->addParticle(Level::ParticleKind::LavaSplash,
-	    Vec3(px,y+surfaceHeight(*source,x,y,z),pz),Vec3());
+	auto& level=*source->getLevel();
+	if (material==Material::water && rng->nextInt(64)==0) {
+		const int depth=source->getData(x,y,z);
+		if (depth>=1 && depth<=7) {
+			const float volume=.75f+.25f*rng->nextFloat();
+			const float pitch=.5f+rng->nextFloat();
+			level.playSound(x+.5f,y+.5f,z+.5f,"liquid.water",volume,pitch);
+		}
+	}
+	if (material==Material::lava && source->getMaterial(x,y+1,z)==Material::air &&
+	    !source->isSolidRenderTile(x,y+1,z) && rng->nextInt(100)==0) {
+		const float px=x+rng->nextFloat(), pz=z+rng->nextFloat();
+		level.addParticle(Level::ParticleKind::LavaSplash,Vec3(px,y+surfaceHeight(*source,x,y,z),pz),Vec3());
+	}
+	if (rng->nextInt(10)==0 && source->isTopSolidBlocking(x,y-1,z) &&
+	    !source->getMaterial(x,y-2,z)->blocksMotion()) {
+		const float px=x+rng->nextFloat(), pz=z+rng->nextFloat();
+		level.addParticle(material==Material::water ? Level::ParticleKind::WaterDrip : Level::ParticleKind::LavaDrip,
+		                  Vec3(px,y-1.05f,pz),Vec3());
+	}
 }
 
 bool LiquidTile::isWaterAt(const TileSource& source, float x, float y, float z)

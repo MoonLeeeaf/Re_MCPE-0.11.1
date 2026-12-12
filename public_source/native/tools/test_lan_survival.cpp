@@ -592,6 +592,48 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		assert(source.setTile(8,6,8,TileID(Tile::rock->id),3));
+		assert(source.setTile(8,7,8,TileID(Tile::calmWater->id),3));
+		int seed=0;
+		for (;;++seed) {
+			Random probe(seed);
+			probe.nextInt(64); // Water ambience is sampled before drips.
+			if (probe.nextInt(10)==0) break;
+		}
+		Random sample(seed);
+		Tile::calmWater->animateTick(&source,8,7,8,&sample);
+		assert(world.getParticles().size()==1);
+		const auto start=world.getParticles().front().pos;
+		assert(world.getParticles().front().kind==Level::ParticleKind::WaterDrip && start.y<6.f);
+		for (int i=0;i<40;++i) world.tick();
+		assert(world.getParticles().size()==1 && world.getParticles().front().pos.y>start.y-.1f);
+		world.tick();
+		assert(world.getParticles().front().pos.y<start.y-.1f);
+		for (int i=0;i<20;++i) world.tick();
+		assert(world.getParticles().empty());
+		assert(source.setTile(8,5,8,TileID(Tile::rock->id),3));
+		sample.setSeed(seed);
+		Tile::calmWater->animateTick(&source,8,7,8,&sample);
+		assert(world.getParticles().empty());
+
+		int sounds=0;
+		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch) {
+			assert(name=="liquid.water" && x==8.5f && y==7.5f && z==8.5f);
+			assert(volume>=.75f && volume<=1.f && pitch>=.5f && pitch<=1.5f);
+			++sounds;
+		});
+		int audioSeed=0;
+		for (Random probe(audioSeed);probe.nextInt(64)!=0;) probe.setSeed(++audioSeed);
+		for (int depth:{0,3,8}) {
+			if (depth) assert(source.setTileAndData(8,7,8,TileID(Tile::water->id),depth,3));
+			sample.setSeed(audioSeed);
+			source.getTilePtr(8,7,8)->animateTick(&source,8,7,8,&sample);
+			assert(sounds==(depth ? 1 : 0));
+		}
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		assert(source.setTile(8,4,8,TileID(Tile::calmLava->id),3));
 		int fizz=0;
 		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch) {

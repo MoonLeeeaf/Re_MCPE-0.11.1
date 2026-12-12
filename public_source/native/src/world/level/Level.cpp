@@ -292,6 +292,10 @@ void Level::tick()
 		auto& particle=particles[i];
 		++particle.age;
 		particle.previous=particle.pos;
+		if (particle.kind==ParticleKind::WaterDrip || particle.kind==ParticleKind::LavaDrip) {
+			tickLiquidDrip(particle);
+			continue;
+		}
 		const bool debris=particle.kind==ParticleKind::Debris || particle.kind==ParticleKind::ItemFragment;
 		const bool redDust=particle.kind==ParticleKind::RedDust;
 		const bool lavaSplash=particle.kind==ParticleKind::LavaSplash;
@@ -573,6 +577,9 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.life=int(16.f/(.2f+.8f*rng.nextFloat()));
 		p.shade=1.f;
 		p.u0=1.f/16.f; p.v0=3.f/16.f; p.u1=2.f/16.f; p.v1=4.f/16.f;
+	} else if (kind==ParticleKind::WaterDrip || kind==ParticleKind::LavaDrip) {
+		p.life=60; p.size=.055f; p.shade=1.f;
+		p.u0=7.f/256.f; p.u1=9.f/256.f; p.v0=7.f/16.f; p.v1=p.v0+4.f/256.f;
 	}
 	particles.push_back(p);
 }

@@ -442,6 +442,7 @@
 ### 音频接入准备
 
 - 已从本地 0.11.0 提取素材选取 Ogg 音效，按 0.11.1 事件分组放入 `public_source/assets/sounds/random/` 和 `step/`。已接入菜单点击、脚步、挖掘/破坏、方块放置、拾取、物品遇熔岩、木门/箱子开关、玩家受伤、装备耐久耗尽及入水。Android 使用 `SoundPool` 预加载短音效；世界音效按玩家距离衰减并做左右声道定位。
+- 新增音效优先使用 MCPE 0.11.1 的采样。流水环境音在本地 0.11.1 音频符号中未找到对应采样，使用 Java 1.12.2 的 `liquid/water.ogg`，存放于 `public_source/assets/sounds/liquid/water.ogg`。触发条件仍参考 MCPE 0.11.1，只在流水深度为 1–7 的方块上抽样播放。
 - 合成列表选配方和生存背包选物品使用 `random.pop2`，世界列表点选使用 `random.click`。草方块继续用 `step.grass`，挖掘按原版的音量公式和四刻节奏播放，速度与原版 Android 后端一样使用素材原速。
 - [ ] 真机复测入水溅水声、游泳声、落地声和活塞伸缩声。落地声来自 0.11.0 音效，活塞与游泳声来自 Java 1.12.2 音效。
 - 水按 0.11.1 `LiquidTileDynamic::tick @ 0x262d0c`、`LiquidTileStatic::_setDynamic @ 0x1a09bc` 和 `LiquidTile::getFlow @ 0x2c2f24` 重建。实体合力参考 `Level::checkAndHandleWater @ 0x264a5c`，游泳阻力和溺水分别参考 `Mob::travel @ 0x2616d0` 和 `Mob::baseTick @ 0x265e20`。水面高度参考 `TileTessellator::getWaterHeight @ 0x222a84`；水下视角 60°、雾距 10 格，平坦世界使用默认生物群系雾色。碰水探测箱采用当前重建版的实体包围盒，渲染仍未移植原版的生物群系逐顶点颜色和光照、气泡／溅水粒子。
