@@ -28,15 +28,6 @@ struct ContainerSetDataPacket {
 	}
 };
 
-struct EntityEventPacket {
-	uint64_t entity;
-	uint8_t event;
-	bool read(const uint8_t* p,size_t n) {
-		if (n!=10 || p[0]!=0x96) return false;
-		entity=detail::readInteger(p+1,8); event=p[9]; return true;
-	}
-};
-
 struct ContainerSetContentPacket {
 	static constexpr uint8_t Id=0xaa;
 	struct Stack { uint16_t id=0; uint8_t count=0; uint16_t data=0; };

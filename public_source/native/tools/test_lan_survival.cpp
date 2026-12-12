@@ -113,7 +113,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	uint64_t pickupId=0;
 	ItemEntity* pickup=nullptr;
 	uint64_t skeletonId=0, dropId=0;
+	uint64_t sheepId=0;
+	int grazingEvents=0, grazingPolls=0;
 	SpawnedAnimal* skeleton=nullptr;
+	SpawnedAnimal* sheep=nullptr;
 	ItemEntity* drop=nullptr;
 	auto& source=level.getTileSource();
 	level.getLevelData()->setGameType(creative ? GameType::Creative : GameType::Survival);
@@ -121,6 +124,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		if (creative) {
 			assert(source.setTileAndData(-20,4,0,TileID(Tile::door_wood->id),1,2));
 			assert(source.setTileAndData(-20,5,0,TileID(Tile::door_wood->id),8,2));
+			assert(source.setTile(-19,3,3,TileID(Tile::grass->id),2) || source.getTile(-19,3,3)==Tile::grass->id);
 		}
 		assert(source.setTile(-17,4,2,TileID(Tile::rock->id),2));
 		assert(source.setTile(-1,110,0,TileID(Tile::rock->id),2));
@@ -163,7 +167,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		packet.push_back(uint8_t(y)); frame(packet);
 	};
 	std::vector<Bytes> fragments;
-	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<4 || (!creative && (!dropped || editStage<4)));++i) {
+	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 7 : 4) || (!creative && (!dropped || editStage<4)));++i) {
 		poll();
 		if (mixedClient) {
 			mixedClient->poll();
@@ -366,6 +370,12 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						pickupId=be64(plain.data()+1);
 						pickup->setPos(-16.5f,4.3f,.5f);
 						pickupStage=2;
+					} else if (creative && entityStage==5 && plain[0]==0x8a) {
+						assert(len>=48 && be(plain.data()+9)==13 && !sheepId);
+						sheepId=be64(plain.data()+1);
+					} else if (creative && plain[0]==0x96) {
+						assert(entityStage==5 && len==10 && sheepId && be64(plain.data()+1)==sheepId && plain[9]==10);
+						++grazingEvents;
 					} else if (plain[0]==0x8a || plain[0]==0x8c) {
 						assert(entityStage==1 && len==48+38);
 						for (size_t offset=0;offset<len;) {
@@ -391,6 +401,9 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						skeleton->setPos(17.f,4.f,1.f); // Leaves the subscribed chunk window.
 						drop->remove();
 						entityStage=3;
+					} else if (creative && entityStage==6 && plain[0]==0x8b) {
+						assert(len==9 && be64(plain.data()+1)==sheepId);
+						entityStage=7;
 					} else if (plain[0]==0x8b && pickupStage==2) {
 						assert(len==9 && be64(plain.data()+1)==pickupId && inventoryUpdates==2);
 						pickupStage=3;
@@ -512,6 +525,19 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 				auto item=std::make_unique<ItemEntity>(&source,-17.f,5.f,2.f,ItemInstance(Tile::cloth,2,9));
 				drop=item.get(); level.addOwnedEntity(std::move(item));
 				entityStage=1;
+			} else if (creative && entityStage==4) {
+				assert(SpawnedAnimal::spawn(source,13,-18.5f,4.f,3.5f));
+				sheep=static_cast<SpawnedAnimal*>(level.getEntities().back());
+				int seed=0;
+				for (Random probe(seed);probe.nextInt(1000)!=0;) probe.setSeed(++seed);
+				level.getRandom().setSeed(seed);
+				sheep->onGround=true;
+				sheep->tick(source);
+				assert(sheep->getGrazingTicks()>0);
+				entityStage=5;
+			} else if (creative && entityStage==5 && grazingEvents && ++grazingPolls==20) {
+				sheep->remove();
+				entityStage=6;
 			} else if (!creative && entityStage==4 && pickupStage==0) {
 				auto item=std::make_unique<ItemEntity>(&source,-16.5f,4.3f,4.5f,ItemInstance(Tile::cloth,3,9));
 				pickup=item.get(); level.addOwnedEntity(std::move(item));
@@ -566,7 +592,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	if (creative) assert(sawHardDifficulty);
 	assert(expectedBlocks.empty() && updatePackets>=2);
 	assert(playerStage==3);
-	assert(entityStage==4);
+	assert(creative ? entityStage==7 && grazingEvents==1 : entityStage==4);
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
 	assert(source.getTile(-3,110,0)==Tile::observer->id && source.getData(-3,110,0)==3);

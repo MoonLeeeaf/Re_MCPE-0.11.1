@@ -3,6 +3,20 @@
 #include "Vanilla011PacketWriter.h"
 
 namespace Vanilla011 {
+struct EntityEventPacket {
+	static constexpr uint8_t Id=0x96;
+	static constexpr uint8_t SheepGraze=10;
+	uint64_t entity;
+	uint8_t event;
+	bool read(const uint8_t* p,size_t n) {
+		if (n!=10 || p[0]!=Id) return false;
+		entity=detail::readInteger(p+1,8); event=p[9]; return true;
+	}
+	void write(Bytes& out) const {
+		out.push_back(Id); detail::integer(out,entity,8); out.push_back(event);
+	}
+};
+
 struct MovePlayerPacket {
 	static constexpr uint8_t Id=0x8f;
 	uint64_t entityId;

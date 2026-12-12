@@ -734,6 +734,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		constexpr size_t maxEntities=48;
 		decltype(peer.vanillaEntities) visible;
 		decltype(peer.vanillaAnimalData) animalData;
+		decltype(peer.vanillaGrazingSheep) grazingSheep;
+		std::vector<uint64_t> startedGrazing;
 		std::vector<uint8_t> batch;
 		Vanilla011::MoveEntityPacket movement;
 		for (const auto* entity:level->getEntities()) {
@@ -785,13 +787,24 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						Vanilla011::SetAnimalDataPacket{wireId,wool,flags}.write(batch);
 				}
 			}
+			if (type==13 && animal->getGrazingTicks()>0) {
+				grazingSheep.insert(wireId);
+				if (!peer.vanillaGrazingSheep.count(wireId))
+					startedGrazing.push_back(wireId);
+			}
 		}
 		for (const auto& entry:peer.vanillaEntities) if (!visible.count(entry.first))
 			Vanilla011::RemoveEntityPacket{entry.first}.write(batch);
 		if (!movement.entries.empty()) movement.write(batch);
 		if (!batch.empty()) queueLevelPacket(peer,batch);
+		for (const auto wireId:startedGrazing) {
+			std::vector<uint8_t> event;
+			Vanilla011::EntityEventPacket{wireId,Vanilla011::EntityEventPacket::SheepGraze}.write(event);
+			queueLevelPacket(peer,event);
+		}
 		peer.vanillaEntities=std::move(visible);
 		peer.vanillaAnimalData=std::move(animalData);
+		peer.vanillaGrazingSheep=std::move(grazingSheep);
 	};
 	const auto syncInventory=[&](Session& peer) {
 		if (!peer.player || !peer.nativeClient) return;
