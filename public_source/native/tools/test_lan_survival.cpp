@@ -591,6 +591,26 @@ int main() {
 	host.init();
 	{
 		Level world(false);
+		auto& source=world.getTileSource();
+		constexpr int x=8,y=4,z=8;
+		assert(source.setTileAndData(x,y,z,TileID(Tile::furnace->id),4,3));
+		Tile::furnace->animateTick(&source,x,y,z,&world.getParticleRandom());
+		assert(world.getParticles().empty());
+		for (int face:{2,3,4,5}) {
+			assert(source.setTileAndData(x,y,z,TileID(Tile::furnace_lit->id),face,3));
+			const auto before=world.getParticles().size();
+			Tile::furnace_lit->animateTick(&source,x,y,z,&world.getParticleRandom());
+			const auto& particles=world.getParticles();
+			assert(particles.size()==before+2);
+			assert(particles[before].kind==Level::ParticleKind::Smoke);
+			const auto& flame=particles.back();
+			assert(flame.kind==Level::ParticleKind::Flame && flame.pos.y>=y && flame.pos.y<y+.375f);
+			assert(face==2 ? flame.pos.z<z : face==3 ? flame.pos.z>z+1 :
+			       face==4 ? flame.pos.x<x : flame.pos.x>x+1);
+		}
+	}
+	{
+		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
 		Player player(world,false);

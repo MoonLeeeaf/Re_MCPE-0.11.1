@@ -17,6 +17,7 @@ public:
 
 	int getResource(int data, Random* random) override;
 	TextureUVCoordinateSet* getTexture(int face) override;
+	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;
 	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,
 	                          float clickX, float clickY, float clickZ,

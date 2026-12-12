@@ -1,6 +1,8 @@
 #include "FurnaceTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../../Facing.h"
 #include "../tile/entity/TileEntity.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 #include "../../entity/Mob.h"
@@ -34,15 +36,19 @@ int FurnaceTile::getResource(int, Random*)
 // _ZN11FurnaceTile10getTextureEa @ 0x286cc0
 TextureUVCoordinateSet* FurnaceTile::getTexture(int face)
 {
-	if (face <= 1) return &texD;
-	if (face == 3) return &texA;
-	return &texC;
+	return getTexture(face,Facing::SOUTH);
+}
+
+TextureUVCoordinateSet* FurnaceTile::getTexture(int face, int data)
+{
+	if (face<=Facing::UP) return &texD;
+	return face==data ? (lit ? &texB : &texA) : &texC;
 }
 
 // _ZN11FurnaceTile10getTextureEP10TileSourceiiia @ 0x289ed4
-TextureUVCoordinateSet* FurnaceTile::getTexture(TileSource*, int, int, int, int face)
+TextureUVCoordinateSet* FurnaceTile::getTexture(TileSource* source, int x, int y, int z, int face)
 {
-	return getTexture(face);
+	return getTexture(face,source->getData(x,y,z));
 }
 
 // _ZN11FurnaceTile21getPlacementDataValueEP3Mobiiiafffi @ 0x2886a8
@@ -67,9 +73,17 @@ bool FurnaceTile::use(Player*, int, int, int)
 }
 
 // _ZN11FurnaceTile11animateTickEP10TileSourceiiiP6Random @ 0x28e888
-void FurnaceTile::animateTick(TileSource*, int, int, int, Random*)
+void FurnaceTile::animateTick(TileSource* source, int x, int y, int z, Random* random)
 {
-	// TODO(reconstruction): smoke/flame particles when lit.
+	if (!lit) return;
+	const int face=source->getData(x,y,z);
+	if (face<Facing::NORTH || face>Facing::EAST) return;
+	const int dx=Facing::STEP_X[face], dz=Facing::STEP_Z[face];
+	const float height=.375f*random->nextFloat(), across=.6f*random->nextFloat()-.3f;
+	const Vec3 pos(x+.5f+dx*.52f+std::abs(dz)*across,y+height,z+.5f+dz*.52f+std::abs(dx)*across);
+	auto& level=*source->getLevel();
+	level.addParticle(Level::ParticleKind::Smoke,pos,Vec3());
+	level.addParticle(Level::ParticleKind::Flame,pos,Vec3());
 }
 
 // _ZN11FurnaceTile8onRemoveEP10TileSourceiii @ 0x29c2f0

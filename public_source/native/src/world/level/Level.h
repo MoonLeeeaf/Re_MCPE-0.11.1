@@ -96,7 +96,7 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
-	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust };
+	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust, Flame };
 	struct Particle {
 		Vec3 pos, previous, velocity;
 		ParticleKind kind;
@@ -160,7 +160,7 @@ class Level
 	LevelData levelData;
 
 private:
-	void tickRedstoneOreParticles();
+	void tickTileParticles();
 	void tickCactusContact(Entity&);
 	void tickNaturalSpawning();
 	unsigned spawnTick=0;
