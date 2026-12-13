@@ -9,6 +9,7 @@
 #include "network/LanClient.h"
 #include "network/LanDiscovery.h"
 #include "network/LanCartRidersPacket.h"
+#include "network/LanCartControlPacket.h"
 #include "network/LanDrowningBubblesPacket.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Minecart.h"
@@ -1682,6 +1683,7 @@ int main() {
 			int inkEvents=0;
 			std::optional<float> cartX;
 			LanCartRidersPacket cartRiders;
+			std::optional<LanCartControlPacket> seatState;
 			bool sawSwimmingSquid=false, sawDrySquid=false;
 			int drowningEvents=0;
 			int crack=-1;
@@ -1697,6 +1699,11 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (!p.empty() && p[0]==LanProtocol::CartControl) {
+							LanCartControlPacket state;
+							assert(state.read(p.data(),p.size()));
+							seatState=state;
+						}
 						if (!p.empty() && p[0]==LanProtocol::CartRiders)
 							assert(cartRiders.read(p.data(),p.size()));
 						if (!p.empty() && p[0]==LanProtocol::DrowningBubbles) {
@@ -1859,6 +1866,43 @@ int main() {
 						uint32_t bits; std::memcpy(&bits,&v,4);
 						for (int shift:{24,16,8,0}) attackCart.push_back(uint8_t(bits>>shift));
 					}
+					auto mountCart=attackCart;
+					mountCart[0]=LanProtocol::InteractMob;
+					assert(client.sendGame(mountCart));
+					wait([&]{return seatState && seatState->riding;});
+					assert(seatState->cart==cartId && cart->riddenBy==level.players.front());
+					const auto moveCartRider=[&](uint8_t mode) {
+						LanClient::Packet move(9,0); move[0]=0x9d;
+						for (float v:{.5f,5.62f,.5f,-90.f,-90.f,0.f}) {
+							uint32_t bits; std::memcpy(&bits,&v,4);
+							for (int shift:{24,16,8,0}) move.push_back(uint8_t(bits>>shift));
+						}
+						move.insert(move.end(),{mode,0});
+						assert(client.sendGame(move));
+					};
+					moveCartRider(2);
+					wait([&]{return cart->riddenBy->yRot==90.f;});
+					assert(cart->riddenBy->posX==cart->posX);
+					const auto control=[&](uint8_t action) {
+						LanClient::Packet packet{LanProtocol::CartControl,action};
+						for (int shift=56;shift>=0;shift-=8) packet.push_back(uint8_t(cartId>>shift));
+						assert(client.sendGame(packet));
+					};
+					cart->motionX=0.f;
+					const float before=cart->posX;
+					control(LanCartControlPacket::Forward);
+					for (int i=0;i<100 && cart->posX==before;++i) {
+						pump(); cart->tick(source);
+						std::this_thread::sleep_for(std::chrono::milliseconds(2));
+					}
+					assert(cart->posX>before);
+					wait([&]{return seatState->feet.x==cart->posX;});
+					control(LanCartControlPacket::Exit);
+					wait([&]{return !seatState->riding;});
+					assert(!cart->riddenBy && !level.players.front()->riding);
+					moveCartRider(0);
+					wait([&]{return level.players.front()->posX==.5f;});
+					std::this_thread::sleep_for(std::chrono::milliseconds(260));
 					assert(client.sendGame(attackCart));
 					wait([&]{return !cartX;});
 					auto* recovered=dynamic_cast<ItemEntity*>(level.getEntities().back());

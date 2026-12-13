@@ -338,7 +338,7 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 	const int left=pause.x+(pause.w-3*bar)/2, top=pause.y+(pause.h-tall)/2;
 	context.fill(left,top,bar,tall,0xffeeeeeeu);
 	context.fill(left+2*bar,top,bar,tall,0xffeeeeeeu);
-	if (player && (dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding))) {
+	if (player && (dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding) || minecraft->isRemoteCartRiding())) {
 		const int x=l.chat.x-l.chat.w-2;
 		context.fill(x,l.chat.y,l.chat.w,l.chat.h,0xb8404040u);
 		context.drawTextScaled("X",x+l.chat.w/2-3,l.chat.y+std::max(0,(l.chat.h-8)/2),0xffffffffu,1,true);
@@ -431,7 +431,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 		if (minecraft->getHideGui()) return -1;
 		const auto l=layout();
 		const Rect exit{l.chat.x-l.chat.w-2,l.chat.y,l.chat.w,l.chat.h};
-		if ((dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding)) && exit.contains(sx,sy)) return dismountAction;
+		if ((dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding) || minecraft->isRemoteCartRiding()) && exit.contains(sx,sy)) return dismountAction;
 		return l.pause.contains(sx, sy) ? pauseAction : l.chat.contains(sx, sy) ? chatAction : hotbarSlotAt(sx, sy);
 	};
 	const int usableSlots = hotbarItemSlots();
@@ -533,6 +533,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			else if (guiAction == dismountAction) {
 				if (auto* boat=dynamic_cast<Boat*>(player->riding)) boat->dismount();
 				else if (auto* cart=dynamic_cast<Minecart*>(player->riding)) cart->dismount();
+				else minecraft->exitRemoteCart();
 			}
 			else if (guiAction == usableSlots) minecraft->openInventory();
 			else selectHotbarSlot(guiAction);

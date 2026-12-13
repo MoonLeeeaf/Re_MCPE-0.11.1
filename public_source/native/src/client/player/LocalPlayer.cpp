@@ -165,6 +165,7 @@ void LocalPlayer::tick(TileSource& region)
 {
 	tickUsingItem();
 	if (!isAlive()) return;
+	if (remoteCartRide) { jumpQueued=false; return; }
 	if (auto* cart=dynamic_cast<Minecart*>(riding)) {
 		if (!inputSneak || !cart->dismount()) cart->setForwardInput(inputSneak ? 0.f : inputForward);
 		jumpQueued=false;

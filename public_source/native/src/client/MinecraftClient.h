@@ -73,6 +73,8 @@ public:
 	void renderInventoryHotbar(GuiRenderContext& context);
 	bool isCreativeGame() const;
 	bool isRemoteSurvival() const;
+	bool isRemoteCartRiding() const;
+	void exitRemoteCart();
 	bool requestRemoteRespawn();
 	void changePlayerArmor(int sourceSlot);
 	void closeRemoteChest(uint32_t token);
@@ -196,6 +198,7 @@ private:
 	int activeLanProtocol=0;
 	bool remoteReady=false, remoteFlying=false;
 	uint32_t remoteRespawnGeneration=0;
+	uint64_t remoteCartId=0;
 	unsigned lastLanSwing=0;
 	std::array<int,9> remoteHotbar{};
 	int remoteSelectedSlot=0;

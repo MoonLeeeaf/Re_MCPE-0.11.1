@@ -134,6 +134,8 @@ private:
 		std::chrono::steady_clock::time_point swungAt{};
 		std::vector<uint8_t> lastPlayerSnapshot;
 		std::vector<uint8_t> lastCartRiders;
+		std::vector<uint8_t> lastCartControl;
+		bool sentCartRide=false;
 		std::vector<uint8_t> lastRoster;
 		PlayerSkin skin=PlayerSkin::Steve;
 		std::vector<uint8_t> lastSkinSnapshot;

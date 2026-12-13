@@ -3,6 +3,7 @@
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include "network/LanDiscovery.h"
 #include "network/LanCartRidersPacket.h"
+#include "network/LanCartControlPacket.h"
 #include "network/LanSquidInkPacket.h"
 #include "network/LanDrowningBubblesPacket.h"
 #include <iostream>
@@ -614,6 +615,7 @@ bool MinecraftClient::stopLocalGame()
 	lanClient.reset(); remoteReady=remoteFlying=false;
 	remoteRoster.clear();
 	remoteRespawnGeneration=0;
+	remoteCartId=0;
 	pendingChest=pendingChestClose=0;
 	lastLanSwing=handRenderer.swingSerial();
 	remoteHotbar.fill(0);
@@ -779,6 +781,15 @@ void MinecraftClient::pollLan()
 				names.emplace_back(name); offset+=bytes;
 			}
 			if (names.size()==p[1] && offset==n) remoteRoster=std::move(names);
+		} else if (p[0]==LanProtocol::CartControl && remoteReady && player) {
+			LanCartControlPacket state;
+			if (!state.read(p,n)) return;
+			const bool changed=remoteCartId!=state.cart;
+			remoteCartId=state.cart;
+			if (auto* local=dynamic_cast<LocalPlayer*>(player)) local->remoteCartRide=state.riding;
+			player->setPos(state.feet.x,state.feet.y+player->yOffset-player->stepHeight,state.feet.z);
+			player->motionX=player->motionY=player->motionZ=player->fallDistance=0.f;
+			if (changed) captureCameraPosition();
 		} else if (p[0]==LanProtocol::CartRiders && remoteReady && worldRenderer) {
 			LanCartRidersPacket links;
 			if (links.read(p,n)) worldRenderer->lanCartRiders=std::move(links.riders);
@@ -841,6 +852,8 @@ void MinecraftClient::pollLan()
 			const float x=lanFloat(p+5),y=lanFloat(p+9),z=lanFloat(p+13);
 			if (generation!=remoteRespawnGeneration+1 || !(std::abs(x)<30000000 && y>=0 && y<=256 && std::abs(z)<30000000)) return;
 			remoteRespawnGeneration=generation;
+			remoteCartId=0;
+			if (auto* local=dynamic_cast<LocalPlayer*>(player)) local->remoteCartRide=false;
 			player->respawn();
 			player->setPos(x,y-1.62f+player->yOffset-player->stepHeight,z);
 			player->motionX=player->motionY=player->motionZ=player->fallDistance=0.f;
@@ -1037,7 +1050,15 @@ void MinecraftClient::pollLan()
 		}
 		LanClient::Packet move{0x9d}; lanPut(move,remoteRespawnGeneration); move.resize(9);
 		for (float value:{player->posX,player->bb.y0+1.62f,player->posZ,-player->yRot,-player->yRot,player->xRot}) lanPutFloat(move,value);
-		move.push_back(0); move.push_back(player->onGround); lanClient->sendMovement(move);
+		move.push_back(remoteCartId ? 2 : 0); move.push_back(player->onGround); lanClient->sendMovement(move);
+		if (remoteCartId) if (const auto* local=dynamic_cast<const LocalPlayer*>(player)) {
+			if (local->wantsCartExit()) exitRemoteCart();
+			else if (local->wantsCartForward()) {
+				LanClient::Packet control{LanProtocol::CartControl,LanCartControlPacket::Forward};
+				lanPut(control,uint32_t(remoteCartId>>32)); lanPut(control,uint32_t(remoteCartId));
+				lanClient->sendGame(control);
+			}
+		}
 		if (lastLanSwing!=handRenderer.swingSerial()) {
 			lastLanSwing=handRenderer.swingSerial();
 			lanClient->sendGame({0xf5});
@@ -1066,7 +1087,7 @@ void MinecraftClient::captureCameraPosition()
 {
 	if (!player) return;
 	previousCameraX = player->posX;
-	previousCameraY = player->bb.y0 + 1.62f - (player->riding ? VehicleSeat::VisualDrop : 0.f);
+	previousCameraY = player->bb.y0 + 1.62f - (player->riding || isRemoteCartRiding() ? VehicleSeat::VisualDrop : 0.f);
 	previousCameraZ = player->posZ;
 }
 
@@ -1074,7 +1095,8 @@ void MinecraftClient::updateLocalPlayer(float partialTick,bool renderCamera)
 {
 	if (!worldRenderer || !player) return;
 	worldRenderer->camX = previousCameraX + (player->posX - previousCameraX) * partialTick;
-	const float eyeY=player->bb.y0+1.62f-(player->riding ? VehicleSeat::VisualDrop : 0.f);
+	worldRenderer->localCartRiding=isRemoteCartRiding();
+	const float eyeY=player->bb.y0+1.62f-(player->riding || worldRenderer->localCartRiding ? VehicleSeat::VisualDrop : 0.f);
 	worldRenderer->camY = previousCameraY + (eyeY - previousCameraY) * partialTick;
 	worldRenderer->camZ = previousCameraZ + (player->posZ - previousCameraZ) * partialTick;
 	worldRenderer->yaw = player->yRot;
@@ -1170,6 +1192,25 @@ bool MinecraftClient::isRemoteSurvival() const
 	return remoteReady && lanClient && !isCreativeGame();
 #else
 	return false;
+#endif
+}
+
+bool MinecraftClient::isRemoteCartRiding() const
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	return remoteReady && remoteCartId!=0;
+#else
+	return false;
+#endif
+}
+
+void MinecraftClient::exitRemoteCart()
+{
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if (!isRemoteCartRiding() || !lanClient) return;
+	LanClient::Packet control{LanProtocol::CartControl,LanCartControlPacket::Exit};
+	lanPut(control,uint32_t(remoteCartId>>32)); lanPut(control,uint32_t(remoteCartId));
+	lanClient->sendGame(control);
 #endif
 }
 
@@ -1784,15 +1825,15 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			const bool cart=std::any_of(mobs.begin(),mobs.end(),[&](const auto& mob) {
 				return mob.id==hostileId && mob.type==Minecart::Type;
 			});
-			if (cart && !destroy) return;
-			if (destroy || !usesDesktopInput() || (item && !item->isNull())) {
+			if (isRemoteCartRiding() || (cart && !destroy && !isRemoteSurvival())) return;
+			if (cart || destroy || !usesDesktopInput() || (item && !item->isNull())) {
 				const Vec3 direction=(hit.pos-worldRenderer->playerEye).normalized();
 				const auto slot=player->inventory->getSelectedSlot();
 				if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
-				const bool useMob=!destroy && item && !item->isNull() &&
+				const bool useMob=!destroy && (cart || (item && !item->isNull() &&
 				    (item->item==Item::bucket || item->item==Item::shears || item->item==Item::bowl ||
 				     item->item==Item::wheat || item->item==Item::seeds_wheat || item->item==Item::carrot ||
-				     item->item==Item::potato || item->item==Item::beetroot);
+				     item->item==Item::potato || item->item==Item::beetroot)));
 				if (!useMob && !destroy && usesDesktopInput()) return;
 				LanClient::Packet packet{useMob ? LanProtocol::InteractMob : LanProtocol::AttackHostile};
 				lanPut(packet,uint32_t(hostileId>>32)); lanPut(packet,uint32_t(hostileId));

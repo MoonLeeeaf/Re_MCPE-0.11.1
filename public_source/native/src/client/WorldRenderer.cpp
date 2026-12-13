@@ -1804,7 +1804,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                  creeper ? "mob/creeper.png" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 	};
-	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false);
+	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false,
+	                             false,0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,0.f,false,0.f,0,0.f,localCartRiding);
 	const auto poseNow=std::chrono::steady_clock::now();
 	for (auto it=remoteMotion.begin();it!=remoteMotion.end();) {
 		if (std::none_of(lanPlayers.begin(),lanPlayers.end(),[&](const auto& p){return p.id==it->first;})) it=remoteMotion.erase(it);

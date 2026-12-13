@@ -1,5 +1,6 @@
 #include "LanDiscovery.h"
 #include "LanCartRidersPacket.h"
+#include "LanCartControlPacket.h"
 #include "LanDrowningBubblesPacket.h"
 #include "Vanilla011InventoryPackets.h"
 #include "Vanilla011BlockPackets.h"
@@ -920,7 +921,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	};
 	const auto positionPlayer=[](Session& peer) {
 		auto& p=*peer.player;
-		p.setPos(peer.x,peer.y-1.62f+p.yOffset-p.stepHeight,peer.z);
+		if (!p.riding && !peer.sentCartRide) p.setPos(peer.x,peer.y-1.62f+p.yOffset-p.stepHeight,peer.z);
 		p.setRot(peer.yaw,peer.pitch);
 	};
 	const auto acceptInventoryAction=[](Session& peer,uint32_t sequence) {
@@ -1468,8 +1469,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto mode=level->getLevelData()->getGameType();
 			const bool survival=peer.playerAttached && !peer.mayFly && mode==GameType::Survival;
 			const bool creative=peer.mayFly && mode==GameType::Creative;
-			if (cart ? (!survival && !creative) || use || cart->riddenBy :
-			    !survival || !mob || (!use && mob->hurtTime) || !SpawnedAnimal::supportsType(mob->getEntityTypeId())) return;
+			if (peer.player->riding || (cart ? (!survival && (!creative || use)) || cart->riddenBy :
+			    !survival || !mob || (!use && mob->hurtTime) || !SpawnedAnimal::supportsType(mob->getEntityTypeId()))) return;
 			if (entity->removed || entity->isRemoved || !entity->isAlive()) return;
 			const Vec3 eye(peer.x,peer.y,peer.z), direction(getFloat(payload+10),getFloat(payload+14),getFloat(payload+18));
 			const float length=direction.length();
@@ -1487,7 +1488,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			positionPlayer(peer);
 			peer.player->inventory->selectSlot(peer.selectedSlot);
 			peer.mining={};
-			if (cart) cart->breakCart(survival);
+			if (cart && use) {
+				if (cart->mount(*peer.player)) { peer.falling=0.f; peer.grounded=false; }
+			} else if (cart) cart->breakCart(survival);
 			else if (use) {
 				auto* held=peer.player->inventory->getSelectedItem();
 				if (held && mob->interact(*peer.player,*held)) syncInventory(peer);
@@ -1665,6 +1668,15 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (peer.player) peer.player->inventory->setItem(payload[1],id ? *found : nullptr);
 			return;
 		}
+		if (payload[0]==LanProtocol::CartControl) {
+			if (!peer.nativeClient || !peer.playerAttached || !peer.player || !peer.player->isAlive() || size!=10 ||
+			    !acceptInventoryAction(peer,sequence)) return;
+			auto* cart=dynamic_cast<Minecart*>(peer.player->riding);
+			if (!cart || cart->riddenBy!=peer.player.get() || getBE(payload+2,8)!=uint64_t(cart->uniqueID)) return;
+			if (payload[1]==LanCartControlPacket::Forward) cart->setForwardInput(1.f);
+			else if (payload[1]==LanCartControlPacket::Exit) cart->dismount();
+			return;
+		}
 		if (payload[0]==0x9d && size==35 && payload[33]<=2) { // MovePlayer
 			if (peer.nativeClient && getBE(payload+1,4)!=peer.respawnGeneration) return;
 			if (sequenced && peer.hasMove) {
@@ -1673,6 +1685,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			}
 			const float x=getFloat(payload+9), y=getFloat(payload+13), z=getFloat(payload+17), yaw=getFloat(payload+21);
 			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-64 && y<=256 && std::isfinite(yaw))) return;
+			if (peer.nativeClient && peer.player && (peer.player->riding || peer.sentCartRide || payload[33]==2)) {
+				peer.yaw=std::fmod(-yaw,360.f);
+				const float pitch=getFloat(payload+29);
+				if (std::isfinite(pitch)) peer.pitch=std::clamp(pitch,-90.f,90.f);
+				peer.lastMove=sequence; peer.hasMove=true;
+				positionPlayer(peer);
+				return;
+			}
 			if (std::hypot(x-peer.x,z-peer.z)>16 || std::abs(y-peer.y)>16) return;
 			// Wire yaw increases toward -X; the shared gameplay yaw increases toward +X.
 			const float oldY=peer.y;
@@ -1754,7 +1774,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			peer.selectedSlot=payload[40];
 		}
 		remote.abilities.instabuild=creative;
-		remote.setPos(peer.x,peer.y-1.62f+remote.yOffset-remote.stepHeight,peer.z); remote.setRot(peer.yaw,peer.pitch);
+		positionPlayer(peer);
 		remote.inventory->selectSlot(peer.selectedSlot);
 		ItemInstance creativeItem;
 		auto* item=remote.inventory->getSelectedItem();
@@ -1788,6 +1808,21 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		sockaddr_in to{};
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
 		if (peer.connected) {
+			if (peer.nativeClient && peer.initialReady && peer.player) {
+				auto& p=*peer.player;
+				const bool riding=dynamic_cast<Minecart*>(p.riding)!=nullptr;
+				if (riding || peer.sentCartRide) {
+					peer.x=p.posX; peer.y=p.bb.y0+1.62f; peer.z=p.posZ;
+					if (peer.outgoing.size()<16) {
+						auto state=LanCartControlPacket{riding,Vec3(p.posX,p.bb.y0,p.posZ),riding ? uint64_t(p.riding->uniqueID) : 0}.write();
+						if (state!=peer.lastCartControl) {
+							queuePacket(peer,state);
+							peer.lastCartControl=std::move(state);
+						}
+						peer.sentCartRide=riding;
+					}
+				}
+			}
 			const auto& format=peer.wire ? *peer.wire : advertisedFormat;
 			if (peer.initialReady && !peer.mayFly && peer.player && level) {
 				auto& p=*peer.player;
@@ -1866,8 +1901,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					feedback(255); m={};
 				} else {
 					auto& remote=*peer.player;
-					remote.setPos(peer.x,peer.y-1.62f+remote.yOffset-remote.stepHeight,peer.z);
-					remote.setRot(peer.yaw,peer.pitch);
+					positionPlayer(peer);
 					remote.inventory->selectSlot(m.slot);
 					m.progress+=block->destroyTime==0.f ? 1.f : block->getDestroyProgress(&remote);
 					const auto tick=m.ticks++;
@@ -1982,7 +2016,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					}
 					if (peer.nativeClient && peer.player && !peer.mayFly && peer.outgoing.size()<16) {
 						auto& remote=*peer.player;
-						remote.setPos(peer.x,peer.y-1.62f+remote.yOffset-remote.stepHeight,peer.z);
+						positionPlayer(peer);
 						const auto pickup=remote.bb.grow(1.f,.5f,1.f);
 						std::vector<uint8_t> drops{LanProtocol::DroppedItems,0};
 						for (auto* entity:level->getEntities()) {

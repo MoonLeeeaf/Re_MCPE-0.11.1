@@ -42,6 +42,7 @@ inline constexpr unsigned char InteractMob = 0xe5; // Same target, slot and ray 
 inline constexpr unsigned char SquidInk = 0xe4; // Host effect: XYZ and yaw (BE floats).
 inline constexpr unsigned char DrowningBubbles = 0xe3;
 inline constexpr unsigned char CartRiders = 0xe2; // Host snapshot of visible minecart riders.
+inline constexpr unsigned char CartControl = 0xe1; // Rider command or authoritative seat position.
 inline constexpr unsigned char UseBow = 0xe7; // Action (draw/release/cancel), selected slot.
 inline constexpr unsigned char PlayerRoster = 0xe6; // Count, then byte-length-prefixed usernames, excluding the recipient.
 inline constexpr std::size_t HostileStride = 26;
