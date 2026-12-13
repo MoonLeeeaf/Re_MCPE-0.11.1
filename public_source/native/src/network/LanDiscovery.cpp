@@ -671,6 +671,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		const float yaw=getFloat(payload+21), headYaw=getFloat(payload+25), pitch=getFloat(payload+29);
 		if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-128 && y<=512) ||
 		    !std::isfinite(yaw) || !std::isfinite(headYaw) || !std::isfinite(pitch)) return;
+		if (peer.player->riding || peer.sentCartRide) {
+			peer.hasMove=true; peer.lastMove=sequence;
+			peer.yaw=std::fmod(-yaw,360.f); peer.pitch=std::clamp(pitch,-90.f,90.f);
+			peer.player->setRot(peer.yaw,peer.pitch);
+			return;
+		}
 		// A preview peer may move within terrain the host has sent, not request remote terrain by teleporting.
 		if (!peer.chunks.count({int(std::floor(x/16.f)),int(std::floor(z/16.f))})) return;
 		const float oldY=peer.y;
@@ -763,6 +769,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		decltype(peer.vanillaCartRiders) cartRiders;
 		const auto riderId=[&](const Entity* rider) -> uint64_t {
 			if (!rider) return 0;
+			if (rider==peer.player.get()) return peer.vanillaEntityId;
 			if (rider==host && peer.vanillaPlayers.count(vanillaHostEntity)) return vanillaHostEntity;
 			for (const auto& other:sessions) {
 				const auto id=vanillaHostEntity+other.viewId;
@@ -840,6 +847,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto current=cartRiders.find(cart);
 			if (current==cartRiders.end() || current->second!=rider)
 				sendLink(cart,rider,Vanilla011::SetEntityLinkPacket::Unlink);
+		}
+		if (peer.sentCartRide && peer.player && !peer.player->riding) {
+			Vanilla011::Bytes pose;
+			Vanilla011::MovePlayerPacket{peer.vanillaEntityId,{peer.x,peer.y,peer.z},-peer.yaw,-peer.yaw,peer.pitch,1}.write(pose);
+			queueLevelPacket(peer,pose);
+			peer.sentCartRide=false;
 		}
 		for (const auto& entry:peer.vanillaEntities) if (!visible.count(entry.first))
 			Vanilla011::RemoveEntityPacket{entry.first}.write(batch);
@@ -1064,14 +1077,25 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		Vanilla011::InteractPacket interact;
+		Vanilla011::PlayerInputPacket input;
+		if (input.read(payload,size)) {
+			if (auto* cart=dynamic_cast<Minecart*>(remote.riding); cart && cart->riddenBy==&remote &&
+			    !cart->removed && acceptInventoryAction(peer,sequence)) cart->setForwardInput(std::max(0.f,input.forward));
+			return;
+		}
 		if ((survival || creative) && interact.read(payload,size)) {
-			if ((interact.action!=1 && interact.action!=2) || now<peer.nextAttack || !peer.vanillaEntities.count(interact.target) ||
+			if (interact.action<1 || interact.action>3 || !peer.vanillaEntities.count(interact.target) ||
 			    !acceptInventoryAction(peer,sequence)) return;
 			auto* entity=level->getEntity(EntityUniqueID(interact.target^vanillaNonPlayerNamespace),false);
 			auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
 			auto* cart=dynamic_cast<Minecart*>(entity);
-			if ((!cart && (!survival || !mob)) || !entity->isAlive() || entity->removed || entity->isRemoved ||
-			    (cart ? interact.action!=2 || cart->riddenBy : interact.action==2 && mob->hurtTime)) return;
+			if (interact.action==3) {
+				if (cart && remote.riding==cart && cart->riddenBy==&remote) cart->dismount();
+				return;
+			}
+			if (remote.riding || now<peer.nextAttack || (!cart && (!survival || !mob)) ||
+			    !entity->isAlive() || entity->removed || entity->isRemoved ||
+			    (cart ? cart->riddenBy!=nullptr : interact.action==2 && mob->hurtTime)) return;
 			const Vec3 eye(peer.x,peer.y,peer.z);
 			const Vec3 target(entity->posX,(entity->bb.y0+entity->bb.y1)*.5f,entity->posZ);
 			if (!(eye.distanceToSqr(target)<=25.f)) return;
@@ -1085,7 +1109,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 			peer.nextAttack=now+milliseconds(250); peer.mining={}; peer.vanillaSlotEdits.clear();
 			positionPlayer(peer); inventory.selectedSlot=combatSlot;
-			if (cart) cart->breakCart(survival);
+			if (cart && interact.action==1) {
+				if (!cart->mount(remote)) return;
+				peer.sentCartRide=true;
+				peer.falling=0.f; peer.grounded=false;
+			} else if (cart) cart->breakCart(survival);
 			else if (interact.action==1) {
 				auto* held=inventory.getSelectedItem();
 				if (!held || !mob->interact(remote,*held)) return;
@@ -1808,6 +1836,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		sockaddr_in to{};
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
 		if (peer.connected) {
+			if (peer.wire==&LanProtocol::legacy && peer.sentCartRide && peer.player) {
+				peer.x=peer.player->posX; peer.y=peer.player->bb.y0+1.62f; peer.z=peer.player->posZ;
+			}
 			if (peer.nativeClient && peer.initialReady && peer.player) {
 				auto& p=*peer.player;
 				const bool riding=dynamic_cast<Minecart*>(p.riding)!=nullptr;

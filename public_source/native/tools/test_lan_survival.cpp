@@ -123,6 +123,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	uint64_t cartId=0;
 	Minecart* vanillaCart=nullptr;
 	bool sawCartLink=false, sawCartUnlink=false;
+	float guestCartStart=0.f;
 	bool sawInk=false;
 	int grazingEvents=0, grazingPolls=0;
 	SpawnedAnimal* skeleton=nullptr;
@@ -180,8 +181,9 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		packet.push_back(uint8_t(y)); frame(packet);
 	};
 	std::vector<Bytes> fragments;
-	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 12 : 4) || (!creative && (!dropped || editStage<4)));++i) {
+	for (int i=0;i<4000 && (reconnect ? interactionStage<10 || !mixedRoster : actionStage<3 || !expectedBlocks.empty() || playerStage<3 || entityStage<(creative ? 16 : 4) || (!creative && (!dropped || editStage<4)));++i) {
 		poll();
+		if (creative && entityStage==13) vanillaCart->tick(source);
 		if (mixedClient) {
 			mixedClient->poll();
 			assert(!mixedClient->failed);
@@ -281,6 +283,11 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						else if (movementStage==1) assert(x==-3 && z>=-2 && z<=2);
 						else if (movementStage==2) assert(x==-4 && z>=-2 && z<=2);
 						else assert(false);
+					} else if (creative && entityStage==14 && plain[0]==0x8f && len==35 && be64(plain.data()+1)==entityId) {
+						assert(plain[33]==1 && !vanillaCart->riddenBy);
+						std::this_thread::sleep_for(std::chrono::milliseconds(260));
+						Bytes attack{0x9a,2}; appendBE(attack,cartId,8); frame(attack);
+						entityStage=15;
 					} else if (plain[0]==0x8f && len==35 && be64(plain.data()+1)==entityId) {
 						assert(!ready && !sawSpawnPose && plain[33]==1 && chunks.size()==25);
 						if (reconnect) {
@@ -419,28 +426,49 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						hostVisible=true;
 						entityStage=10;
 					} else if (creative && plain[0]==0xa0) {
-						assert(len==18 && be64(plain.data()+1)==cartId && be64(plain.data()+9)==hostId);
-						if (plain[17]==1) {
+						assert(len==18 && be64(plain.data()+1)==cartId);
+						const auto riderId=be64(plain.data()+9);
+						if (riderId==entityId) {
+							if (entityStage==12) {
+								assert(plain[17]==1 && vanillaCart->riddenBy && vanillaCart->riddenBy!=&host);
+								vanillaCart->motionX=0.f;
+								guestCartStart=vanillaCart->posX;
+								Bytes input{0xae}; appendBE(input,0,4); appendBE(input,0x3f800000,4);
+								input.push_back(0); frame(input);
+								entityStage=13;
+							} else {
+								assert(entityStage==14 && plain[17]==0 && !vanillaCart->riddenBy);
+							}
+						} else if (plain[17]==1) {
+							assert(riderId==hostId);
 							assert(entityStage==10 && !sawCartLink);
 							sawCartLink=true;
 							vanillaCart->motionX=.1f;
 							vanillaCart->tick(source);
 							assert(vanillaCart->posX> -18.5f);
 						} else {
+							assert(riderId==hostId);
 							assert(plain[17]==0 && entityStage==11 && !sawCartUnlink);
 							sawCartUnlink=true;
-							Bytes attack{0x9a,2};
-							appendBE(attack,cartId,8);
-							frame(attack);
+							move(entityId,-16.5f,.5f);
+							Bytes mount{0x9a,1}; appendBE(mount,cartId,8); frame(mount);
+							entityStage=12;
 						}
 					} else if (creative && entityStage==10 && plain[0]==0x8e) {
 						assert(len==37 && be(plain.data()+1)==1 && be64(plain.data()+5)==cartId);
 						assert(sawCartLink && vanillaCart->dismount());
 						entityStage=11;
-					} else if (creative && entityStage==11 && plain[0]==0x8b) {
+					} else if (creative && entityStage==13 && plain[0]==0x8e) {
+						assert(len==37 && be64(plain.data()+5)==cartId && std::abs(vanillaCart->posX-guestCartStart)>.01f);
+						Bytes exit{0x9a,3}; appendBE(exit,cartId,8); frame(exit);
+						entityStage=14;
+					} else if (creative && (entityStage==14 || entityStage==15) && plain[0]==0x8e) {
+						// A final cart position can already be queued when the guest dismounts.
+						assert(len==37 && be(plain.data()+1)==1 && be64(plain.data()+5)==cartId);
+					} else if (creative && entityStage==15 && plain[0]==0x8b) {
 						assert(len==9 && be64(plain.data()+1)==cartId);
 						assert(vanillaCart->removed && level.getEntities().back()==vanillaCart);
-						entityStage=12;
+						entityStage=16;
 					} else if (plain[0]==0x8a || plain[0]==0x8c) {
 						assert(entityStage==1 && len==48+38);
 						for (size_t offset=0;offset<len;) {
@@ -663,7 +691,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	if (creative) assert(sawHardDifficulty);
 	assert(expectedBlocks.empty() && updatePackets>=2);
 	assert(playerStage==3);
-	assert(creative ? entityStage==12 && grazingEvents==1 && sawInk && sawCartLink && sawCartUnlink : entityStage==4);
+	assert(creative ? entityStage==16 && grazingEvents==1 && sawInk && sawCartLink && sawCartUnlink : entityStage==4);
 	if (creative) level.setSquidInkListener({});
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
