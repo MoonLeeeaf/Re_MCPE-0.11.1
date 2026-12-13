@@ -123,7 +123,7 @@ bool FlatLevelSource::loadOrGenerateChunk(LevelChunk& value)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 						if (tile == Tile::fire)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
-						if (tile->isSignalSource() || tile == Tile::tnt || tile == Tile::redstoneLamp || tile == Tile::litRedstoneLamp ||
+						if (tile->isSignalSource() || tile == Tile::activatorRail || tile == Tile::tnt || tile == Tile::redstoneLamp || tile == Tile::litRedstoneLamp ||
 						    tile == Tile::piston || tile == Tile::stickyPiston || tile == Tile::dropper ||
 						    tile == Tile::door_iron || tile == Tile::door_wood || tile == Tile::trapdoor ||
 						    tile == Tile::ironTrapdoor || tile->getRenderShape() == Tile::SHAPE_FENCE_GATE)

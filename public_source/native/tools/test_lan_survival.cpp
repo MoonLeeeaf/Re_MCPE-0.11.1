@@ -32,10 +32,12 @@
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/storage/LevelStorageSource.h"
+#include "world/level/storage/OriginalChunkStorage.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <netinet/in.h>
@@ -720,6 +722,60 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		const auto path=std::filesystem::path(folder)/"rail-registry";
+		assert(std::filesystem::create_directory(path));
+		{
+			Level world(false,path.string());
+			auto& source=world.getTileSource();
+			assert(source.setTileAndDataNoUpdate(8,4,8,TileID(Tile::cake->id),2));
+			assert(source.setTileAndDataNoUpdate(9,4,8,TileID(Tile::activatorRail->id),1));
+			assert(world.saveDirtyChunks());
+		}
+		Level reopened(false,path.string());
+		auto& source=reopened.getTileSource();
+		assert(source.getTile(8,4,8)==Tile::cake->id && source.getData(8,4,8)==2);
+		assert(source.getTile(9,4,8)==126 && source.getData(9,4,8)==1);
+		// A raw 0.11.1 region uses the old registry even with no local overlay.
+		std::string terrain(LevelChunk::BLOCK_COUNT+LevelChunk::NIBBLE_COUNT+256,'\0');
+		const auto cake=LevelChunk::index(8,4,8);
+		terrain[cake]=126;
+		terrain[LevelChunk::BLOCK_COUNT+cake/2]=char(3<<(4*(cake&1)));
+		const auto storeLE=[](char* out,uint32_t value) {
+			for (int i=0;i<4;++i) out[i]=char(value>>(8*i));
+		};
+		std::string header(4096,'\0');
+		const auto length=uint32_t(terrain.size()+4);
+		storeLE(header.data(),256+(length+4095)/4096);
+		char size[4]; storeLE(size,length);
+		{
+			std::ofstream region(path/"chunks.dat",std::ios::binary);
+			assert(region.write(header.data(),header.size()).write(size,4).write(terrain.data(),terrain.size()).flush());
+		}
+		LevelChunk imported(reopened,ChunkPos(0,0),false);
+		assert(OriginalChunkStorage(path.string()).load(imported)==LocalChunkStorage::LoadResult::Loaded);
+		assert(imported.getTile(8,4,8)==92 && imported.getData(8,4,8)==3);
+	}
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
+		const TilePos rail(8,4,8);
+		assert(Tile::activatorRail->id==126 && Tile::cake->id==92);
+		assert(source.setTileAndData(8,4,8,TileID(Tile::activatorRail->id),1,3));
+		assert(Minecart::place(source,rail));
+		auto* cart=static_cast<Minecart*>(world.getEntities().back());
+		Player rider(world,false);
+		assert(cart->mount(rider));
+		world.tick();
+		assert(cart->riddenBy==&rider && source.getData(rail)==1);
+		assert(source.setTile(8,4,7,TileID(Tile::redstoneBlock->id),3));
+		world.tick();
+		assert(source.getData(rail)==9 && !cart->riddenBy && !rider.riding && !rider.bb.intersects(cart->bb));
+		assert(source.removeTile(8,4,7));
+		world.tick();
+		assert(source.getData(rail)==1);
+	}
 	{
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);

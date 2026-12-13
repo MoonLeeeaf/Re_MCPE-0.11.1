@@ -551,7 +551,8 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 				                 block == Tile::piston || block == Tile::stickyPiston || block == Tile::pistonHead || block == Tile::dropper ||
 				                 block->isSignalSource() || isRedstoneDoor(block));
 			};
-			bool affected = id == dust || oldTile == dust || isDevice(id) || isDevice(oldTile) || id == TileID::AIR;
+			bool affected = id == dust || oldTile == dust || isDevice(id) || isDevice(oldTile) || id == TileID::AIR ||
+			                (Tile::activatorRail && id == Tile::activatorRail->id);
 			for (int ay = -1; ay <= 1 && !affected; ++ay) {
 				affected = getTile(x,y+ay,z) == dust;
 				for (int face = 2; face < 6 && !affected; ++face)

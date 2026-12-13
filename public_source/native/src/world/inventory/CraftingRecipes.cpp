@@ -73,6 +73,7 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Tile::observer), {{Tile::stoneBrick->id,6},{Item::redStone->id,2},{Item::netherQuartz->id,1}}, "AAA" "BBC" "AAA"});
 		result.push_back({ItemInstance(Tile::redstoneLamp), {{Item::redStone->id, 4}, {Tile::lightGem->id, 1}}, " A " "ABA" " A "});
 		result.push_back({ItemInstance(Tile::detectorRail,6), {{Item::ironIngot->id,6},{Tile::stonePressurePlate->id,1},{Item::redStone->id,1}}, "A A" "ABA" "ACA"});
+		result.push_back({ItemInstance(Tile::activatorRail,6), {{Item::ironIngot->id,6},{Item::stick->id,2},{Tile::redstoneTorch->id,1}}, "ABA" "ACA" "ABA"});
 		const int materials[] = {Tile::wood->id, Tile::stoneBrick->id, Item::ironIngot->id, Item::diamond->id, Item::goldIngot->id};
 		const Item* tools[][5] = {
 			{Item::pickAxe_wood, Item::pickAxe_stone, Item::pickAxe_iron, Item::pickAxe_diamond, Item::pickAxe_gold},

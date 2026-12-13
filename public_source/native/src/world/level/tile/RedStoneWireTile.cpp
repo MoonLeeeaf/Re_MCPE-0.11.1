@@ -1,6 +1,7 @@
 #include "RedStoneWireTile.h"
 
 #include "PoweredRailTile.h"
+#include "ActivatorRailTile.h"
 #include "RedstoneDeviceTile.h"
 #include "DiodeTile.h"
 #include "ObserverTile.h"
@@ -191,6 +192,7 @@ void RedStoneWireTile::evaluate(TileSource& source, const std::vector<TilePos>& 
 		}
 	}
 	PoweredRailTile::refreshAround(source, railChanges);
+	ActivatorRailTile::refreshAround(source, railChanges);
 	RedstoneLampTile::refreshAround(source, railChanges);
 	RedstoneTorchTile::refreshAround(source, railChanges);
 	refreshRedstoneDoors(source, railChanges);

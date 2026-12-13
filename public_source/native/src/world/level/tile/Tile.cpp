@@ -69,6 +69,7 @@
 #include "PotatoTile.h"
 #include "PoweredRailTile.h"
 #include "DetectorRailTile.h"
+#include "ActivatorRailTile.h"
 #include "RedStoneWireTile.h"
 #include "RedStoneOreTile.h"
 #include "RedstoneDeviceTile.h"
@@ -1179,6 +1180,8 @@ void Tile::initTiles()
 		->setNameId("goldenRail");
 	Tile::detectorRail = (new DetectorRailTile(DetectorRailTile::Id))->init()
 		->setDestroyTime(.7f)->setSoundType(SOUND_METAL)->setCategory(3)->setNameId("detectorRail");
+	Tile::activatorRail = (new ActivatorRailTile(ActivatorRailTile::Id))->init()
+		->setDestroyTime(.5f)->setSoundType(SOUND_METAL)->setCategory(3)->setNameId("activatorRail");
 
 	Tile::web = (new WebTile(30))
 		->init()
@@ -1682,13 +1685,6 @@ void Tile::initTiles()
 		->setSoundType(SOUND_STONE)
 		->setCategory(1)
 		->setNameId("whiteStone");
-
-	Tile::activatorRail = (new CakeTile(126))
-		->init()
-		->setDestroyTime(0.5f)
-		->setSoundType(SOUND_CLOTH)
-		->setCategory(3)
-		->setNameId("cake");
 
 	Tile::cocoa = (new CocoaTile(127))
 		->init()

@@ -10,7 +10,7 @@
 #include <zlib.h>
 
 namespace {
-constexpr char magic[] = "MCR2";
+constexpr char magic[] = "MCR3";
 constexpr size_t maxContainers = 1024 * 1024;
 constexpr size_t payloadSize = LevelChunk::BLOCK_COUNT + 3 * LevelChunk::NIBBLE_COUNT;
 constexpr size_t headerSize = 16;
@@ -41,10 +41,10 @@ LocalChunkStorage::LoadResult LocalChunkStorage::load(LevelChunk& chunk) const
 	FILE* file = std::fopen(name.c_str(), "rb");
 	if (!file) return errno == ENOENT ? LoadResult::Missing : LoadResult::Error;
 	std::array<uint8_t, headerSize + payloadSize> bytes;
-	bool complete = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
-	const bool legacy = complete && std::memcmp(bytes.data(), "MCR1", 4) == 0;
+	bool complete = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size() &&
+	                std::memcmp(bytes.data(), magic, 4) == 0;
 	std::string containers;
-	if (complete && !legacy) {
+	if (complete) {
 		uint8_t length[4];
 		complete = std::fread(length, 1, 4, file) == 4 && get32(length) <= maxContainers;
 		if (complete) {
@@ -55,7 +55,7 @@ LocalChunkStorage::LoadResult LocalChunkStorage::load(LevelChunk& chunk) const
 	complete = complete && std::fgetc(file) == EOF && !std::ferror(file);
 	std::fclose(file);
 	const auto* payload = bytes.data() + headerSize;
-	if (!complete || (!legacy && std::memcmp(bytes.data(), magic, 4) != 0) ||
+	if (!complete ||
 	    get32(bytes.data()+4) != uint32_t(chunk.chunkX) || get32(bytes.data()+8) != uint32_t(chunk.chunkZ) ||
 	    get32(bytes.data()+12) != crc32(crc32(0, payload, payloadSize),
 	        reinterpret_cast<const Bytef*>(containers.data()), containers.size())) return LoadResult::Error;

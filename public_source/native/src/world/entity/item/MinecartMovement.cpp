@@ -14,7 +14,7 @@ constexpr float SlopeImpulse=.0078125f;
 struct Track {
 	TilePos exits[2];
 	Vec3 ends[2];
-	bool poweredRail, powered;
+	bool poweredRail, powered, activator;
 };
 
 std::optional<Track> trackAt(TileSource& source,const TilePos& cell)
@@ -22,8 +22,9 @@ std::optional<Track> trackAt(TileSource& source,const TilePos& cell)
 	if (!BaseRailTile::isRail(source.getTile(cell))) return {};
 	BaseRailTile::Rail rail(&source,cell.x,cell.y,cell.z);
 	if (rail.connections.size()!=2) return {};
+	const auto* tile=source.getTilePtr(cell);
 	Track track{{rail.connections[0],rail.connections[1]},{},
-	            source.getTilePtr(cell)==Tile::goldenRail,(source.getData(cell)&8)!=0};
+	            tile==Tile::goldenRail,(source.getData(cell)&8)!=0,tile==Tile::activatorRail};
 	for (int i=0;i<2;++i) {
 		const auto& exit=track.exits[i];
 		track.ends[i]=Vec3(cell.x+.5f+.5f*(exit.x-cell.x),exit.y+.5f,cell.z+.5f+.5f*(exit.z-cell.z));
@@ -64,6 +65,8 @@ void Minecart::tick(TileSource& source)
 	auto track=trackAt(source,TilePos(cell.x,cell.y-1,cell.z));
 	if (!track) track=trackAt(source,cell);
 	if (!track) { moveOffTrack(source); updateRider(); return; }
+	// 0.15.10 MinecartRideable::activateMinecart detaches passengers on power.
+	if (track->activator && track->powered && riddenBy) dismount();
 
 	const Vec3 line=track->ends[1]-track->ends[0];
 	const float length=std::hypot(line.x,line.z);
