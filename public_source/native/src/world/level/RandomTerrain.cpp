@@ -24,6 +24,102 @@ enum Block { Air=0, Stone=1, Grass=2, Dirt=3, Bedrock=7, Water=9, Sand=12,
 	Gravel=13, Gold=14, Iron=15, Coal=16, Log=17, Leaves=18, Lapis=21,
 	Sandstone=24, TallGrass=31, DeadBush=32, Flower=37, Diamond=56, Redstone=73,
 	SnowLayer=78, Ice=79, Cactus=81, LilyPad=111 };
+
+// LargeCaveFeature::addTunnel @ 0x21c3f8. Each branch has its own MT stream.
+void caveTunnel(LevelChunk& chunk,Random& parent,float x,float y,float z,
+                float width,float yaw,float pitch,int start,int end,float stretch)
+{
+	Random rng(int32_t(parent.genrand_int32()>>1));
+	if (end<=0) end=112-rng.nextInt(28);
+	const bool room=start==-1;
+	if (room) start=end/2;
+	const int branch=rng.nextInt(end/2)+end/4;
+	const bool gentle=rng.nextInt(6)==0;
+	float yawVelocity=0.f,pitchVelocity=0.f;
+	const float cx=chunk.pos.x+8.f,cz=chunk.pos.z+8.f;
+	const auto block=[&](int bx,int by,int bz)->uint16_t& {return chunk.tileData[LevelChunk::index(bx,by,bz)];};
+	for (int step=start;step<end;++step) {
+		const float radius=1.5f+std::sin((3.1416f/end)*step)*width;
+		const float vertical=radius*stretch;
+		const float horizontal=std::cos(pitch);
+		x+=horizontal*std::cos(yaw); y+=std::sin(pitch); z+=horizontal*std::sin(yaw);
+		pitch=pitch*(gentle ? .92f : .7f)+pitchVelocity*.1f;
+		yaw+=yawVelocity*.1f;
+		const float p1=rng.nextFloat(),p2=rng.nextFloat(),p3=rng.nextFloat();
+		const float turnA=rng.nextFloat(),turnB=rng.nextFloat(),turnScale=rng.nextFloat();
+		pitchVelocity=pitchVelocity*.9f+(p1-p2)*(p3*2.f);
+		yawVelocity=yawVelocity*.75f+(turnA-turnB)*(turnScale*4.f);
+		if (!room && step==branch && width>1.f) {
+			caveTunnel(chunk,rng,x,y,z,.5f+rng.nextFloat()*.5f,yaw-1.5708f,pitch*.33333f,step,end,1.f);
+			caveTunnel(chunk,rng,x,y,z,.5f+rng.nextFloat()*.5f,yaw+1.5708f,pitch*.33333f,step,end,1.f);
+			return;
+		}
+		// A branch point too narrow to fork takes the complementary gate.
+		if (!room && ((rng.nextInt(4)==0)!=(step==branch))) continue;
+		const float dx=x-cx,dz=z-cz,remaining=float(end-step),reach=width+18.f;
+		if (dx*dx+dz*dz-remaining*remaining>reach*reach) return;
+		if (std::abs(dx)>16.f+radius*2.f || std::abs(dz)>16.f+radius*2.f) continue;
+		const int x0=std::max(0,int(std::floor(x-radius))-chunk.pos.x-1),x1=std::min(16,int(std::floor(x+radius))-chunk.pos.x+1);
+		const int z0=std::max(0,int(std::floor(z-radius))-chunk.pos.z-1),z1=std::min(16,int(std::floor(z+radius))-chunk.pos.z+1);
+		const int y0=std::max(1,int(std::floor(y-vertical))-1),y1=std::min(120,int(std::floor(y+vertical))+1);
+		if (x0>=x1 || y0>=y1 || z0>=z1) continue;
+		bool wet=false;
+		for (int bx=x0;bx<x1 && !wet;++bx) for (int bz=z0;bz<z1 && !wet;++bz) {
+			const bool edge=bx==x0 || bx==x1-1 || bz==z0 || bz==z1-1;
+			for (int by=y1+1;by>=y0-1;--by) {
+				if (const int id=block(bx,by,bz); id==8 || id==Water) { wet=true; break; }
+				if (!edge && by==y1+1) by=y0;
+			}
+		}
+		if (wet) continue;
+		for (int bx=x0;bx<x1;++bx) for (int bz=z0;bz<z1;++bz) {
+			const float u=(chunk.pos.x+bx+.5f-x)/radius,v=(chunk.pos.z+bz+.5f-z)/radius;
+			const float horizontalDist=u*u+v*v;
+			if (horizontalDist>=1.f) continue;
+			bool cutGrass=false;
+			for (int by=y1-1;by>=y0;--by) {
+				const float w=(by+.5f-y)/vertical;
+				if (w<=-.7f || horizontalDist+w*w>=1.f) continue;
+				auto& id=block(bx,by,bz);
+				const auto above=block(bx,by+1,bz);
+				cutGrass|=id==Grass;
+				if (id!=Stone && id!=Dirt && id!=Grass && id!=172 && id!=159 && id!=Sandstone && id!=110 && id!=243 && (id!=Sand || above==Water)) continue;
+				if (by<=9) { id=11; continue; }
+				if (above==Sand && block(bx,by+2,bz)==Sand && block(bx,by+3,bz)==Sand) block(bx,by+1,bz)=Sandstone;
+				id=Air;
+				if (cutGrass && block(bx,by-1,bz)==Dirt) block(bx,by-1,bz)=Grass;
+			}
+		}
+		if (room) break;
+	}
+}
+
+void carveOriginalCaves(LevelChunk& chunk,uint32_t seed)
+{
+	// LargeFeature::apply @ 0x21b370 visits source chunks in an eight-chunk radius.
+	Random world{int32_t(seed)};
+	const auto mx=(world.genrand_int32()>>2)*2u+1u,mz=(world.genrand_int32()>>2)*2u+1u;
+	for (int x=chunk.chunkX-8;x<=chunk.chunkX+8;++x) for (int z=chunk.chunkZ-8;z<=chunk.chunkZ+8;++z) {
+		Random rng{int32_t((uint32_t(x)*mx+uint32_t(z)*mz)^seed)};
+		const int a=rng.nextInt(40)+1,b=rng.nextInt(a)+1,count=rng.nextInt(b);
+		if (rng.nextInt(15)!=0) continue;
+		for (int i=0;i<count;++i) {
+			const float px=x*16+rng.nextInt(16);
+			const int limit=rng.nextInt(120)+8;
+			const float py=rng.nextInt(limit),pz=z*16+rng.nextInt(16);
+			int tunnels=1;
+			if (rng.nextInt(4)==0) {
+				caveTunnel(chunk,rng,px,py,pz,1.f+rng.nextFloat()*6.f,0.f,0.f,-1,-1,.5f);
+				tunnels+=rng.nextInt(4);
+			}
+			for (int j=0;j<tunnels;++j) {
+				const float yaw=rng.nextFloat()*6.2832f,pitch=(rng.nextFloat()-.5f)*.25f;
+				const float aWidth=rng.nextFloat(),bWidth=rng.nextFloat();
+				caveTunnel(chunk,rng,px,py,pz,aWidth*2.f+bWidth,yaw,pitch,0,-1,1.f);
+			}
+		}
+	}
+}
 }
 
 std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int version)
@@ -36,15 +132,16 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::LayeredTerrainVersion: return Version::Layered;
 	case LevelData::SurfaceTerrainVersion: return Version::Surface;
 	case LevelData::JavaTerrainVersion: return Version::Java;
+	case LevelData::Original011TerrainVersion: return Version::Original011;
 	default: return std::nullopt;
 	}
 }
 
 RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), version(version)
 {
-	if (version==Version::Perlin || version==Version::Layered || version==Version::Surface) perlin.emplace(seed);
+	if (version==Version::Perlin || version==Version::Layered || version==Version::Surface || version==Version::Original011) perlin.emplace(seed);
 	if (version==Version::Java) perlin.emplace(seed,true);
-	if (version==Version::Layered || version==Version::Surface || version==Version::Java)
+	if (version==Version::Layered || version==Version::Surface || version==Version::Java || version==Version::Original011)
 		biomeLayers.emplace(version==Version::Java ? uint64_t(int64_t(int32_t(seed))) : seed,version==Version::Java);
 }
 
@@ -244,6 +341,31 @@ RandomTerrain::DensityColumn RandomTerrain::perlinNode(int x,int z) const
 	};
 	const double center=profile(x,z).depth;
 	const bool java=version==Version::Java;
+	if (version==Version::Original011) {
+		// getHeights samples the middle 3×3 of the constructor's 5×5 weights.
+		float depth=0,scale=0,total=0;
+		for (int dx=-1;dx<=1;++dx) {
+			float d[3],s[3],w[3];
+			for (int dz=-1;dz<=1;++dz) {
+				const auto p=profile(x+dx*4,z+dz*4);
+				const float weight=10.f/std::sqrt(float(dx*dx+dz*dz)+.2f)/(float(p.depth)+2.f);
+				w[dz+1]=p.depth>center ? weight*.5f : weight;
+				d[dz+1]=float(p.depth)*w[dz+1]; s[dz+1]=float(p.scale)*w[dz+1];
+			}
+			depth+=(d[0]+d[1])+d[2]; scale+=(s[0]+s[1])+s[2]; total+=(w[0]+w[1])+w[2];
+		}
+		const float base=8.5f+(((depth/total)*4.f-1.f)*.125f+perlin->originalDepth(x/4,z/4)*.2f)*4.25f;
+		const float vertical=12.f/((scale/total)*.9f+.1f);
+		const auto raw=perlin->originalDensityColumn(x/4,z/4);
+		DensityColumn out{};
+		for (int y=0;y<=16;++y) {
+			const float slope=(float(y)-base)*vertical;
+			const float density=raw[y]-(slope<0.f ? slope*4.f : slope);
+			const float t=y>13 ? (y-13)*.33333f : 0.f;
+			out.samples[y]=density*(1.f-t)-10.f*t;
+		}
+		return out;
+	}
 	const int radius=java ? 2 : 1;
 	double total=0,depth=0,scale=0;
 	for (int dx=-radius;dx<=radius;++dx) for (int dz=-radius;dz<=radius;++dz) {
@@ -272,7 +394,7 @@ RandomTerrain::DensityColumn RandomTerrain::interpolate(const DensityColumn& a,c
 {
 	DensityColumn out{};
 	for (int i=0;i<=16;++i) {
-		if (version==Version::Java) {
+		if (version==Version::Java || version==Version::Original011) {
 			const double near=a.samples[i]+(b.samples[i]-a.samples[i])*(x*.25);
 			const double far=c.samples[i]+(d.samples[i]-c.samples[i])*(x*.25);
 			out.samples[i]=near+(far-near)*(z*.25);
@@ -284,7 +406,7 @@ RandomTerrain::DensityColumn RandomTerrain::interpolate(const DensityColumn& a,c
 
 double RandomTerrain::densityAt(const DensityColumn& column,int y) const
 {
-	if (version==Version::Java) {
+	if (version==Version::Java || version==Version::Original011) {
 		const double lower=column.samples[y/8];
 		return lower+(column.samples[y/8+1]-lower)*((y%8)*.125);
 	}
@@ -365,7 +487,7 @@ TilePos RandomTerrain::findSpawn() const
 
 void RandomTerrain::buildSurface(LevelChunk& chunk,int x,int z,int biome,bool cold,Random& random) const
 {
-	const float patch=perlin->surface(chunk.pos.x+x,chunk.pos.z+z);
+	const float patch=version==Version::Original011 ? perlin->originalSurface(chunk.pos.x+x,chunk.pos.z+z) : perlin->surface(chunk.pos.x+x,chunk.pos.z+z);
 	int top=Grass,filler=Dirt,aux=0;
 	switch (biome) {
 	case 2: case 17: case 16: case 26: case 130:
@@ -493,7 +615,8 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 	const bool useDensity=usesDensity();
 	const int waterTop=useDensity ? SeaLevel-1 : SeaLevel;
 	const bool java=version==Version::Java;
-	const bool surfacePass=version==Version::Surface || java;
+	const bool original=version==Version::Original011;
+	const bool surfacePass=version==Version::Surface || java || original;
 	// RandomLevelSource::loadChunk seeds the surface RNG from chunk coordinates.
 	Random surfaceRandom(static_cast<int32_t>(341872712u*uint32_t(chunk.chunkX)+132899541u*uint32_t(chunk.chunkZ)));
 	JavaTerrainRandom javaRandom(uint64_t(chunk.chunkX)*341873128712ULL+uint64_t(chunk.chunkZ)*132897987541ULL);
@@ -530,11 +653,11 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 				get(x,y,z)=densityAt(density,y)>0 ? Stone : y<=waterTop ? Water : Air;
 			if (java) buildJavaSurface(chunk,x,z,biome,surface.cold,javaRandom);
 			else buildSurface(chunk,x,z,biome,surface.cold,surfaceRandom);
-			if (surface.cold && get(x,waterTop,z)==Water && get(x,waterTop+1,z)==Air) get(x,waterTop,z)=Ice;
+			if (!original && surface.cold && get(x,waterTop,z)==Water && get(x,waterTop+1,z)==Air) get(x,waterTop,z)=Ice;
 			while (h>waterTop && get(x,h,z)==Air) --h;
 			// Keep the existing cave approximation after the surface pass, as
 			// original carving also runs after surface generation.
-			for (int y=6;y<h-5;++y) if (get(x,y,z)==Stone && std::abs(noise(wx,y,wz,23,12,true))<110 &&
+			for (int y=6;!original && y<h-5;++y) if (get(x,y,z)==Stone && std::abs(noise(wx,y,wz,23,12,true))<110 &&
 			    std::abs(noise(wx,y,wz,17,13,true))<105) get(x,y,z)=Air;
 		} else {
 			get(x,0,z)=Bedrock;
@@ -572,6 +695,7 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 		}
 	}
 
+	if (original) carveOriginalCaves(chunk,seed);
 	struct Ore { int id, spacing, ceiling, radius, frequency; };
 	constexpr Ore ores[]={{Diamond,14,16,2,45},{Redstone,12,19,2,65},{Lapis,15,32,2,42},
 	                      {Gold,14,33,2,55},{Iron,10,64,2,82},{Coal,12,109,3,88}};

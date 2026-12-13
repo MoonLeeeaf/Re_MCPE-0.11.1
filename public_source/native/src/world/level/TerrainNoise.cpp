@@ -141,6 +141,100 @@ double TerrainNoise::density(int x,int y,int z) const
 	return blend(sum(lower,x*684.41,y*855.52,z*684.41)/256,sum(upper,x*684.41,y*684.41,z*684.41)/512,t);
 }
 
+void TerrainNoise::Octave::addOriginalColumn(std::array<float,17>& out,int x,int z,float horizontal,float vertical,float amplitude) const
+{
+	// ImprovedNoise::readArea @ 0x2f7758 uses float coordinates and caches
+	// the four interpolated gradients until the integer Y lattice changes.
+	const float px=float(x)*horizontal+float(xo),pz=float(z)*horizontal+float(zo);
+	const auto ix=int64_t(std::floor(px)),iz=int64_t(std::floor(pz));
+	const float fx=px-float(ix),fz=pz-float(iz);
+	const auto ease=[](float t){return t*t*t*((t*6.f-15.f)*t+10.f);};
+	const auto mix=[](float a,float b,float t){return a+(b-a)*t;};
+	const float u=ease(fx),w=ease(fz);
+	const int X=ix&255,Z=iz&255;
+	int last=-1;
+	float lines[2][2]{};
+	for (unsigned i=0;i<out.size();++i) {
+		const float py=i*vertical+float(yo),floorY=std::floor(py),fy=py-floorY;
+		const int Y=int(floorY)&255;
+		if (Y!=last) {
+			last=Y;
+			for (int dz=0;dz<2;++dz) for (int dy=0;dy<2;++dy) {
+				const auto grad=[&](int dx) {
+					const int h=permutation[permutation[permutation[X+dx]+Y+dy]+Z+dz]&15;
+					const float a=h<8 ? fx-dx : fy-dy;
+					const float b=h<4 ? fy-dy : (h==12 || h==14) ? fx-dx : fz-dz;
+					return (h&1 ? -a : a)+(h&2 ? -b : b);
+				};
+				lines[dz][dy]=mix(grad(0),grad(1),u);
+			}
+		}
+		const float v=ease(fy);
+		out[i]+=mix(mix(lines[0][0],lines[0][1],v),mix(lines[1][0],lines[1][1],v),w)*amplitude;
+	}
+}
+
+std::array<float,17> TerrainNoise::originalDensityColumn(int x,int z) const
+{
+	const auto column=[&](const auto& bank,float h,float v) {
+		std::array<float,17> out{};
+		float f=1.f;
+		for (const auto& octave:bank) { octave.addOriginalColumn(out,x,z,h*f,v*f,1.f/f); f*=.5f; }
+		return out;
+	};
+	const auto a=column(lower,684.41f,855.52f), b=column(upper,684.41f,684.41f), s=column(selector,8.5552f,4.2776f);
+	std::array<float,17> out{};
+	for (unsigned y=0;y<out.size();++y) {
+		const float low=a[y]*.0039062f,high=b[y]*.0019531f,t=std::clamp((s[y]*.1f+1.f)*.5f,0.f,1.f);
+		out[y]=low+(high-low)*t;
+	}
+	return out;
+}
+
+float TerrainNoise::originalDepth(int x,int z) const
+{
+	// ImprovedNoise::grad2 at the first corner is equivalent to grad(h,x,0,z).
+	float value=0.f,f=1.f;
+	for (const auto& octave:depthBank) {
+		value+=float(octave.sample(float(x)*(200.f*f),0.,float(z)*(200.f*f),true))/f;
+		f*=.5f;
+	}
+	value*=.000125f;
+	if (value<0.f) value=-value*.3f;
+	value=value*3.f-2.f;
+	return value<0.f ? std::max(-1.f,value*.5f)*.35714f : std::min(1.f,value)*.125f;
+}
+
+float TerrainNoise::originalSurface(int x,int z) const
+{
+	// PerlinSimplexNoise::getRegion calls the 3D SimplexNoise::add overload,
+	// including for a single Y slice (origin Y=10).
+	float result=0.f,f=1.f;
+	for (const auto& octave:surfaceBank) {
+		constexpr float F=.33333f,G=.16667f;
+		const float a=float(x)*(.0625f*f)+float(octave.xo),b=10.f*f+float(octave.yo),c=float(z)*(.0625f*f)+float(octave.zo);
+		const float skew=(b+(c+a))*F;
+		const auto floor=[](float v){return int(v)-(v<=0.f);};
+		const int i=floor(a+skew),j=floor(b+skew),k=floor(c+skew);
+		const float unskew=(i+j+k)*G;
+		const float u=a-(i-unskew),v=b-(j-unskew),w=c-(k-unskew);
+		const int rx=(u>=v)+(u>=w),ry=(v>u)+(v>=w),rz=(w>u)+(w>v);
+		const auto corner=[&](int dx,int dy,int dz,float shift) {
+			constexpr int gradients[12][3]={{1,1,0},{-1,1,0},{1,-1,0},{-1,-1,0},{1,0,1},{-1,0,1},{1,0,-1},{-1,0,-1},{0,1,1},{0,-1,1},{0,1,-1},{0,-1,-1}};
+			const float px=u-dx+shift,py=v-dy+shift,pz=w-dz+shift;
+			float t=.6f-px*px-py*py-pz*pz;
+			if (t<0.f) return 0.f;
+			const auto& p=octave.permutation;
+			const auto& g=gradients[p[(i&255)+dx+p[(j&255)+dy+p[(k&255)+dz]]]%12];
+			t*=t;
+			return t*t*(g[0]*px+g[1]*py+g[2]*pz);
+		};
+		result+=(corner(0,0,0,0)+corner(rx==2,ry==2,rz==2,G)+corner(rx>=1,ry>=1,rz>=1,2*G)+corner(1,1,1,3*G))*(32.f*f);
+		f*=.5f;
+	}
+	return result;
+}
+
 void TerrainNoise::Octave::addJavaColumn(std::array<double,17>& out,double x,double z,double step,double amplitude) const
 {
 	x+=xo; z+=zo;

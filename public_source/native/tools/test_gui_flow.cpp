@@ -442,7 +442,7 @@ void verifyJavaTerrain()
 	assert(std::all_of(heights.begin(),heights.end(),[](double sample){return std::isfinite(sample);}));
 	assert(std::isfinite(noise.javaDepth(-7500000,7499999)));
 	constexpr uint32_t seed = 12345;
-	const LevelData data(LevelSettings(seed,GameType::Survival),"java",GeneratorType::NORMAL,nullptr);
+	const LevelData data(LevelSettings(seed,GameType::Survival),"java",GeneratorType::NORMAL,nullptr,LevelData::JavaTerrainVersion);
 	assert(data.getGeneratorVersionLock() == LevelData::JavaTerrainVersion);
 	Level world(false,{},&data);
 	const auto* west = world.getChunkAt(-16,0);

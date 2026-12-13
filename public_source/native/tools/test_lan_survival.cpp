@@ -30,6 +30,8 @@
 #include "world/level/Level.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
+#include "world/level/RandomTerrain.h"
+#include "world/level/storage/StorageNbt.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/LightLayer.h"
 #include "world/level/TileSource.h"
@@ -55,6 +57,7 @@
 #include <tuple>
 #include <unistd.h>
 #include <zlib.h>
+#include <iostream>
 
 static uint16_t port;
 extern "C" int __real_bind(int,const sockaddr*,socklen_t);
@@ -729,7 +732,60 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	close(fd);
 }
 
-int main() {
+int main(int argc,char** argv) {
+	if (argc==3 && std::string_view(argv[1])=="--compare-terrain") {
+		const std::string path=argv[2];
+		std::string bytes;
+		if (!StorageNbt::readFile(path+"/level.dat",bytes) || bytes.size()<8) return 1;
+		std::string_view payload(bytes.data()+8,bytes.size()-8);
+		const auto tag=StorageNbt::read(payload);
+		if (!tag || !tag->contains("RandomSeed",Tag::TAG_Long)) return 1;
+		const LevelData data(*tag);
+		const auto spawn=data.getSpawn();
+		OriginalChunkStorage original(path);
+		Level world(false);
+		RandomTerrain baseline(data.getSeed(),RandomTerrain::Version::Surface);
+		RandomTerrain reconstruction(data.getSeed(),RandomTerrain::Version::Original011);
+		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0; } scores[2];
+		std::map<std::pair<int,int>,size_t> biomePairs;
+		size_t loaded=0,errors=0;
+		const auto ground=[](const LevelChunk& chunk,int x,int z) {
+			for (int y=127;y>=0;--y) switch (chunk.getTile(x,y,z)) {
+			case 1: case 2: case 3: case 7: case 12: case 13: case 24: case 82: case 110: case 159: case 172: case 243: return y;
+			}
+			return 0;
+		};
+		for (int dx=-4;dx<=4;++dx) for (int dz=-4;dz<=4;++dz) {
+			const ChunkPos pos((spawn.x>>4)+dx,(spawn.z>>4)+dz);
+			LevelChunk target(world,pos,false);
+			const auto status=original.load(target);
+			if (status!=LocalChunkStorage::LoadResult::Loaded) { errors+=status==LocalChunkStorage::LoadResult::Error; continue; }
+			++loaded;
+			for (int mode=0;mode<2;++mode) {
+				LevelChunk chunk(world,pos,false);
+				(mode ? reconstruction : baseline).generate(chunk);
+				auto& score=scores[mode];
+				for (int i=0;i<LevelChunk::BLOCK_COUNT;++i) score.blocks+=target.tileData[i]==chunk.tileData[i];
+				for (int x=0;x<16;++x) for (int z=0;z<16;++z) {
+					score.biomes+=target.getBiomeId(x,z)==chunk.getBiomeId(x,z);
+					if (mode) ++biomePairs[{target.getBiomeId(x,z),chunk.getBiomeId(x,z)}];
+					const int error=std::abs(ground(target,x,z)-ground(chunk,x,z));
+					score.heights+=error==0; score.heightError+=error;
+				}
+			}
+		}
+		std::cout<<"seed="<<data.getSeed()<<" spawn="<<spawn.x<<','<<spawn.z<<" chunks="<<loaded<<" read_errors="<<errors<<'\n';
+		if (!loaded) return 1;
+		for (int i=0;i<2;++i) {
+			const auto& s=scores[i];
+			std::cout<<(i ? "0.11.1 experimental" : "terrain-v7")<<": block match="<<100.*s.blocks/(loaded*LevelChunk::BLOCK_COUNT)
+			    <<"% biome match="<<100.*s.biomes/(loaded*256)<<"% ground-height match="<<100.*s.heights/(loaded*256)
+			    <<"% mean ground-height error="<<double(s.heightError)/(loaded*256)<<'\n';
+		}
+		for (const auto& [pair,count]:biomePairs)
+			std::cout<<"biome "<<pair.first<<" -> "<<pair.second<<": "<<count<<'\n';
+		return errors ? 1 : 0;
+	}
 	struct TestPlatform : AppPlatform {
 		std::string path;
 		std::string getDataPath() const override { return path; }
@@ -741,6 +797,19 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		const LevelData data(LevelSettings(666,GameType::Survival),"original terrain",GeneratorType::NORMAL,nullptr);
+		assert(data.getGeneratorVersionLock()==LevelData::Original011TerrainVersion);
+		Level world(false,{},&data);
+		const auto* actual=world.getChunkAt(2112,0);
+		assert(actual);
+		RandomTerrain expected(666,RandomTerrain::Version::Original011);
+		LevelChunk other(world,ChunkPos(131,0),false), same(world,ChunkPos(132,0),false);
+		expected.generate(other);
+		expected.generate(same);
+		assert(std::equal(std::begin(actual->tileData),std::end(actual->tileData),std::begin(same.tileData)));
+		assert(std::equal(std::begin(actual->dataArray),std::end(actual->dataArray),std::begin(same.dataArray)));
+	}
 	{
 		Level world(false);
 		auto& source=world.getTileSource();

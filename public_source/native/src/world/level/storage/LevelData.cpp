@@ -37,6 +37,7 @@ void LevelData::initDefaults()
 std::string LevelData::getGeneratorVersionName(int version)
 {
 	if (version == JavaTerrainVersion) return "Java 1.12.2 like";
+	if (version == Original011TerrainVersion) return "MCPE 0.11.1 (experimental)";
 	if (version == LegacyGeneratorVersion) return "flat-v1";
 	return "terrain-v" + std::to_string(version);
 }

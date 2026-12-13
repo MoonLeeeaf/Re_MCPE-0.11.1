@@ -12,6 +12,9 @@ class TerrainNoise {
 public:
 	explicit TerrainNoise(uint32_t seed, bool java = false);
 	double depth(int x,int z) const;
+	float originalDepth(int x,int z) const;
+	std::array<float,17> originalDensityColumn(int x,int z) const;
+	float originalSurface(int x,int z) const;
 	double density(int x,int y,int z) const;
 	float surface(int x,int z) const;
 	std::array<double,17> javaDensityColumn(int x,int z) const;
@@ -28,6 +31,7 @@ private:
 		float simplex(float x,float z) const;
 		double javaSimplex(double x,double z,bool offsets=true) const;
 		void addJavaColumn(std::array<double,17>&, double x,double z,double step,double amplitude) const;
+		void addOriginalColumn(std::array<float,17>&,int x,int z,float horizontal,float vertical,float amplitude) const;
 	};
 	template<std::size_t N> static double sum(const std::array<Octave,N>&,double,double,double,bool=false);
 	std::array<Octave,16> lower,upper,depthBank;
