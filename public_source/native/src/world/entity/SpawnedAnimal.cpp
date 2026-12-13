@@ -16,6 +16,7 @@
 #include "../../nbt/CompoundTag.h"
 #include <algorithm>
 #include <cmath>
+#include "FallDamage.h"
 #include <memory>
 #include <utility>
 #include <vector>
@@ -258,7 +259,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	onGround = dy != wantedY && wantedY<0.f;
 	setPos(posX,posY+dy,posZ);
 	if (type==10) chickenFlight.tick(onGround);
-	if (dy < 0.f) fallDistance -= dy;
+	if (!onGround && dy < 0.f) fallDistance -= dy;
 	if (fallDistance>0.f && LiquidTile::getWaterContact(source,bb)) fallDistance=0.f;
 	if (onGround && fallDistance > 0.f) {
 		const float landed=fallDistance;
@@ -267,9 +268,9 @@ void SpawnedAnimal::tick(TileSource& source)
 		if (auto* tile = source.getTilePtr(support)) tile->fallOn(&source,support.x,support.y,support.z,this,landed);
 		// Mob::causeFallDamage charges one point per block past three, rounded up.
 		// Chicken::causeFallDamage is a no-op.
-		if (type!=10 && !level.isClientSide && landed>3.f) {
+		if (const int damage=fallDamagePoints(landed); type!=10 && !level.isClientSide && damage>0) {
 			auto cause=EntityDamageSource::ofCause(5);
-			hurt(cause,int(std::ceil(landed-3.f)));
+			hurt(cause,damage);
 			if (removed) return;
 		}
 	}

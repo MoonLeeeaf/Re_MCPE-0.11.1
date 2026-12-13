@@ -4,6 +4,7 @@
 #include "../../world/level/tile/LiquidTile.h"
 
 #include <cmath>
+#include "../../world/entity/FallDamage.h"
 #include <algorithm>
 #include <vector>
 
@@ -255,7 +256,6 @@ void LocalPlayer::tick(TileSource& region)
 		checkWebContact(region);
 		applyWebDrag(dx,dy,dz);
 		const float falling = fallDistance;
-		const float oldFeet = bb.y0;
 		const bool wasGrounded = onGround;
 		moveWithCollision(region, dx, dy, dz);
 		const bool wet = touchesWater();
@@ -269,8 +269,9 @@ void LocalPlayer::tick(TileSource& region)
 		}
 		const bool lavaContact=swimmingInLava || isInLava();
 		if (wet || lavaContact) fallDistance = 0.f;
-		const float landed = falling + std::max(0.f,oldFeet-bb.y0);
-		const int damage = int(std::ceil(landed-3.f)); // Mob::causeFallDamage @ 0x262600
+		// Entity::checkFallDamage consumes the accumulated airborne distance on landing.
+		const float landed = falling;
+		const int damage = fallDamagePoints(landed);
 		if (!region.getLevel()->isClientSide && !wasGrounded && onGround && !wet && !lavaContact && !swimming && !abilities.flying) {
 			const TilePos support(int(std::floor(posX)),int(std::floor(bb.y0-.01f)),int(std::floor(posZ)));
 			if (auto* tile = region.getTilePtr(support)) tile->fallOn(&region,support.x,support.y,support.z,this,landed);

@@ -12,6 +12,7 @@
 #include "network/LanCartControlPacket.h"
 #include "network/LanDrowningBubblesPacket.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/FallDamage.h"
 #include "world/entity/item/Minecart.h"
 #include "world/entity/item/Boat.h"
 #include "world/entity/SpawnedAnimal.h"
@@ -1356,6 +1357,7 @@ int main() {
 		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
+		assert(fallDamagePoints(3.f)==0 && fallDamagePoints(3.01f)==1 && fallDamagePoints(4.01f)==2);
 		int cowFallTicks=0;
 		const auto drop=[&](int type,float x,float y) {
 			assert(SpawnedAnimal::spawn(source,type,x,y,8.5f));
@@ -1377,7 +1379,7 @@ int main() {
 			return health-mob->health;
 		};
 		assert(drop(11,4.5f,6.f)==0);
-		assert(drop(11,7.5f,9.25f)==3);
+		assert(drop(11,7.5f,9.25f)==2); // Vanilla excludes the clipped landing step.
 		assert(drop(10,10.5f,9.25f)==0);
 		assert(source.setTile(13,4,8,TileID(Tile::calmWater->id),2));
 		assert(drop(11,13.5f,9.25f)==0);

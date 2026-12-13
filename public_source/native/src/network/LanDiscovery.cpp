@@ -8,6 +8,7 @@
 #include "Vanilla011WorldPackets.h"
 #include "client/CustomSkin.h"
 #include "world/entity/item/ItemEntity.h"
+#include "world/entity/FallDamage.h"
 #include "world/entity/item/Arrow.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/entity/item/Minecart.h"
@@ -706,9 +707,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			peer.falling=0.f;
 		else peer.falling+=std::max(0.f,oldY-y);
 		if (grounded) {
-			if (!peer.grounded && peer.falling>3.f) {
+			if (const int damage=fallDamagePoints(peer.falling); !peer.grounded && damage>0) {
 				auto cause=EntityDamageSource::ofCause(5);
-				player.hurt(cause,int(std::ceil(peer.falling-3.f)));
+				player.hurt(cause,damage);
 			}
 			peer.falling=0.f;
 		}
@@ -1751,8 +1752,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				else {
 					peer.falling+=std::max(0.f,oldY-y);
 					if (y>oldY+.001f) peer.falling=0.f;
-					if (grounded && !peer.grounded && peer.falling>3.f) {
-						const int damage=int(std::ceil(peer.falling-3.f));
+					if (const int damage=fallDamagePoints(peer.falling); grounded && !peer.grounded && damage>0) {
 						p.playSound(damage>4 ? "damage.fallbig" : "damage.fallsmall",.75f,1.f);
 						auto cause=EntityDamageSource::ofCause(5); p.hurt(cause,damage);
 					}
