@@ -15,6 +15,7 @@ public:
 	float originalDepth(int x,int z) const;
 	std::array<float,17> originalDensityColumn(int x,int z) const;
 	float originalSurface(int x,int z) const;
+	static float originalPlainsNoise(int x,int z);
 	double density(int x,int y,int z) const;
 	float surface(int x,int z) const;
 	std::array<double,17> javaDensityColumn(int x,int z) const;
@@ -28,7 +29,7 @@ private:
 		void init(Random&);
 		void init(JavaTerrainRandom&);
 		double sample(double x,double y,double z,bool plane) const;
-		float simplex(float x,float z) const;
+		float simplex(float x,float z,bool offsets=true) const;
 		double javaSimplex(double x,double z,bool offsets=true) const;
 		void addJavaColumn(std::array<double,17>&, double x,double z,double step,double amplitude) const;
 		void addOriginalColumn(std::array<float,17>&,int x,int z,float horizontal,float vertical,float amplitude) const;

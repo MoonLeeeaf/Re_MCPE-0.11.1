@@ -28,6 +28,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	// stable until an original-compatible generator can fill missing regions.
 	const int version = original.hasOriginalTerrain() ? LevelData::LegacyGeneratorVersion : requestedVersion;
 	switch (version) {
+	case LevelData::Decorated011TerrainVersion:
 	case LevelData::Original011TerrainVersion:
 	case LevelData::JavaTerrainVersion:
 	case LevelData::SurfaceTerrainVersion:

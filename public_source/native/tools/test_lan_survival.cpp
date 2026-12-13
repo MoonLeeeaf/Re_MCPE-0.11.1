@@ -746,7 +746,11 @@ int main(int argc,char** argv) {
 		Level world(false);
 		RandomTerrain baseline(data.getSeed(),RandomTerrain::Version::Surface);
 		RandomTerrain reconstruction(data.getSeed(),RandomTerrain::Version::Original011);
-		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0; } scores[2];
+		RandomTerrain decorated(data.getSeed(),RandomTerrain::Version::Decorated011);
+		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; } scores[3];
+		size_t originalOres=0,originalPlants=0;
+		const auto ore=[](int id){return id==14 || id==15 || id==16 || id==21 || id==56 || id==73 || id==129;};
+		const auto plant=[](int id){return id==17 || id==18 || id==31 || id==32 || id==37 || id==38 || id==81 || id==161 || id==162 || id==175;};
 		std::map<std::pair<int,int>,size_t> biomePairs;
 		size_t loaded=0,errors=0;
 		const auto ground=[](const LevelChunk& chunk,int x,int z) {
@@ -761,26 +765,33 @@ int main(int argc,char** argv) {
 			const auto status=original.load(target);
 			if (status!=LocalChunkStorage::LoadResult::Loaded) { errors+=status==LocalChunkStorage::LoadResult::Error; continue; }
 			++loaded;
-			for (int mode=0;mode<2;++mode) {
+			for (const auto id:target.tileData) { originalOres+=ore(id); originalPlants+=plant(id); }
+			for (int mode=0;mode<3;++mode) {
 				LevelChunk chunk(world,pos,false);
-				(mode ? reconstruction : baseline).generate(chunk);
+				(mode==2 ? decorated : mode==1 ? reconstruction : baseline).generate(chunk);
 				auto& score=scores[mode];
-				for (int i=0;i<LevelChunk::BLOCK_COUNT;++i) score.blocks+=target.tileData[i]==chunk.tileData[i];
+				for (int i=0;i<LevelChunk::BLOCK_COUNT;++i) if (target.tileData[i]==chunk.tileData[i]) {
+					++score.blocks; score.ores+=ore(target.tileData[i]); score.plants+=plant(target.tileData[i]);
+				}
 				for (int x=0;x<16;++x) for (int z=0;z<16;++z) {
 					score.biomes+=target.getBiomeId(x,z)==chunk.getBiomeId(x,z);
-					if (mode) ++biomePairs[{target.getBiomeId(x,z),chunk.getBiomeId(x,z)}];
+					if (mode==2) ++biomePairs[{target.getBiomeId(x,z),chunk.getBiomeId(x,z)}];
 					const int error=std::abs(ground(target,x,z)-ground(chunk,x,z));
 					score.heights+=error==0; score.heightError+=error;
 				}
 			}
 		}
 		std::cout<<"seed="<<data.getSeed()<<" spawn="<<spawn.x<<','<<spawn.z<<" chunks="<<loaded<<" read_errors="<<errors<<'\n';
+		const auto generatedSpawn=decorated.findSpawn();
+		std::cout<<"v10 generated spawn="<<generatedSpawn.x<<','<<generatedSpawn.y<<','<<generatedSpawn.z<<'\n';
 		if (!loaded) return 1;
-		for (int i=0;i<2;++i) {
+		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10"};
+		for (int i=0;i<3;++i) {
 			const auto& s=scores[i];
-			std::cout<<(i ? "0.11.1 experimental" : "terrain-v7")<<": block match="<<100.*s.blocks/(loaded*LevelChunk::BLOCK_COUNT)
+			std::cout<<labels[i]<<": block match="<<100.*s.blocks/(loaded*LevelChunk::BLOCK_COUNT)
 			    <<"% biome match="<<100.*s.biomes/(loaded*256)<<"% ground-height match="<<100.*s.heights/(loaded*256)
-			    <<"% mean ground-height error="<<double(s.heightError)/(loaded*256)<<'\n';
+			    <<"% mean ground-height error="<<double(s.heightError)/(loaded*256)
+			    <<" ore hits="<<s.ores<<'/'<<originalOres<<" plant hits="<<s.plants<<'/'<<originalPlants<<'\n';
 		}
 		for (const auto& [pair,count]:biomePairs)
 			std::cout<<"biome "<<pair.first<<" -> "<<pair.second<<": "<<count<<'\n';
@@ -799,11 +810,15 @@ int main(int argc,char** argv) {
 	host.init();
 	{
 		const LevelData data(LevelSettings(666,GameType::Survival),"original terrain",GeneratorType::NORMAL,nullptr);
-		assert(data.getGeneratorVersionLock()==LevelData::Original011TerrainVersion);
+		assert(data.getGeneratorVersionLock()==LevelData::Decorated011TerrainVersion);
 		Level world(false,{},&data);
 		const auto* actual=world.getChunkAt(2112,0);
 		assert(actual);
-		RandomTerrain expected(666,RandomTerrain::Version::Original011);
+		RandomTerrain expected(666,RandomTerrain::Version::Decorated011);
+		const auto spawn666=expected.findSpawn();
+		assert(spawn666.x==2112 && spawn666.z==4 && spawn666.y>63);
+		const auto spawnMimi=RandomTerrain(3351608,RandomTerrain::Version::Decorated011).findSpawn();
+		assert(spawnMimi.x==1392 && spawnMimi.z==32 && spawnMimi.y>63);
 		LevelChunk other(world,ChunkPos(131,0),false), same(world,ChunkPos(132,0),false);
 		expected.generate(other);
 		expected.generate(same);

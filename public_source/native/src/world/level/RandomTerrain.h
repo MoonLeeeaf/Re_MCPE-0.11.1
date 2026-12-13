@@ -13,7 +13,7 @@ class Random;
 
 class RandomTerrain {
 public:
-	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011 };
+	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011 };
 	static std::optional<Version> fromGeneratorVersion(int version);
 	explicit RandomTerrain(uint32_t seed, Version version=Version::Legacy);
 	void generate(LevelChunk&) const;
@@ -33,6 +33,7 @@ private:
 	DensityColumn computeDensityNode(int x,int z) const;
 	DensityColumn perlinNode(int x,int z) const;
 	bool usesDensity() const { return version==Version::Density || perlin.has_value(); }
+	bool originalTerrain() const { return version==Version::Original011 || version==Version::Decorated011; }
 	DensityColumn interpolate(const DensityColumn&,const DensityColumn&,const DensityColumn&,const DensityColumn&,int x,int z) const;
 	double densityAt(const DensityColumn&,int y) const;
 	int surfaceHeight(const DensityColumn&) const;

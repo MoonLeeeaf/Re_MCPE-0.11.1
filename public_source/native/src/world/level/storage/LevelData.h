@@ -144,7 +144,8 @@ public:
 	// Legacy zero-valued locks resolve to the last Re: MCPE default.
 	static constexpr int JavaTerrainVersion = 8;
 	static constexpr int Original011TerrainVersion = 9;
-	static constexpr int DefaultGeneratorVersion = Original011TerrainVersion;
+	static constexpr int Decorated011TerrainVersion = 10;
+	static constexpr int DefaultGeneratorVersion = Decorated011TerrainVersion;
 	static std::string getGeneratorVersionName(int version);
 	static constexpr int FollowLatestGenerator = 0;
 	static constexpr char GeneratorVersionKey[] = "ReconstructedGeneratorVersion";

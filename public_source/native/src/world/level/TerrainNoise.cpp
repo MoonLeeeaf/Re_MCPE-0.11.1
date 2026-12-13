@@ -57,11 +57,11 @@ double TerrainNoise::Octave::sample(double x,double y,double z,bool plane) const
 	return blend(blend(line(0,0),line(1,0),v),blend(line(0,1),line(1,1),v),w);
 }
 
-float TerrainNoise::Octave::simplex(float x,float z) const
+float TerrainNoise::Octave::simplex(float x,float z,bool offsets) const
 {
 	constexpr float F=.3660254038f,G=.2113248654f;
 	constexpr int grad[12][2]={{1,1},{-1,1},{1,-1},{-1,-1},{1,0},{-1,0},{1,0},{-1,0},{0,1},{0,-1},{0,1},{0,-1}};
-	x+=float(xo); z+=float(yo);
+	if (offsets) { x+=float(xo); z+=float(yo); }
 	const float skew=(x+z)*F;
 	const auto fastFloor=[](float n) { return int(n)-(n<=0.f); };
 	const int i=fastFloor(x+skew),j=fastFloor(z+skew);
@@ -76,6 +76,14 @@ float TerrainNoise::Octave::simplex(float x,float z) const
 		return t*t*(g[0]*u+g[1]*v);
 	};
 	return 70.f*(corner(0,0,x,z)+corner(dx,dz,x+G-dx,z+G-dz)+corner(1,1,x+2*G-1,z+2*G-1));
+}
+
+float TerrainNoise::originalPlainsNoise(int x,int z)
+{
+	// Biome's one-octave flower noise uses MT seed 2345. The point sampler
+	// (SimplexNoise::getValue @ 0x2a0190) does not add the octave offsets.
+	static const Octave noise=[] { Random rng{2345}; Octave o; o.init(rng); return o; }();
+	return noise.simplex(x*.005f,z*.005f,false);
 }
 
 float TerrainNoise::surface(int x,int z) const

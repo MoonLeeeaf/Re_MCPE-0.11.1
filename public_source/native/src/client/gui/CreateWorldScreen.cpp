@@ -76,7 +76,7 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::Original011TerrainVersion; ++version) {
+		for (int version = -1; version <= LevelData::Decorated011TerrainVersion; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;
 			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
 			button->setTextScale(1);
@@ -89,21 +89,21 @@ private:
 	void setupPositions() override
 	{
 		constexpr int rows = 4;
-		const int rowHeight = std::clamp((height - 91) / rows, 11, 22);
+		const int rowHeight = std::clamp((height - 91) / (rows+1), 10, 22);
 		const int w = std::clamp(width / 2 - 8, 1, 128);
 		const int javaY = 40 + rows * rowHeight;
 		for (auto* button : buttons) {
 			button->width = button->id < 0 ? 10 + (renderContext ? renderContext->getTextWidth(button->msg, 1) : 28) : w;
 			button->height = button->id < 0 ? 18 : rowHeight - 2;
 			if (button->id >= LevelData::JavaTerrainVersion) {
-				button->x = width / 2 + (button->id==LevelData::JavaTerrainVersion ? -w-2 : 2);
-				button->y = javaY;
+				button->x = button->id==LevelData::Decorated011TerrainVersion ? (width-w)/2 : width / 2 + (button->id==LevelData::JavaTerrainVersion ? -w-2 : 2);
+				button->y = javaY+(button->id==LevelData::Decorated011TerrainVersion ? rowHeight : 0);
 				continue;
 			}
 			button->x = button->id < 0 ? 4 : width / 2 + (button->id % 2 ? -w - 2 : 2);
 			button->y = button->id < 0 ? 4 : 37 + ((button->id - 1) / 2) * rowHeight;
 		}
-		messageY = javaY + rowHeight + 1;
+		messageY = javaY + 2*rowHeight + 1;
 	}
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override
 	{

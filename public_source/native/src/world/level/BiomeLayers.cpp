@@ -111,7 +111,7 @@ int BiomeLayers::add(Rule rule,int salt,int parent,int other)
 	return int(layers.size())-1;
 }
 
-BiomeLayers::BiomeLayers(uint64_t seed,bool java) : seed(seed),java(java)
+BiomeLayers::BiomeLayers(uint64_t seed,bool java,bool original) : seed(seed),java(java),original(original)
 {
 	// Layer::getDefaultLayers: GeneratorType::NORMAL uses four final zooms.
 	int land=add(Rule::Island,1);
@@ -132,7 +132,9 @@ BiomeLayers::BiomeLayers(uint64_t seed,bool java) : seed(seed),java(java)
 	land=add(Rule::DeepOcean,4,land);
 	const int riverInit=add(Rule::InitRiver,100,land);
 	const auto zoom=[&](int parent,int count) {
-		for (int i=0;i<count;++i) parent=add(Rule::Zoom,1000+i,parent);
+		// ZoomLayer::zoom @ 0x29fd98 passes base + 1 to every iteration.
+		// This does not affect the separate final zoom loop below.
+		for (int i=0;i<count;++i) parent=add(Rule::Zoom,original ? 1001 : 1000+i,parent);
 		return parent;
 	};
 	int landBiomes=zoom(add(Rule::InitBiome,200,land),2);
@@ -185,6 +187,19 @@ std::vector<int> BiomeLayers::read(int index,int x,int z,int w,int h) const
 				CellRandom random(layer.seed,bx*2,bz*2);
 				const int south=b[2*random.next(2)],east=b[random.next(2)];
 				out[i+j*w]=dx ? (dz ? (rule==Rule::Fuzzy ? b[random.next(4)] : majority(random,b[0],b[1],b[2],b[3])) : east) : dz ? south : b[0];
+			} else if (original) {
+				// The 0.11.1 Voronoi pass uses single-precision displaced sites.
+				float distances[4];
+				for (int q=0;q<4;++q) {
+					const int xx=q&1,zz=q>>1;
+					CellRandom random(layer.seed,(bx+xx)*4,(bz+zz)*4);
+					const float a=dx-(4.f*xx+(random.next(1024)*.00097656f-.5f)*3.6f);
+					const float c=dz-(4.f*zz+(random.next(1024)*.00097656f-.5f)*3.6f);
+					distances[q]=c*c+a*a;
+				}
+				int best=3;
+				for (int q=0;q<3;++q) if (distances[q]<distances[(q+1)%3] && distances[q]<distances[(q+2)%3] && distances[q]<distances[3]) best=q;
+				out[i+j*w]=b[best];
 			} else {
 				// VoronoiZoom: four seeded displaced sites, with the bottom-right site winning ties.
 			int best=3;
@@ -250,9 +265,10 @@ std::vector<int> BiomeLayers::read(int index,int x,int z,int w,int h) const
 			break;
 		}
 		case Rule::Edge:
-			if (java) {
+			if (java || original) {
 				// Extreme Hills is temperate; all registered neighbor climates are compatible.
-				if ((c==38 || c==39) && any([](int b){return b!=38 && b!=39;})) result=37;
+				if (original && javaBiomeClass(c)==3 && any([](int b){return b==10 || b==11 || b==12 || b==13 || b==26 || b==30 || b==31 || b==2 || b==17 || b==35 || b==36 || mesa(b);})) result=20;
+				else if ((c==38 || c==39) && any([](int b){return b!=38 && b!=39;})) result=37;
 				else if (c==32 && any([](int b){return !sameJavaBiome(b,32);})) result=5;
 				else if (c==2 && has(12)) result=34;
 				else if (c==6) {
@@ -286,9 +302,9 @@ std::vector<int> BiomeLayers::read(int index,int x,int z,int w,int h) const
 			case 3: hill=34; break; case 35: hill=36; break; case 38: case 39: hill=37; break;
 			case 24: if (random.next(3)==0) hill=random.next(2)==0 ? 1 : 4; break;
 			}
-			if (java && hill==c && sameJavaBiome(c,38)) hill=37;
+			if ((java || original) && hill==c && sameJavaBiome(c,38)) hill=37;
 			if (r%29==0 && hill!=c) { const int m=mutation(hill); hill=m==hill ? c : m; }
-			if (hill!=c && std::count_if(n.begin(),n.end(),[&](int b){return java ? sameJavaBiome(b,c) : sameBiome(b,c);})>=3) result=hill;
+			if (hill!=c && std::count_if(n.begin(),n.end(),[&](int b){return java || original ? sameJavaBiome(b,c) : sameBiome(b,c);})>=3) result=hill;
 			break;
 		}
 		case Rule::River: {
