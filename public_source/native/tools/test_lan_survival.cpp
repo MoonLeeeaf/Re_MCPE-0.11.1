@@ -815,6 +815,15 @@ int main() {
 		assert(particles.size()==65 && std::abs(particles.front().pos.y-11.1f)<.001f);
 		assert(particles.front().tint==0x619961 && particles.back().tint==0x619961);
 		assert(particles[1].velocity.x<0 && particles.back().velocity.x>0);
+		for (auto* grass:{Tile::grass,Tile::tallgrass}) {
+			const int data=grass==Tile::tallgrass ? 1 : 0;
+			auto* texture=grass->getTexture(1,data);
+			const auto saved=*texture;
+			*texture=TextureUVCoordinateSet(0.f,0.f,.0625f,.0625f,256,256,0,TextureUVCoordinateSet::TERRAIN);
+			world.addBlockDebris(TilePos(8,10,8),grass->id,data);
+			*texture=saved;
+			assert(particles.back().biomeGrass && particles.back().tint==0x80bc52);
+		}
 	}
 	for (int id:{256,257}) {
 		assert(!Tile::tiles[id]);

@@ -642,9 +642,14 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		const int x=int(std::floor(pos.x)),y=int(std::floor(pos.y)),z=int(std::floor(pos.z));
 		p.tintX=x; p.tintZ=z;
 		p.biomeFoliage=Tile::tiles[tile]==Tile::leaves2 || (Tile::tiles[tile]==Tile::leaves && (data&3)!=1 && (data&3)!=2);
+		const auto* block=Tile::tiles[tile];
+		const int plantData=data&8 ? tileSource->getData(x,y-1,z) : data;
+		p.biomeGrass=(block==Tile::grass && face==1) || (block==Tile::tallgrass && data!=0) ||
+		             (block==Tile::doublePlant && ((plantData&7)==2 || (plantData&7)==3));
 		p.tint=(Tile::tiles[tile]==Tile::leaves && (data&3)==1) ? 0x619961 :
 		       (Tile::tiles[tile]==Tile::leaves && (data&3)==2) ? 0x80a755 :
 		       Tile::tiles[tile]==Tile::grass ? 0xffffff : Tile::tiles[tile]->getColor(tileSource,x,y,z)&0xffffff;
+		if (p.biomeGrass) p.tint=0x80bc52;
 	} else if (kind==ParticleKind::Explosion) {
 		p.size=.2f+.32f*rng.nextFloat(); p.shade=.65f+.25f*rng.nextFloat();
 	} else if (kind==ParticleKind::RedDust) {
@@ -724,7 +729,12 @@ void Level::addBlockCrack(const TilePos& pos,int face)
 		particles.back().velocity=particles.back().velocity*.2f;
 		particles.back().tintX=pos.x; particles.back().tintZ=pos.z;
 		const auto color=Tile::tiles[block.id]->getColor(tileSource,pos.x,pos.y,pos.z);
-		if (Tile::tiles[block.id]!=Tile::grass && Tile::tiles[block.id]!=Tile::leaves) particles.back().tint=color&0xffffff;
+		if (Tile::tiles[block.id]==Tile::doublePlant && (block.data&8)) {
+			const int type=tileSource->getData(pos.x,pos.y-1,pos.z)&7;
+			particles.back().biomeGrass=type==2 || type==3;
+			particles.back().tint=particles.back().biomeGrass ? 0x80bc52 : 0xffffff;
+		} else if (!particles.back().biomeGrass && Tile::tiles[block.id]!=Tile::grass && Tile::tiles[block.id]!=Tile::leaves)
+			particles.back().tint=color&0xffffff;
 	}
 }
 

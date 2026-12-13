@@ -2228,10 +2228,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float green=waterDrip ? .3f : lavaDrip ? 16.f/(56.f-hanging) : redDust ? 0.f : particle.shade;
 			const float blue=lavaDrip ? 4.f/(48.f-hanging) : redDust ? 0.f : particle.shade;
 			unsigned tint=particle.tint;
-			if (particle.biomeFoliage) {
-				const auto colorAt=[&](int x,int z){return biomeColors[source.getBiomeId(x,z)][1];};
+			if (particle.biomeFoliage || particle.biomeGrass) {
+				const auto colorAt=[&](int x,int z){return biomeColors[source.getBiomeId(x,z)][particle.biomeFoliage];};
 				const auto base=colorAt(particle.tintX,particle.tintZ);
-				if (base) tint=BiomeTint::blend(particle.tintX,particle.tintZ,true,base,[&](int x,int z){
+				const auto* chunk=chunks.getExistingChunk(ChunkPos(particle.tintX>>4,particle.tintZ>>4));
+				const auto stored=particle.biomeGrass && chunk ? chunk->getGrassColor(particle.tintX,particle.tintZ) : BiomeTint::Unset;
+				if (stored!=BiomeTint::Unset) tint=stored;
+				else if (base) tint=BiomeTint::blend(particle.tintX,particle.tintZ,particle.biomeFoliage,base,[&](int x,int z){
 					const auto neighbor=colorAt(x,z);
 					return neighbor ? neighbor : BiomeTint::Unset;
 				});

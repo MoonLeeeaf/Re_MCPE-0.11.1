@@ -105,6 +105,7 @@ class Level
 		float size, shade, u0, v0, u1, v1;
 		unsigned tint=0xffffff;
 		bool biomeFoliage=false;
+		bool biomeGrass=false;
 		int tintX=0,tintZ=0;
 	};
 	void addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,int tile=0,int data=0,int face=1);
