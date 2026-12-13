@@ -476,6 +476,14 @@ void Level::tickEntities()
 		Entity* entity = snapshot[i];
 		if (!entity || entity->isRemoved || entity->removed) continue;
 		if (tileSource) entity->tick(*tileSource);
+		if (tileSource && !isClientSide && Tile::detectorRail && !entity->removed && !entity->isRemoved && dynamic_cast<Minecart*>(entity)) {
+			const auto& box=entity->bb;
+			for (int y=int(std::floor(box.y0))-1;y<=int(std::floor(box.y1));++y)
+				for (int x=int(std::floor(box.x0));x<=int(std::floor(box.x1));++x)
+					for (int z=int(std::floor(box.z0));z<=int(std::floor(box.z1));++z)
+						if (tileSource->getTilePtr(x,y,z)==Tile::detectorRail)
+							Tile::detectorRail->entityInside(tileSource,x,y,z,entity);
+		}
 		if (tileSource && !isClientSide && !entity->removed && !entity->isRemoved &&
 		    (entity->isMob() || entity->isItemEntity())) {
 			if (entity->onGround && (entity->posX!=entity->prevPosX || entity->posZ!=entity->prevPosZ ||

@@ -260,7 +260,7 @@ std::pair<uint8_t,uint8_t> vanillaBlock(uint8_t id,uint8_t data)
 {
 	// These reconstructed blocks are absent from the original registry.
 	switch (id) {
-	case 29: case 33: case 34: case 125: case 167: case 251: return {248,0};
+	case 28: case 29: case 33: case 34: case 125: case 167: case 251: return {248,0};
 	default: return {id,data};
 	}
 }

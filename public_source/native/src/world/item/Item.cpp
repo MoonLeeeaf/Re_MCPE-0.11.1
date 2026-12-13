@@ -471,6 +471,7 @@ void Item::initCreativeItems()
 
 	addCreativeItem(Tile::rail, 0);
 	addCreativeItem(Tile::goldenRail, 0);
+	addCreativeItem(Tile::detectorRail, 0);
 	addCreativeItem(Tile::stoneBrick, 0);
 	for (int i = 0; i < 4; ++i) addCreativeItem(Tile::stoneBrickSmooth, i);
 	addCreativeItem(Tile::mossStone, 0);

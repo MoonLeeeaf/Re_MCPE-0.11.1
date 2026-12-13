@@ -107,7 +107,8 @@ bool BaseRailTile::isRail(int tileId)
 {
 	if (tileId <= 0 || !Tile::tiles[tileId]) return false;
 	return tileId == (Tile::rail ? Tile::rail->id : -1) ||
-	       tileId == (Tile::goldenRail ? Tile::goldenRail->id : -2);
+	       tileId == (Tile::goldenRail ? Tile::goldenRail->id : -2) ||
+	       tileId == (Tile::detectorRail ? Tile::detectorRail->id : -3);
 }
 
 // _ZN12BaseRailTile6isRailEP10TileSourceiii @ 0x29d8d8

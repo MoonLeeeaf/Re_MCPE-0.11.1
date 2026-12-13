@@ -128,7 +128,7 @@ bool FlatLevelSource::loadOrGenerateChunk(LevelChunk& value)
 						    tile == Tile::door_iron || tile == Tile::door_wood || tile == Tile::trapdoor ||
 						    tile == Tile::ironTrapdoor || tile->getRenderShape() == Tile::SHAPE_FENCE_GATE)
 							source.queueRedstoneUpdate(pos);
-						if ((tile == Tile::stoneButton || tile == Tile::woodButton || tile==Tile::observer) && (chunk->getData(x,y,z) & 8))
+						if ((tile == Tile::stoneButton || tile == Tile::woodButton || tile==Tile::observer || tile==Tile::detectorRail) && (chunk->getData(x,y,z) & 8))
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile==Tile::observer ? 2 : tile->getTickDelay());
 						if ((tile == Tile::stonePressurePlate || tile == Tile::woodPressurePlate) && chunk->getData(x,y,z))
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());

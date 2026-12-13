@@ -352,6 +352,7 @@ public:
 	static Tile* fenceGateOak; static Tile* fenceGateSpruce; static Tile* fire;
 	static Tile* furnace; static Tile* furnace_lit; static Tile* glass;
 	static Tile* glowingObsidian; static Tile* goldBlock; static Tile* goldenRail;
+	static Tile* detectorRail;
 	static Tile* goldOre; static Tile* grass; static Tile* grassPathBlock;
 	static Tile* gravel; static Tile* hardenedClay; static Tile* hayBlock;
 	static Tile* ice; static Tile* info_reserved6; static Tile* info_updateGame1;

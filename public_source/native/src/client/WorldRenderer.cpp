@@ -1529,6 +1529,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
 			const bool minecart=type==Minecart::Type;
+			const float cartTilt=minecart ? Minecart::renderSlope(source,Vec3(x,y,z),yawDegrees) : 0.f;
+			const float cartSin=std::sin(cartTilt), cartCos=std::cos(cartTilt);
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
 			const bool creeper=type==SpawnedAnimal::CreeperType;
 			const bool localPlayer=type==-1, humanoid=localPlayer || type==-2;
@@ -1582,6 +1584,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 							pz=y*std::sin(stride)+z*std::cos(stride);
 						}
 						if (pose) { const auto p=pose->apply({px,py,pz}); px=p.x; py=p.y; pz=p.z; }
+						if (cartTilt!=0.f) {
+							const float modelX=px;
+							px=modelX*cartCos-py*cartSin;
+							py=modelX*cartSin+py*cartCos;
+						}
 						const float headingX = (c * px - s * pz) * scale / 16.f;
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
 						// MinecartRenderer flips Y around the cart origin, not the humanoid foot plane.

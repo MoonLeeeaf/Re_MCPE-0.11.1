@@ -8,6 +8,7 @@ class Minecart final : public Entity {
 public:
 	static constexpr int Type=84;
 	static bool place(TileSource&,const TilePos&);
+	static float renderSlope(TileSource&,const Vec3& position,float modelYaw);
 	void breakCart(bool drop);
 	void tick(TileSource&) override;
 	bool mount(Player&);

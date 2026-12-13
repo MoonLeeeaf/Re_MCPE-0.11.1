@@ -596,6 +596,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 			expectedBlocks[{-2,110,0}]={Tile::cloth->id,9};
 			assert(source.setTileAndData(-3,110,0,TileID(Tile::observer->id),3,2));
 			expectedBlocks[{-3,110,0}]={248,0};
+			assert(source.setTileAndData(-4,110,0,TileID(Tile::detectorRail->id),9,4));
+			expectedBlocks[{-4,110,0}]={248,0};
 			assert(source.setTile(16,110,0,TileID(Tile::rock->id),2)); // Outside the current window.
 			for (int x=-64;x<-59;++x) for (int z=0;z<14;++z) {
 				assert(source.setTile(x,111,z,TileID(Tile::rock->id),2));
@@ -720,6 +722,27 @@ int main() {
 	host.init();
 	{
 		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
+		assert(source.setTile(8,4,8,TileID(Tile::detectorRail->id),3));
+		assert(source.setTile(9,4,8,TileID(Tile::goldenRail->id),3));
+		assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
+		world.tick();
+		assert(!(source.getData(8,4,8)&8));
+		world.getEntities().back()->remove();
+		assert(Minecart::place(source,TilePos(8,4,8)));
+		world.tick();
+		assert((source.getData(8,4,8)&8) && (source.getData(8,4,8)&7)==1);
+		for (int i=0;i<25;++i) world.tick();
+		assert((source.getData(8,4,8)&8) && (source.getData(9,4,8)&8));
+		world.getEntities().back()->remove();
+		world.tick();
+		assert(source.getData(8,4,8)&8);
+		for (int i=0;i<20;++i) world.tick();
+		assert(source.getData(8,4,8)==1 && !(source.getData(9,4,8)&8));
+	}
+	{
+		Level world(false);
 		auto& source=world.getTileSource();
 		Player player(world,false);
 		player.abilities.instabuild=false;
@@ -759,6 +782,18 @@ int main() {
 		world.getEntities().front()->remove();
 		renderer.lanHostiles.push_back({8.5f,4.5f,8.5f,0.f,Minecart::Type,0,1});
 		checkShellHeight();
+		// East- and west-rising tracks must lift opposite ends of the shell.
+		for (int shape:{2,3}) {
+			assert(source.setTileAndDataNoUpdate(8,4,8,TileID(Tile::rail->id),shape));
+			renderer.lanHostiles.front().yaw=90.f;
+			renderer.lanHostiles.front().y=5.f;
+			capture.mesh.clear();
+			renderer.render(capture,source,320,240);
+			assert(capture.mesh.size()==5*36);
+			float floorIncline=0.f;
+			for (int i=0;i<36;++i) floorIncline+=capture.mesh[i].x*capture.mesh[i].y;
+			assert(shape==2 ? floorIncline>1.f : floorIncline< -1.f);
+		}
 		Level reopened(false);
 		assert(reopened.loadLocalAnimals(path.string()) && reopened.getEntities().size()==1);
 		auto* restored=dynamic_cast<Minecart*>(reopened.getEntities().front());

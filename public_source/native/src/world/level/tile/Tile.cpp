@@ -68,6 +68,7 @@
 #include "PodzolTile.h"
 #include "PotatoTile.h"
 #include "PoweredRailTile.h"
+#include "DetectorRailTile.h"
 #include "RedStoneWireTile.h"
 #include "RedStoneOreTile.h"
 #include "RedstoneDeviceTile.h"
@@ -156,6 +157,7 @@ Tile* Tile::fenceGateBigOak = 0; Tile* Tile::fenceGateBirch = 0; Tile* Tile::fen
 Tile* Tile::fenceGateOak = 0; Tile* Tile::fenceGateSpruce = 0; Tile* Tile::fire = 0;
 Tile* Tile::furnace = 0; Tile* Tile::furnace_lit = 0; Tile* Tile::glass = 0;
 Tile* Tile::glowingObsidian = 0; Tile* Tile::goldBlock = 0; Tile* Tile::goldenRail = 0;
+Tile* Tile::detectorRail = 0;
 Tile* Tile::goldOre = 0; Tile* Tile::grass = 0; Tile* Tile::grassPathBlock = 0;
 Tile* Tile::gravel = 0; Tile* Tile::hardenedClay = 0; Tile* Tile::hayBlock = 0;
 Tile* Tile::ice = 0; Tile* Tile::info_reserved6 = 0; Tile* Tile::info_updateGame1 = 0;
@@ -1175,6 +1177,8 @@ void Tile::initTiles()
 		->setSoundType(SOUND_METAL)
 		->setCategory(3)
 		->setNameId("goldenRail");
+	Tile::detectorRail = (new DetectorRailTile(DetectorRailTile::Id))->init()
+		->setDestroyTime(.7f)->setSoundType(SOUND_METAL)->setCategory(3)->setNameId("detectorRail");
 
 	Tile::web = (new WebTile(30))
 		->init()

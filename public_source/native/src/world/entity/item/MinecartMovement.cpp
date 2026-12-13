@@ -38,6 +38,21 @@ AABB sweep(const AABB& box,const Vec3& delta)
 }
 }
 
+float Minecart::renderSlope(TileSource& source,const Vec3& position,float modelYaw)
+{
+	const TilePos cell(position);
+	auto track=trackAt(source,TilePos(cell.x,cell.y-1,cell.z));
+	if (!track) track=trackAt(source,cell);
+	if (!track) return 0.f;
+	const Vec3 line=track->ends[1]-track->ends[0];
+	if (line.y==0.f) return 0.f;
+	// MinecartRenderer samples the rail ahead and behind and tilts by
+	// atan(normalizedRise) * 73 degrees. On a slope the segment gives that tangent.
+	const float yaw=modelYaw*.0174532925f;
+	const float sign=line.x*std::cos(yaw)-line.z*std::sin(yaw)<0.f ? -1.f : 1.f;
+	return -sign*std::atan(line.y/line.length())*(73.f*.0174532925f);
+}
+
 void Minecart::tick(TileSource& source)
 {
 	if (source.getLevel()->isClientSide) return;
