@@ -1,4 +1,5 @@
 #include "Minecart.h"
+#include "VehicleSeat.h"
 #include "../MobNavigation.h"
 #include "../player/Player.h"
 #include "../../level/Level.h"
@@ -6,14 +7,18 @@
 #include <cmath>
 
 namespace {
-constexpr float seatHeight=.15f;
+// Entity::positionRider and Minecart::getRideHeight, before the visual drop.
+float collisionFeet(const Minecart& cart)
+{
+	return cart.posY+VehicleSeat::RideHeight;
+}
 }
 
 bool Minecart::mount(Player& player)
 {
 	if (removed || isRemoved || riddenBy || player.riding || !player.isAlive() || player.isSleeping() ||
 	    player.region!=region || region->getLevel()->isClientSide) return false;
-	const auto seat=player.bb.translated(posX-player.posX,posY+seatHeight-player.bb.y0,posZ-player.posZ);
+	const auto seat=player.bb.translated(posX-player.posX,collisionFeet(*this)-player.bb.y0,posZ-player.posZ);
 	if (!MobMovement::solidBoxes(*region,seat).empty()) return false;
 	player.startRiding(*this);
 	player.abilities.flying=false;
@@ -52,5 +57,5 @@ void Minecart::updateRider()
 		return;
 	}
 	riddenBy->motionX=riddenBy->motionY=riddenBy->motionZ=riddenBy->fallDistance=0.f;
-	riddenBy->setPos(posX,posY+seatHeight+riddenBy->yOffset-riddenBy->stepHeight,posZ);
+	riddenBy->setPos(posX,collisionFeet(*this)+riddenBy->yOffset-riddenBy->stepHeight,posZ);
 }

@@ -1,4 +1,5 @@
 #include "Boat.h"
+#include "VehicleSeat.h"
 #include "ItemEntity.h"
 #include "../player/Player.h"
 #include "../../item/Item.h"
@@ -11,6 +12,12 @@
 #include <cmath>
 
 namespace {
+float collisionFeet(const Boat& boat)
+{
+	// Boat::positionRider centers a single rider at the boat origin plus ride height.
+	return boat.posY+VehicleSeat::BoatOriginAboveHull+VehicleSeat::RideHeight;
+}
+
 std::vector<AABB> obstacles(TileSource& source,const AABB& area)
 {
 	std::vector<AABB> boxes;
@@ -47,11 +54,11 @@ bool Boat::place(TileSource& source,const Vec3& pos,float yaw,int wood)
 bool Boat::mount(Player& player)
 {
 	if (removed || isRemoved || riddenBy || player.riding || !player.isAlive() || player.isSleeping()) return false;
-	if (!obstacles(*region,player.bb.translated(posX-player.posX,posY+.25f-player.bb.y0,posZ-player.posZ)).empty()) return false;
+	if (!obstacles(*region,player.bb.translated(posX-player.posX,collisionFeet(*this)-player.bb.y0,posZ-player.posZ)).empty()) return false;
 	player.startRiding(*this);
 	player.abilities.flying=false;
 	player.motionX=player.motionY=player.motionZ=player.fallDistance=0.f;
-	player.setPos(posX,posY+.25f+player.yOffset-player.stepHeight,posZ);
+	player.setPos(posX,collisionFeet(*this)+player.yOffset-player.stepHeight,posZ);
 	return true;
 }
 
@@ -135,7 +142,7 @@ void Boat::tick(TileSource& source)
 	motionX=dx*(wet ? .9f : .6f); motionZ=dz*(wet ? .9f : .6f);
 	throttle=steering=0.f;
 	if (posY< -40.f) { breakBoat(false); return; }
-	if (riddenBy) riddenBy->setPos(posX,posY+.25f+riddenBy->yOffset-riddenBy->stepHeight,posZ);
+	if (riddenBy) riddenBy->setPos(posX,collisionFeet(*this)+riddenBy->yOffset-riddenBy->stepHeight,posZ);
 }
 
 bool Boat::hurt(EntityDamageSource&,int damage)

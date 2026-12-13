@@ -1596,7 +1596,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const unsigned wool = colors[woolColor];
 			if (humanoid) {
 				const bool riding=localPlayer && cameraPlayer->riding;
-				const float stride=riding ? .9f : localPlayer ?
+				const float stride=riding ? 0.f : localPlayer ?
 				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ)) : remoteStride;
 				const bool leftHanded=localPlayer && playerLeftHanded;
 				const float headPitch=(localPlayer ? aimPitch : remotePitch)*DEG2RAD;
@@ -1615,7 +1615,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				const auto armPose=[&](float x,float walk,bool active) {
 					const Vec3 pivot(x,2.f,0.f);
 					const float rest=active && hasItem ? walk*.5f-pi/10.f : walk;
-					return PartPose{pivot,torso.apply(pivot)-pivot,rest+(x>0.f ? twist : 0.f)-(active ? lift : 0.f),
+					return PartPose{pivot,torso.apply(pivot)-pivot,rest+(riding ? -.2f*pi : 0.f)+(x>0.f ? twist : 0.f)-(active ? lift : 0.f),
 					                twist*(active ? 3.f : 1.f),active ? -.4f*side*swing : 0.f};
 				};
 				const auto rightArm=armPose(-6.f,stride,!leftHanded), leftArm=armPose(6.f,-stride,leftHanded);
@@ -1628,10 +1628,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-4,0,-2,8,12,4,16,32,0xffffff,.25f,false,false,false,0,0,&torso);
 				box(-4-armWidth,0,-2,armWidth,12,4,40,32,0xffffff,.25f,false,false,false,0,0,&rightArm);
 				box(4,0,-2,armWidth,12,4,48,48,0xffffff,.25f,false,false,false,0,0,&leftArm);
-				box(-4,12,-2,4,12,4,0,16,0xffffff,0,false,false,false,riding ? -.9f : -stride,12);
-				box(0,12,-2,4,12,4,16,48,0xffffff,0,false,false,false,riding ? -stride : stride,12);
-				box(-4,12,-2,4,12,4,0,32,0xffffff,.25f,false,false,false,riding ? -.9f : -stride,12);
-				box(0,12,-2,4,12,4,0,48,0xffffff,.25f,false,false,false,riding ? -stride : stride,12);
+				// HumanoidModel::setupAnim: both knees forward, with opposite hip yaw.
+				const PartPose rightLeg{Vec3(-1.9f,12,0),Vec3(),riding ? -.4f*pi : -stride,riding ? .1f*pi : 0.f,0.f};
+				const PartPose leftLeg{Vec3(1.9f,12,0),Vec3(),riding ? -.4f*pi : stride,riding ? -.1f*pi : 0.f,0.f};
+				box(-4,12,-2,4,12,4,0,16,0xffffff,0,false,false,false,0,0,&rightLeg);
+				box(0,12,-2,4,12,4,16,48,0xffffff,0,false,false,false,0,0,&leftLeg);
+				box(-4,12,-2,4,12,4,0,32,0xffffff,.25f,false,false,false,0,0,&rightLeg);
+				box(0,12,-2,4,12,4,0,48,0xffffff,.25f,false,false,false,0,0,&leftLeg);
 				// Armor atlases use the older 64x32 biped layout. Follow the same poses as the skin.
 				armorLayer=true;
 				for (int slot=0;slot<4;++slot) {
@@ -1653,8 +1656,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						box(4,0,-2,4,12,4,40,16,0xffffff,inflate,false,false,false,0,0,&leftArm);
 					}
 					if (slot==ArmorItem::SLOT_LEGS || slot==ArmorItem::SLOT_FEET) {
-						box(-4,12,-2,4,12,4,0,16,0xffffff,inflate,false,false,false,riding ? -.9f : -stride,12);
-						box(0,12,-2,4,12,4,0,16,0xffffff,inflate,false,false,false,riding ? -stride : stride,12);
+						box(-4,12,-2,4,12,4,0,16,0xffffff,inflate,false,false,false,0,0,&rightLeg);
+						box(0,12,-2,4,12,4,0,16,0xffffff,inflate,false,false,false,0,0,&leftLeg);
 					}
 				}
 				vertices=&mesh;

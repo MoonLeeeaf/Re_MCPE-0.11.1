@@ -7,6 +7,7 @@
 #include "../../level/tile/BaseRailTile.h"
 #include "../../../nbt/CompoundTag.h"
 #include <cmath>
+#include <algorithm>
 
 Minecart::Minecart(TileSource& source,const Vec3& pos,float yaw) : Entity(&source,false)
 {
@@ -46,6 +47,8 @@ void Minecart::saveLocal(CompoundTag& tag) const
 {
 	tag.putFloat("X",posX); tag.putFloat("Y",posY); tag.putFloat("Z",posZ);
 	tag.putFloat("Yaw",yRot);
+	tag.putFloat("MotionX",motionX); tag.putFloat("MotionY",motionY); tag.putFloat("MotionZ",motionZ);
+	tag.putBoolean("OnGround",onGround);
 }
 
 std::unique_ptr<Minecart> Minecart::loadLocal(TileSource& source,const CompoundTag& tag)
@@ -54,5 +57,12 @@ std::unique_ptr<Minecart> Minecart::loadLocal(TileSource& source,const CompoundT
 		if (!tag.contains(key,Tag::TAG_Float) || !std::isfinite(tag.getFloat(key))) return nullptr;
 	const Vec3 pos(tag.getFloat("X"),tag.getFloat("Y"),tag.getFloat("Z"));
 	if (std::abs(pos.x)>=30000000.f || std::abs(pos.z)>=30000000.f || pos.y< -40.f || pos.y>=128.f) return nullptr;
-	return std::unique_ptr<Minecart>(new Minecart(source,pos,std::remainder(tag.getFloat("Yaw"),360.f)));
+	auto cart=std::unique_ptr<Minecart>(new Minecart(source,pos,std::remainder(tag.getFloat("Yaw"),360.f)));
+	const auto motion=[&](const char* key,float limit) {
+		const float value=tag.getFloat(key);
+		return std::isfinite(value) ? std::clamp(value,-limit,limit) : 0.f;
+	};
+	cart->motionX=motion("MotionX",.4f); cart->motionY=motion("MotionY",1.2f); cart->motionZ=motion("MotionZ",.4f);
+	cart->onGround=tag.getBoolean("OnGround");
+	return cart;
 }

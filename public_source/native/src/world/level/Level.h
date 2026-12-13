@@ -44,7 +44,8 @@ class Level
 	void initializeSources(const std::string& worldPath = "", bool remoteTerrain=false);
 	bool saveDirtyChunks();
 	bool loadLocalAnimals(const std::string& worldPath);
-	bool saveLocalAnimals(const std::string& worldPath) const;
+	bool saveLocalAnimals(const std::string& worldPath,const Player* localPlayer=nullptr) const;
+	bool restoreLocalMinecartRider(Player&);
 
 	TileSource& getTileSource() { return *tileSource; }
 	TileSource* getLevelSource() { return tileSource; }
@@ -169,6 +170,7 @@ class Level
 	LevelData levelData;
 
 private:
+	EntityUniqueID savedLocalMinecart=0;
 	void tickBubble(Particle&);
 	void tickLiquidDrip(Particle&);
 	void tickTileParticles();

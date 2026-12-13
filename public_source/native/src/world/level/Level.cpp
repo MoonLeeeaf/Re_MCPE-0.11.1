@@ -130,6 +130,8 @@ bool Level::loadLocalAnimals(const std::string& worldPath)
 			animals.push_back(std::move(boat));
 		}
 	}
+	Minecart* localRide=nullptr;
+	bool multipleLocalRides=false;
 	if (root->contains("Minecarts")) {
 		const auto* carts=root->getList("Minecarts");
 		if (!carts) return false;
@@ -138,14 +140,27 @@ bool Level::loadLocalAnimals(const std::string& worldPath)
 			if (!tag) return false;
 			auto cart=Minecart::loadLocal(*tileSource,*tag);
 			if (!cart) return false;
+			if (tag->getBoolean("LocalRider")) {
+				multipleLocalRides|=localRide!=nullptr;
+				localRide=cart.get();
+			}
 			animals.push_back(std::move(cart));
 		}
 	}
 	for (auto& animal : animals) addOwnedEntity(std::move(animal));
+	savedLocalMinecart=localRide && !multipleLocalRides ? localRide->uniqueID : EntityUniqueID(0);
 	return true;
 }
 
-bool Level::saveLocalAnimals(const std::string& worldPath) const
+bool Level::restoreLocalMinecartRider(Player& player)
+{
+	const auto id=savedLocalMinecart;
+	savedLocalMinecart=0;
+	auto* cart=id ? dynamic_cast<Minecart*>(getEntity(id,false)) : nullptr;
+	return cart && cart->mount(player);
+}
+
+bool Level::saveLocalAnimals(const std::string& worldPath,const Player* localPlayer) const
 {
 	const auto path = worldPath + "/reconstructed-animals.dat";
 	auto list = std::make_unique<ListTag>();
@@ -156,6 +171,8 @@ bool Level::saveLocalAnimals(const std::string& worldPath) const
 		if (auto* cart=dynamic_cast<Minecart*>(entity); cart && !cart->removed && !cart->isRemoved) {
 			auto tag=std::make_unique<CompoundTag>();
 			cart->saveLocal(*tag);
+			if (localPlayer && cart->riddenBy==localPlayer && localPlayer->riding==cart)
+				tag->putBoolean("LocalRider",true);
 			carts->add(std::move(tag));
 			continue;
 		}

@@ -11,6 +11,7 @@
 #include "network/LanDrowningBubblesPacket.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Minecart.h"
+#include "world/entity/item/Boat.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/entity/EntityDamageSource.h"
 #include "world/entity/item/Arrow.h"
@@ -753,12 +754,13 @@ int main() {
 		LocalPlayer rider(world), other(world);
 		rider.setPos(7.5f,4.f+rider.yOffset-rider.stepHeight,8.5f);
 		rider.setRot(90.f,0.f);
-		assert(source.setTileAndDataNoUpdate(8,6,8,TileID(Tile::rock->id),0));
+		assert(source.setTileAndDataNoUpdate(8,5,8,TileID(Tile::stoneSlabHalf->id),8));
 		assert(!cart->mount(rider) && !rider.riding);
-		assert(source.removeTile(8,6,8));
+		assert(source.removeTile(8,5,8));
 		assert(cart->mount(rider) && rider.riding==cart && cart->riddenBy==&rider);
+		assert(std::abs(rider.bb.y0-(cart->posY-.3f))<.001f);
 		assert(!cart->mount(other));
-		assert(source.setTileAndDataNoUpdate(10,6,8,TileID(Tile::rock->id),0));
+		assert(source.setTileAndDataNoUpdate(10,5,8,TileID(Tile::stoneSlabHalf->id),8));
 		rider.setInput(1.f,0.f,false,false);
 		for (int i=0;i<8;++i) { rider.tick(source); cart->tick(source); }
 		assert(cart->posX>9.25f && rider.posX==cart->posX && rider.posZ==cart->posZ);
@@ -2151,6 +2153,64 @@ int main() {
 		host.update();
 		assert(host.getScreen() && host.getLevel()->getTime()==before+1 && item->age==1);
 		assert(host.stopLocalGame());
+	}
+	{
+		LevelData data;
+		data.setGameType(GameType::Survival);
+		assert(LevelStorageSource(folder).createLevel("riding-save",data));
+		assert(host.startLocalGame("riding-save"));
+		auto& source=host.getLevel()->getTileSource();
+		for (int x=8;x<=10;++x) assert(source.setTileAndData(x,4,8,TileID(Tile::rail->id),1,3));
+		assert(Minecart::place(source,TilePos(8,4,8)));
+		assert(Minecart::place(source,TilePos(10,4,8)));
+		auto* cart=static_cast<Minecart*>(host.getLevel()->getEntities().back());
+		assert(cart->mount(*host.getPlayer()));
+		cart->motionX=-.25f;
+		assert(host.stopLocalGame() && host.startLocalGame("riding-save"));
+		auto* rider=host.getPlayer();
+		auto* restored=dynamic_cast<Minecart*>(rider->riding);
+		assert(restored && restored->riddenBy==rider && restored->posX==10.5f && restored->motionX==-.25f);
+		restored->tick(host.getLevel()->getTileSource());
+		assert(restored->posX<10.5f && rider->posX==restored->posX);
+		assert(restored->dismount());
+		assert(host.stopLocalGame() && host.startLocalGame("riding-save"));
+		assert(!host.getPlayer()->riding);
+		assert(host.stopLocalGame());
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		assert(Boat::place(source,Vec3(8.5f,4.f,8.5f),0.f,0));
+		auto* boat=static_cast<Boat*>(world.getEntities().back());
+		assert(boat->mount(player) && std::abs(player.bb.y0-4.075f)<.001f);
+		boat->tick(source);
+		assert(std::abs(player.bb.y0-boat->posY-.075f)<.001f);
+		struct PlayerMeshCapture final : GuiRenderContext {
+			std::vector<WorldVertex> mesh;
+			void fill(int,int,int,int,unsigned) override {}
+			void drawText(const std::string&,int,int,unsigned,bool) override {}
+			void drawTexture(const std::string&,int,int,int,int,int,int) override {}
+			void drawItem(const ItemInstance*,float,float) override {}
+			void drawWorld(const std::string& texture,const std::vector<WorldVertex>& vertices,bool,bool) override {
+				if (texture=="mob/steve.png") mesh=vertices;
+			}
+		} capture;
+		WorldRenderer renderer;
+		renderer.renderChunks=2;
+		renderer.camX=8.5f; renderer.camY=5.f; renderer.camZ=5.5f;
+		renderer.yaw=renderer.pitch=0.f;
+		renderer.cameraPlayer=&player;
+		renderer.playerEye=Vec3(player.posX,player.bb.y0+1.12f,player.posZ);
+		renderer.render(capture,source,320,240);
+		assert(capture.mesh.size()==12*36);
+		// Both legs must extend forward from their hips in the seated mesh.
+		for (int leg:{8,9}) {
+			const auto first=capture.mesh.begin()+leg*36;
+			const auto toe=std::max_element(first,first+36,[](const WorldVertex& a,const WorldVertex& b) { return a.z<b.z; });
+			assert(toe->z>3.65f);
+		}
+		assert(boat->dismount());
 	}
 	std::filesystem::remove_all(folder);
 }

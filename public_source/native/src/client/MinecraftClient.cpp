@@ -45,6 +45,7 @@
 #include "../world/entity/item/Painting.h"
 #include "../world/entity/item/Boat.h"
 #include "../world/entity/item/Minecart.h"
+#include "../world/entity/item/VehicleSeat.h"
 #include "../world/item/ArmorItem.h"
 #include "../world/item/ItemInstance.h"
 #include "../world/entity/player/Inventory.h"
@@ -587,6 +588,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 		player->abilities.flying = player->abilities.mayfly && location->getBoolean("Flying");
 	}
 	level->addEntity(player);
+	level->restoreLocalMinecartRider(*player);
 	setMinecraftPlayer(player);
 	handRenderer.reset(player->inventory->getSelectedItem());
 
@@ -650,7 +652,7 @@ bool MinecraftClient::saveLocalGame()
 #endif
 	if (!level) return true;
 	if (!level->saveDirtyChunks()) return false;
-	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath)) return false;
+	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath,player && player->isAlive() ? player : nullptr)) return false;
 	if (localInventoryPath.empty() || !player || !player->inventory) return true;
 	CompoundTag tag;
 	ContainerNbt::save(*player->inventory, tag);
@@ -1060,7 +1062,7 @@ void MinecraftClient::captureCameraPosition()
 {
 	if (!player) return;
 	previousCameraX = player->posX;
-	previousCameraY = player->bb.y0 + 1.62f;
+	previousCameraY = player->bb.y0 + 1.62f - (player->riding ? VehicleSeat::VisualDrop : 0.f);
 	previousCameraZ = player->posZ;
 }
 
@@ -1068,7 +1070,8 @@ void MinecraftClient::updateLocalPlayer(float partialTick,bool renderCamera)
 {
 	if (!worldRenderer || !player) return;
 	worldRenderer->camX = previousCameraX + (player->posX - previousCameraX) * partialTick;
-	worldRenderer->camY = previousCameraY + (player->bb.y0 + 1.62f - previousCameraY) * partialTick;
+	const float eyeY=player->bb.y0+1.62f-(player->riding ? VehicleSeat::VisualDrop : 0.f);
+	worldRenderer->camY = previousCameraY + (eyeY - previousCameraY) * partialTick;
 	worldRenderer->camZ = previousCameraZ + (player->posZ - previousCameraZ) * partialTick;
 	worldRenderer->yaw = player->yRot;
 	if (const auto* boat=dynamic_cast<const Boat*>(player->riding))
