@@ -771,6 +771,15 @@ int main() {
 	}
 	{
 		Level world(false);
+		auto& source=world.getTileSource();
+		assert(source.setTile(8,7,8,TileID(Tile::rock->id),3));
+		ItemEntity falling(&source,8.5f,8.25f,8.5f,ItemInstance(Item::coal,1,0));
+		falling.motionX=.1f; falling.motionY=-.25f; falling.motionZ=0;
+		falling.normalTick();
+		assert(falling.onGround && falling.motionY==0.f && std::abs(falling.motionX-.098f*Tile::rock->friction)<.0001f);
+	}
+	{
+		Level world(false);
 		assert(world.getTileSource().setTileAndData(8,10,8,TileID(Tile::leaves->id),1,3));
 		auto* uv=Tile::leaves->getTexture(1,1);
 		const auto previous=*uv;

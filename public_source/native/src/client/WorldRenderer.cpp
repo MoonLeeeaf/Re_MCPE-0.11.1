@@ -2096,7 +2096,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		const TilePos where(int(std::floor(drop.posX)),int(std::floor(drop.posY)),int(std::floor(drop.posZ)));
 		const float block=source.getBrightness(LightLayer::Block,where.x,where.y,where.z).value/15.f;
 		const float sky=source.getBrightness(LightLayer::Sky,where.x,where.y,where.z).value/15.f;
-		const float r = .15f, bob = .06f * std::sin(age * .1f + bobOffs);
+		const float r = .15f, bob = .1f * (1.f + std::sin(age * .1f + bobOffs));
 		if (auto* tile = drop.item.tile; tile && BlockItemGeometry::isModel(tile->getRenderShape())) {
 			const auto view = viewAt(drop.posX, drop.posY + bob, drop.posZ);
 			const float angle = bobOffs + age * .05f;
@@ -2142,7 +2142,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		     points, uv->u0, uv->v0, uv->u1, uv->v1);
 		for (auto i=first;i<batch.size();++i) { batch[i].blockLight=block; batch[i].skyLight=sky; }
 	};
-	for (const auto* drop:localDrops) drawDrop(*drop,drop->age,drop->bobOffs);
+	for (const auto* drop:localDrops) {
+		const auto interpolate=[&](float a,float b){ return a+(b-a)*skyPartialTick; };
+		drawDrop(LanDrop{interpolate(drop->prevPosX,drop->posX),interpolate(drop->prevPosY,drop->posY),
+		                 interpolate(drop->prevPosZ,drop->posZ),drop->item},drop->age+skyPartialTick,drop->bobOffs);
+	}
 	for (const auto& drop:lanDrops) drawDrop(drop,level ? float(level->getTime()%12000)+skyPartialTick : 0.f,0.f);
 	if (!drops[0].empty()) context.drawWorld("terrain-atlas.tga", drops[0]);
 	if (!drops[1].empty()) context.drawWorld("items-opaque.png", drops[1]);

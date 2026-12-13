@@ -59,6 +59,7 @@ ItemEntity::ItemEntity(TileSource* region, float x, float y, float z,
 	yOffset = bbHeight * 0.5f;
 
 	setPos(x, y, z);
+	prevPosX=x; prevPosY=y; prevPosZ=z;
 	yRot = Mth::random() * 360.0f;
 	motionX = Mth::random() * 0.2f - 0.1f;
 	motionY = 0.2f;
@@ -117,7 +118,7 @@ void ItemEntity::moveDrop(float dx, float dy, float dz)
 	posX = (bb.x0 + bb.x1) * 0.5f;
 	posY = bb.y0 + yOffset - stepHeight;
 	posZ = (bb.z0 + bb.z1) * 0.5f;
-	if (wantedY != dy && !onGround) motionY = 0;
+	if (wantedY != dy) motionY = 0;
 	if (wantedX != dx) motionX = 0;
 	if (wantedZ != dz) motionZ = 0;
 }
