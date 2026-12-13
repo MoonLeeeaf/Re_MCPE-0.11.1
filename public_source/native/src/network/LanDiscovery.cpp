@@ -308,7 +308,7 @@ std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::Packet
 				const auto* neighbor=chunk.level->getChunkSource()->getExistingChunk(ChunkPos(bx>>4,bz>>4));
 				const auto color=neighbor ? palette[neighbor->getBiomeId(bx,bz)][0] : 0;
 				return color ? color : BiomeTint::Unset;
-			}) : BiomeTint::DefaultGrass;
+			},BiomeTint::isTaiga(id)) : BiomeTint::DefaultGrass;
 		}
 		putBE(packet,tint|(uint32_t(id==LevelChunk::UnknownBiome && &format!=&LanProtocol::nativeFormat ? 1 : id)<<24),4);
 	}

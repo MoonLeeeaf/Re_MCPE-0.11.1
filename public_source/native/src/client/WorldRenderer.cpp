@@ -93,7 +93,8 @@ public:
 			const auto* chunk=neighbors[(x>>4)-sx+1][(z>>4)-sz+1];
 			if (chunk && dx>=2 && dx<18 && dz>=2 && dz<18) {
 				auto& color=colors[dx*Width+dz];
-				const auto base=palette[chunk->getBiomeId(x,z)];
+				const auto biome=chunk->getBiomeId(x,z);
+				const auto base=palette[biome];
 				for (int channel=0;channel<2;++channel) {
 					if (!channel && chunk->getGrassColor(x,z)!=BiomeTint::Unset) {
 						color[0]=chunk->getGrassColor(x,z); continue;
@@ -103,7 +104,7 @@ public:
 						const auto* neighbor=neighbors[(bx>>4)-sx+1][(bz>>4)-sz+1];
 						const auto tint=neighbor ? palette[neighbor->getBiomeId(bx,bz)][channel] : 0;
 						return tint ? tint : BiomeTint::Unset;
-					});
+					},BiomeTint::isTaiga(biome));
 				}
 			}
 			for (int dy=0;dy<Width;++dy) {
@@ -2247,7 +2248,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				else if (base) tint=BiomeTint::blend(particle.tintX,particle.tintZ,particle.biomeFoliage,base,[&](int x,int z){
 					const auto neighbor=colorAt(x,z);
 					return neighbor ? neighbor : BiomeTint::Unset;
-				});
+				},BiomeTint::isTaiga(source.getBiomeId(particle.tintX,particle.tintZ)));
 			}
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, high=i>=2;
