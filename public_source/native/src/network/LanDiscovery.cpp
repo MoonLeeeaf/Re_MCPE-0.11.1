@@ -1331,13 +1331,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if ((creative || finished) && block && vanillaBlock(id,0).first==id && block->destroyTime>=0.f &&
 				    level->mayInteract(&remote,x,y,z) && breakPlayerBlock(remote,source,*block,TilePos(x,y,z),source.getData(x,y,z),
 				      creative ? nullptr : inventory.getItem(slot),creative)) return;
-			} else if (face<6 && loaded(tx,ty,tz) && source.getTilePtr(x,y,z) && level->mayInteract(peer.player.get(),x,y,z)) {
+			} else if (face<6 && (use.item==Item::minecart->id || loaded(tx,ty,tz)) &&
+			           source.getTilePtr(x,y,z) && level->mayInteract(peer.player.get(),x,y,z)) {
 				const auto id=use.item, data=use.data;
 				const auto [fx,fy,fz]=use.hit;
 				const auto allowed=[&](const ItemInstance* item) {
 					return item && vanillaInventoryItem(*item) && item->getId()==id && item->getAuxValue()==data && item->item && item->item->isPlaceable(data);
 				};
-				if (((id>0 && id<248 && vanillaBlock(uint8_t(id),0).first==id) || id==Item::mobPlacer->id) &&
+				if (((id>0 && id<248 && vanillaBlock(uint8_t(id),0).first==id) || id==Item::mobPlacer->id || id==Item::minecart->id) &&
 				    fx>=0 && fx<=1 && fy>=0 && fy<=1 && fz>=0 && fz<=1) {
 					if (creative && std::any_of(Item::creativeList.begin(),Item::creativeList.end(),allowed)) {
 						ItemInstance item(int(id),1,int(data));
@@ -1695,7 +1696,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		};
 		const float fx=getFloat(payload+14), fy=getFloat(payload+18), fz=getFloat(payload+22);
 		if (!peer.player || id<=0 || size!=45 || getBE(payload+43,2)!=0 ||
-		    !peer.chunks.count({tx>>4,tz>>4}) || !level->getChunkSource()->getExistingChunk(ChunkPos(tx>>4,tz>>4)) ||
+		    (id!=Item::minecart->id && (!peer.chunks.count({tx>>4,tz>>4}) || !level->getChunkSource()->getExistingChunk(ChunkPos(tx>>4,tz>>4)))) ||
 		    !(fx>=0 && fx<=1 && fy>=0 && fy<=1 && fz>=0 && fz<=1) ||
 		    (creative && std::none_of(Item::creativeList.begin(),Item::creativeList.end(),allowed))) {
 			correct(x,y,z); correct(tx,ty,tz); return;

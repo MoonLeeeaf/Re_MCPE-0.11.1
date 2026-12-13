@@ -158,9 +158,9 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	const auto appendBE=[](Bytes& bytes,uint64_t value,int size) {
 		for (int i=size-1;i>=0;--i) bytes.push_back(uint8_t(value>>(8*i)));
 	};
-	const auto place=[&](int id,int data) {
+	const auto place=[&](int id,int data,TilePos pos=TilePos(-17,4,2)) {
 		Bytes use{0x9b};
-		for (int value:{-17,4,2}) appendBE(use,uint32_t(value),4);
+		for (int value:{pos.x,pos.y,pos.z}) appendBE(use,uint32_t(value),4);
 		use.push_back(1);
 		appendBE(use,id,2); appendBE(use,data,2); appendBE(use,entityId,8);
 		for (uint32_t bits:{0x3f000000u,0x3f800000u,0x3f000000u,0u,0u,0u}) appendBE(use,bits,4);
@@ -401,6 +401,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						}
 					} else if (creative && entityStage==9 && plain[0]==0x8a) {
 						assert(len==48 && be(plain.data()+9)==84);
+						vanillaCart=dynamic_cast<Minecart*>(level.getEntities().back());
+						assert(vanillaCart);
 						cartId=be64(plain.data()+1);
 						vanillaCart->motionX=.1f;
 						vanillaCart->tick(source);
@@ -445,8 +447,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						entityStage=7;
 					} else if (creative && entityStage==8 && plain[0]==0x8b) {
 						assert(sawInk && len==9 && be64(plain.data()+1)==squidId);
-						assert(Minecart::place(source,TilePos(-19,4,4)));
-						vanillaCart=static_cast<Minecart*>(level.getEntities().back());
+						place(Item::minecart->id,0,TilePos(-19,4,4));
 						entityStage=9;
 					} else if (plain[0]==0x8b && pickupStage==2) {
 						assert(len==9 && be64(plain.data()+1)==pickupId && inventoryUpdates==2);
@@ -1795,13 +1796,25 @@ int main() {
 					assert(squid->removed);
 					for (auto i=beforeLoot;i<level.getEntities().size();++i) level.getEntities()[i]->remove();
 					wait([&]{return inkEvents==1;});
-					assert(source.setTileAndDataNoUpdate(8,4,7,TileID(Tile::rail->id),1));
-					assert(Minecart::place(source,TilePos(8,4,7)));
+					assert(source.setTileAndDataNoUpdate(2,4,2,TileID(Tile::rail->id),1));
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,.5f,4.3f,.5f,ItemInstance(Item::minecart)));
+					wait([&]{return std::find(ids.begin(),ids.end(),Item::minecart->id)!=ids.end();});
+					const auto slot=std::find(ids.begin(),ids.end(),Item::minecart->id)-ids.begin();
+					assert(slot<9 && counts[slot]==1);
+					LanClient::Packet useCart{0xaa};
+					const auto put=[&](uint32_t value,int n) { while (n--) useCart.push_back(uint8_t(value>>(8*n))); };
+					for (int v:{2,4,2}) put(v,4);
+					useCart.push_back(1);
+					for (float v:{.5f,.0625f,.5f,.5f,5.62f,.5f}) {
+						uint32_t bits; std::memcpy(&bits,&v,4); put(bits,4);
+					}
+					put(Item::minecart->id,2); useCart.push_back(uint8_t(slot)); put(0,2); put(0,2);
+					assert(client.sendGame(useCart));
+					wait([&]{return cartX==2.5f && counts[slot]==0;});
 					auto* cart=static_cast<Minecart*>(level.getEntities().back());
-					wait([&]{return cartX==8.5f;});
 					cart->motionX=.1f;
 					cart->tick(source);
-					assert(cart->posX>8.5f);
+					assert(cart->posX>2.5f);
 					wait([&]{return cartX==cart->posX;});
 					cart->breakCart(false);
 					wait([&]{return !cartX;});
