@@ -1,4 +1,5 @@
 #include "DiodeTile.h"
+#include "DetectorRailTile.h"
 #include "../TileSource.h"
 #include "../Level.h"
 #include "../TileTickingQueue.h"
@@ -18,8 +19,10 @@ TilePos step(const TilePos& p,int face) {
 }
 
 int fullness(TileSource& source,const TilePos& pos) {
+	const auto* detector=dynamic_cast<const DetectorRailTile*>(source.getTilePtr(pos));
 	auto* container = dynamic_cast<Container*>(source.getTileEntity(pos));
-	if (!container) return -1;
+	if (detector) container=detector->comparatorContainer(source,pos);
+	if (!container) return detector ? 0 : -1;
 	float sum=0;
 	int slots=0;
 	const auto add=[&](Container& c) {
@@ -28,7 +31,7 @@ int fullness(TileSource& source,const TilePos& pos) {
 			sum+=float(stack->count)/std::max(1,std::min(stack->getMaxStackSize(),c.getMaxStackSize()));
 	};
 	add(*container);
-	if (auto* chest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(pos)))
+	if (auto* chest=dynamic_cast<ChestTileEntity*>(container))
 		if (auto* other=chest->findPartner(source)) add(*other);
 	return sum>0 && slots>0 ? std::clamp(1+int(std::floor(14.f*sum/slots)),1,15) : 0;
 }

@@ -2,6 +2,8 @@
 
 #include "BaseRailTile.h"
 
+class Container;
+
 class DetectorRailTile final : public BaseRailTile {
 public:
 	static constexpr int Id=28;
@@ -11,6 +13,7 @@ public:
 	bool isSignalSource() override { return true; }
 	bool getSignal(TileSource*,int,int,int) override;
 	bool getDirectSignal(TileSource*,int,int,int,int) override;
+	Container* comparatorContainer(TileSource&,const TilePos&) const;
 	void entityInside(TileSource*,int,int,int,Entity*) override;
 	void tick(TileSource*,int,int,int,Random*) override;
 	void onRemove(TileSource*,int,int,int) override;

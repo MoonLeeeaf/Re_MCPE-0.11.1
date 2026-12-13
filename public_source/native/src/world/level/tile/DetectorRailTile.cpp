@@ -3,6 +3,7 @@
 #include "../TileSource.h"
 #include "../TileTickingQueue.h"
 #include "../../Facing.h"
+#include "../../Container.h"
 #include "../../entity/item/Minecart.h"
 #include <algorithm>
 
@@ -36,6 +37,17 @@ bool DetectorRailTile::getSignal(TileSource* source,int x,int y,int z)
 bool DetectorRailTile::getDirectSignal(TileSource* source,int x,int y,int z,int dir)
 {
 	return dir==Facing::UP && getSignal(source,x,y,z);
+}
+
+Container* DetectorRailTile::comparatorContainer(TileSource& source,const TilePos& pos) const
+{
+	// 0.15.10 getComparatorSignal @ 0xcda954 reads the first overlapping
+	// cart with an inventory, independently of the latched power bit.
+	for (auto* entity:source.getLevel()->getEntities()) {
+		if (!detects(pos,entity)) continue;
+		if (auto* container=dynamic_cast<Container*>(entity)) return container;
+	}
+	return nullptr;
 }
 
 void DetectorRailTile::entityInside(TileSource* source,int x,int y,int z,Entity* entity)

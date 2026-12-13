@@ -726,6 +726,7 @@ int main() {
 		auto& source=world.getTileSource();
 		assert(source.setTile(8,4,8,TileID(Tile::detectorRail->id),3));
 		assert(source.setTile(9,4,8,TileID(Tile::goldenRail->id),3));
+		assert(source.setTileAndData(8,4,9,TileID(Tile::comparatorOff->id),0,3));
 		assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
 		world.tick();
 		assert(!(source.getData(8,4,8)&8));
@@ -735,6 +736,7 @@ int main() {
 		assert((source.getData(8,4,8)&8) && (source.getData(8,4,8)&7)==1);
 		for (int i=0;i<25;++i) world.tick();
 		assert((source.getData(8,4,8)&8) && (source.getData(9,4,8)&8));
+		assert(source.getTile(8,4,9)==Tile::comparatorOff->id && source.getComparatorOutput(TilePos(8,4,9))==0);
 		world.getEntities().back()->remove();
 		world.tick();
 		assert(source.getData(8,4,8)&8);
