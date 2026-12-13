@@ -871,6 +871,8 @@ int main() {
 			}
 			assert(world.saveDirtyChunks());
 		}
+		const auto overlay=path/"reconstructed-chunks"/"0.0.bin";
+		assert(std::filesystem::file_size(overlay)<4096); // Previously at least 112 KiB per chunk.
 		Level reopened(false,path.string());
 		auto& source=reopened.getTileSource();
 		assert(source.getTile(8,4,8)==Tile::cake->id && source.getData(8,4,8)==2);
@@ -907,6 +909,16 @@ int main() {
 		LevelChunk imported(reopened,ChunkPos(0,0),false);
 		assert(OriginalChunkStorage(path.string()).load(imported)==LocalChunkStorage::LoadResult::Loaded);
 		assert(imported.getTile(8,4,8)==92 && imported.getData(8,4,8)==3);
+		const auto sizeBefore=std::filesystem::file_size(overlay);
+		std::filesystem::resize_file(overlay,sizeBefore-1);
+		LevelChunk truncated(reopened,ChunkPos(0,0),false);
+		assert(LocalChunkStorage(path.string()).load(truncated)==LocalChunkStorage::LoadResult::Error);
+		{
+			std::ofstream old(overlay,std::ios::binary|std::ios::trunc);
+			assert(old.write("MCR4",4));
+		}
+		std::filesystem::resize_file(overlay,20+2*LevelChunk::BLOCK_COUNT+3*LevelChunk::NIBBLE_COUNT);
+		assert(LocalChunkStorage(path.string()).load(truncated)==LocalChunkStorage::LoadResult::Error);
 	}
 	{
 		Level world(false);
