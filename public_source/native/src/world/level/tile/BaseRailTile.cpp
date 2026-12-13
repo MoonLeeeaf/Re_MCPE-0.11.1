@@ -102,7 +102,7 @@ void BaseRailTile::neighborChanged(TileSource* level, int x, int y, int z,
 	    (slope!=4 || level->isTopSolidBlocking(x,y,z-1)) &&
 	    (slope!=5 || level->isTopSolidBlocking(x,y,z+1));
 	if (!supported) {
-		if (level->removeTile(x,y,z) && level->getLevel()->getLevelData()->getGameType()!=GameType::Creative)
+		if (level->removeTile(x,y,z))
 			spawnResources(level,x,y,z,data,1.f);
 		return;
 	}

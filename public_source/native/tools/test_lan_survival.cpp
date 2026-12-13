@@ -840,8 +840,9 @@ int main() {
 		restored.load(stack.save());
 		assert(restored.tile==block && restored.getId()==itemId && restored.count==1);
 	}
-	{
+	for (const auto mode:{GameType::Survival,GameType::Creative}) {
 		Level world(false);
+		world.getLevelData()->setGameType(mode);
 		auto& source=world.getTileSource();
 		int x=4;
 		for (auto* rail:{Tile::rail,Tile::goldenRail,Tile::detectorRail,Tile::activatorRail}) {
