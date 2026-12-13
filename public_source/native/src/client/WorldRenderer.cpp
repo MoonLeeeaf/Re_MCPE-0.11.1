@@ -2223,10 +2223,20 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float red=waterDrip ? .2f : particle.shade;
 			const float green=waterDrip ? .3f : lavaDrip ? 16.f/(56.f-hanging) : redDust ? 0.f : particle.shade;
 			const float blue=lavaDrip ? 4.f/(48.f-hanging) : redDust ? 0.f : particle.shade;
+			unsigned tint=particle.tint;
+			if (particle.biomeFoliage) {
+				const auto colorAt=[&](int x,int z){return biomeColors[source.getBiomeId(x,z)][1];};
+				const auto base=colorAt(particle.tintX,particle.tintZ);
+				if (base) tint=BiomeTint::blend(particle.tintX,particle.tintZ,true,base,[&](int x,int z){
+					const auto neighbor=colorAt(x,z);
+					return neighbor ? neighbor : BiomeTint::Unset;
+				});
+			}
 			for (int i : {0,1,2,0,2,3}) {
 				const bool east=i==1 || i==2, high=i>=2;
 				(itemFragment ? fragments : fragment ? debris : smoke).push_back({view[3]+(east ? r:-r),view[7]+(high ? r:-r),view[11],
-				    east ? right:left,high ? top:bottom,red,green,blue,block,sky});
+				    east ? right:left,high ? top:bottom,red*((tint>>16)&255)/255.f,
+				    green*((tint>>8)&255)/255.f,blue*(tint&255)/255.f,block,sky});
 			}
 		}
 		if (!debris.empty()) context.drawWorld("terrain-atlas.tga",debris);

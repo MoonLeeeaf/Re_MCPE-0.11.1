@@ -1916,6 +1916,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 				remoteMiningStage=-1;
 				miningX=hit.x; miningY=hit.y; miningZ=hit.z; miningTile=RedStoneOreTile::miningId(block->id); miningData=data;
 				miningSlot=slot; miningTool=tool; miningAux=aux;
+				miningSoundTicks=0;
 			}
 			if (slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
 			LanClient::Packet request{LanProtocol::Mining};
@@ -1923,6 +1924,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			request.push_back(uint8_t(slot));
 			lanPut(request,block->id,2); request.push_back(uint8_t(data));
 			if (lanClient->sendGame(request)) { miningRequested=true; miningStopPending=false; }
+			if (remoteMiningStage>=0 && miningSoundTicks++%2==0)
+				level->addBlockCrack(TilePos(hit.x,hit.y,hit.z),hit.f);
 			return;
 		}
 		LanClient::Packet packet{uint8_t(destroy?0x9e:0xaa)};
@@ -1987,8 +1990,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			// backend leaves the clip at its native sample rate.
 			const int miningTick = miningSoundTicks++;
 			if (miningProgress<1.f) {
-				const Vec3 outward(Facing::STEP_X[hit.f],Facing::STEP_Y[hit.f],Facing::STEP_Z[hit.f]);
-				level->addParticle(Level::ParticleKind::Debris,hit.pos+outward*.08f,outward*.06f+Vec3(0,.04f,0),block->id,data,hit.f);
+				level->addBlockCrack(TilePos(hit.x,hit.y,hit.z),hit.f);
 			}
 			if (miningTick % 4 == 0 && (miningTick > 0 || miningProgress < 1.f) &&
 			    block->soundType && block->soundType->getVolume() > 0.f) {

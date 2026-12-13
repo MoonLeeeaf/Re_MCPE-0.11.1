@@ -611,9 +611,18 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		const auto* uv=Tile::tiles[tile]->getTexture(face,data);
 		if (!uv || uv->u1<=uv->u0 || uv->v1<=uv->v0) return;
 		const float du=(uv->u1-uv->u0)*.25f,dv=(uv->v1-uv->v0)*.25f;
-		p.u0=uv->u0+du*rng.nextInt(4); p.u1=p.u0+du;
-		p.v0=uv->v0+dv*rng.nextInt(4); p.v1=p.v0+dv;
+		p.u0=uv->u0+3*du*rng.nextFloat(); p.u1=p.u0+du;
+		p.v0=uv->v0+3*dv*rng.nextFloat(); p.v1=p.v0+dv;
+		p.life=int(4.f/(.1f+.9f*rng.nextFloat()));
 		p.size=.045f+.045f*rng.nextFloat(); p.shade=.7f;
+		const auto jitter=[&]{return .08f*(rng.nextFloat()-.5f);};
+		p.velocity=velocity*.2f+Vec3(jitter(),.04f+jitter(),jitter());
+		const int x=int(std::floor(pos.x)),y=int(std::floor(pos.y)),z=int(std::floor(pos.z));
+		p.tintX=x; p.tintZ=z;
+		p.biomeFoliage=Tile::tiles[tile]==Tile::leaves2 || (Tile::tiles[tile]==Tile::leaves && (data&3)!=1 && (data&3)!=2);
+		p.tint=(Tile::tiles[tile]==Tile::leaves && (data&3)==1) ? 0x619961 :
+		       (Tile::tiles[tile]==Tile::leaves && (data&3)==2) ? 0x80a755 :
+		       Tile::tiles[tile]==Tile::grass ? 0xffffff : Tile::tiles[tile]->getColor(tileSource,x,y,z)&0xffffff;
 	} else if (kind==ParticleKind::Explosion) {
 		p.size=.2f+.32f*rng.nextFloat(); p.shade=.65f+.25f*rng.nextFloat();
 	} else if (kind==ParticleKind::RedDust) {
@@ -669,7 +678,31 @@ void Level::addBlockDebris(const TilePos& pos,int tile,int data)
 	const Vec3 origin(pos.x,pos.y,pos.z), center(.5f,.5f,.5f);
 	for (int x=0;x<4;++x) for (int y=0;y<4;++y) for (int z=0;z<4;++z) {
 		const Vec3 offset((x+.5f)*.25f,(y+.5f)*.25f,(z+.5f)*.25f);
-		addParticle(ParticleKind::Debris,origin+offset,(offset-center)*.2f+Vec3(0,.05f,0),tile,data);
+		addParticle(ParticleKind::Debris,origin+offset,offset-center,tile,data);
+	}
+}
+
+void Level::addBlockCrack(const TilePos& pos,int face)
+{
+	if (face<0 || face>5) return;
+	const auto block=tileSource->getTileAndData(pos);
+	if (!block.id || !Tile::tiles[block.id]) return;
+	AABB scratch;
+	const auto* box=Tile::tiles[block.id]->getShape(tileSource,pos.x,pos.y,pos.z,scratch,false);
+	if (!box || box->isEmpty()) return;
+	const auto sample=[&](float lo,float hi) { const float margin=std::min(.1f,(hi-lo)*.5f); return lo+margin+(hi-lo-2*margin)*particleRandom.nextFloat(); };
+	Vec3 point(sample(box->x0,box->x1),sample(box->y0,box->y1),sample(box->z0,box->z1));
+	if (face<2) point.y=face==0 ? box->y0-.1f : box->y1+.1f;
+	else if (face<4) point.z=face==2 ? box->z0-.1f : box->z1+.1f;
+	else point.x=face==4 ? box->x0-.1f : box->x1+.1f;
+	const auto before=particles.size();
+	addParticle(ParticleKind::Debris,Vec3(pos.x,pos.y,pos.z)+point,Vec3(),block.id,block.data);
+	if (particles.size()!=before) {
+		particles.back().size*=.6f;
+		particles.back().velocity=particles.back().velocity*.2f;
+		particles.back().tintX=pos.x; particles.back().tintZ=pos.z;
+		const auto color=Tile::tiles[block.id]->getColor(tileSource,pos.x,pos.y,pos.z);
+		if (Tile::tiles[block.id]!=Tile::grass && Tile::tiles[block.id]!=Tile::leaves) particles.back().tint=color&0xffffff;
 	}
 }
 

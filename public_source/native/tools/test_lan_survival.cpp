@@ -769,6 +769,20 @@ int main() {
 		const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities().back());
 		assert(drop && drop->item.getId()==Tile::leaves->id && drop->item.getAuxValue()==2);
 	}
+	{
+		Level world(false);
+		assert(world.getTileSource().setTileAndData(8,10,8,TileID(Tile::leaves->id),1,3));
+		auto* uv=Tile::leaves->getTexture(1,1);
+		const auto previous=*uv;
+		*uv=TextureUVCoordinateSet(0.f,0.f,.0625f,.0625f,256,256,0,TextureUVCoordinateSet::TERRAIN);
+		world.addBlockCrack(TilePos(8,10,8),1);
+		world.addBlockDebris(TilePos(8,10,8),Tile::leaves->id,1);
+		*uv=previous;
+		const auto& particles=world.getParticles();
+		assert(particles.size()==65 && std::abs(particles.front().pos.y-11.1f)<.001f);
+		assert(particles.front().tint==0x619961 && particles.back().tint==0x619961);
+		assert(particles[1].velocity.x<0 && particles.back().velocity.x>0);
+	}
 	for (int id:{256,257}) {
 		assert(!Tile::tiles[id]);
 		auto* block=(new Tile(id,*Tile::rock->getTexture(2),Material::dirt))->init();
