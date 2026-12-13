@@ -410,10 +410,13 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						entityStage=10;
 					} else if (creative && entityStage==10 && plain[0]==0x8e) {
 						assert(len==37 && be(plain.data()+1)==1 && be64(plain.data()+5)==cartId);
-						vanillaCart->breakCart(false);
+						Bytes attack{0x9a,2};
+						appendBE(attack,cartId,8);
+						frame(attack);
 						entityStage=11;
 					} else if (creative && entityStage==11 && plain[0]==0x8b) {
 						assert(len==9 && be64(plain.data()+1)==cartId);
+						assert(vanillaCart->removed && level.getEntities().back()==vanillaCart);
 						entityStage=12;
 					} else if (plain[0]==0x8a || plain[0]==0x8c) {
 						assert(entityStage==1 && len==48+38);
@@ -1816,8 +1819,20 @@ int main() {
 					cart->tick(source);
 					assert(cart->posX>2.5f);
 					wait([&]{return cartX==cart->posX;});
-					cart->breakCart(false);
+					LanClient::Packet attackCart{LanProtocol::AttackHostile};
+					const auto cartId=uint64_t(cart->uniqueID);
+					for (int shift=56;shift>=0;shift-=8) attackCart.push_back(uint8_t(cartId>>shift));
+					attackCart.push_back(uint8_t(slot));
+					const Vec3 ray=(Vec3(cart->posX,cart->posY+.35f,cart->posZ)-Vec3(.5f,5.62f,.5f)).normalized();
+					for (float v:{ray.x,ray.y,ray.z}) {
+						uint32_t bits; std::memcpy(&bits,&v,4);
+						for (int shift:{24,16,8,0}) attackCart.push_back(uint8_t(bits>>shift));
+					}
+					assert(client.sendGame(attackCart));
 					wait([&]{return !cartX;});
+					auto* recovered=dynamic_cast<ItemEntity*>(level.getEntities().back());
+					assert(cart->removed && recovered && recovered->item.item==Item::minecart && recovered->item.count==1);
+					recovered->remove();
 				}
 				const auto countItem=[&](int id) {
 					int total=0;

@@ -401,9 +401,10 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		result.pos = hit.pos;
 	}
 	if (hostileId) for (const auto& mob:lanHostiles) {
-		if (mob.type==Minecart::Type) continue;
-		const float scale=(mob.flags&128) ? .5f : 1.f;
-		const auto [width,height]=SpawnedAnimal::adultSize(mob.type);
+		const bool cart=mob.type==Minecart::Type;
+		if (!cart && source.getLevel()->getLevelData()->getGameType()==GameType::Creative) continue;
+		const float scale=!cart && (mob.flags&128) ? .5f : 1.f;
+		const auto [width,height]=cart ? std::pair<float,float>{.98f,.7f} : SpawnedAnimal::adultSize(mob.type);
 		const float half=width*scale*.5f;
 		const AABB bounds(mob.x-half,mob.y,mob.z-half,mob.x+half,mob.y+height*scale,mob.z+half);
 		const auto hit=bounds.clip(start,end);

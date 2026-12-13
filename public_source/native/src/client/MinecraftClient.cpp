@@ -1748,7 +1748,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	const float reach = creative ? 12.f : 5.f;
 	uint64_t hostileId=0;
 	bool hitPlayer=false;
-	auto hit = worldRenderer->pick(source,width,height,x,y,reach,pickWater,isRemoteSurvival() ? &hostileId : nullptr,&hitPlayer);
+	auto hit = worldRenderer->pick(source,width,height,x,y,reach,pickWater,level->isClientSide ? &hostileId : nullptr,&hitPlayer);
 	if (hit.type == NO_HIT && !destroy && item && !item->isNull() && item->tile == Tile::trapdoor) {
 		const Vec3 eye=worldRenderer->playerEye;
 		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
@@ -1775,7 +1775,12 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			return;
 		}
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-		if (hostileId && isRemoteSurvival()) {
+		if (hostileId && remoteReady && lanClient) {
+			const auto& mobs=worldRenderer->lanHostiles;
+			const bool cart=std::any_of(mobs.begin(),mobs.end(),[&](const auto& mob) {
+				return mob.id==hostileId && mob.type==Minecart::Type;
+			});
+			if (cart && !destroy) return;
 			if (destroy || !usesDesktopInput() || (item && !item->isNull())) {
 				const Vec3 direction=(hit.pos-worldRenderer->playerEye).normalized();
 				const auto slot=player->inventory->getSelectedSlot();

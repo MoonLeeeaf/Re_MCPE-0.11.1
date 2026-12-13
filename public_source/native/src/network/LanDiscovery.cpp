@@ -1028,13 +1028,16 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		Vanilla011::InteractPacket interact;
-		if (survival && interact.read(payload,size)) {
+		if ((survival || creative) && interact.read(payload,size)) {
 			if ((interact.action!=1 && interact.action!=2) || now<peer.nextAttack || !peer.vanillaEntities.count(interact.target) ||
 			    !acceptInventoryAction(peer,sequence)) return;
-			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(interact.target^vanillaNonPlayerNamespace),false));
-			if (!mob || !mob->isAlive() || mob->removed || mob->isRemoved || (interact.action==2 && mob->hurtTime)) return;
+			auto* entity=level->getEntity(EntityUniqueID(interact.target^vanillaNonPlayerNamespace),false);
+			auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
+			auto* cart=dynamic_cast<Minecart*>(entity);
+			if ((!cart && (!survival || !mob)) || !entity->isAlive() || entity->removed || entity->isRemoved ||
+			    (cart ? interact.action!=2 || cart->riddenBy : interact.action==2 && mob->hurtTime)) return;
 			const Vec3 eye(peer.x,peer.y,peer.z);
-			const Vec3 target(mob->posX,(mob->bb.y0+mob->bb.y1)*.5f,mob->posZ);
+			const Vec3 target(entity->posX,(entity->bb.y0+entity->bb.y1)*.5f,entity->posZ);
 			if (!(eye.distanceToSqr(target)<=25.f)) return;
 			auto& source=level->getTileSource();
 			for (int x=int(std::floor(std::min(eye.x,target.x)));x<=int(std::floor(std::max(eye.x,target.x)));++x)
@@ -1046,7 +1049,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 			peer.nextAttack=now+milliseconds(250); peer.mining={}; peer.vanillaSlotEdits.clear();
 			positionPlayer(peer); inventory.selectedSlot=combatSlot;
-			if (interact.action==1) {
+			if (cart) cart->breakCart(survival);
+			else if (interact.action==1) {
 				auto* held=inventory.getSelectedItem();
 				if (!held || !mob->interact(remote,*held)) return;
 				syncVanillaInventory(peer);
@@ -1417,19 +1421,25 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 		if (payload[0]==LanProtocol::AttackHostile || payload[0]==LanProtocol::InteractMob) {
 			const bool use=payload[0]==LanProtocol::InteractMob;
-			if (size!=22 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || now<peer.nextAttack ||
-			    level->getLevelData()->getGameType()!=GameType::Survival || payload[9]!=peer.selectedSlot ||
+			if (size!=22 || !peer.nativeClient || !peer.player || !peer.player->isAlive() ||
+			    now<peer.nextAttack || payload[9]!=peer.selectedSlot ||
 			    !acceptInventoryAction(peer,sequence)) return;
 			peer.nextAttack=now+milliseconds(250);
 			const auto raw=getBE(payload+1,8);
 			if (!raw || raw>uint64_t(INT64_MAX)) return;
-			auto* mob=dynamic_cast<SpawnedAnimal*>(level->getEntity(EntityUniqueID(raw),false));
-			if (!mob || mob->removed || mob->isRemoved || !mob->isAlive() || (!use && mob->hurtTime) ||
-			    !SpawnedAnimal::supportsType(mob->getEntityTypeId())) return;
+			auto* entity=level->getEntity(EntityUniqueID(raw),false);
+			auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
+			auto* cart=dynamic_cast<Minecart*>(entity);
+			const auto mode=level->getLevelData()->getGameType();
+			const bool survival=peer.playerAttached && !peer.mayFly && mode==GameType::Survival;
+			const bool creative=peer.mayFly && mode==GameType::Creative;
+			if (cart ? (!survival && !creative) || use || cart->riddenBy :
+			    !survival || !mob || (!use && mob->hurtTime) || !SpawnedAnimal::supportsType(mob->getEntityTypeId())) return;
+			if (entity->removed || entity->isRemoved || !entity->isAlive()) return;
 			const Vec3 eye(peer.x,peer.y,peer.z), direction(getFloat(payload+10),getFloat(payload+14),getFloat(payload+18));
 			const float length=direction.length();
 			if (!(length>.99f && length<1.01f)) return;
-			const auto hit=mob->bb.clip(eye,eye+direction*(5.f/length));
+			const auto hit=entity->bb.clip(eye,eye+direction*(5.f/length));
 			if (!hit.isHit() || eye.distanceToSqr(hit.pos)>25.f) return;
 			auto& source=level->getTileSource();
 			for (int x=int(std::floor(std::min(eye.x,hit.pos.x)));x<=int(std::floor(std::max(eye.x,hit.pos.x)));++x)
@@ -1442,7 +1452,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			positionPlayer(peer);
 			peer.player->inventory->selectSlot(peer.selectedSlot);
 			peer.mining={};
-			if (use) {
+			if (cart) cart->breakCart(survival);
+			else if (use) {
 				auto* held=peer.player->inventory->getSelectedItem();
 				if (held && mob->interact(*peer.player,*held)) syncInventory(peer);
 			} else peer.player->attack(mob);
