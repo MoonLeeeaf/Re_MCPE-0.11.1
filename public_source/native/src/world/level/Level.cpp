@@ -15,6 +15,7 @@
 #include "../entity/item/Painting.h"
 #include "../entity/item/Boat.h"
 #include "../entity/item/Minecart.h"
+#include "../entity/item/ItemEntity.h"
 #include "storage/StorageNbt.h"
 #include "../../nbt/CompoundTag.h"
 #include "../entity/player/Player.h"
@@ -147,6 +148,17 @@ bool Level::loadLocalAnimals(const std::string& worldPath)
 			animals.push_back(std::move(cart));
 		}
 	}
+	if (root->contains("Items")) {
+		const auto* items=root->getList("Items");
+		if (!items) return false;
+		for (int i=0;i<items->size();++i) {
+			const auto* tag=dynamic_cast<const CompoundTag*>(items->get(i));
+			if (!tag) return false;
+			auto drop=ItemEntity::loadLocal(*tileSource,*tag);
+			if (!drop) return false;
+			animals.push_back(std::move(drop));
+		}
+	}
 	for (auto& animal : animals) addOwnedEntity(std::move(animal));
 	savedLocalMinecart=localRide && !multipleLocalRides ? localRide->uniqueID : EntityUniqueID(0);
 	return true;
@@ -167,7 +179,16 @@ bool Level::saveLocalAnimals(const std::string& worldPath,const Player* localPla
 	auto paintings = std::make_unique<ListTag>();
 	auto boats = std::make_unique<ListTag>();
 	auto carts = std::make_unique<ListTag>();
+	auto items = std::make_unique<ListTag>();
 	for (auto* entity : entities) {
+		if (auto* drop=dynamic_cast<ItemEntity*>(entity)) {
+			if (!drop->removed && !drop->isRemoved && drop->health>0 && drop->age<drop->lifespan && !drop->item.isNull() && drop->item.count) {
+				auto tag=std::make_unique<CompoundTag>();
+				drop->saveLocal(*tag);
+				items->add(std::move(tag));
+			}
+			continue;
+		}
 		if (auto* cart=dynamic_cast<Minecart*>(entity); cart && !cart->removed && !cart->isRemoved) {
 			auto tag=std::make_unique<CompoundTag>();
 			cart->saveLocal(*tag);
@@ -194,13 +215,14 @@ bool Level::saveLocalAnimals(const std::string& worldPath,const Player* localPla
 		animal->saveLocal(*tag);
 		list->add(std::move(tag));
 	}
-	if (list->size() == 0 && paintings->size()==0 && boats->size()==0 && carts->size()==0 && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
+	if (list->size() == 0 && paintings->size()==0 && boats->size()==0 && carts->size()==0 && items->size()==0 && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
 	CompoundTag root;
 	root.putInt("Version", 1);
 	root.putList("Animals", std::move(list));
 	if (paintings->size()) root.putList("Paintings",std::move(paintings));
 	if (boats->size()) root.putList("Boats",std::move(boats));
 	if (carts->size()) root.putList("Minecarts",std::move(carts));
+	if (items->size()) root.putList("Items",std::move(items));
 	const auto bytes = StorageNbt::write(root);
 	std::string previous;
 	if (StorageNbt::readFile(path, previous) && previous == bytes) return true;

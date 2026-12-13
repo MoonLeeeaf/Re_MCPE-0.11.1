@@ -226,7 +226,33 @@ bool ItemEntity::isPushable()
 	return true;
 }
 
-// _ZN10ItemEntity21addAdditionalSaveDataEP11CompoundTag @ 0x28d788
+void ItemEntity::saveLocal(CompoundTag& tag) const
+{
+	saveWithoutId(tag);
+	addAdditionalSaveData(tag);
+	tag.putInt("Age",age);
+	tag.putInt("PickupDelay",pickupDelay);
+	tag.putInt("Lifespan",lifespan);
+	tag.putFloat("BobOffset",bobOffs);
+}
+
+std::unique_ptr<ItemEntity> ItemEntity::loadLocal(TileSource& source,const CompoundTag& tag)
+{
+	for (const char* field:{"PosX","PosY","PosZ","MotionX","MotionY","MotionZ"})
+		if (!tag.contains(field,Tag::TAG_Float) || !std::isfinite(tag.getFloat(field)) || std::abs(tag.getFloat(field))>=30000000.f) return {};
+	const auto* stack=tag.getCompound("Item");
+	ItemInstance item;
+	if (stack) item.load(*stack);
+	const int age=tag.getInt("Age"), lifespan=tag.getInt("Lifespan"), delay=tag.getInt("PickupDelay"), health=tag.getShort("Health");
+	if (!stack || item.isNull() || !item.count || age<0 || age>=lifespan || delay<0 || health<=0) return {};
+	auto drop=std::make_unique<ItemEntity>(&source,tag.getFloat("PosX"),tag.getFloat("PosY"),tag.getFloat("PosZ"),item);
+	drop->load(tag);
+	drop->prevPosX=drop->posX; drop->prevPosY=drop->posY; drop->prevPosZ=drop->posZ;
+	drop->age=age; drop->lifespan=lifespan; drop->pickupDelay=delay; drop->health=health;
+	if (std::isfinite(tag.getFloat("BobOffset"))) drop->bobOffs=tag.getFloat("BobOffset");
+	return drop;
+}
+
 void ItemEntity::addAdditionalSaveData(CompoundTag& tag) const
 {
 	tag.putShort("Health", (short)health);

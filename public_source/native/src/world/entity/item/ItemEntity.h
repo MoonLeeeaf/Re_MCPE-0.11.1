@@ -17,6 +17,7 @@
 
 #include "../Entity.h"
 #include "../../item/ItemInstance.h"
+#include <memory>
 
 class Player;
 class CompoundTag;
@@ -45,6 +46,8 @@ public:
 
 	void addAdditionalSaveData(CompoundTag& tag) const override;
 	void readAdditionalSaveData(const CompoundTag& tag) override;
+	void saveLocal(CompoundTag& tag) const;
+	static std::unique_ptr<ItemEntity> loadLocal(TileSource& source,const CompoundTag& tag);
 
 	bool checkInTile(float x, float y, float z);
 	void _validateItem();

@@ -770,7 +770,30 @@ int main() {
 		assert(drop && drop->item.getId()==Tile::leaves->id && drop->item.getAuxValue()==2);
 	}
 	{
-		Level world(false);
+		const auto path=(std::filesystem::path(folder)/"drops").string();
+		assert(std::filesystem::create_directory(path));
+		{
+			Level world(false,path);
+			auto& source=world.getTileSource();
+			auto drop=std::make_unique<ItemEntity>(&source,8.5f,8.f,8.5f,ItemInstance(Tile::cloth,3,9));
+			drop->motionX=.035f; drop->motionY=-.125f; drop->age=90; drop->pickupDelay=17;
+			world.addOwnedEntity(std::move(drop));
+			assert(world.saveLocalAnimals(path));
+		}
+		{
+			Level world(false,path);
+			assert(world.loadLocalAnimals(path) && world.getEntities().size()==1);
+			assert(!world.loadLocalAnimals(path));
+			auto* drop=dynamic_cast<ItemEntity*>(world.getEntities().front());
+			assert(drop && drop->item.getId()==Tile::cloth->id && drop->item.count==3 && drop->item.getAuxValue()==9);
+			assert(drop->posX==8.5f && drop->posY==8.f && drop->motionX==.035f && drop->motionY==-.125f && drop->age==90 && drop->pickupDelay==17);
+			Player player(world,false);
+			drop->pickupDelay=0;
+			drop->playerTouch(&player);
+			assert(drop->removed && world.saveLocalAnimals(path));
+		}
+		Level world(false,path);
+		assert(world.loadLocalAnimals(path) && world.getEntities().empty());
 		auto& source=world.getTileSource();
 		assert(source.setTile(8,7,8,TileID(Tile::rock->id),3));
 		ItemEntity falling(&source,8.5f,8.25f,8.5f,ItemInstance(Item::coal,1,0));
