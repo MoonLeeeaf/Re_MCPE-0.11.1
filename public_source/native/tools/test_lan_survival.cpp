@@ -29,6 +29,7 @@
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
 #include "world/level/BreakBlock.h"
+#include "world/level/ChunkSource.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/LightLayer.h"
 #include "world/level/TileSource.h"
@@ -767,16 +768,41 @@ int main() {
 		assert(source.setTile(10,10,8,TileID(Tile::leaves2->id),3));
 		assert(source.setTileAndData(8,10,7,TileID(Tile::leaves->id),8,3));
 		assert(source.removeTile(8,10,8) && source.getData(7,10,8)==5);
-		for (int i=0;i<40;++i) world.tick();
+		assert(source.getData(8,10,7)==12); // Marked, but exempt from decay.
+		Player player(world,false);
+		world.addEntity(&player);
+		player.setPos(160.5f,4.f,8.5f);
+		for (int i=0;i<40;++i) world.tickTiles();
+		assert(source.getTile(7,10,8)==Tile::leaves->id && source.getData(7,10,8)==5);
+		player.setPos(8.5f,4.f,8.5f);
+		for (int i=0;i<40;++i) world.tickTiles();
+		assert(source.getTile(7,10,8)==Tile::leaves->id); // No fixed-delay batch.
+		for (int i=0;i<20000 && (!source.isEmptyTile(7,10,8) || source.getData(9,10,8)!=2);++i) world.tickTiles();
 		assert(source.isEmptyTile(7,10,8));
 		assert(source.getTile(9,10,8)==Tile::leaves->id && source.getData(9,10,8)==2);
-		assert(source.getTile(8,10,7)==Tile::leaves->id && source.getData(8,10,7)==8);
-		Player player(world,false);
+		assert(source.getTile(8,10,7)==Tile::leaves->id && source.getData(8,10,7)==12);
 		ItemInstance shears(Item::shears,1,0);
 		player.inventory->setItem(0,&shears);
 		assert(breakPlayerBlock(player,source,*Tile::leaves,TilePos(9,10,8),2,player.getCarriedItem(),false));
 		const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities().back());
 		assert(drop && drop->item.getId()==Tile::leaves->id && drop->item.getAuxValue()==2);
+		world.removeEntity(&player);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		const auto leaf=TileID(Tile::leaves->id), log=TileID(Tile::log->id);
+		assert(source.setTile(14,10,8,log,3));
+		assert(source.setTile(13,10,8,leaf,3));
+		assert(!world.getChunkSource()->getExistingChunk(ChunkPos(1,0)));
+		assert(source.removeTile(14,10,8));
+		assert(source.getData(13,10,8)==0); // Unloaded search area: no partial marking.
+		assert(source.setTileAndData(13,10,8,leaf,4,3));
+		Tile::leaves->tick(&source,13,10,8,&world.getRandom());
+		assert(source.getTile(13,10,8)==leaf && source.getData(13,10,8)==4);
+		world.getChunkAt(16,8);
+		Tile::leaves->tick(&source,13,10,8,&world.getRandom());
+		assert(source.isEmptyTile(13,10,8));
 	}
 	{
 		const auto path=(std::filesystem::path(folder)/"drops").string();

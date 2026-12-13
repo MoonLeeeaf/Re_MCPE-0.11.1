@@ -10,8 +10,11 @@
 #include "tile/Tile.h"
 #include "material/Material.h"
 #include "../entity/SpawnedAnimal.h"
+#include "../entity/player/Player.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <set>
 
 // _ZN15FlatLevelSourceC2EP5LevelRKSs @ 0x188914 (layer part)
 FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
@@ -119,8 +122,6 @@ bool FlatLevelSource::loadOrGenerateChunk(LevelChunk& value)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),20);
 						if (tile == Tile::water)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),5);
-						if ((tile==Tile::leaves || tile==Tile::leaves2) && (chunk->getData(x,y,z)&12)==4)
-							if (auto* queue=source.getTickQueue(pos)) queue->add(source,pos,TileID(tile->id),tile->getTickDelay());
 						if (tile == Tile::lava)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 						if (tile == Tile::fire)
@@ -214,9 +215,34 @@ void FlatLevelSource::setLayers(const unsigned char* source, int count)
 
 void FlatLevelSource::tickChunks(TileSource& source)
 {
+	if (!level->isClientSide) tickLeafSamples(source);
 	for (std::map<ChunkPos, LevelChunk*>::iterator it = chunks.begin();
 	     it != chunks.end(); ++it) {
 		if (it->second) it->second->tickTileEntities(source);
+	}
+}
+
+void FlatLevelSource::tickLeafSamples(TileSource& source)
+{
+	// Player::tickWorld visits 57 nearby chunks, at most once per world tick.
+	std::set<ChunkPos> active;
+	for (auto* player:level->players) {
+		if (!player || player->removed || player->isRemoved || !player->isAlive()) continue;
+		const int cx=int(std::floor(player->posX/16.f)),cz=int(std::floor(player->posZ/16.f));
+		for (int dx=-4;dx<=4;++dx) for (int dz=-4;dz<=4;++dz)
+			if (dx*dx+dz*dz<=17) active.emplace(cx+dx,cz+dz);
+	}
+	for (const auto& pos:active) {
+		auto* chunk=getExistingChunk(pos);
+		if (!chunk || chunk->terrainReadFailed) continue;
+		// LevelChunk::tick @ 0x1e7730: 20 samples over the full 16×128×16 chunk.
+		for (int sample=0;sample<20;++sample) {
+			randomTickState=randomTickState*3u+1013904223u;
+			const int x=(randomTickState>>2)&15,z=(randomTickState>>10)&15,y=(randomTickState>>18)&127;
+			auto* tile=Tile::tiles[chunk->getTile(x,y,z)];
+			if (tile && (tile==Tile::leaves || tile==Tile::leaves2) && (chunk->getData(x,y,z)&12)==4)
+				tile->tick(&source,chunk->pos.x+x,y,chunk->pos.z+z,&level->getRandom());
+		}
 	}
 }
 

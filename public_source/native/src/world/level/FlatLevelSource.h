@@ -8,6 +8,7 @@
 // the same layer array and uses the standard flat-world defaults.
 
 #include <map>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -44,6 +45,8 @@ public:
 private:
 	bool loadOrGenerateChunk(LevelChunk& chunk);
 	void populateAnimals(LevelChunk& chunk);
+	void tickLeafSamples(TileSource& source);
+	uint32_t randomTickState=0;
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
 	bool generatorSupported = false;
