@@ -747,6 +747,28 @@ int main() {
 		assert(!Item::pickAxe_wood->canDestroySpecial(Tile::lapisOre));
 		assert(Tile::clay->getResource(0,nullptr)==Item::clay->id && Tile::clay->getResourceCount(nullptr)==4);
 	}
+	{
+		Level world(false);
+		world.getLevelData()->setSpawnMobs(false);
+		auto& source=world.getTileSource();
+		assert(source.setTile(8,10,8,TileID(Tile::log->id),3));
+		assert(source.setTile(11,10,8,TileID(Tile::log2->id),3));
+		assert(source.setTileAndData(7,10,8,TileID(Tile::leaves->id),1,3));
+		assert(source.setTileAndData(9,10,8,TileID(Tile::leaves->id),2,3));
+		assert(source.setTile(10,10,8,TileID(Tile::leaves2->id),3));
+		assert(source.setTileAndData(8,10,7,TileID(Tile::leaves->id),8,3));
+		assert(source.removeTile(8,10,8) && source.getData(7,10,8)==5);
+		for (int i=0;i<40;++i) world.tick();
+		assert(source.isEmptyTile(7,10,8));
+		assert(source.getTile(9,10,8)==Tile::leaves->id && source.getData(9,10,8)==2);
+		assert(source.getTile(8,10,7)==Tile::leaves->id && source.getData(8,10,7)==8);
+		Player player(world,false);
+		ItemInstance shears(Item::shears,1,0);
+		player.inventory->setItem(0,&shears);
+		assert(breakPlayerBlock(player,source,*Tile::leaves,TilePos(9,10,8),2,player.getCarriedItem(),false));
+		const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities().back());
+		assert(drop && drop->item.getId()==Tile::leaves->id && drop->item.getAuxValue()==2);
+	}
 	for (int id:{256,257}) {
 		assert(!Tile::tiles[id]);
 		auto* block=(new Tile(id,*Tile::rock->getTexture(2),Material::dirt))->init();

@@ -28,8 +28,8 @@ inline bool breakPlayerBlock(Player& player, TileSource& source, Tile& block, co
 	}
 	block.destroy(&source,x,y,z,data);
 	if (!creative) {
-		if (tool && !tool->isNull() && tool->item) tool->mineBlock(block.id,x,y,z,&player);
 		if (harvest) block.playerDestroy(&player,x,y,z,data);
+		if (tool && !tool->isNull() && tool->item) tool->mineBlock(block.id,x,y,z,&player);
 		for (const auto& item:contents) block.popResource(&source,x,y,z,item);
 	}
 	return true;

@@ -28,6 +28,7 @@ public:
 	void setFancy(bool fancy);
 	bool isDeepLeafTile(TileSource& level, const TilePos& pos);
 	static void runDecay(TileSource& level, const TilePos& pos);
+	void onRemove(TileSource* level,int x,int y,int z) override;
 	void die(TileSource* level, int x, int y, int z);
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
 	void spawnResources(TileSource* level, int x, int y, int z, int data, float odds) override;

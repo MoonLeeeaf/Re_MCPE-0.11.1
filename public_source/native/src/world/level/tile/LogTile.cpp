@@ -1,4 +1,6 @@
 #include "LogTile.h"
+#include "LeafTile.h"
+#include "../TilePos.h"
 
 // _ZN7LogTileC2Ei @ 0x29731c
 LogTile::LogTile(int id)
@@ -35,7 +37,7 @@ int LogTile::getSpawnResourcesAuxValue(int data)
 }
 
 // _ZN7LogTile8onRemoveEP10TileSourceiii @ 0x288e34
-void LogTile::onRemove(TileSource*, int, int, int)
+void LogTile::onRemove(TileSource* level, int x, int y, int z)
 {
-	// TODO(reconstruction): LeafTile::runDecay for the surrounding leaves.
+	LeafTile::runDecay(*level,TilePos(x,y,z));
 }

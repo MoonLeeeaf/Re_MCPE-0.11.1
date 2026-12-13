@@ -119,6 +119,8 @@ bool FlatLevelSource::loadOrGenerateChunk(LevelChunk& value)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),20);
 						if (tile == Tile::water)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),5);
+						if ((tile==Tile::leaves || tile==Tile::leaves2) && (chunk->getData(x,y,z)&12)==4)
+							if (auto* queue=source.getTickQueue(pos)) queue->add(source,pos,TileID(tile->id),tile->getTickDelay());
 						if (tile == Tile::lava)
 							if (auto* queue = source.getTickQueue(pos)) queue->add(source,pos,static_cast<TileID>(tile->id),tile->getTickDelay());
 						if (tile == Tile::fire)
