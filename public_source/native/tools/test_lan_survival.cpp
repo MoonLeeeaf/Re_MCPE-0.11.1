@@ -731,6 +731,22 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		ItemInstance pick(Item::pickAxe_wood,1,0);
+		player.inventory->setItem(0,&pick);
+		assert(source.setTile(8,4,8,TileID(Tile::coalOre->id),3));
+		assert(breakPlayerBlock(player,source,*Tile::coalOre,TilePos(8,4,8),0,player.getCarriedItem(),false));
+		const auto* coal=dynamic_cast<ItemEntity*>(world.getEntities().back());
+		assert(coal && coal->item.getId()==Item::coal->id);
+		assert(Tile::diamondOre->getResource(0,nullptr)==Item::diamond->id && Tile::emeraldOre->getResource(0,nullptr)==Item::emerald->id);
+		assert(Tile::ironOre->getResource(0,nullptr)==Tile::ironOre->id && Tile::goldOre->getResource(0,nullptr)==Tile::goldOre->id);
+		assert(Tile::lapisOre->getResource(0,nullptr)==Item::dye_powder->id && Tile::lapisOre->getSpawnResourcesAuxValue(0)==4);
+		assert(!Item::pickAxe_wood->canDestroySpecial(Tile::lapisOre));
+		assert(Tile::clay->getResource(0,nullptr)==Item::clay->id && Tile::clay->getResourceCount(nullptr)==4);
+	}
 	for (int id:{256,257}) {
 		assert(!Tile::tiles[id]);
 		auto* block=(new Tile(id,*Tile::rock->getTexture(2),Material::dirt))->init();

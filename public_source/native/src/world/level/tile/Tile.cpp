@@ -65,6 +65,8 @@
 #include "NewLeafTile.h"
 #include "NewLogTile.h"
 #include "OldLeafTile.h"
+#include "OreTile.h"
+#include "ClayTile.h"
 #include "OldLogTile.h"
 #include "PodzolTile.h"
 #include "PotatoTile.h"
@@ -1110,7 +1112,7 @@ void Tile::initTiles()
 		->setCategory(1)
 		->setNameId("oreIron");
 
-	Tile::coalOre = (new Tile(16, "oreCoal", Material::stone))
+	Tile::coalOre = (new OreTile(16, "oreCoal"))
 		->init()
 		->setDestroyTime(3.0f)
 		->setExplodeable(5.0f)
@@ -1147,7 +1149,7 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setNameId("glass");
 
-	Tile::lapisOre = (new Tile(21, "oreLapis", Material::stone))
+	Tile::lapisOre = (new OreTile(21, "oreLapis"))
 		->init()
 		->setDestroyTime(3.0f)
 		->setExplodeable(5.0f)
@@ -1343,7 +1345,7 @@ void Tile::initTiles()
 	Tile::redStoneDust = (new RedStoneWireTile(55))
 		->init()->setDestroyTime(0.f)->setSoundType(SOUND_STONE)->setNameId("redstone");
 
-	Tile::diamondOre = (new Tile(56, "oreDiamond", Material::stone))
+	Tile::diamondOre = (new OreTile(56, "oreDiamond"))
 		->init()
 		->setDestroyTime(3.0f)
 		->setExplodeable(5.0f)
@@ -1488,7 +1490,7 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setNameId("cactus");
 
-	Tile::clay = (new Tile(82, "clay", Material::clay))
+	Tile::clay = (new ClayTile(82))
 		->init()
 		->setDestroyTime(0.6f)
 		->setSoundType(SOUND_GRAVEL)
@@ -1698,7 +1700,7 @@ void Tile::initTiles()
 		->setCategory(2)
 		->setNameId("cocoa");
 
-	Tile::emeraldOre = (new Tile(129, "oreEmerald", Material::stone))
+	Tile::emeraldOre = (new OreTile(129, "oreEmerald"))
 		->init()
 		->setDestroyTime(3.0f)
 		->setExplodeable(5.0f)
