@@ -48,6 +48,7 @@
 #include "../world/entity/item/Painting.h"
 #include "../world/entity/item/Boat.h"
 #include "../world/entity/item/Minecart.h"
+#include "../world/entity/item/VehicleSeat.h"
 #include "../world/entity/player/Player.h"
 #include "../world/level/material/Material.h"
 #include "../world/entity/SpawnedAnimal.h"
@@ -1519,7 +1520,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
 	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f,
-	                              int grazingTicks=0, float tentacleAngle=0.f) {
+	                              int grazingTicks=0, float tentacleAngle=0.f, bool remoteRiding=false) {
 			std::vector<WorldVertex> mesh;
 			std::array<std::vector<WorldVertex>,4> armorMeshes;
 			std::array<std::string,4> armorTextures;
@@ -1596,7 +1597,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			};
 			const unsigned wool = colors[woolColor];
 			if (humanoid) {
-				const bool riding=localPlayer && cameraPlayer->riding;
+				const bool riding=remoteRiding || (localPlayer && cameraPlayer->riding);
 				const float stride=riding ? 0.f : localPlayer ?
 				    std::sin(float(source.getLevel()->getTime()%2000)*.67f)*std::min(.7f,5.f*std::hypot(cameraPlayer->motionX,cameraPlayer->motionZ)) : remoteStride;
 				const bool leftHanded=localPlayer && playerLeftHanded;
@@ -1822,7 +1823,17 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			motion.target=target; motion.start=poseNow;
 		}
 		const float t=fraction();
-		const auto [px,py,pz,heading,lookPitch]=sampleRemoteMotion(motion,t);
+		auto [px,py,pz,heading,lookPitch]=sampleRemoteMotion(motion,t);
+		bool riding=false;
+		if (const auto link=lanCartRiders.find(player.id); link!=lanCartRiders.end()) {
+			const auto cart=std::find_if(lanHostiles.begin(),lanHostiles.end(),[&](const auto& entity) {
+				return entity.type==Minecart::Type && entity.id==link->second;
+			});
+			if (cart!=lanHostiles.end()) {
+				px=cart->x; py=cart->y+VehicleSeat::RideHeight-VehicleSeat::VisualDrop; pz=cart->z;
+				riding=true;
+			}
+		}
 		const float travel=std::hypot(motion.target[0]-motion.from[0],motion.target[2]-motion.from[2]);
 		const float stride=std::sin(motion.phase+4.f*t*travel)*std::min(.7f,2.f*travel)*std::min(1.f,4.f*(1.f-t));
 		const float dx=px-camX, dz=pz-camZ;
@@ -1838,7 +1849,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			}
 			drawMobModel(-2,px,py,pz,heading,1.f,0,0,false,false,lookPitch,
 			             std::clamp(std::chrono::duration<float>(poseNow-player.swungAt).count()/.3f,0.f,1.f),&held,player.skin,
-			             texture.empty() ? nullptr : texture.c_str(),&player.armor,stride);
+			             texture.empty() ? nullptr : texture.c_str(),&player.armor,stride,false,0.f,0,0.f,riding);
 		}
 	}
 	if (auto* level = source.getLevel()) for (const auto& item : visible) {

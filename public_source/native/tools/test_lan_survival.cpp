@@ -8,6 +8,7 @@
 #include "nbt/CompoundTag.h"
 #include "network/LanClient.h"
 #include "network/LanDiscovery.h"
+#include "network/LanCartRidersPacket.h"
 #include "network/LanDrowningBubblesPacket.h"
 #include "world/entity/item/ItemEntity.h"
 #include "world/entity/item/Minecart.h"
@@ -1680,6 +1681,7 @@ int main() {
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
 			int inkEvents=0;
 			std::optional<float> cartX;
+			LanCartRidersPacket cartRiders;
 			bool sawSwimmingSquid=false, sawDrySquid=false;
 			int drowningEvents=0;
 			int crack=-1;
@@ -1695,6 +1697,8 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (!p.empty() && p[0]==LanProtocol::CartRiders)
+							assert(cartRiders.read(p.data(),p.size()));
 						if (!p.empty() && p[0]==LanProtocol::DrowningBubbles) {
 							LanDrowningBubblesPacket bubbles;
 							assert(bubbles.read(p.data(),p.size()));
@@ -1836,10 +1840,16 @@ int main() {
 					assert(client.sendGame(useCart));
 					wait([&]{return cartX==2.5f && counts[slot]==0;});
 					auto* cart=static_cast<Minecart*>(level.getEntities().back());
+					assert(cart->mount(rosterHost));
+					wait([&]{return cartRiders.riders.count(0)!=0;});
+					assert(cartRiders.riders.at(0)==uint64_t(cart->uniqueID));
 					cart->motionX=.1f;
 					cart->tick(source);
 					assert(cart->posX>2.5f);
 					wait([&]{return cartX==cart->posX;});
+					assert(cart->dismount());
+					wait([&]{return cartRiders.riders.empty();});
+					rosterHost.setPos(200.f,100.f,200.f);
 					LanClient::Packet attackCart{LanProtocol::AttackHostile};
 					const auto cartId=uint64_t(cart->uniqueID);
 					for (int shift=56;shift>=0;shift-=8) attackCart.push_back(uint8_t(cartId>>shift));
@@ -2260,6 +2270,24 @@ int main() {
 			assert(toe->z>3.65f);
 		}
 		assert(boat->dismount());
+		// A network rider uses the same seated pose, anchored to the cart's
+		// current position rather than the independent player snapshot.
+		renderer.cameraPlayer=nullptr;
+		renderer.lanPlayers.push_back({7.5f,4.f,8.5f,0.f,0.f,1});
+		renderer.lanHostiles.push_back({8.5f,4.5f,8.5f,0.f,Minecart::Type,0,2});
+		renderer.lanCartRiders.emplace(1,2);
+		renderer.render(capture,source,320,240);
+		assert(capture.mesh.size()==12*36);
+		assert(std::abs(capture.mesh.front().y-.7f)<.001f);
+		for (int leg:{8,9}) {
+			const auto first=capture.mesh.begin()+leg*36;
+			const auto toe=std::max_element(first,first+36,[](const WorldVertex& a,const WorldVertex& b) { return a.z<b.z; });
+			assert(toe->z>3.65f);
+		}
+		renderer.lanCartRiders.clear();
+		renderer.render(capture,source,320,240);
+		assert(capture.mesh.size()==12*36);
+		assert(std::abs(capture.mesh.front().y-1.f)<.001f);
 	}
 	std::filesystem::remove_all(folder);
 }

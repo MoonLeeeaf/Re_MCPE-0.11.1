@@ -2,6 +2,7 @@
 #include "LanProtocol.h"
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include "network/LanDiscovery.h"
+#include "network/LanCartRidersPacket.h"
 #include "network/LanSquidInkPacket.h"
 #include "network/LanDrowningBubblesPacket.h"
 #include <iostream>
@@ -778,6 +779,9 @@ void MinecraftClient::pollLan()
 				names.emplace_back(name); offset+=bytes;
 			}
 			if (names.size()==p[1] && offset==n) remoteRoster=std::move(names);
+		} else if (p[0]==LanProtocol::CartRiders && remoteReady && worldRenderer) {
+			LanCartRidersPacket links;
+			if (links.read(p,n)) worldRenderer->lanCartRiders=std::move(links.riders);
 		} else if (p[0]==LanProtocol::PlayerSnapshot && n>=2 && p[1]<=8 && n==2+size_t(p[1])*LanProtocol::PlayerSnapshotStride && worldRenderer) {
 			std::vector<LanPlayerView> views;
 			for (size_t i=2;i<n;i+=LanProtocol::PlayerSnapshotStride) {

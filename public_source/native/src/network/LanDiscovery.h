@@ -133,6 +133,7 @@ private:
 		uint32_t swing=0, viewId=0;
 		std::chrono::steady_clock::time_point swungAt{};
 		std::vector<uint8_t> lastPlayerSnapshot;
+		std::vector<uint8_t> lastCartRiders;
 		std::vector<uint8_t> lastRoster;
 		PlayerSkin skin=PlayerSkin::Steve;
 		std::vector<uint8_t> lastSkinSnapshot;

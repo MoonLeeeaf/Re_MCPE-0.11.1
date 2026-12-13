@@ -46,6 +46,7 @@ public:
 	float entityPartialTick = 1.f;
 	const Player* cameraPlayer = nullptr;
 	std::vector<LanPlayerView> lanPlayers;
+	std::map<uint32_t,uint64_t> lanCartRiders;
 	struct LanDrop { float posX,posY,posZ; ItemInstance item; };
 	std::vector<LanDrop> lanDrops;
 	struct LanHostile {

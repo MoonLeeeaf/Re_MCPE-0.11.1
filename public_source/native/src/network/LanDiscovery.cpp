@@ -1,4 +1,5 @@
 #include "LanDiscovery.h"
+#include "LanCartRidersPacket.h"
 #include "LanDrowningBubblesPacket.h"
 #include "Vanilla011InventoryPackets.h"
 #include "Vanilla011BlockPackets.h"
@@ -2033,6 +2034,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queuePacket(peer,roster); peer.lastRoster=std::move(roster);
 				}
 				std::vector<uint8_t> hostiles{LanProtocol::Hostiles,0,0};
+				std::set<const Entity*> visibleCarts;
 				const auto visible=[&](float x,float y,float z) {
 					return std::abs(x-peer.x)<48.f && std::abs(z-peer.z)<48.f && y>=-64.f && y<=256.f &&
 					       peer.chunks.count({int(std::floor(x))>>4,int(std::floor(z))>>4});
@@ -2047,6 +2049,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						    !visible(entity->posX,entity->bb.y0,entity->posZ) || !std::isfinite(entity->yRot)) continue;
 						const int type=entity->getEntityTypeId();
 						if (!cart && !SpawnedAnimal::supportsType(type)) continue;
+						if (cart) visibleCarts.insert(entity);
 						++hostiles[1];
 						hostiles.push_back(uint8_t(type));
 						const bool action=mob && (type==13 ? mob->getGrazingTicks()>0 : type==17 ? mob->isInWater : mob->isAimingBow());
@@ -2069,9 +2072,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					peer.lastHostiles=std::move(hostiles);
 				}
 				std::vector<uint8_t> snapshot{LanProtocol::PlayerSnapshot,0};
+				LanCartRidersPacket cartRiders;
 				std::vector<uint8_t> skins{LanProtocol::PlayerSkinUpdate};
 				std::vector<uint8_t> armor{LanProtocol::Armor,1};
 				const auto append=[&](LanPlayerView pose,const Player* player) {
+					if (player && visibleCarts.count(player->riding) && player->riding->riddenBy==player)
+						cartRiders.riders.emplace(pose.id,uint64_t(player->riding->uniqueID));
 					++snapshot[1];
 					putBE(snapshot,pose.id,4); putBE(snapshot,pose.swing,4);
 					for (float value : {pose.x,pose.y,pose.z,pose.yaw,pose.pitch}) putFloat(snapshot,value);
@@ -2095,6 +2101,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (snapshot!=peer.lastPlayerSnapshot) {
 					queuePacket(peer,snapshot);
 					peer.lastPlayerSnapshot=std::move(snapshot);
+				}
+				auto links=cartRiders.write();
+				if (links!=peer.lastCartRiders) {
+					queuePacket(peer,links);
+					peer.lastCartRiders=std::move(links);
 				}
 				if (skins!=peer.lastSkinSnapshot) {
 					queuePacket(peer,skins);
