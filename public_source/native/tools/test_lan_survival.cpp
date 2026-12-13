@@ -86,8 +86,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	const auto sendPacket=[&](const Bytes& bytes){ assert(send(fd,bytes.data(),bytes.size(),0)==ssize_t(bytes.size())); };
 	const Bytes magic{0,255,255,0,254,254,254,254,253,253,253,253,0x12,0x34,0x56,0x78};
 	uint8_t seq=0;
-	const auto frame=[&](const Bytes& payload,bool split=false,int part=0,int total=0) {
-		const auto bits=payload.size()*8;
+	const auto frame=[&](const Bytes& payload,bool split=false,int part=0,int total=0,unsigned padding=0) {
+		const auto bits=payload.size()*8-padding;
 		Bytes bytes{0x84,seq++,0,0,uint8_t(split?0x70:0),uint8_t(bits>>8),uint8_t(bits)};
 		if (split) bytes.insert(bytes.end(),{uint8_t(part),0,0,0,0,0,0,0,0,0,uint8_t(total),0,1,0,0,0,uint8_t(part)});
 		bytes.insert(bytes.end(),payload.begin(),payload.end()); sendPacket(bytes);
@@ -443,7 +443,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 								vanillaCart->motionX=0.f;
 								guestCartStart=vanillaCart->posX;
 								Bytes input{0xae}; appendBE(input,0,4); appendBE(input,0x3f800000,4);
-								input.push_back(0); frame(input);
+								input.push_back(0); frame(input,false,0,0,6);
 								entityStage=13;
 							} else {
 								assert(entityStage==14 && plain[17]==0 && !vanillaCart->riddenBy);
@@ -452,9 +452,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 							assert(riderId==hostId);
 							assert(entityStage==10 && !sawCartLink);
 							sawCartLink=true;
-							vanillaCart->motionX=.1f;
+							host.setRot(0.f,0.f); // Looking across an east/west track.
+							vanillaCart->setForwardInput(1.f);
 							vanillaCart->tick(source);
-							assert(vanillaCart->posX> -18.5f);
+							assert(std::abs(vanillaCart->posX+18.5f)>.01f);
 						} else {
 							assert(riderId==hostId);
 							assert(plain[17]==0 && entityStage==11 && !sawCartUnlink);
@@ -605,6 +606,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 			expectedBlocks[{-2,110,0}]={Tile::cloth->id,9};
 			assert(source.setTileAndData(-3,110,0,TileID(Tile::observer->id),3,2));
 			expectedBlocks[{-3,110,0}]={248,0};
+			assert(source.setTile(-4,109,0,TileID(Tile::rock->id),4));
+			expectedBlocks[{-4,109,0}]={Tile::rock->id,0};
 			assert(source.setTileAndData(-4,110,0,TileID(Tile::detectorRail->id),9,4));
 			expectedBlocks[{-4,110,0}]={248,0};
 			assert(source.setTileAndData(-5,110,0,TileID(257),7,2));
@@ -836,6 +839,21 @@ int main() {
 		ItemInstance restored;
 		restored.load(stack.save());
 		assert(restored.tile==block && restored.getId()==itemId && restored.count==1);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		int x=4;
+		for (auto* rail:{Tile::rail,Tile::goldenRail,Tile::detectorRail,Tile::activatorRail}) {
+			assert(source.setTile(x,7,8,TileID(Tile::rock->id),3));
+			assert(source.setTile(x,8,8,TileID(rail->id),3));
+			const auto count=world.getEntities().size();
+			assert(source.removeTile(x,7,8) && source.isEmptyTile(x,8,8));
+			assert(world.getEntities().size()==count+1);
+			const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities().back());
+			assert(drop && drop->item.getId()==rail->id && drop->item.getAuxValue()==0);
+			x+=2;
+		}
 	}
 	{
 		const auto path=std::filesystem::path(folder)/"rail-registry";

@@ -94,6 +94,18 @@ void BaseRailTile::onPlace(TileSource* level, int x, int y, int z)
 void BaseRailTile::neighborChanged(TileSource* level, int x, int y, int z,
                                    int, int, int)
 {
+	if (level->getLevel()->isClientSide || level->getTile(x,y,z)!=id) return;
+	const int data=level->getData(x,y,z), slope=usesDataBit ? data&7 : data;
+	const bool supported=mayPlace(level,x,y,z) &&
+	    (slope!=2 || level->isTopSolidBlocking(x+1,y,z)) &&
+	    (slope!=3 || level->isTopSolidBlocking(x-1,y,z)) &&
+	    (slope!=4 || level->isTopSolidBlocking(x,y,z-1)) &&
+	    (slope!=5 || level->isTopSolidBlocking(x,y,z+1));
+	if (!supported) {
+		if (level->removeTile(x,y,z) && level->getLevel()->getLevelData()->getGameType()!=GameType::Creative)
+			spawnResources(level,x,y,z,data,1.f);
+		return;
+	}
 	updateDir(level, x, y, z, false);
 }
 

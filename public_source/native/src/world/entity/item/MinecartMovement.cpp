@@ -75,7 +75,15 @@ void Minecart::tick(TileSource& source)
 	float speed=Vec3(motionX,0.f,motionZ).dot(axis)-line.y*SlopeImpulse;
 	if (riddenBy && input>0.f && std::abs(speed)<.1f) {
 		const float yaw=riddenBy->yRot*.0174532925f;
-		speed+=.1f*std::min(input,1.f)*Vec3(std::sin(yaw),0.f,std::cos(yaw)).dot(axis);
+		float direction=Vec3(std::sin(yaw),0.f,std::cos(yaw)).dot(axis);
+		// A rider looking across the track still pushes along it. Prefer the
+		// current travel direction, then the cart's heading, when ambiguous.
+		if (std::abs(direction)<.05f) {
+			const float heading=yRot*.0174532925f;
+			direction=std::abs(speed)>.001f ? speed : Vec3(std::sin(heading),0.f,std::cos(heading)).dot(axis);
+			if (std::abs(direction)<.001f) direction=1.f;
+		}
+		speed+=std::copysign(.1f*std::min(input,1.f),direction);
 	}
 	// A walking player can start an empty cart without a powered launch rail.
 	for (auto* player:source.getLevel()->players) {

@@ -2320,7 +2320,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			send(from,ack);
 			if (peer->loggedIn) peer->deadline=now+seconds(20);
 			for (cursor=4;cursor<size_t(count) && readFrame(ping.data(),count,cursor,frame);) {
-				if (frame.bits%8) continue; // Control and login payloads are byte-aligned.
+				// Original PlayerInput has two RakNet boolean bits after its floats.
+				if (frame.bits%8 && !(frame.bits==74 && !frame.parts && peer->loggedIn &&
+				    peer->wire==&LanProtocol::legacy && frame.payload[0]==Vanilla011::PlayerInputPacket::Id)) continue;
 				size_t size=frame.size;
 				const auto* payload=frame.payload;
 				std::vector<uint8_t> joined;
