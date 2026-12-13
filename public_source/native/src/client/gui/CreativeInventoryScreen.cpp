@@ -79,8 +79,8 @@ void CreativeInventoryScreen::setupPositions()
 		}
 		// Overlap the panel border so transparent atlas edges cannot expose a gap.
 		button->x=id<CloseTab ? panelX+panelWidth-3 : 5;
-		button->y=id==CloseTab ? 2 : id==ArmorTab ? 2+tabSize :
-		    height-28-tabSize-(id<CloseTab ? 3-id : id==CraftTab ? 1 : 0)*(tabSize+2);
+		button->y=id==CloseTab ? 2 :
+		    height-28-tabSize-(id<CloseTab ? id : id-InventoryTab)*(tabSize+2);
 		button->width=tabSize+(id==CloseTab ? 0 : 3);
 		button->height=tabSize;
 		button->visible=button->active=id<InventoryTab || localInventory();

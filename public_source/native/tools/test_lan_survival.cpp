@@ -2635,6 +2635,12 @@ int main() {
 		const int firstHotbar=hotbarX(0), secondHotbar=hotbarX(1);
 		assert(firstHotbar>=0 && secondHotbar>=0);
 		creative->setSize(320,180);
+		const auto tabY=[&](int id) {
+			for (const auto* b:creative->buttons) if (b->id==id) return b->y;
+			return -1;
+		};
+		assert(tabY(3)<tabY(2) && tabY(2)<tabY(1) && tabY(1)<tabY(0));
+		assert(tabY(7)<tabY(6) && tabY(6)<tabY(5) && tabY(5)-tabY(6)==tabY(6)-tabY(7));
 		const auto click=[&](int x,int y){creative->onMouseDown(x,y,1); creative->onMouseUp(x,y,1);};
 		const auto button=[&](int id){ for (auto* b:creative->buttons) if (b->id==id) {
 			assert((b->x<160)==(id>=5)); click(b->x+1,b->y+1); return;
