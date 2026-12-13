@@ -3,8 +3,8 @@
 
 //package net.minecraft.world.item;
 //
-// Reconstructed from class_TileItem_part1.c (0.11.1). +72 uint8 tileId;
-// Item id is tileId + 256. Icon is taken from the tile texture.
+// Legacy block items share their block number. Extended block items occupy
+// a separate range that fits the existing signed-short item encoding.
 
 #include "Item.h"
 
@@ -12,12 +12,14 @@ class TileItem : public Item
 {
 public:
 	TileItem(int id);
+	TileItem(int id,int blockId);
+	static constexpr int itemIdForBlock(int id) { return id<256 ? id : 0x4000+id-256; }
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;
 	bool isPlaceable(int) const override;
 
-	unsigned char tileId; // +72
+	uint16_t tileId;
 
 	static bool placeBlock(ItemInstance& stack, Player& player, Tile& tile, int x, int y, int z, int data);
 };

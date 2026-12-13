@@ -6,6 +6,7 @@
 
 namespace LanProtocol {
 inline constexpr int NativeProtocol = 27; // Re: MCPE 0.11.1; native peers use the extended wire format below.
+inline constexpr char NativeLoginMarker[]="ReMCPE-LAN/2";
 inline constexpr bool CrossVersionEnabled = false;
 inline constexpr bool validUsername(std::string_view value)
 {

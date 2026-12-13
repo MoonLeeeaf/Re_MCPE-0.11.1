@@ -1,6 +1,7 @@
 #include "LocalChunkStorage.h"
 
 #include "../LevelChunk.h"
+#include "../TileID.h"
 #include <array>
 #include <cerrno>
 #include <cstdio>
@@ -10,9 +11,9 @@
 #include <zlib.h>
 
 namespace {
-constexpr char magic[] = "MCR3";
+constexpr char magic[] = "MCR4";
 constexpr size_t maxContainers = 1024 * 1024;
-constexpr size_t payloadSize = LevelChunk::BLOCK_COUNT + 3 * LevelChunk::NIBBLE_COUNT;
+constexpr size_t payloadSize = 2 * LevelChunk::BLOCK_COUNT + 3 * LevelChunk::NIBBLE_COUNT;
 constexpr size_t headerSize = 16;
 
 void put32(uint8_t* out, uint32_t value)
@@ -60,7 +61,11 @@ LocalChunkStorage::LoadResult LocalChunkStorage::load(LevelChunk& chunk) const
 	    get32(bytes.data()+12) != crc32(crc32(0, payload, payloadSize),
 	        reinterpret_cast<const Bytef*>(containers.data()), containers.size())) return LoadResult::Error;
 	// Array order follows LevelChunk::deserializeTerrain @ 0x1d5964.
-	std::memcpy(chunk.tileData, payload, sizeof(chunk.tileData));
+	for (size_t i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+		const auto id=uint16_t(payload[2*i]|(uint16_t(payload[2*i+1])<<8));
+		if (id>=BlockIdCapacity) return LoadResult::Error;
+		chunk.tileData[i]=id;
+	}
 	payload += sizeof(chunk.tileData);
 	std::memcpy(chunk.dataArray, payload, sizeof(chunk.dataArray));
 	payload += sizeof(chunk.dataArray);
@@ -83,7 +88,10 @@ bool LocalChunkStorage::save(LevelChunk& chunk) const
 	put32(bytes.data()+4, uint32_t(chunk.chunkX));
 	put32(bytes.data()+8, uint32_t(chunk.chunkZ));
 	auto* payload = bytes.data() + headerSize;
-	std::memcpy(payload, chunk.tileData, sizeof(chunk.tileData));
+	for (size_t i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+		payload[2*i]=uint8_t(chunk.tileData[i]);
+		payload[2*i+1]=uint8_t(chunk.tileData[i]>>8);
+	}
 	payload += sizeof(chunk.tileData);
 	std::memcpy(payload, chunk.dataArray, sizeof(chunk.dataArray));
 	payload += sizeof(chunk.dataArray);

@@ -55,7 +55,8 @@ private:
 		} chest;
 		struct SentChunk {
 			uint64_t revision=0;
-			std::vector<uint8_t> tiles, data, skyLight, blockLight;
+			std::vector<uint16_t> tiles;
+			std::vector<uint8_t> data, skyLight, blockLight;
 		};
 		uint32_t address=0;
 		uint16_t port=0, mtu=0;

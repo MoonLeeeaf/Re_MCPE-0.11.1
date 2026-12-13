@@ -74,7 +74,7 @@ public:
 	};
 
 	static const int MAX_STACK_SIZE = 64;
-	static const int MAX_ITEMS = 512;
+	static const int MAX_ITEMS = 0x4f00;
 	static const int ICON_COLUMNS = 16;
 	static const std::string ICON_DESCRIPTION_PREFIX;
 

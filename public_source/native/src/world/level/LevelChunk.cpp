@@ -94,7 +94,7 @@ static int getNibble(const uint8_t* array, int idx)
 void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
                                 TileSource* fireSource, int& outTile, int& outData)
 {
-	if (y < 0 || y >= HEIGHT) {
+	if (y < 0 || y >= HEIGHT || tile<0 || tile>=BlockIdCapacity) {
 		outTile = 0;
 		outData = 0;
 		return;
@@ -112,7 +112,7 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 	if (outTile != tile) {
 		sectionTilesKnown[y/16] = false;
 		Tile* oldTile = outTile > 0 ? Tile::tiles[outTile] : nullptr;
-		Tile* newTile = tile > 0 && tile < 256 ? Tile::tiles[tile] : nullptr;
+		Tile* newTile = tile > 0 ? Tile::tiles[tile] : nullptr;
 		TileEntity* oldEntity = getTileEntity(x, y, z);
 		const bool preserve = oldEntity && newTile && oldEntity->type == TILE_ENTITY_FURNACE &&
 			newTile->tileEntityType == TILE_ENTITY_FURNACE;
@@ -121,7 +121,7 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 			delete oldEntity;
 			setTileEntity(x, y, z, 0);
 		}
-		tileData[idx] = (uint8_t)tile;
+		tileData[idx] = uint16_t(tile);
 		if (fireSource) {
 			const int worldX = pos.x + (x & 15), worldZ = pos.z + (z & 15);
 			if (oldTile) oldTile->onRemove(fireSource, worldX, y, worldZ);
@@ -203,7 +203,7 @@ void LevelChunk::recalcHeightmap()
 			int height = HEIGHT - 1;
 			for (; height >= 0; --height) {
 				int tile = getTile(x, height, z);
-				if (tile > 0 && tile < 256 && Tile::lightBlock[tile] > 0) {
+				if (tile > 0 && tile < BlockIdCapacity && Tile::lightBlock[tile] > 0) {
 					break;
 				}
 			}
@@ -241,7 +241,7 @@ int LevelChunk::getTopSolidBlock(int x, int z, bool unknown)
 	int y = HEIGHT - 1;
 	while (y > 0) {
 		int tileId = getTile(x, y, z);
-		const Material* material = (tileId > 0 && tileId < 256 && Tile::tiles[tileId])
+		const Material* material = (tileId > 0 && tileId < BlockIdCapacity && Tile::tiles[tileId])
 			? Tile::tiles[tileId]->material : Material::air;
 		if (material && material != Material::leaves) {
 			if (material->blocksMotion() || (unknown && material == Material::water)) {

@@ -256,8 +256,9 @@ constexpr uint64_t vanillaHostEntity=0x10000;
 constexpr uint64_t vanillaNonPlayerNamespace=uint64_t{1}<<62;
 constexpr size_t vanillaChunkHeader=13;
 
-std::pair<uint8_t,uint8_t> vanillaBlock(uint8_t id,uint8_t data)
+std::pair<uint8_t,uint8_t> vanillaBlock(int id,uint8_t data)
 {
+	if (id<0 || id>255) return {248,0};
 	// These reconstructed blocks are absent from the original registry.
 	switch (id) {
 	case 28: case 29: case 33: case 34: case 125: case 126: case 167: case 251: return {248,0};
@@ -282,7 +283,11 @@ std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::Packet
 	putBE(packet,0,4); // Payload length, including any block entities appended below.
 	const auto terrain=packet.size();
 	const auto append=[&](const auto& bytes) { packet.insert(packet.end(),std::begin(bytes),std::end(bytes)); };
-	append(chunk.tileData); append(chunk.dataArray); append(chunk.skyLight); append(chunk.blockLight);
+	for (auto id:chunk.tileData) {
+		if (&format==&LanProtocol::nativeFormat) putBE(packet,id,2);
+		else packet.push_back(vanillaBlock(id,0).first);
+	}
+	append(chunk.dataArray); append(chunk.skyLight); append(chunk.blockLight);
 	if (&format==&LanProtocol::legacy) {
 		for (size_t i=0;i<LevelChunk::BLOCK_COUNT;++i) {
 			const int shift=(i&1)*4;
@@ -496,10 +501,10 @@ void LanDiscovery::worldSound(float x,float y,float z,std::string_view name,floa
 
 void LanDiscovery::blockDebris(int x,int y,int z,int id,int data)
 {
-	if (worldEffects.size()>=64 || id<=0 || id>255 || data<0 || data>15) return;
+	if (worldEffects.size()>=64 || id<=0 || id>=BlockIdCapacity || data<0 || data>15) return;
 	std::vector<uint8_t> packet{LanProtocol::BlockBreakEffect};
 	for (int v:{x,y,z}) putBE(packet,uint32_t(v),4);
-	packet.insert(packet.end(),{uint8_t(id),uint8_t(data)});
+	putBE(packet,id,2); packet.push_back(uint8_t(data));
 	worldEffects.push_back({x+.5f,y+.5f,z+.5f,24.f,std::move(packet)});
 }
 
@@ -1345,7 +1350,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		const auto confirmBlock=[&](int bx,int by,int bz) {
 			if (!loaded(bx,by,bz)) return;
 			const auto block=source.getTileAndData(bx,by,bz);
-			const auto [id,data]=vanillaBlock(uint8_t(block.id),block.data);
+			const auto [id,data]=vanillaBlock(block.id,block.data);
 			putBE(reply,uint32_t(bx),4); putBE(reply,uint32_t(bz),4);
 			reply.insert(reply.end(),{uint8_t(by),id,uint8_t(0x30|data)});
 			++reply[4];
@@ -1389,7 +1394,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			positionPlayer(peer);
 			if (breaking) {
 				auto* block=source.getTilePtr(x,y,z);
-				const int id=uint8_t(source.getTile(x,y,z));
+				const int id=source.getTile(x,y,z);
 				const auto m=peer.mining;
 				const bool finished=survival && m.id && m.x==x && m.y==y && m.z==z && m.id==RedStoneOreTile::miningId(id) &&
 				    m.slot==slot && m.tool==heldStack(&remote,slot) && m.data==source.getData(x,y,z) &&
@@ -1602,7 +1607,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (payload[1]<=uint8_t(PlayerSkin::CustomSlim)) peer.skin=PlayerSkin(payload[1]);
 			return;
 		}
-		if (payload[0]==LanProtocol::Mining && peer.nativeClient && !peer.mayFly && peer.player && (size==5 || size==20)) {
+		if (payload[0]==LanProtocol::Mining && peer.nativeClient && !peer.mayFly && peer.player && (size==5 || size==21)) {
 			if (!acceptInventoryAction(peer,sequence)) return;
 			const auto gesture=uint32_t(getBE(payload+1,4));
 			auto& m=peer.mining;
@@ -1612,7 +1617,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			request.x=int32_t(getBE(payload+5,4)); request.y=int32_t(getBE(payload+9,4)); request.z=int32_t(getBE(payload+13,4));
 			request.slot=payload[17];
 			auto* block=miningBlock(peer,request);
-			if (!block || RedStoneOreTile::miningId(block->id)!=RedStoneOreTile::miningId(payload[18]) || level->getTileSource().getData(request.x,request.y,request.z)!=payload[19] ||
+			if (!block || RedStoneOreTile::miningId(block->id)!=RedStoneOreTile::miningId(getBE(payload+18,2)) || level->getTileSource().getData(request.x,request.y,request.z)!=payload[20] ||
 			    request.slot>=9 || request.slot!=peer.selectedSlot || now<peer.miningCooldown) {
 				std::vector<uint8_t> clear{LanProtocol::Mining};
 				putBE(clear,gesture,4); clear.push_back(255);
@@ -1771,7 +1776,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto block=source.getTileAndData(bx,by,bz);
 			std::vector<uint8_t> update{0x9f,0,0,0,1};
 			putBE(update,uint32_t(bx),4); putBE(update,uint32_t(bz),4);
-			update.insert(update.end(),{uint8_t(by),uint8_t(block.id),uint8_t(0xb0|block.data)});
+			update.push_back(uint8_t(by)); putBE(update,block.id,2); update.push_back(uint8_t(0xb0|block.data));
 			queuePacket(peer,update);
 		};
 		const bool creative=level->getLevelData()->getGameType()==GameType::Creative;
@@ -2023,12 +2028,13 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						unsigned changes=0;
 						for (int j=0;j<LevelChunk::BLOCK_COUNT && changes<64;++j) {
 							const int shift=(j&1)*4;
-							const uint8_t id=chunk->tileData[j], data=(chunk->dataArray[j/2]>>shift)&15;
+							const auto id=chunk->tileData[j];
+							const uint8_t data=(chunk->dataArray[j/2]>>shift)&15;
 							if (id==sent.tiles[j] && data==((sent.data[j/2]>>shift)&15)) continue;
 							++changes;
 							putBE(update,uint32_t(pos.first*16+(j>>11)),4);
 							putBE(update,uint32_t(pos.second*16+((j>>7)&15)),4);
-							update.insert(update.end(),{uint8_t(j&127),id,uint8_t(0xb0|data)});
+							update.push_back(uint8_t(j&127)); putBE(update,id,2); update.push_back(uint8_t(0xb0|data));
 							sent.tiles[j]=id; sent.data[j/2]=(sent.data[j/2]&~(15<<shift))|(data<<shift);
 						}
 						if (changes) { update[4]=changes; queuePacket(peer,update); }
@@ -2402,7 +2408,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (format.extendedLogin) {
 						const auto* uuid=payload+3+nameSize+16;
 						const auto* address=uuid+16;
-						constexpr std::string_view marker="ReMCPE-LAN";
+						constexpr std::string_view marker=LanProtocol::NativeLoginMarker;
 						peer->nativeClient=getBE(address,2)==marker.size() &&
 						    std::string_view(reinterpret_cast<const char*>(address+2),marker.size())==marker;
 						if (std::all_of(uuid,uuid+16,[](uint8_t b){return b==0;})) {
@@ -2417,7 +2423,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 							const char c=payload[3+i]; peer->identity+=c>='A' && c<='Z' ? char(c+32) : c;
 						}
 					}
-					if (!LanProtocol::CrossVersionEnabled && !peer->nativeClient && !vanilla) {
+					if (!peer->nativeClient && !vanilla) {
 						queuePacket(*peer,{format.status,0,0,0,2}); continue;
 					}
 					if (std::any_of(sessions.begin(),sessions.end(),[&](const Session& other){return other.loggedIn && other.identity==peer->identity;})) {

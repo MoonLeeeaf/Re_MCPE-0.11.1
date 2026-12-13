@@ -390,7 +390,7 @@ void RandomTerrain::buildSurface(LevelChunk& chunk,int x,int z,int biome,bool co
 	}
 	const int thickness=int(patch*.33333f+3.f+random.nextFloat()*.25f);
 	const int bedrock=(random.genrand_int32()&3)+2;
-	const auto tile=[&](int y) -> uint8_t& { return chunk.tileData[LevelChunk::index(x,y,z)]; };
+	const auto tile=[&](int y) -> uint16_t& { return chunk.tileData[LevelChunk::index(x,y,z)]; };
 	for (int y=0;y<bedrock;++y) tile(y)=Bedrock;
 	const int defaultTop=top,defaultAux=aux,defaultFiller=filler;
 	int remaining=-1;
@@ -500,7 +500,7 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 	// prepareHeights @ 0x24e8d0: 5×17×5 shared samples, expanded in 4×8×4 cells.
 	DensityColumn grid[5][5];
 	if (useDensity) for (int x=0;x<=4;++x) for (int z=0;z<=4;++z) grid[x][z]=densityNode(ox+4*x,oz+4*z);
-	const auto get=[&](int x,int y,int z) -> uint8_t& { return chunk.tileData[LevelChunk::index(x,y,z)]; };
+	const auto get=[&](int x,int y,int z) -> uint16_t& { return chunk.tileData[LevelChunk::index(x,y,z)]; };
 	const auto setData=[&](int x,int y,int z,int data) {
 		const int i=LevelChunk::index(x,y,z),shift=(i&1)*4;
 		chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15u<<shift))|(unsigned(data)<<shift);
@@ -551,7 +551,7 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 					const int a=noise(wx,y,wz,23,12,true);
 					if (std::abs(a)<110 && std::abs(noise(wx,y,wz,17,13,true))<105) block=Air;
 				}
-				get(x,y,z)=static_cast<uint8_t>(block);
+				get(x,y,z)=block;
 			}
 		}
 		if (h>=127) continue; // No room for surface decoration at the storage ceiling.

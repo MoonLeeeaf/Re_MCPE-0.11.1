@@ -19,6 +19,7 @@
 #include "world/entity/item/Arrow.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/Item.h"
+#include "world/item/TileItem.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
 #include "world/level/BreakBlock.h"
@@ -145,6 +146,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 		assert(source.setTile(-17,4,2,TileID(Tile::rock->id),2));
 		assert(source.setTile(-1,110,0,TileID(Tile::rock->id),2));
 		assert(source.setTileAndData(-2,110,0,TileID(Tile::cloth->id),1,2));
+		assert(source.setTileAndData(8,110,0,TileID(256),5,2));
 	} else {
 		assert(source.setTile(-17,4,2,TileID(Tile::chest->id),2));
 		testChest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(-17,4,2));
@@ -276,6 +278,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						assert(started && len>=13+0x8000+3*0x4000+1280 && be(plain.data()+9)==len-13);
 						const int x=int32_t(be(plain.data()+1)), z=int32_t(be(plain.data()+5));
 						if (x==0 && z==0) {
+							if (creative) {
+								const auto index=LevelChunk::index(8,110,0);
+								assert(plain[13+index]==248 && ((plain[13+LevelChunk::BLOCK_COUNT+index/2]>>((index&1)*4))&15)==0);
+							}
 							constexpr size_t columns=13+0x8000+3*0x4000+256;
 							assert(be(plain.data()+columns+4*(5*16+3))==0x06326b49);
 							assert(be(plain.data()+columns+4*(5*16+4))==0x06697f37);
@@ -600,6 +606,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 			expectedBlocks[{-3,110,0}]={248,0};
 			assert(source.setTileAndData(-4,110,0,TileID(Tile::detectorRail->id),9,4));
 			expectedBlocks[{-4,110,0}]={248,0};
+			assert(source.setTileAndData(-5,110,0,TileID(257),7,2));
+			expectedBlocks[{-5,110,0}]={248,0};
 			assert(source.setTile(16,110,0,TileID(Tile::rock->id),2)); // Outside the current window.
 			for (int x=-64;x<-59;++x) for (int z=0;z<14;++z) {
 				assert(source.setTile(x,111,z,TileID(Tile::rock->id),2));
@@ -700,6 +708,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
 	assert(source.getTile(-3,110,0)==Tile::observer->id && source.getData(-3,110,0)==3);
+	assert(source.getTile(-5,110,0)==257 && source.getData(-5,110,0)==7);
 	assert(server.playerViews().size()==1 && level.players.size()==(creative ? 0u : 1u));
 	assert(server.playerViews().front().yaw==-90.f);
 	frame({21});
@@ -722,6 +731,18 @@ int main() {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	for (int id:{256,257}) {
+		assert(!Tile::tiles[id]);
+		auto* block=(new Tile(id,*Tile::rock->getTexture(2),Material::dirt))->init();
+		const int itemId=TileItem::itemIdForBlock(id);
+		assert(!Item::items[itemId]);
+		Item::items[itemId]=new TileItem(itemId-256,id);
+		ItemInstance stack(block,1,0);
+		assert(stack.tile==block && stack.getId()==itemId && block->getResource(0,nullptr)==itemId);
+		ItemInstance restored;
+		restored.load(stack.save());
+		assert(restored.tile==block && restored.getId()==itemId && restored.count==1);
+	}
 	{
 		const auto path=std::filesystem::path(folder)/"rail-registry";
 		assert(std::filesystem::create_directory(path));
@@ -730,12 +751,31 @@ int main() {
 			auto& source=world.getTileSource();
 			assert(source.setTileAndDataNoUpdate(8,4,8,TileID(Tile::cake->id),2));
 			assert(source.setTileAndDataNoUpdate(9,4,8,TileID(Tile::activatorRail->id),1));
+			for (int id:{256,257}) {
+				Player player(world,false);
+				player.setPos(.5f,4.f,.5f);
+				ItemInstance stack(Tile::tiles[id],1,0);
+				assert(TileItem::placeBlock(stack,player,*stack.tile,id-246,4,8,id-251));
+			}
 			assert(world.saveDirtyChunks());
 		}
 		Level reopened(false,path.string());
 		auto& source=reopened.getTileSource();
 		assert(source.getTile(8,4,8)==Tile::cake->id && source.getData(8,4,8)==2);
 		assert(source.getTile(9,4,8)==126 && source.getData(9,4,8)==1);
+		for (int id:{256,257}) {
+			const TilePos pos(id-246,4,8);
+			const auto block=source.getTileAndData(pos);
+			assert(block.id==id && block.data==id-251);
+			Player player(reopened,false);
+			assert(breakPlayerBlock(player,source,*Tile::tiles[id],pos,block.data,nullptr,false));
+			assert(source.getTile(pos)==0);
+			auto* drop=dynamic_cast<ItemEntity*>(reopened.getEntities().back());
+			assert(drop && !drop->removed && drop->item.getId()==TileItem::itemIdForBlock(id));
+			drop->pickupDelay=0;
+			drop->playerTouch(&player);
+			assert(drop->removed && player.inventory->getItem(0)->getId()==TileItem::itemIdForBlock(id));
+		}
 		// A raw 0.11.1 region uses the old registry even with no local overlay.
 		std::string terrain(LevelChunk::BLOCK_COUNT+LevelChunk::NIBBLE_COUNT+256,'\0');
 		const auto cake=LevelChunk::index(8,4,8);
@@ -1774,6 +1814,7 @@ int main() {
 	{
 		LanDiscovery server;
 		checkVanilla011(server,level,folder,true);
+		assert(source.getTile(8,110,0)==256 && source.getData(8,110,0)==5);
 		Player rosterHost(level,false);
 		rosterHost.setName("RosterHost");
 		rosterHost.setPos(200.f,100.f,200.f);
@@ -1797,6 +1838,7 @@ int main() {
 		       browser.hosts.front().protocol==27 && browser.hosts.front().version=="0.11.1");
 		for (int pass=0;pass<2;++pass) {
 			bool ready=false, visible=false, selected=false, sawRoster=false;
+			bool sawWideChunk=false, sawWideUpdate=false;
 			std::array<int,36> counts{};
 			std::array<int,36> ids{}, data{};
 			int wornChestplate=-1, wornDamage=-1;
@@ -1823,6 +1865,20 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (p.size()>5 && p[0]==0x92) {
+							LanClient::Packet plain(131072); uLongf len=plain.size();
+							assert(uncompress(plain.data(),&len,p.data()+5,p.size()-5)==Z_OK);
+							if (len==4+83218+LevelChunk::BLOCK_COUNT && plain[4]==0xbf &&
+							    std::all_of(plain.begin()+5,plain.begin()+13,[](auto b){return b==0;})) {
+								const auto offset=18+2*LevelChunk::index(8,110,0);
+								assert(plain[offset]==1 && plain[offset+1]==0);
+								sawWideChunk=true;
+							}
+						}
+						if (p.size()>=5 && p[0]==0x9f) for (size_t offset=5;offset+12<=p.size();offset+=12) {
+							if (p[offset+3]==9 && p[offset+8]==110 && p[offset+9]==1 && p[offset+10]==1 && (p[offset+11]&15)==6)
+								sawWideUpdate=true;
+						}
 						if (!p.empty() && p[0]==LanProtocol::CartControl) {
 							LanCartControlPacket state;
 							assert(state.read(p.data(),p.size()));
@@ -1893,7 +1949,7 @@ int main() {
 							if (p[13]<0x3f) ++guestTaps;
 							else if (source.isEmptyTile(2,4,0)) guestBreakSound=true;
 						}
-						if (p.size()==15 && p[0]==LanProtocol::BlockBreakEffect && p[4]==2 && p[8]==4 && p[12]==0 && p[13]==id) guestDebris=true;
+						if (p.size()==16 && p[0]==LanProtocol::BlockBreakEffect && p[4]==2 && p[8]==4 && p[12]==0 && p[13]*256+p[14]==id) guestDebris=true;
 						if (p.size()<6 || p[0]!=0xb9) continue;
 						assert(p[2]==0 && p[3]==36);
 						for (size_t offset=4,slot=0;slot<counts.size();++slot) {
@@ -1917,6 +1973,9 @@ int main() {
 				wait([&]{return ready && sawRoster;});
 				assert(server.guestNames()==std::vector<std::string>{pass ? "Renamed" : "Player"});
 				if (!pass) {
+					wait([&]{return sawWideChunk;});
+					assert(source.setTileAndData(9,110,0,TileID(257),6,2));
+					wait([&]{return sawWideUpdate;});
 					assert(source.setTile(6,3,6,TileID(Tile::grass->id),3) || source.getTile(6,3,6)==Tile::grass->id);
 					assert(SpawnedAnimal::spawn(source,13,6.5f,4.f,6.5f));
 					auto* sheep=static_cast<SpawnedAnimal*>(level.getEntities().back());
@@ -2212,7 +2271,7 @@ int main() {
 					assert(client.sendGame({0xf3,0}));
 					const auto mine=[&](int gesture,bool stop=false) {
 						LanClient::Packet p{LanProtocol::Mining,0,0,0,uint8_t(gesture)};
-						if (!stop) p.insert(p.end(),{0,0,0,2,0,0,0,4,0,0,0,0,0,uint8_t(id),0});
+						if (!stop) p.insert(p.end(),{0,0,0,2,0,0,0,4,0,0,0,0,0,uint8_t(id>>8),uint8_t(id),0});
 						assert(client.sendGame(p));
 					};
 					for (int i=0;i<90 && crack<8;++i) {

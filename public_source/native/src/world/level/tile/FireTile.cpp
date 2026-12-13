@@ -15,7 +15,7 @@ FireTile::FireTile(int id, const std::string& name)
 	: Tile(id, name, Material::fire),
 	  fireAABB(), secondTexture(getTextureUVCoordinateSet(name,1))
 {
-	for (int i = 0; i < 256; ++i) {
+	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		flammability[i] = 0;
 		burnOdds[i] = 0;
 	}

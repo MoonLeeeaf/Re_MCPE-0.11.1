@@ -135,7 +135,8 @@ void FallingTile::normalTick()
 // _ZN11FallingTile22readAdditionalSaveDataEPK11CompoundTag @ 0x2e3f84
 void FallingTile::readAdditionalSaveData(const CompoundTag& tag)
 {
-	tile.id = (unsigned char)tag.getByte("Tile");
+	const auto id=tag.contains("Tile",Tag::TAG_Short) ? tag.getShort("Tile") : uint8_t(tag.getByte("Tile"));
+	tile.id = id>0 && id<BlockIdCapacity ? id : 0;
 	tile.data = (unsigned char)tag.getByte("Data");
 	ticks = (int)tag.getByte("Time");
 }
@@ -143,7 +144,7 @@ void FallingTile::readAdditionalSaveData(const CompoundTag& tag)
 // _ZN11FallingTile21addAdditionalSaveDataEP11CompoundTag @ 0x3045d4
 void FallingTile::addAdditionalSaveData(CompoundTag& tag) const
 {
-	tag.putByte("Tile", (char)tile.id);
+	tag.putShort("Tile", tile.id);
 	tag.putByte("Data", (char)tile.data);
 	tag.putByte("Time", (char)ticks);
 }

@@ -23,31 +23,31 @@ public:
 		  tileId(0),
 		  tick(0)
 	{
-		for (int i = 0; i < 3; ++i) pad[i] = 0;
+		for (auto& byte:pad) byte=0;
 	}
 
-	TickNextTickData(const TilePos& pos_, unsigned char tileId_, int64_t tick_)
+	TickNextTickData(const TilePos& pos_, uint16_t tileId_, int64_t tick_)
 		: pos(pos_),
 		  tileId(tileId_),
 		  tick(tick_)
 	{
-		for (int i = 0; i < 3; ++i) pad[i] = 0;
+		for (auto& byte:pad) byte=0;
 	}
 
-	TickNextTickData(const TilePos& pos_, unsigned char tileId_, const Tick& tick_)
+	TickNextTickData(const TilePos& pos_, uint16_t tileId_, const Tick& tick_)
 		: pos(pos_),
 		  tileId(tileId_),
 		  tick(tick_.value)
 	{
-		for (int i = 0; i < 3; ++i) pad[i] = 0;
+		for (auto& byte:pad) byte=0;
 	}
 
 	bool operator<(const TickNextTickData& rhs) const { return tick < rhs.tick; }
 	bool operator>(const TickNextTickData& rhs) const { return tick > rhs.tick; }
 
 	TilePos pos;        // 0
-	uint8_t tileId;     // 12
-	uint8_t pad[3];     // 13..15
+	uint16_t tileId;
+	uint8_t pad[2];
 	int64_t tick;       // 16
 };
 

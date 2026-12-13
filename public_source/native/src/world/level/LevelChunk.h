@@ -100,7 +100,7 @@ public:
 	bool unsaved;
 
 	// Block storage.
-	uint8_t tileData[BLOCK_COUNT];
+	uint16_t tileData[BLOCK_COUNT];
 	uint8_t biomes[WIDTH * DEPTH];
 	uint32_t grassColors[WIDTH * DEPTH];
 	mutable bool sectionTilesKnown[HEIGHT/16]{};

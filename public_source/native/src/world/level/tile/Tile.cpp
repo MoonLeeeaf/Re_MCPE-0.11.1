@@ -20,6 +20,7 @@
 #include "../../item/SaplingTileItem.h"
 #include "../../item/StoneSlabTileItem.h"
 #include "../../item/TileItem.h"
+#include <stdexcept>
 #include "../../item/WaterLilyTileItem.h"
 
 #include "BedTile.h"
@@ -235,7 +236,7 @@ Tile::Tile(int id_, const Material* material_)
 	: unknown4(false),
 	  shape(),
 	  tex(),
-	  id((uint8_t)id_),
+	  id((uint16_t)id_),
 	  soundType(&SOUND_NORMAL),
 	  renderLayer(2),
 	  isReplaceable(false),
@@ -255,6 +256,7 @@ Tile::Tile(int id_, const Material* material_)
 	  faceRandomizeMask(0),
 	  descriptionId()
 {
+	if (id_<=0 || id_>=NUM_BLOCK_TYPES) throw std::out_of_range("block ID");
 	if (Tile::tiles[id_]) {
 		printf("Slot %d is already occupied by %p when adding %p\n",
 		       id_, (void*)&Tile::tiles[id_], (void*)this);
@@ -269,7 +271,7 @@ Tile::Tile(int id_, TextureUVCoordinateSet tex_, const Material* material_)
 	: unknown4(false),
 	  shape(),
 	  tex(tex_),
-	  id((uint8_t)id_),
+	  id((uint16_t)id_),
 	  soundType(&SOUND_NORMAL),
 	  renderLayer(2),
 	  isReplaceable(false),
@@ -289,6 +291,7 @@ Tile::Tile(int id_, TextureUVCoordinateSet tex_, const Material* material_)
 	  faceRandomizeMask(0),
 	  descriptionId()
 {
+	if (id_<=0 || id_>=NUM_BLOCK_TYPES) throw std::out_of_range("block ID");
 	if (Tile::tiles[id_]) {
 		printf("Slot %d is already occupied by %p when adding %p\n",
 		       id_, (void*)&Tile::tiles[id_], (void*)this);
@@ -303,7 +306,7 @@ Tile::Tile(int id_, const std::string& name, const Material* material_)
 	: unknown4(false),
 	  shape(),
 	  tex(),
-	  id((uint8_t)id_),
+	  id((uint16_t)id_),
 	  soundType(&SOUND_NORMAL),
 	  renderLayer(2),
 	  isReplaceable(false),
@@ -325,6 +328,7 @@ Tile::Tile(int id_, const std::string& name, const Material* material_)
 {
 	tex = getTextureUVCoordinateSet(name, 0);
 
+	if (id_<=0 || id_>=NUM_BLOCK_TYPES) throw std::out_of_range("block ID");
 	if (Tile::tiles[id_]) {
 		printf("Slot %d is already occupied by %p when adding %p\n",
 		       id_, (void*)&Tile::tiles[id_], (void*)this);
@@ -567,7 +571,7 @@ void Tile::onRemove(TileSource*, int, int, int)
 // _ZN4Tile11getResourceEiP6Random @ 0x1c1bcc
 int Tile::getResource(int, Random*)
 {
-	return id;
+	return TileItem::itemIdForBlock(id);
 }
 
 int Tile::getResourceCount(Random*)
@@ -936,7 +940,7 @@ bool Tile::isFaceVisible(TileSource* level, int x, int y, int z, int face)
 TileID Tile::transformToValidBlockId(TileID blockId, int x, int y, int z)
 {
 	int raw = (int)blockId;
-	if (raw != 0 && !Tile::tiles[raw]) {
+	if (raw >= NUM_BLOCK_TYPES || (raw != 0 && !Tile::tiles[raw])) {
 		Tile* replacement = ((x + y + z) & 1) != 0
 			? Tile::info_updateGame1
 			: Tile::info_updateGame2;
@@ -2109,10 +2113,10 @@ void Tile::initTiles()
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&
 		    Tile::tiles[i] != Tile::unlitRedstoneTorch && Tile::tiles[i] != Tile::pistonHead &&
-		    Tile::tiles[i] != Tile::door_iron && !Item::items[i]) {
-			TileItem* item = new TileItem(i - 256);
+		    Tile::tiles[i] != Tile::door_iron && !Item::items[TileItem::itemIdForBlock(i)]) {
+			TileItem* item = new TileItem(TileItem::itemIdForBlock(i)-256,i);
 			item->category = Tile::tiles[i]->category;
-			Item::items[i] = item;
+			Item::items[TileItem::itemIdForBlock(i)] = item;
 		}
 	}
 }

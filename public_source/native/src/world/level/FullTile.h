@@ -4,8 +4,7 @@
 //package net.minecraft.world.level;
 //
 // 0.11.1 replacement for the 0.6.1 `int tileId` / `int data` pairs.
-// `FullTile` packs a block id and its data value into two bytes; DATA symbol
-// _ZN8FullTile3AIRE @ 0xf9d8f8 is the all-zero instance.
+// Re: MCPE widens the block ID but keeps the data field separate.
 //
 // The nested TileType is the value stored in Tile::tileType (+88) and used by
 // the tessellator to decide which neighbouring tiles may be merged. Only the
@@ -29,7 +28,7 @@ public:
 	{
 	}
 
-	FullTile(unsigned char id_, unsigned char data_)
+	FullTile(unsigned short id_, unsigned char data_)
 		: id(id_),
 		  data(data_)
 	{
@@ -37,7 +36,7 @@ public:
 
 	static const FullTile AIR;
 
-	unsigned char id;
+	unsigned short id;
 	unsigned char data;
 };
 

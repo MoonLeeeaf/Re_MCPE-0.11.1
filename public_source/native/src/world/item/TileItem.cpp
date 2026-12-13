@@ -9,9 +9,10 @@
 #include "ItemInstance.h"
 
 // _ZN8TileItemC2Ei @ 0x1a2dc8
-TileItem::TileItem(int id)
-	: Item(id),
-	  tileId((unsigned char)(id + 256))
+TileItem::TileItem(int id) : TileItem(id,id+256) {}
+
+TileItem::TileItem(int id,int blockId)
+	: Item(id), tileId(blockId)
 {
 	Tile* tile = Tile::tiles[tileId];
 	if (tile) {

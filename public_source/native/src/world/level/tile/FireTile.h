@@ -32,8 +32,8 @@ public:
 	static bool tryIgnite(TileSource* level, int x, int y, int z);
 	static void ignite(TileSource* level, int x, int y, int z);
 
-	int flammability[256];
-	int burnOdds[256];
+	int flammability[NUM_BLOCK_TYPES];
+	int burnOdds[NUM_BLOCK_TYPES];
 	AABB fireAABB;
 	TextureUVCoordinateSet secondTexture;
 };

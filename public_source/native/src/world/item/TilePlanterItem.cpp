@@ -10,7 +10,7 @@
 // _ZN15TilePlanterItemC1EiP4Tile @ 0x2f4cdc
 TilePlanterItem::TilePlanterItem(int id, Tile* tile)
 	: Item(id),
-	  tileId((unsigned char)(tile ? tile->id : 0)),
+	  tileId(tile ? tile->id : 0),
 	  flag(0)
 {
 }

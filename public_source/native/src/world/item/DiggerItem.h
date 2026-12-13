@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Item.h"
+#include "../level/TileID.h"
 
 class Tile;
 class ItemInstance;
@@ -30,7 +31,7 @@ public:
 
 	float speed;
 	int attackDamage;
-	bool tileSet[256];
+	bool tileSet[BlockIdCapacity];
 };
 
 #endif /*NET_MINECRAFT_WORLD_ITEM__DIGGERITEM_H__*/

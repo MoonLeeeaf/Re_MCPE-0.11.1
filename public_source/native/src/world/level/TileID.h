@@ -8,10 +8,11 @@
 // _ZN10TileSource7setTileEiii6TileIDi). Only TileID::AIR is named in the
 // decompiled code; every other id is produced by casting a stored byte.
 //
-// An unscoped enum with a fixed underlying type keeps the ABI (1 byte, passed
-// by value in a register) and still allows TileID::AIR and TileID(byte).
+// Re: MCPE widens the in-memory type; the original byte encoding is handled
+// at the import and network boundaries.
 
-enum TileID : unsigned char {
+inline constexpr int BlockIdCapacity = 4096;
+enum TileID : unsigned short {
 	AIR = 0
 };
 

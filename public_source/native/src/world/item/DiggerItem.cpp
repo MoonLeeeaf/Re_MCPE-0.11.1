@@ -9,7 +9,7 @@ DiggerItem::DiggerItem(int id, int attackDamage_, const Tier& tier,
 	  speed(tier.getSpeed()),
 	  attackDamage(attackDamage_ + tier.getAttackDamageBonus())
 {
-	for (int i = 0; i < 256; ++i) tileSet[i] = false;
+	for (auto& entry:tileSet) entry=false;
 	for (size_t i = 0; i < tiles.size(); ++i) {
 		if (tiles[i]) tileSet[tiles[i]->id] = true;
 	}

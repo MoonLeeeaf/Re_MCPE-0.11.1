@@ -193,9 +193,11 @@ void loadArrays(LevelChunk& chunk, std::string_view bytes)
 		std::memcpy(array, bytes.data(), sizeof(array));
 		bytes.remove_prefix(sizeof(array));
 	};
-	copy(chunk.tileData);
-	// This reader targets 0.11.1 terrain, where 126 was a second CakeTile.
-	for (auto& id:chunk.tileData) if (id==126) id=92;
+	for (size_t i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+		const auto id=uint8_t(bytes[i]);
+		chunk.tileData[i]=id==126 ? 92 : id;
+	}
+	bytes.remove_prefix(LevelChunk::BLOCK_COUNT);
 	copy(chunk.dataArray);
 	chunk.recalcHeightmap();
 	if (bytes.size() >= sizeof(chunk.skyLight)+sizeof(chunk.blockLight)) {

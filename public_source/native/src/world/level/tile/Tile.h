@@ -132,7 +132,7 @@ public:
 	static const int SHAPE_FENCE_GATE = 21;
 	static const int SHAPE_ENTITYTILE_ANIMATED = 22;
 
-	static const int NUM_BLOCK_TYPES = 256;
+	static const int NUM_BLOCK_TYPES = BlockIdCapacity;
 
 	static Tile* tiles[NUM_BLOCK_TYPES];
 
@@ -316,7 +316,7 @@ public:
 	bool unknown4;                       // 4
 	AABB shape;                          // 8
 	TextureUVCoordinateSet tex;          // 36
-	uint8_t id;                          // 68
+	uint16_t id;                         // 68
 	const SoundType* soundType;          // 72
 	int renderLayer;                     // 76
 	bool isReplaceable;                  // 80

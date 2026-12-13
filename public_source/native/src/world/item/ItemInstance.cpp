@@ -1,6 +1,7 @@
 #include "ItemInstance.h"
 
 #include "Item.h"
+#include "TileItem.h"
 #include "../level/tile/Tile.h"
 #include "../entity/player/Player.h"
 #include "../../nbt/CompoundTag.h"
@@ -35,7 +36,8 @@ static bool _setItemImpl(ItemInstance* instance, int itemId)
 	if (item) {
 		instance->valid = true;
 		if (itemId > 255) {
-			instance->tile = 0;
+			const auto* blockItem=dynamic_cast<const TileItem*>(item);
+			instance->tile = blockItem ? Tile::tiles[blockItem->tileId] : nullptr;
 			return true;
 		}
 	} else {
@@ -116,19 +118,19 @@ ItemInstance::ItemInstance(int id_, int count_, int auxValue_)
 // _ZN12ItemInstanceC1EPK4Tile @ 0x26c274
 ItemInstance::ItemInstance(const Tile* tile_)
 {
-	init(tile_->id, 1, 0);
+	init(TileItem::itemIdForBlock(tile_->id), 1, 0);
 }
 
 // _ZN12ItemInstanceC1EPK4Tilei @ 0x26c288
 ItemInstance::ItemInstance(const Tile* tile_, int count_)
 {
-	init(tile_->id, count_, 0);
+	init(TileItem::itemIdForBlock(tile_->id), count_, 0);
 }
 
 // _ZN12ItemInstanceC1EPK4Tileii @ 0x26c29c
 ItemInstance::ItemInstance(const Tile* tile_, int count_, int auxValue_)
 {
-	init(tile_->id, count_, auxValue_);
+	init(TileItem::itemIdForBlock(tile_->id), count_, auxValue_);
 }
 
 // _ZN12ItemInstanceC1ERKS_ @ 0x26d198

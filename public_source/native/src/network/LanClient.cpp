@@ -86,7 +86,7 @@ void LanClient::receive(const Packet& p)
 		Packet login{0x8f}; put(login,username.size(),2); login.insert(login.end(),username.begin(),username.end());
 		put(login,LanProtocol::NativeProtocol,4); put(login,LanProtocol::NativeProtocol,4); put(login,guid,8);
 		login.insert(login.end(),identity.begin(),identity.end());
-		constexpr char marker[]="ReMCPE-LAN";
+		constexpr auto& marker=LanProtocol::NativeLoginMarker;
 		put(login,sizeof(marker)-1,2); login.insert(login.end(),marker,marker+sizeof(marker)-1);
 		put(login,0,2); login.push_back(0); put(login,8192,2); login.resize(login.size()+8192);
 		Packet raw; put(raw,login.size(),4); raw.insert(raw.end(),login.begin(),login.end());
@@ -204,9 +204,9 @@ void LanClient::poll()
 				if (mode==0) { receive(Packet(payload,payload+bytes)); continue; }
 				if (ord<nextOrder || ord-nextOrder>=64) continue;
 				if (split) {
-					if (parts<2 || parts>96 || index>=parts) continue;
+					if (parts<2 || parts>256 || index>=parts) continue;
 					auto& s=splits[ord]; if (s.parts.empty()) s.parts.resize(parts);
-					if (s.parts.size()!=parts || !s.parts[index].empty() || s.bytes+bytes>100000) continue;
+					if (s.parts.size()!=parts || !s.parts[index].empty() || s.bytes+bytes>131072) continue;
 					s.parts[index].assign(payload,payload+bytes); s.bytes+=bytes;
 					if (std::any_of(s.parts.begin(),s.parts.end(),[](const Packet& p){return p.empty();})) continue;
 					Packet assembled; assembled.reserve(s.bytes);

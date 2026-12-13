@@ -895,10 +895,11 @@ void MinecraftClient::pollLan()
 		} else if (p[0]==LanProtocol::DrowningBubbles && remoteReady && level) {
 			LanDrowningBubblesPacket bubbles;
 			if (bubbles.read(p,n)) level->addDrowningBubbles(bubbles.origin,bubbles.velocity);
-		} else if (p[0]==LanProtocol::BlockBreakEffect && n==15 && remoteReady && level) {
+		} else if (p[0]==LanProtocol::BlockBreakEffect && n==16 && remoteReady && level) {
 			const int x=int32_t(lanInt(p+1)),y=int32_t(lanInt(p+5)),z=int32_t(lanInt(p+9));
-			if (std::abs(double(x))<30000000 && std::abs(double(z))<30000000 && y>=0 && y<128 && p[13] && p[14]<16)
-				level->addBlockDebris(TilePos(x,y,z),p[13],p[14]);
+			const int id=p[13]*256+p[14];
+			if (std::abs(double(x))<30000000 && std::abs(double(z))<30000000 && y>=0 && y<128 && id>0 && id<BlockIdCapacity && p[15]<16)
+				level->addBlockDebris(TilePos(x,y,z),id,p[15]);
 		} else if (p[0]==LanProtocol::Mining && n==6 && miningRequested && lanInt(p+1)==miningGesture) {
 			if (p[5]==255) remoteMiningStage=-1;
 			else if (p[5]<=9) { remoteMiningStage=p[5]; remoteMiningFeedback=std::chrono::steady_clock::now(); }
@@ -913,15 +914,18 @@ void MinecraftClient::pollLan()
 				if (!item.isNull()) drops.push_back({x,y,z,item});
 			}
 			worldRenderer->lanDrops=std::move(drops);
-		} else if (p[0]==0xbf && n==83218 && p[9]==0 && lanInt(p+10)==83204 && player && level) {
+		} else if (p[0]==0xbf && n==83218+LevelChunk::BLOCK_COUNT && p[9]==0 && lanInt(p+10)==n-14 && player && level) {
 			const int x=int32_t(lanInt(p+1)),z=int32_t(lanInt(p+5));
 			if (std::abs(double(x))>1875000 || std::abs(double(z))>1875000) return;
 			auto* chunk=level->getChunkSource()->requestChunk(ChunkPos(x,z),ChunkSource::LOAD_MODE_FULL);
 			if (!chunk) return;
 			const uint8_t* read=p+14;
-			for (auto dest : {chunk->tileData,chunk->dataArray,chunk->skyLight,chunk->blockLight}) {
-				const size_t bytes=dest==chunk->tileData ? LevelChunk::BLOCK_COUNT : LevelChunk::NIBBLE_COUNT;
-				std::memcpy(dest,read,bytes); read+=bytes;
+			for (auto& tile:chunk->tileData) {
+				const int id=read[0]*256+read[1]; read+=2;
+				tile=id<BlockIdCapacity && (!id || Tile::tiles[id]) ? id : 248;
+			}
+			for (auto dest : {chunk->dataArray,chunk->skyLight,chunk->blockLight}) {
+				std::memcpy(dest,read,LevelChunk::NIBBLE_COUNT); read+=LevelChunk::NIBBLE_COUNT;
 			}
 			read+=256;
 			for (int j=0;j<256;++j) {
@@ -933,13 +937,15 @@ void MinecraftClient::pollLan()
 			for (auto& known : chunk->sectionTilesKnown) known=false;
 			for (auto& row : chunk->meshRevision) for (auto& revision : row) ++revision;
 			chunk->setSaved();
-		} else if (p[0]==0x9f && n>=5 && player && level && lanInt(p+1)==(n-5)/11 && (n-5)%11==0) {
-			for (size_t i=5;i<n;i+=11) {
+		} else if (p[0]==0x9f && n>=5 && player && level && lanInt(p+1)==(n-5)/12 && (n-5)%12==0) {
+			for (size_t i=5;i<n;i+=12) {
 				const int x=int32_t(lanInt(p+i)),z=int32_t(lanInt(p+i+4)),y=p[i+8];
 				if (auto* chunk=level->getChunkSource()->getExistingChunk(ChunkPos(x>>4,z>>4))) {
 					int tile,data;
-					chunk->setTileAndData(x,y,z,p[i+9],p[i+10]&15,nullptr,tile,data);
-					if (tile==Tile::redStoneOre->id && p[i+9]==Tile::redStoneOre_lit->id)
+					const int id=p[i+9]*256+p[i+10];
+					const int displayed=id<BlockIdCapacity && (!id || Tile::tiles[id]) ? id : 248;
+					chunk->setTileAndData(x&15,y,z&15,displayed,p[i+11]&15,nullptr,tile,data);
+					if (tile==Tile::redStoneOre->id && displayed==Tile::redStoneOre_lit->id)
 						Tile::redStoneOre_lit->animateTick(&level->getTileSource(),x,y,z,&level->getParticleRandom());
 				}
 			}
@@ -1010,7 +1016,7 @@ void MinecraftClient::pollLan()
 				if (offset+2>n) return;
 				const unsigned id=unsigned(p[offset])<<8 | p[offset+1]; offset+=2;
 				if (!id) continue;
-				if (id>=512 || offset+5>n || p[offset+3] || p[offset+4]) return;
+				if (id>=Item::MAX_ITEMS || offset+5>n || p[offset+3] || p[offset+4]) return;
 				item=ItemInstance(id,p[offset],unsigned(p[offset+1])<<8|p[offset+2]); offset+=5;
 			}
 		for (unsigned i=0;i<slots;++i) {
@@ -1021,7 +1027,7 @@ void MinecraftClient::pollLan()
 	};
 	for (const auto& packet:lanClient->inbox) {
 		if (packet.size()>5 && packet[0]==0x92 && lanInt(packet.data()+1)==packet.size()-5) {
-			std::vector<uint8_t> bytes(100000); uLongf length=bytes.size();
+			std::vector<uint8_t> bytes(131072); uLongf length=bytes.size();
 			if (uncompress(bytes.data(),&length,packet.data()+5,packet.size()-5)!=Z_OK) continue;
 			for (size_t offset=0;offset+4<=length;) {
 				const auto n=lanInt(bytes.data()+offset); offset+=4;
@@ -1915,7 +1921,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			LanClient::Packet request{LanProtocol::Mining};
 			lanPut(request,miningGesture); lanPut(request,hit.x); lanPut(request,hit.y); lanPut(request,hit.z);
 			request.push_back(uint8_t(slot));
-			request.push_back(uint8_t(block->id)); request.push_back(uint8_t(data));
+			lanPut(request,block->id,2); request.push_back(uint8_t(data));
 			if (lanClient->sendGame(request)) { miningRequested=true; miningStopPending=false; }
 			return;
 		}

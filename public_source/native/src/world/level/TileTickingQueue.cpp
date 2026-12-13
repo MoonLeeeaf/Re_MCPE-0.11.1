@@ -14,13 +14,14 @@ const Tick Tick::MAX(0x7FFFFFFFFFFFFFFFLL);
 // _ZN16TileTickingQueue3addEP10TileSourceRK7TilePos6TileIDi @ 0x310d10
 bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId, int delay)
 {
+	if (tileId>=BlockIdCapacity) return false;
 	if (delay < 0) {
 		// The delay<0 form is used by HeavyTile to re-check a still-matching
 		// tile; it schedules relative to the current tick as well.
 		delay = 0;
 	}
 
-	TickNextTickData data(pos, (unsigned char)tileId, currentTick.value + delay);
+	TickNextTickData data(pos, tileId, currentTick.value + delay);
 	ticks.push_back(data);
 	std::push_heap(ticks.begin(), ticks.end(), std::greater<TickNextTickData>());
 	(void)source;

@@ -165,7 +165,7 @@ void ItemEntity::normalTick()
 		                                     Mth::floor(bb.y0) - 1,
 		                                     Mth::floor(posZ)) : 0;
 		float friction = 0.588f; // 0.6f * 0.98f
-		if (under > 0 && under < 256 && Tile::tiles[under]) {
+		if (under > 0 && under < BlockIdCapacity && Tile::tiles[under]) {
 			friction = Tile::tiles[under]->friction * 0.98f;
 		}
 		motionX *= friction;

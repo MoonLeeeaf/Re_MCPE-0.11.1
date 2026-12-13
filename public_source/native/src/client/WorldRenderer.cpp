@@ -71,7 +71,7 @@ std::atomic<uint64_t> nextMesh{1};
 // neighbors are reconciled through the section revisions when they load.
 class MeshSnapshot final : public TileSource {
 	static constexpr int Width=20;
-	struct Cell { unsigned char id=0, data=0, block=0, sky=15, comparator=0; };
+	struct Cell { uint16_t id=0; unsigned char data=0, block=0, sky=15, comparator=0; };
 	std::array<Cell,Width*Width*Width> cells{};
 	std::array<std::array<unsigned,2>,Width*Width> colors{};
 	std::map<std::array<int,3>,AABB> chestShapes;

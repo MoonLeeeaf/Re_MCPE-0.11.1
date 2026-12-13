@@ -100,7 +100,7 @@ void HeavyTile::_startFalling(TileSource* level, const TilePos& pos, Tile* tile)
 	if (!tile) return;
 
 	int data = level->getData(pos);
-	FullTile fullTile((unsigned char)tile->id, (unsigned char)data);
+	FullTile fullTile(tile->id, data);
 
 	if (!level->removeTile(pos.x,pos.y,pos.z)) return;
 	auto entity = std::make_unique<FallingTile>(level, (float)pos.x + 0.5f,

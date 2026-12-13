@@ -102,7 +102,7 @@ Tile* TileSource::getTilePtr(const TilePos& pos) const
 Tile* TileSource::getTilePtr(int x, int y, int z) const
 {
 	int id = getTile(x, y, z);
-	return (id > 0 && id < 256) ? Tile::tiles[id] : 0;
+	return (id > 0 && id < BlockIdCapacity) ? Tile::tiles[id] : 0;
 }
 
 // _ZN10TileSource7getDataERK7TilePos @ 0x1e7cac
@@ -135,7 +135,7 @@ FullTile TileSource::getTileAndData(int x, int y, int z) const
 	if (!chunk) return FullTile(0, 0);
 	int data = 0;
 	int tile = chunk->getTileAndData(x & 15, y, z & 15, data);
-	return FullTile((unsigned char)tile, (unsigned char)data);
+	return FullTile(tile, data);
 }
 
 // _ZN10TileSource11getMaterialERK7TilePos @ 0x1e8604
@@ -502,7 +502,7 @@ bool TileSource::removeTile(int x, int y, int z)
 // _ZN10TileSource14setTileAndDataEiii8FullTilei @ 0x2048dc
 bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int update)
 {
-	if (y < 0 || y > 127) return false;
+	if (y < 0 || y > 127 || id>=BlockIdCapacity || (id && !Tile::tiles[id])) return false;
 
 	LevelChunk* chunk = getWritableChunk(ChunkPos(x >> 4, z >> 4));
 	if (!chunk) return false;

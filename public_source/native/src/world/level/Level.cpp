@@ -607,7 +607,7 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 	auto& rng=particleRandom;
 	Particle p{pos,pos,velocity,kind,0,12+rng.nextInt(12),.11f,.45f,0,0,0,0};
 	if (kind==ParticleKind::Debris) {
-		if (tile<=0 || tile>=256 || !Tile::tiles[tile]) return;
+		if (tile<=0 || tile>=BlockIdCapacity || !Tile::tiles[tile]) return;
 		const auto* uv=Tile::tiles[tile]->getTexture(face,data);
 		if (!uv || uv->u1<=uv->u0 || uv->v1<=uv->v0) return;
 		const float du=(uv->u1-uv->u0)*.25f,dv=(uv->v1-uv->v0)*.25f;
