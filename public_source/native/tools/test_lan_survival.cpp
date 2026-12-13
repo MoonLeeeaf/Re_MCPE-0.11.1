@@ -3,6 +3,9 @@
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
 #include "client/gui/GuiRenderContext.h"
+#include "client/gui/CreativeInventoryScreen.h"
+#include "client/gui/MenuSettingsScreen.h"
+#include "client/gui/Button.h"
 #include "client/player/LocalPlayer.h"
 #include "platform/AppPlatform.h"
 #include "nbt/CompoundTag.h"
@@ -2548,6 +2551,62 @@ int main() {
 			assert(server.guestNames().empty());
 			assert(level.players.empty());
 		}
+	}
+	{
+		LevelData data;
+		data.setGameType(GameType::Creative);
+		assert(LevelStorageSource(folder).createLevel("creative-inventory",data));
+		assert(host.startLocalGame("creative-inventory"));
+		auto* player=host.getPlayer();
+		auto& inventory=*player->inventory;
+		inventory.clearInventory(-1);
+		ItemEntity drop(&host.getLevel()->getTileSource(),player->posX,player->posY,player->posZ,ItemInstance(Item::coal,3,0));
+		drop.playerTouch(player);
+		assert(drop.removed && inventory.getItem(0)->getId()==Item::coal->id && inventory.getItem(0)->count==3);
+		host.openInventory();
+		auto* creative=dynamic_cast<CreativeInventoryScreen*>(host.getScreen());
+		assert(creative && host.getJavaCreativeSelection());
+		creative->setSize(320,180);
+		const auto click=[&](int x,int y){creative->onMouseDown(x,y,1); creative->onMouseUp(x,y,1);};
+		const auto button=[&](int id){ for (auto* b:creative->buttons) if (b->id==id) { click(b->x+1,b->y+1); return; } assert(false); };
+		// First two catalog cells: changing the selection must not overwrite the hotbar.
+		click(45,32); click(71,32);
+		assert(inventory.getItem(0)->getId()==Item::coal->id);
+		button(5); // Real inventory, with four armor slots before storage.
+		click(45+5*26,32);
+		const auto* stack=inventory.getItem(1);
+		assert(stack && !stack->isNull() && stack->count==stack->getMaxStackSize());
+		const int chosen=stack->getId();
+		button(7);
+		click(45+6*26,32);
+		assert(inventory.getItem(2)->getId()==chosen && inventory.getItem(2)->count==1);
+		host.setScreen(new MenuSettingsScreen(false,true));
+		auto* settings=host.getScreen();
+		settings->setSize(320,180);
+		const auto clickSetting=[&](int id) {
+			for (auto* b:settings->buttons) if (b->id==id) {
+				assert(b->visible && b->active && b->y+b->height<=settings->height);
+				settings->onMouseDown(b->x+1,b->y+1,1);
+				settings->onMouseUp(b->x+1,b->y+1,1);
+				return;
+			}
+			assert(false);
+		};
+		clickSetting(12); // Controls
+		clickSetting(42); // Java-style creative selection
+		host.setScreen(nullptr);
+		host.openInventory();
+		creative=dynamic_cast<CreativeInventoryScreen*>(host.getScreen());
+		assert(creative);
+		creative->setSize(320,180);
+		button(5);
+		assert(!host.getJavaCreativeSelection());
+		ItemInstance helmet(Item::helmet_iron,1,0);
+		inventory.setItem(2,&helmet);
+		click(45+6*26,32); click(45,32);
+		assert(player->getArmor(0) && player->getArmor(0)->getId()==Item::helmet_iron->id);
+		host.setJavaCreativeSelection(true);
+		assert(host.stopLocalGame());
 	}
 	{
 		assert(LevelStorageSource(folder).createLevel("pause-test",LevelData{}));

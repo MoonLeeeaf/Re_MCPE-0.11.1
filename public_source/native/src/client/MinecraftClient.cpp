@@ -1465,6 +1465,8 @@ void MinecraftClient::loadGameOptions()
 			if (input >> count && (input >> std::ws).eof()) meshThreads=std::clamp(count,1,maxMeshThreads());
 		} else if (key == "smooth_lighting" && (value == "0" || value == "1")) {
 			smoothLighting = value == "1";
+		} else if (key == "java_creative_selection" && (value == "0" || value == "1")) {
+			javaCreativeSelection = value == "1";
 		} else if (key == "local_server_multiplayer" && (value == "0" || value == "1")) {
 			localServerMultiplayer = value == "1";
 		} else if (key == "username") {
@@ -1655,6 +1657,7 @@ void MinecraftClient::saveGameOptions()
 	     << "async_chunks:" << asyncChunks << '\n'
 	     << "mesh_threads:" << meshThreads << '\n'
 	     << "smooth_lighting:" << smoothLighting << '\n'
+	     << "java_creative_selection:" << javaCreativeSelection << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "crosshair_aim:" << crosshairAim << '\n'
 	     << "input_mode:" << inputMode << '\n'

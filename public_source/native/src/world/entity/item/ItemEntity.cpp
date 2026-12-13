@@ -206,10 +206,9 @@ void ItemEntity::playerTouch(Player* player)
 {
 	if (region && region->getLevel() && region->getLevel()->isClientSide) return;
 	if (removed || pickupDelay != 0 || health <= 0 || !player || !player->isAlive() || !player->inventory) return;
-	// Original creative Inventory::add accepts the drop without storing it.
-	// In survival, retain any part that did not fit in the entity's stack.
+	// Both modes keep any part that did not fit in the inventory.
 	const int before = item.count;
-	const bool all = player->abilities.instabuild || player->inventory->addItem(&item);
+	const bool all = player->inventory->addItem(&item);
 	if (all || item.count < before) playSound("random.pop", .2f, 1.f + Mth::random() * .4f);
 	if (all) remove();
 }

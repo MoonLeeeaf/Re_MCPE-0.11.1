@@ -24,6 +24,7 @@ constexpr int AsyncChunks = 24, SmoothLighting = 25;
 constexpr int CrosshairAim = 26;
 constexpr int InputMode = 40;
 constexpr int WorldDifficulty = 41;
+constexpr int JavaCreativeSelection = 42;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
@@ -211,6 +212,8 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new OptionSwitch(CrosshairAim, strings.get("options.crosshairAim"),
 				[this] { return minecraft->getTouchCrosshairAim(); }, [this](bool v) { minecraft->setCrosshairAim(v); }));
 			if (minecraft->supportsHybridInput()) buttons.push_back(new Button(InputMode,""));
+			buttons.push_back(new OptionSwitch(JavaCreativeSelection, strings.get("options.javaCreativeSelection"),
+				[this] { return minecraft->getJavaCreativeSelection(); }, [this](bool v) { minecraft->setJavaCreativeSelection(v); }));
 			// Graphics: TODO fancy graphics, clouds and animated water.
 			buttons.push_back(new OptionSwitch(5, strings.get("options.hidegui"),
 				[this] { return minecraft->getHideGui(); }, [this](bool v) { minecraft->setHideGui(v); }));
@@ -256,7 +259,7 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Skins && !inGame && id>=SteveSkin && id<=SaveSkin) ||
 			(pane == Skins && !inGame && id==BrowseSkin && minecraft->getPlatform() && minecraft->getPlatform()->canPickSkin()) ||
 			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
-			(pane == Controls && (id == Sensitivity || id == LeftHanded || id==InputMode ||
+			(pane == Controls && (id == Sensitivity || id == LeftHanded || id==InputMode || id==JavaCreativeSelection ||
 			                      ((!minecraft->usesDesktopInput() || minecraft->supportsHybridInput()) && (id == Dpad || id == CrosshairAim)))) ||
 			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
 		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
@@ -290,8 +293,8 @@ void MenuSettingsScreen::setupPositions()
 					button->y=height-(id==SaveSkin || id==BrowseSkin ? 22 : 42);
 					continue;
 				}
-				const int controlsTop = std::clamp(height - 96, 45, 54);
-				const int inputSliderHeight = std::clamp((height-controlsTop-34)/2, 25, 30);
+				const int controlsTop = std::clamp(height - 113, 45, 54);
+				const int inputSliderHeight = std::clamp((height-controlsTop-51)/2, 18, 30);
 				button->y = id == CrosshairAim ? controlsTop+2*inputSliderHeight+17 :
 				            id == LeftHanded ? controlsTop+(minecraft->usesDesktopInput() ? 1 : 2)*inputSliderHeight : id == Dpad ? controlsTop+inputSliderHeight :
 				            id == Sensitivity ? controlsTop : id == SoundVolume ? 76 : 48;
@@ -320,10 +323,15 @@ void MenuSettingsScreen::setupPositions()
 				}
 				if (id == LeftHanded || id == CrosshairAim) button->height = 17;
 				if (id == Sensitivity || id == Dpad) button->height = inputSliderHeight;
-				if (minecraft->supportsHybridInput() && (id==InputMode || id==Sensitivity || id==Dpad || id==LeftHanded || id==CrosshairAim)) {
-					const int top=47, sliderHeight=std::clamp((height-top-36)/2,20,29);
+				if (id==JavaCreativeSelection) {
+					button->height=16;
+					button->y=controlsTop+(minecraft->usesDesktopInput() ? inputSliderHeight+17 : 2*inputSliderHeight+34);
+				}
+				if (minecraft->supportsHybridInput() && (id==InputMode || id==Sensitivity || id==Dpad || id==LeftHanded || id==CrosshairAim || id==JavaCreativeSelection)) {
+					const int top=47, sliderHeight=std::clamp((height-top-52)/2,12,29);
 					button->height=id==InputMode ? 16 : (id==Sensitivity || id==Dpad) ? sliderHeight : 16;
 					button->y=id==InputMode ? top : id==Sensitivity ? top+17 : id==Dpad ? top+17+sliderHeight : top+17+2*sliderHeight;
+					if (id==JavaCreativeSelection) button->y+=17;
 					if (id==LeftHanded || id==CrosshairAim) {
 						const int half=button->width/2;
 						if (id==CrosshairAim) button->x+=half+2;

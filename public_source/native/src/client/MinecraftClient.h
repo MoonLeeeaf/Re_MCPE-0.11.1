@@ -127,6 +127,8 @@ public:
 #endif
 	}
 	bool getSmoothLighting() const { return smoothLighting; }
+	bool getJavaCreativeSelection() const { return javaCreativeSelection; }
+	void setJavaCreativeSelection(bool value) { if (javaCreativeSelection!=value) { javaCreativeSelection=value; gameOptionsDirty=true; } }
 	void setAsyncChunks(bool value);
 	static int maxMeshThreads();
 	int getMeshThreads() const { return meshThreads; }
@@ -246,6 +248,7 @@ private:
 	int guiScaleLevel = 2;
 	int perspective = 0;
 	bool asyncChunks = true, smoothLighting = true;
+	bool javaCreativeSelection = true;
 	int meshThreads = maxMeshThreads()<2 ? 1 : 2;
 	float sensitivity = 0.5f;
 	float soundVolume = 1.f;

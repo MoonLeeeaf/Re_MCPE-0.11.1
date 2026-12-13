@@ -106,6 +106,7 @@ options.hidegui=隐藏GUI
 options.asyncChunks=启用异步区块渲染
 options.meshThreads=网格线程数
 options.crosshairAim=准心瞄准
+options.javaCreativeSelection=Java 式创造物品选取
 options.smoothLighting=平滑光照
 options.desktopGuiScale=GUI 缩放
 options.guiScale.small=小
