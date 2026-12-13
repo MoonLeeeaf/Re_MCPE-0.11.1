@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "StackSplitGesture.h"
 #include <array>
 #include <memory>
 
@@ -33,17 +34,19 @@ private:
 	const ItemInstance* gridItem(int index) const;
 	bool localInventory() const;
 	int inventoryOffset() const;
+	int inventorySlot(int index) const;
 	int storageSlotAt(int x,int y) const;
 	void updateCraftButton();
 	void useSlot(int slot);
 	std::array<std::vector<ItemInstance*>, 4> items;
-	std::unique_ptr<NinePatchLayer> panel, gridFrame;
+	std::unique_ptr<NinePatchLayer> panel, gridFrame, slotPanel;
+	int previewX=0,previewWidth=0;
 	int category = 0, columns = 1, gridX = 0, gridY = 10, gridHeight = 0;
 	int tabSize = 24, pressedHotbar = -1;
 	int scroll = 0, pressed = -1, startY = 0, lastY = 0;
 	bool scrolling = false, gridPointer = false;
 	const ItemInstance* catalogPick = nullptr;
 	int inventoryPick = -1;
-	int splitX=0,splitY=0,recipePick=-1;
-	bool splitPointer=false;
+	int recipePick=-1;
+	StackSplitGesture splitGesture;
 };

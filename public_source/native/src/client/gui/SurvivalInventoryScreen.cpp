@@ -1,4 +1,5 @@
 #include "SurvivalInventoryScreen.h"
+#include "InventoryCraftPreview.h"
 #include "../../world/level/Level.h"
 
 #include "Button.h"
@@ -204,19 +205,25 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 // renderCraftingScreen @ 0x234e9c: centered 2x2 / 3x3 ingredient preview.
 void SurvivalInventoryScreen::renderCraftPreview(GuiRenderContext& context)
 {
+	drawInventoryCraftPreview(context,*player->inventory,craftingType==CraftingType::Hand ? 2 : 3,
+	    previewX,previewWidth,gridY,gridHeight,selectedRecipe>=0 ? &recipes(craftingType)[selectedRecipe] : nullptr,
+	    buttons.back(),slotPanel.get());
+}
+
+void drawInventoryCraftPreview(GuiRenderContext& context,Inventory& inventory,int size,
+                               int previewX,int previewWidth,int gridY,int gridHeight,
+                               const CraftingRecipes::Recipe* recipe,const Button* button,NinePatchLayer* slotPanel)
+{
 	if (previewWidth < 4) return;
-	const int size = craftingType == CraftingType::Hand ? 2 : 3;
-	const auto* button = buttons.back();
 	const int step = std::clamp(std::min((previewWidth - 4) / size, (button->y - gridY - 18) / 3), 8, 20);
 	const int left = previewX + (previewWidth - size * step) / 2;
 	const int top = gridY + (3 - size) * step / 2;
-	const auto* recipe = selectedRecipe >= 0 ? &recipes(craftingType)[selectedRecipe] : nullptr;
 	std::vector<int> available;
 	if (recipe) {
 		for (const auto& input : recipe->ingredients) {
 			int count = 0;
-			for (int slot = 0; slot < player->inventory->getContainerSize(); ++slot) {
-				const auto* stack = player->inventory->getItem(slot);
+			for (int slot = 0; slot < inventory.getContainerSize(); ++slot) {
+				const auto* stack = inventory.getItem(slot);
 				if (stack && input.matches(*stack)) count += stack->count;
 			}
 			available.push_back(count);
@@ -260,6 +267,7 @@ bool SurvivalInventoryScreen::handleBackEvent(bool down)
 
 void SurvivalInventoryScreen::lostFocus()
 {
+	splitGesture.reset();
 	Screen::lostFocus();
 	pressedHotbar = -1;
 	pressedGrid = -1;
@@ -274,6 +282,9 @@ void SurvivalInventoryScreen::mouseClicked(int x, int y, int button)
 	downX = x;
 	downY = lastY = y;
 	dragged = false;
+	splitGesture.reset();
+	if (itemMoving() && moveSource>=0)
+		if (const int slot=storageSlotAt(x,y); slot>=0) splitGesture.begin(x,y,slot);
 	Screen::mouseClicked(x, y, button);
 }
 
@@ -287,7 +298,11 @@ void SurvivalInventoryScreen::mouseScrolled(int x,int y,double steps)
 
 void SurvivalInventoryScreen::mouseMoved(int x, int y)
 {
-	if (itemMoving() && moveSource>=0 && (pressedHotbar>=0 || (selectedTab==0 && pressedGrid>=0))) return;
+	if (splitGesture.active()) {
+		const int target=storageSlotAt(x,y);
+		if (splitGesture.move(x,y,target) && target>=0 && moveSource>=0 && itemMoving()) moveStackAt(target,true);
+		return;
+	}
 	if (!scrolling || !player || !player->inventory) return;
 	if (!dragged && std::abs(x - downX) + std::abs(y - downY) < 4) return;
 	dragged = true;
@@ -300,15 +315,18 @@ void SurvivalInventoryScreen::mouseMoved(int x, int y)
 
 void SurvivalInventoryScreen::mouseReleased(int x, int y, int button)
 {
+	if (splitGesture.active()) mouseMoved(x,y);
+	const bool split=splitGesture.didDrag();
+	splitGesture.reset();
 	scrolling = false;
 	const int grid = pressedGrid;
 	pressedGrid = -1;
 	const int slot = pressedHotbar;
 	pressedHotbar = -1;
+	if (split) return;
 	if (itemMoving() && ((slot>=0 && slot<minecraft->hotbarItemSlots()) || (selectedTab==0 && grid>=0))) {
-		const bool split=std::abs(x-downX)+std::abs(y-downY)>=4;
 		const int target=storageSlotAt(x,y);
-		if (!dragged && target>=0 && (!split || moveSource>=0)) moveStackAt(target,split);
+		if (!dragged && target>=0 && std::abs(x-downX)+std::abs(y-downY)<4) moveStackAt(target,false);
 		return;
 	}
 	if (minecraft && slot >= 0 && slot == minecraft->hotbarSlotAt(x, y)) {

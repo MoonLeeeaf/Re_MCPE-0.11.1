@@ -4,6 +4,7 @@
 //package net.minecraft.client.gui.screens;
 
 #include "BaseContainerScreen.h"
+#include "StackSplitGesture.h"
 #include "../../world/inventory/CraftingRecipes.h"
 #include <memory>
 
@@ -44,6 +45,7 @@ private:
 	int storageSlotAt(int x,int y) const;
 	void moveStackAt(int slot,bool split);
 	int moveSource=-1;
+	StackSplitGesture splitGesture;
 	int gridIndex(int x, int y) const;
 	int gridCount() const;
 	void activateGrid(int index);

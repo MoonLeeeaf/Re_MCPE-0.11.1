@@ -2603,8 +2603,14 @@ int main() {
 		assert(inventory.getItem(9)->count==6 && inventory.getItem(10)->count==64);
 		creative->onMouseDown(60,41,1);
 		creative->onMouseMove(112,41);
+		assert(inventory.getItem(9)->count==3 && inventory.getItem(11)->count==3);
+		creative->onMouseMove(113,41); // Staying over the same slot must not split again.
 		creative->onMouseUp(112,41,1);
 		assert(inventory.getItem(9)->count==3 && inventory.getItem(11)->count==3);
+		click(60,41); // Deselect the remaining source. Select another stack and discard it in the catalog.
+		click(112,41);
+		button(0); click(60,15);
+		assert(!inventory.getItem(11) && inventory.getItem(9)->count==3);
 		ItemInstance log(Tile::log,1,0);
 		inventory.setItem(12,&log);
 		button(6); click(60,15);
@@ -2643,7 +2649,7 @@ int main() {
 		assert(!host.getItemMoving());
 		ItemInstance helmet(Item::helmet_iron,1,0);
 		inventory.setItem(2,&helmet);
-		click(60+6*26,15);
+		click(60+2*26,41); // Equipment slots have their own row above armor from the backpack.
 		assert(player->getArmor(0) && player->getArmor(0)->getId()==Item::helmet_iron->id);
 		host.setItemMoving(true);
 		const auto tap=[](Screen& screen,int x,int y) { screen.onMouseDown(x,y,1); screen.onMouseUp(x,y,1); };
@@ -2659,7 +2665,10 @@ int main() {
 			screen.Screen::init(host,320,180);
 			tap(screen,17,35); tap(screen,177,35);
 			assert(chest.getItem(0)->count==64 && inventory.getItem(9)->count==6);
-			drag(screen,17,35,203,35);
+			screen.onMouseDown(17,35,1);
+			screen.onMouseMove(203,35);
+			assert(chest.getItem(1) && chest.getItem(1)->count==3 && inventory.getItem(9)->count==3);
+			screen.onMouseUp(203,35,1);
 			assert(chest.getItem(1) && chest.getItem(1)->count==3 && inventory.getItem(9)->count==3);
 		}
 		{

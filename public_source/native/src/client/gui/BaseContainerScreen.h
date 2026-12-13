@@ -4,6 +4,7 @@
 //package net.minecraft.client.gui.screens;
 
 #include "Screen.h"
+#include "StackSplitGesture.h"
 #include <chrono>
 #include <memory>
 
@@ -82,6 +83,7 @@ private:
 	int spriteWidth = 128, spriteHeight = 128;
 	int pressed = noSlot, downX = 0, downY = 0, lastY = 0;
 	int moveSource=noSlot;
+	StackSplitGesture splitGesture;
 	bool dragged = false;
 	Pane* scrollPane = nullptr;
 	std::chrono::steady_clock::time_point downTime;

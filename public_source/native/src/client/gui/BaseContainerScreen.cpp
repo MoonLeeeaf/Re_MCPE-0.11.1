@@ -208,6 +208,7 @@ void TouchContainerScreen::lostFocus()
 {
 	Screen::lostFocus();
 	moveSource=noSlot;
+	splitGesture.reset();
 	pressed = noSlot;
 	scrollPane = nullptr;
 }
@@ -219,6 +220,8 @@ void TouchContainerScreen::mouseClicked(int x, int y, int)
 	downY = lastY = y;
 	dragged = false;
 	downTime = std::chrono::steady_clock::now();
+	splitGesture.reset();
+	if (itemMoving() && moveSource!=noSlot && pressed!=noSlot && pressed!=closeSlot) splitGesture.begin(x,y,pressed);
 	scrollPane = slotAt(inventoryPane, x, y) >= 0 ? &inventoryPane :
 	             slotAt(containerPane, x, y) >= 0 ? &containerPane : nullptr;
 }
@@ -239,7 +242,11 @@ void TouchContainerScreen::mouseScrolled(int x,int y,double steps)
 void TouchContainerScreen::mouseMoved(int x, int y)
 {
 	dragged = dragged || std::abs(x - downX) > 4 || std::abs(y - downY) > 4;
-	if (itemMoving() && moveSource!=noSlot && pressed!=noSlot && pressed!=closeSlot) return;
+	if (splitGesture.active()) {
+		const int target=hit(x,y);
+		if (splitGesture.move(x,y,target) && itemMoving() && container->stillValid(player)) moveSelected(target,true);
+		return;
+	}
 	if (!dragged || !scrollPane) return;
 	const int n = scrollPane == &inventoryPane ? inventoryPaneSize() : container->getContainerSize();
 	const int cols = scrollPane->width / cell;
@@ -250,14 +257,18 @@ void TouchContainerScreen::mouseMoved(int x, int y)
 
 void TouchContainerScreen::mouseReleased(int x, int y, int)
 {
+	if (splitGesture.active()) mouseMoved(x,y);
+	const bool split=splitGesture.didDrag();
+	splitGesture.reset();
 	const int slot = pressed;
 	const bool activate = !dragged && std::abs(x - downX) <= 4 && std::abs(y - downY) <= 4 && slot != noSlot && slot == hit(x, y);
 	if (itemMoving()) {
 		const int target=hit(x,y);
 		pressed=noSlot; scrollPane=nullptr;
+		if (split) return;
 		if (!container->stillValid(player)) return;
 		if (activate && slot==closeSlot) { minecraft->setScreen(nullptr); return; }
-		if (slot!=noSlot && slot!=closeSlot && (activate || moveSource!=noSlot)) moveSelected(target,!activate);
+		if (activate && slot!=closeSlot) moveSelected(target,false);
 		return;
 	}
 	if (activate && slot != closeSlot && scrollPane && container->stillValid(player)) moveHeldItem();
