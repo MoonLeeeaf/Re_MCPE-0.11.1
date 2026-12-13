@@ -1338,7 +1338,7 @@ void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
 
 void MinecraftClient::craftSurvivalItem(CraftingRecipes::Station station,const TilePos& pos,const CraftingRecipes::Recipe& recipe)
 {
-	if (!player || !player->inventory || !player->isAlive() || isCreativeGame()) return;
+	if (!player || !player->inventory || !player->isAlive() || !level || (level->isClientSide && isCreativeGame())) return;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	if (isRemoteSurvival()) {
 		LanClient::Packet packet{LanProtocol::CraftItem,uint8_t(station)};
@@ -1362,7 +1362,7 @@ void MinecraftClient::openInventory()
 int MinecraftClient::hotbarItemSlots() const { return inGame ? inGame->hotbarItemSlots() : 0; }
 int MinecraftClient::hotbarSlotAt(int x, int y) const { return inGame ? inGame->hotbarSlotAt(x, y) : -1; }
 void MinecraftClient::selectHotbarSlot(int slot) { if (inGame) inGame->selectHotbarSlot(slot); }
-void MinecraftClient::renderInventoryHotbar(GuiRenderContext& context) { if (inGame) inGame->renderHotbar(context, 255); }
+void MinecraftClient::renderInventoryHotbar(GuiRenderContext& context,int moveSource) { if (inGame) inGame->renderHotbar(context,255,moveSource); }
 
 void MinecraftClient::setDpadSize(float value)
 {
@@ -1465,8 +1465,8 @@ void MinecraftClient::loadGameOptions()
 			if (input >> count && (input >> std::ws).eof()) meshThreads=std::clamp(count,1,maxMeshThreads());
 		} else if (key == "smooth_lighting" && (value == "0" || value == "1")) {
 			smoothLighting = value == "1";
-		} else if (key == "java_creative_selection" && (value == "0" || value == "1")) {
-			javaCreativeSelection = value == "1";
+		} else if ((key == "item_moving" || key == "java_creative_selection") && (value == "0" || value == "1")) {
+			itemMoving = value == "1";
 		} else if (key == "local_server_multiplayer" && (value == "0" || value == "1")) {
 			localServerMultiplayer = value == "1";
 		} else if (key == "username") {
@@ -1657,7 +1657,7 @@ void MinecraftClient::saveGameOptions()
 	     << "async_chunks:" << asyncChunks << '\n'
 	     << "mesh_threads:" << meshThreads << '\n'
 	     << "smooth_lighting:" << smoothLighting << '\n'
-	     << "java_creative_selection:" << javaCreativeSelection << '\n'
+	     << "item_moving:" << itemMoving << '\n'
 	     << "left_handed:" << leftHanded << '\n'
 	     << "crosshair_aim:" << crosshairAim << '\n'
 	     << "input_mode:" << inputMode << '\n'
@@ -2025,7 +2025,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	// LocalPlayer::startCrafting / startStonecutting select a SurvivalInventoryScreen mode.
-	if (!creative && (block == Tile::workBench || block == Tile::stonecutterBench)) {
+	if (block == Tile::workBench || block == Tile::stonecutterBench) {
 		using CraftingType = SurvivalInventoryScreen::CraftingType;
 		setScreen(new SurvivalInventoryScreen(player, TilePos(hit.x, hit.y, hit.z),
 			block == Tile::stonecutterBench ? CraftingType::Stonecutter : CraftingType::Workbench));

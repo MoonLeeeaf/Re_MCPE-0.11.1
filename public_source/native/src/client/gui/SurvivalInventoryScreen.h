@@ -40,6 +40,10 @@ public:
 	int guiX, guiY;
 
 private:
+	bool itemMoving() const;
+	int storageSlotAt(int x,int y) const;
+	void moveStackAt(int slot,bool split);
+	int moveSource=-1;
 	int gridIndex(int x, int y) const;
 	int gridCount() const;
 	void activateGrid(int index);

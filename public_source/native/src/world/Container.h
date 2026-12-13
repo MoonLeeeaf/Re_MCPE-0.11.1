@@ -23,6 +23,7 @@ public:
 	virtual std::string getName() const;
 	virtual int getMaxStackSize() const;
 	static bool transfer(Container& from,int slot,Container& to,int count,int onlySlot=-1,int firstSlot=0);
+	static bool moveStack(Container& from,int slot,Container& to,int target,bool split,bool allowSwap=true);
 };
 
 #endif /*NET_MINECRAFT_WORLD_CONTAINER__CONTAINER_H__*/

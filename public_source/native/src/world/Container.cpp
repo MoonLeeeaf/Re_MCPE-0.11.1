@@ -46,6 +46,7 @@ bool Container::transfer(Container& from,int slot,Container& to,int count,int on
 	const int requested=left, slots=onlySlot<0 ? size : 1;
 	for (bool emptyPass:{false,true}) for (int offset=0;offset<slots && left>0;++offset) {
 		const int i=onlySlot<0 ? (firstSlot+offset)%size : onlySlot;
+		if (&from==&to && i==slot) continue;
 		const auto* dest=to.getItem(i);
 		const bool empty=!dest || dest->isNull();
 		if (emptyPass!=empty || (!empty && !ItemInstance::isStackable(dest,&remaining))) continue;
@@ -60,5 +61,20 @@ bool Container::transfer(Container& from,int slot,Container& to,int count,int on
 	if (left==requested) return false;
 	remaining.count-=requested-left;
 	from.setItem(slot,remaining.count ? &remaining : nullptr);
+	return true;
+}
+
+bool Container::moveStack(Container& from,int slot,Container& to,int target,bool split,bool allowSwap)
+{
+	if (slot<0 || slot>=from.getContainerSize() || target<0 || target>=to.getContainerSize() || (&from==&to && slot==target)) return false;
+	const auto* a=from.getItem(slot);
+	const auto* b=to.getItem(target);
+	if (!a || a->isNull() || !a->count || (split && a->count<2)) return false;
+	if (!b || b->isNull() || ItemInstance::isStackable(b,a))
+		return transfer(from,slot,to,split ? (a->count+1)/2 : a->count,target);
+	if (split || !allowSwap || a->count>to.getMaxStackSize() || b->count>from.getMaxStackSize()) return false;
+	ItemInstance first=*a,second=*b;
+	from.setItem(slot,&second);
+	to.setItem(target,&first);
 	return true;
 }

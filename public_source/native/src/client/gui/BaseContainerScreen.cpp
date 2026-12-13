@@ -5,6 +5,7 @@
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/entity/player/Player.h"
 #include "../MinecraftClient.h"
+#include "../../world/level/Level.h"
 #include "GuiRenderContext.h"
 #include "NinePatch.h"
 #include "TitleBar.h"
@@ -85,7 +86,7 @@ void TouchContainerScreen::tick()
 {
 	if (!container->stillValid(player)) { minecraft->setScreen(nullptr); return; }
 	BaseContainerScreen::tick();
-	if (scrollPane && !dragged) {
+	if (!itemMoving() && scrollPane && !dragged) {
 		const auto* item = itemAt(pressed);
 		if (item && !item->isNull() && item->count > 1 && heldMilliseconds() >= 900 + 10 * item->count) {
 			moveHeldItem();
@@ -160,11 +161,12 @@ void TouchContainerScreen::drawPane(GuiRenderContext& context, const Pane& pane,
 		const auto* item = itemAt(slot);
 		normalSlot->setSize(cell - 2, cell - 2);
 		normalSlot->draw(context, x + 1, top + 1);
+		if (stackSelected(slot)) context.fill(x+2,top+2,cell-4,cell-4,0x90ffff80u);
 		if (!item || item->isNull() || !item->count) continue;
 		context.drawItem(item, x + 5, top + 5);
 		// These panes display actual stacks, including in Creative worlds.
 		drawStackCount(context, *item, x, top);
-		if (item->count > 1 && pressed == slot && !dragged) {
+		if (!itemMoving() && item->count > 1 && pressed == slot && !dragged) {
 			const float progress = std::clamp(float(heldMilliseconds() - 200) / (700 + 10 * item->count), 0.f, 1.f);
 			if (progress > 0) context.fill(x + 2, top + cell - 4, std::max(1, int((cell - 4) * progress)), 2, 0xff8dcf40u);
 		}
@@ -205,6 +207,7 @@ int TouchContainerScreen::hit(int x, int y) const
 void TouchContainerScreen::lostFocus()
 {
 	Screen::lostFocus();
+	moveSource=noSlot;
 	pressed = noSlot;
 	scrollPane = nullptr;
 }
@@ -236,6 +239,7 @@ void TouchContainerScreen::mouseScrolled(int x,int y,double steps)
 void TouchContainerScreen::mouseMoved(int x, int y)
 {
 	dragged = dragged || std::abs(x - downX) > 4 || std::abs(y - downY) > 4;
+	if (itemMoving() && moveSource!=noSlot && pressed!=noSlot && pressed!=closeSlot) return;
 	if (!dragged || !scrollPane) return;
 	const int n = scrollPane == &inventoryPane ? inventoryPaneSize() : container->getContainerSize();
 	const int cols = scrollPane->width / cell;
@@ -248,6 +252,14 @@ void TouchContainerScreen::mouseReleased(int x, int y, int)
 {
 	const int slot = pressed;
 	const bool activate = !dragged && std::abs(x - downX) <= 4 && std::abs(y - downY) <= 4 && slot != noSlot && slot == hit(x, y);
+	if (itemMoving()) {
+		const int target=hit(x,y);
+		pressed=noSlot; scrollPane=nullptr;
+		if (!container->stillValid(player)) return;
+		if (activate && slot==closeSlot) { minecraft->setScreen(nullptr); return; }
+		if (slot!=noSlot && slot!=closeSlot && (activate || moveSource!=noSlot)) moveSelected(target,!activate);
+		return;
+	}
 	if (activate && slot != closeSlot && scrollPane && container->stillValid(player)) moveHeldItem();
 	const bool wasPane = scrollPane != nullptr;
 	lostFocus();
@@ -260,6 +272,33 @@ const ItemInstance* TouchContainerScreen::itemAt(int slot) const
 {
 	if (slot == noSlot || slot == closeSlot) return nullptr;
 	return slot < 0 ? player->inventory->getItem(-slot - 1) : container->getItem(slot);
+}
+
+bool TouchContainerScreen::itemMoving() const
+{
+	return minecraft && minecraft->getItemMoving() && minecraft->getLevel() && !minecraft->getLevel()->isClientSide;
+}
+
+bool TouchContainerScreen::stackSelected(int slot) const { return itemMoving() && moveSource==slot; }
+
+void TouchContainerScreen::moveSelected(int target,bool split)
+{
+	if (target==noSlot || target==closeSlot) return;
+	if (moveSource==noSlot) {
+		if (!split) if (const auto* item=itemAt(target); item && !item->isNull()) moveSource=target;
+		return;
+	}
+	if (target==moveSource) { if (!split) moveSource=noSlot; return; }
+	const auto* source=itemAt(moveSource);
+	if (!source || source->isNull()) { moveSource=noSlot; return; }
+	const auto* dest=itemAt(target);
+	const bool merge=dest && ItemInstance::isStackable(dest,source);
+	if (target>=0 && !acceptsStack(target,*source)) return;
+	const bool swap=!dest || dest->isNull() || moveSource<0 || acceptsStack(moveSource,*dest);
+	auto& inventory=*player->inventory;
+	const auto address=[](int slot){return slot<0 ? -slot-1 : slot;};
+	if (Container::moveStack(moveSource<0 ? inventory : *container,address(moveSource),target<0 ? inventory : *container,address(target),split,swap) &&
+	    ((!split && !merge) || !itemAt(moveSource))) moveSource=noSlot;
 }
 
 int TouchContainerScreen::heldMilliseconds() const

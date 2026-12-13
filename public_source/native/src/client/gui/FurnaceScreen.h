@@ -23,6 +23,7 @@ protected:
 	int inventoryPaneSize() const override;
 	void activateSlot(int slot) override;
 	void moveItem(int slot, int count) override;
+	bool acceptsStack(int slot,const ItemInstance& item) const override;
 
 private:
 	void refreshInventory();

@@ -32,6 +32,9 @@ private:
 	int gridCount() const;
 	const ItemInstance* gridItem(int index) const;
 	bool localInventory() const;
+	int inventoryOffset() const;
+	int storageSlotAt(int x,int y) const;
+	void updateCraftButton();
 	void useSlot(int slot);
 	std::array<std::vector<ItemInstance*>, 4> items;
 	std::unique_ptr<NinePatchLayer> panel, gridFrame;
@@ -41,5 +44,6 @@ private:
 	bool scrolling = false, gridPointer = false;
 	const ItemInstance* catalogPick = nullptr;
 	int inventoryPick = -1;
-	bool fullStack = true;
+	int splitX=0,splitY=0,recipePick=-1;
+	bool splitPointer=false;
 };

@@ -64,7 +64,9 @@ void FurnaceScreen::refreshInventory()
 {
 	candidates.clear();
 	auto& inventory = *player->inventory;
-	if (selectedSlot != FurnaceTileEntity::SLOT_RESULT) {
+	if (itemMoving()) {
+		for (int i=0;i<inventory.getContainerSize();++i) candidates.push_back((i+Inventory::MAX_SELECTION_SIZE)%inventory.getContainerSize());
+	} else if (selectedSlot != FurnaceTileEntity::SLOT_RESULT) {
 		const int size = inventory.getContainerSize();
 		for (int i = 0; i < size; ++i) {
 			const int slot = (i + Inventory::MAX_SELECTION_SIZE) % size;
@@ -92,7 +94,7 @@ void FurnaceScreen::render(GuiRenderContext& context, int, int, float)
 		const int labelX = slotX[i] + (i == FurnaceTileEntity::SLOT_FUEL ? 4 : i == FurnaceTileEntity::SLOT_RESULT ? 0 : 2);
 		context.drawTextScaled(Language::instance().get(labels[i]), labelX, labelY, 0xfff0f0f0u, 1, true);
 		const auto* item = furnace->getItem(i);
-		drawSlot(context, item, slotX[i], slotY[i], selectedSlot == i);
+		drawSlot(context, item, slotX[i], slotY[i], itemMoving() ? stackSelected(i) : selectedSlot == i);
 		if (i == FurnaceTileEntity::SLOT_RESULT && !item && !preview.isNull()) {
 			context.drawItem(&preview, slotX[i] + (slotSize - 16) / 2, slotY[i] + (slotSize - 16) / 2);
 			context.fill(slotX[i] + 7, slotY[i] + 8, 16, 16, 0x50000000u);
@@ -106,6 +108,12 @@ void FurnaceScreen::render(GuiRenderContext& context, int, int, float)
 	blit(context, slotX[0] + 8, y + 16 - burn, 16, burn, 112, 72 - 2 * burn, 32, 2 * burn);
 	blit(context, slotX[0] + 40, y, 24, 16, 144, 40, 48, 32);
 	blit(context, slotX[0] + 40, y, progress, 16, 144, 72, 2 * progress, 32);
+}
+
+bool FurnaceScreen::acceptsStack(int slot,const ItemInstance& item) const
+{
+	return slot==FurnaceTileEntity::SLOT_INGREDIENT ? FurnaceTileEntity::isIngredient(item) :
+	       slot==FurnaceTileEntity::SLOT_FUEL && FurnaceTileEntity::isFuel(item);
 }
 
 void FurnaceScreen::activateSlot(int slot)

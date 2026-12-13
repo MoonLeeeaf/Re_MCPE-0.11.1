@@ -59,6 +59,9 @@ protected:
 	virtual int inventoryPaneSize() const;
 	virtual void activateSlot(int slot);
 	virtual void moveItem(int slot, int count) = 0;
+	virtual bool acceptsStack(int slot,const ItemInstance&) const { return true; }
+	bool itemMoving() const;
+	bool stackSelected(int slot) const;
 	static constexpr int cell = 26;
 	static constexpr int slotSize = 32;
 	static void blit(GuiRenderContext& context, int x, int y, int w, int h, int u, int v, int tw, int th);
@@ -72,11 +75,13 @@ private:
 	const ItemInstance* itemAt(int slot) const;
 	int heldMilliseconds() const;
 	void moveHeldItem();
+	void moveSelected(int target,bool split);
 	int hit(int x, int y) const;
 	static constexpr int noSlot = -1000, closeSlot = -1001;
 	static constexpr int closeSize = 19;
 	int spriteWidth = 128, spriteHeight = 128;
 	int pressed = noSlot, downX = 0, downY = 0, lastY = 0;
+	int moveSource=noSlot;
 	bool dragged = false;
 	Pane* scrollPane = nullptr;
 	std::chrono::steady_clock::time_point downTime;

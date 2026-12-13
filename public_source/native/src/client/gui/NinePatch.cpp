@@ -120,9 +120,9 @@ void NinePatchLayer::draw(GuiRenderContext& context, float x, float y)
 		if (excluded & bit) continue;
 		const CachedQuad& q = quads[i];
 		context.drawTexturePart(imageName,
-		                        (int)(x + q.x0), (int)(y + q.y0),
+		                        (int)(x + (mirrorX ? w-q.x1 : q.x0)), (int)(y + q.y0),
 		                        (int)(q.x1 - q.x0), (int)(q.y1 - q.y0),
-		                        q.u0, q.v0, q.u1, q.v1);
+		                        mirrorX ? q.u1 : q.u0, q.v0, mirrorX ? q.u0 : q.u1, q.v1);
 	}
 }
 

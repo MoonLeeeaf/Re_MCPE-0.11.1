@@ -1,4 +1,5 @@
 #include "SurvivalInventoryScreen.h"
+#include "../../world/level/Level.h"
 
 #include "Button.h"
 #include "GuiRenderContext.h"
@@ -131,7 +132,7 @@ void SurvivalInventoryScreen::drawSlotItemAt(GuiRenderContext& context, const It
 
 void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
 {
-	if (minecraft) minecraft->renderInventoryHotbar(context);
+	if (minecraft) minecraft->renderInventoryHotbar(context,moveSource);
 	for (Button* button : buttons) {
 		if (button->id == craftButtonId) continue;
 		button->selected = button->id == selectedTab;
@@ -172,6 +173,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 			const bool selected = i == player->inventory->getSelectedSlot();
 			drawListSlot(px, py);
 			if (selected) context.fill(px + 2, py + 2, cell - 4, cell - 4, 0x665ca330u);
+			if (i==moveSource) context.fill(px+1,py+1,cell-2,cell-2,0x90ffff80u);
 			drawSlotItemAt(context, player->inventory->getItem(i), px + 5, py + 5);
 		}
 	} else if (selectedTab == 2) {
@@ -285,6 +287,7 @@ void SurvivalInventoryScreen::mouseScrolled(int x,int y,double steps)
 
 void SurvivalInventoryScreen::mouseMoved(int x, int y)
 {
+	if (itemMoving() && moveSource>=0 && (pressedHotbar>=0 || (selectedTab==0 && pressedGrid>=0))) return;
 	if (!scrolling || !player || !player->inventory) return;
 	if (!dragged && std::abs(x - downX) + std::abs(y - downY) < 4) return;
 	dragged = true;
@@ -302,6 +305,12 @@ void SurvivalInventoryScreen::mouseReleased(int x, int y, int button)
 	pressedGrid = -1;
 	const int slot = pressedHotbar;
 	pressedHotbar = -1;
+	if (itemMoving() && ((slot>=0 && slot<minecraft->hotbarItemSlots()) || (selectedTab==0 && grid>=0))) {
+		const bool split=std::abs(x-downX)+std::abs(y-downY)>=4;
+		const int target=storageSlotAt(x,y);
+		if (!dragged && target>=0 && (!split || moveSource>=0)) moveStackAt(target,split);
+		return;
+	}
 	if (minecraft && slot >= 0 && slot == minecraft->hotbarSlotAt(x, y)) {
 		if (slot == minecraft->hotbarItemSlots()) handleBackEvent(false);
 		else minecraft->selectHotbarSlot(slot);
@@ -312,6 +321,33 @@ void SurvivalInventoryScreen::mouseReleased(int x, int y, int button)
 		return;
 	}
 	Screen::mouseReleased(x, y, button);
+}
+
+bool SurvivalInventoryScreen::itemMoving() const
+{
+	return minecraft && minecraft->getItemMoving() && minecraft->getLevel() && !minecraft->getLevel()->isClientSide;
+}
+
+int SurvivalInventoryScreen::storageSlotAt(int x,int y) const
+{
+	const int hotbar=minecraft->hotbarSlotAt(x,y);
+	if (hotbar>=0) return hotbar<minecraft->hotbarItemSlots() ? hotbar : -1;
+	return selectedTab==0 ? gridIndex(x,y) : -1;
+}
+
+void SurvivalInventoryScreen::moveStackAt(int slot,bool split)
+{
+	auto& inventory=*player->inventory;
+	if (moveSource<0) {
+		if (const auto* item=inventory.getItem(slot); item && !item->isNull()) moveSource=slot;
+	} else if (!split && moveSource==slot) moveSource=-1;
+	else {
+		const auto* a=inventory.getItem(moveSource);
+		const auto* b=inventory.getItem(slot);
+		const bool merge=a && b && ItemInstance::isStackable(b,a);
+		if (Container::moveStack(inventory,moveSource,inventory,slot,split) &&
+		    ((!split && !merge) || !inventory.getItem(moveSource))) moveSource=-1;
+	}
 }
 
 int SurvivalInventoryScreen::gridCount() const

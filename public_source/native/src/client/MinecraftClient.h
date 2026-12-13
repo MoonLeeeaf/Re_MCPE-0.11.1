@@ -70,7 +70,7 @@ public:
 	int hotbarItemSlots() const;
 	int hotbarSlotAt(int x, int y) const;
 	void selectHotbarSlot(int slot);
-	void renderInventoryHotbar(GuiRenderContext& context);
+	void renderInventoryHotbar(GuiRenderContext& context,int moveSource=-1);
 	bool isCreativeGame() const;
 	bool isRemoteSurvival() const;
 	bool isRemoteCartRiding() const;
@@ -127,8 +127,8 @@ public:
 #endif
 	}
 	bool getSmoothLighting() const { return smoothLighting; }
-	bool getJavaCreativeSelection() const { return javaCreativeSelection; }
-	void setJavaCreativeSelection(bool value) { if (javaCreativeSelection!=value) { javaCreativeSelection=value; gameOptionsDirty=true; } }
+	bool getItemMoving() const { return itemMoving; }
+	void setItemMoving(bool value) { if (itemMoving!=value) { itemMoving=value; gameOptionsDirty=true; } }
 	void setAsyncChunks(bool value);
 	static int maxMeshThreads();
 	int getMeshThreads() const { return meshThreads; }
@@ -248,7 +248,7 @@ private:
 	int guiScaleLevel = 2;
 	int perspective = 0;
 	bool asyncChunks = true, smoothLighting = true;
-	bool javaCreativeSelection = true;
+	bool itemMoving = true;
 	int meshThreads = maxMeshThreads()<2 ? 1 : 2;
 	float sensitivity = 0.5f;
 	float soundVolume = 1.f;

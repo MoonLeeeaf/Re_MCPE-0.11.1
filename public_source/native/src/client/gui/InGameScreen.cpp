@@ -257,7 +257,7 @@ void InGameScreen::selectHotbarSlot(int slot)
 }
 
 // Gui::renderToolBar @ 0x191ba8
-void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
+void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity,int moveSource)
 {
 	Player* player = minecraft ? minecraft->getPlayer() : 0;
 	if (!player || !player->inventory) return;
@@ -279,6 +279,7 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
 		context.fill(l.barX + flashedSlot * 20 + 4, l.barY + 3, 16, 16, (alpha << 24) | 0xFFFFFFu);
 	}
 	for (int i = 0; i < l.slots - 1; ++i) {
+		if (i==moveSource) context.fill(l.barX+4+i*20,l.barY+3,16,16,0x90ffff80u);
 		ItemInstance* item = player->inventory->getItem(i);
 		if (!item || item->isNull()) continue;
 		const int x = l.barX + 4 + i * 20, y = l.barY + 3;
@@ -289,7 +290,7 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity)
 			context.fill(x + 1, y + 13, int(13 * remaining + 0.5f), 1,
 			             0xFF000000u | (unsigned(255 * (1 - remaining)) << 16) | (unsigned(255 * remaining) << 8));
 		}
-		if (!minecraft->isCreativeGame() && item->count > 1) {
+		if ((!minecraft->isCreativeGame() || opacity==255) && item->count > 1) {
 			const std::string count = item->count > 99 ? "99+" : std::to_string(item->count);
 			context.drawTextScaled(count, x + 16 - context.getTextWidth(count, 1), y + 9, 0xFFCCCCCCu, 1, true);
 		}

@@ -10,11 +10,16 @@
 #include "../../world/item/ItemInstance.h"
 #include "../../world/item/ArmorItem.h"
 #include "../../world/level/Level.h"
+#include "../../world/inventory/CraftingRecipes.h"
+#include "../../util/Language.h"
 #include "../../world/level/tile/Tile.h"
 #include <algorithm>
 #include <cstdlib>
 
-namespace { constexpr int cell = 26, InventoryTab=5, CountToggle=7; }
+namespace {
+constexpr int cell=26, CloseTab=4, InventoryTab=5, CraftTab=6, ArmorTab=7, CraftButton=8;
+const auto& handRecipes() { return CraftingRecipes::recipes(CraftingRecipes::Station::Hand); }
+}
 
 CreativeInventoryScreen::CreativeInventoryScreen() = default;
 CreativeInventoryScreen::~CreativeInventoryScreen() = default;
@@ -29,9 +34,9 @@ void CreativeInventoryScreen::init()
 	}
 	if (buttons.empty()) {
 		for (int i = 0; i < 4; ++i) buttons.push_back(new Button(i, ""));
-		buttons.push_back(new InventoryCloseButton(4, renderContext));
-		buttons.push_back(new Button(InventoryTab,"I"));
-		buttons.push_back(new Button(CountToggle,""));
+		buttons.push_back(new InventoryCloseButton(CloseTab, renderContext));
+		for (int id:{InventoryTab,CraftTab,ArmorTab}) buttons.push_back(new Button(id,""));
+		buttons.push_back(new Button(CraftButton,Language::instance().get("reconstruction.craft")));
 	}
 	if (renderContext) {
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
@@ -42,6 +47,7 @@ void CreativeInventoryScreen::init()
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical(IntRectangle(49, 43, 14, 14), 3, 3, 24, 24));
 			button->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0, 32, 8, 8), 2, 2, 48, 18));
+			if (button->id<CloseTab) button->ninePatch->mirrorX=button->ninePatchPressed->mirrorX=true;
 		}
 	}
 }
@@ -50,22 +56,31 @@ void CreativeInventoryScreen::setupPositions()
 {
 	// CreativeInventoryScreen::setupPositions @ 0x219e90, right-handed path.
 	tabSize = std::clamp((height - 25) / 5 - 2, 12, 30);
-	const int panelX = tabSize + 2, panelWidth = std::max(1, width - tabSize - 4);
+	const int panelX = tabSize + 5, panelWidth = std::max(1, width - 2*panelX);
 	columns = std::max(1, (panelWidth - 14) / cell);
 	gridX = panelX + 7 + std::max(0, panelWidth - 14 - columns * cell) / 2;
-	gridY=26;
-	gridHeight = std::max(0, height - gridY - 31);
+	gridY=10;
+	gridHeight = std::max(0, height - (category==CraftTab ? 61 : 41));
 	scroll = std::clamp(scroll, 0, maxScroll());
 	for (auto* button : buttons) {
-		button->x = 5;
-		button->y = button->id == 4 ? 2 : height - 25 - tabSize - 3 - button->id * (tabSize + 2);
-		button->width = tabSize;
-		button->height = tabSize - (button->id == 4 ? 1 : 0);
-		if (button->id>=InventoryTab) {
-			button->x=panelX+5+(button->id==InventoryTab ? 0 : 24);
-			button->y=5; button->height=17;
-			button->width=button->id==InventoryTab ? 22 : 54;
+		const int id=button->id;
+		if (id==CraftButton) {
+			button->x=width/2-36; button->y=height-49; button->width=72; button->height=17;
+			continue;
 		}
+		button->x=id<CloseTab ? width-tabSize-5 : 5;
+		button->y=id==CloseTab ? 2 : height-28-tabSize-(id<CloseTab ? 3-id : ArmorTab-id)*(tabSize+2);
+		button->width=button->height=tabSize;
+		button->visible=button->active=id<InventoryTab || localInventory();
+	}
+	updateCraftButton();
+}
+
+void CreativeInventoryScreen::updateCraftButton()
+{
+	for (auto* button:buttons) if (button->id==CraftButton) {
+		button->visible=category==CraftTab && localInventory();
+		button->active=button->visible && recipePick>=0 && CraftingRecipes::craft(*minecraft->getPlayer()->inventory,handRecipes()[recipePick],false);
 	}
 }
 
@@ -82,37 +97,54 @@ bool CreativeInventoryScreen::localInventory() const
 
 int CreativeInventoryScreen::gridCount() const
 {
-	return category==InventoryTab ? (localInventory() ? 4+minecraft->getPlayer()->inventory->getContainerSize() : 0) : int(items[category].size());
+	if (category<CloseTab) return int(items[category].size());
+	if (!localInventory()) return 0;
+	if (category==CraftTab) return int(handRecipes().size());
+	return inventoryOffset()+minecraft->getPlayer()->inventory->getContainerSize();
 }
+
+int CreativeInventoryScreen::inventoryOffset() const { return category==ArmorTab ? 4 : 0; }
 
 const ItemInstance* CreativeInventoryScreen::gridItem(int index) const
 {
-	if (category!=InventoryTab) return items[category][index];
+	if (category<CloseTab) return items[category][index];
+	if (category==CraftTab) return &handRecipes()[index].output;
 	auto* player=minecraft->getPlayer();
-	return index<4 ? player->getArmor(index) : player->inventory->getItem(index-4);
+	return index<inventoryOffset() ? player->getArmor(index) : player->inventory->getItem(index-inventoryOffset());
 }
 
 void CreativeInventoryScreen::useSlot(int slot)
 {
 	auto* player=minecraft->getPlayer();
 	auto& inventory=*player->inventory;
-	if (catalogPick) {
+	const bool move=minecraft->getItemMoving();
+	if (move && catalogPick) {
 		auto stack=*catalogPick;
-		stack.count=fullStack ? std::max(1,stack.getMaxStackSize()) : 1;
+		stack.count=std::max(1,stack.getMaxStackSize());
 		inventory.setItem(slot,&stack);
-	} else if (inventoryPick>=0 && localInventory()) {
-		if (slot!=inventoryPick) {
-			ItemInstance first,second;
-			if (const auto* item=inventory.getItem(inventoryPick)) first=*item;
-			if (const auto* item=inventory.getItem(slot)) second=*item;
-			inventory.setItem(inventoryPick,&second);
-			inventory.setItem(slot,&first);
-		}
-		inventoryPick=-1;
-	} else if (category==InventoryTab) {
-		if (const auto* item=inventory.getItem(slot); item && !item->isNull()) inventoryPick=slot;
+		catalogPick=nullptr;
+	} else if (move && inventoryPick>=0 && localInventory()) {
+		const int source=inventoryPick;
+		const auto* a=inventory.getItem(source);
+		const auto* b=inventory.getItem(slot);
+		const bool merging=source!=slot && a && b && ItemInstance::isStackable(b,a);
+		Container::moveStack(inventory,source,inventory,slot,false);
+		if (!merging || !inventory.getItem(source)) inventoryPick=-1;
+	} else if (move && localInventory()) {
+		if (const auto* item=inventory.getItem(slot); item && !item->isNull()) { inventoryPick=slot; return; }
+	} else if (!move && localInventory() && category==InventoryTab && slot>=minecraft->hotbarItemSlots() && minecraft->hotbarItemSlots()>0) {
+		inventory.swapSlots(slot,inventory.getSelectedSlot());
 	}
 	if (slot<minecraft->hotbarItemSlots()) minecraft->selectHotbarSlot(slot);
+}
+
+int CreativeInventoryScreen::storageSlotAt(int x,int y) const
+{
+	const int hotbar=minecraft->hotbarSlotAt(x,y);
+	if (hotbar>=0 && hotbar<minecraft->hotbarItemSlots()) return hotbar;
+	if (category!=InventoryTab && category!=ArmorTab) return -1;
+	const int cell=indexAt(x,y);
+	return cell>=inventoryOffset() ? cell-inventoryOffset() : -1;
 }
 
 int CreativeInventoryScreen::indexAt(int x, int y) const
@@ -124,28 +156,27 @@ int CreativeInventoryScreen::indexAt(int x, int y) const
 
 void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
 {
-	if (minecraft) minecraft->renderInventoryHotbar(context);
+	if (minecraft) minecraft->renderInventoryHotbar(context,inventoryPick);
 	for (auto* button : buttons) {
-		if (button->id>=InventoryTab) continue;
+		if (!button->visible || button->id==CraftButton) continue;
 		button->selected = button->id == category;
 		button->render(context, x, y);
 		const int px = button->x + (tabSize - 16) / 2, py = button->y + (tabSize - 16) / 2;
-		if (button->id != 4) {
+		if (button->id != CloseTab) {
 			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::redBrick) :
 				button->id == 1 ? ItemInstance(Tile::bookshelf) :
-				button->id == 2 ? ItemInstance(Item::sword_iron) : ItemInstance(Item::seeds_wheat);
+				button->id == 2 ? ItemInstance(Item::sword_iron) : button->id==3 ? ItemInstance(Item::seeds_wheat) :
+				button->id==InventoryTab ? ItemInstance(Tile::chest) : button->id==CraftTab ? ItemInstance(Tile::workBench) : ItemInstance(Item::chestplate_iron);
 			context.drawItem(&icon, px, py);
 		}
 	}
+	const int panelX=tabSize+5, panelWidth=std::max(1,width-2*panelX);
 	if (panel) {
-		panel->setSize(std::max(1, width - tabSize - 4), std::max(1, height - 25));
-		panel->draw(context, tabSize + 2, 2);
-	} else context.fill(tabSize+2,2,std::max(1,width-tabSize-4),std::max(1,height-25),0xffc6c6c6u);
-	for (auto* button:buttons) if (button->id>=InventoryTab) {
-		button->visible=button->active=button->id!=InventoryTab || localInventory();
-		if (button->id==CountToggle) button->msg=fullStack ? "Stack" : "One";
-		button->render(context,x,y);
-	}
+		panel->setSize(panelWidth, std::max(1, height - 25));
+		panel->draw(context, panelX, 2);
+	} else context.fill(panelX,2,panelWidth,std::max(1,height-25),0xffc6c6c6u);
+	updateCraftButton();
+	for (auto* button:buttons) if (button->id==CraftButton) button->render(context,x,y);
 	if (!gridHeight) return;
 	// CreativeInventoryScreen::render and Touch::InventoryPane::renderBatch use opaque RGB 0.2.
 	context.fill(gridX, gridY, columns * cell, gridHeight, 0xff333333u);
@@ -163,12 +194,15 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		context.drawTexturePart("gui/gui.png",px,py,cell,cell,200*uv,46*uv,216*uv,62*uv);
 		if (i == pressed && !scrolling) context.fill(px + 1, py + 1, cell - 2, cell - 2, 0x40FFFFFFu);
 		const auto* item=gridItem(i);
-		if ((catalogPick && catalogPick==item) || (inventoryPick>=0 && category==InventoryTab && i==inventoryPick+4))
+		if ((category==CraftTab && i==recipePick) || (catalogPick && catalogPick==item) || (inventoryPick>=0 && (category==InventoryTab || category==ArmorTab) && i==inventoryPick+inventoryOffset()))
 			context.fill(px+1,py+1,cell-2,cell-2,0x60ffff80u);
 		if (item && !item->isNull()) {
 			context.drawItem(item, px + 5, py + 5);
-			if (category==InventoryTab && item->count>1) context.drawText(std::to_string(item->count),px+12,py+16,0xffffffff,true);
-		} else if (category==InventoryTab && i<4) {
+			if (category>=InventoryTab && item->count>1) {
+				const std::string count=item->count>99 ? "99+" : std::to_string(item->count);
+				context.drawTextScaled(count,px+3,py+3,0xffccccccu,1,true);
+			}
+		} else if (category==ArmorTab && i<4) {
 			const ItemInstance icon(i==0 ? Item::helmet_iron : i==1 ? Item::chestplate_iron : i==2 ? Item::leggings_iron : Item::boots_iron);
 			context.drawItem(&icon,px+5,py+5);
 		}
@@ -184,9 +218,11 @@ bool CreativeInventoryScreen::handleBackEvent(bool down)
 
 void CreativeInventoryScreen::buttonClicked(Button* button)
 {
-	if (button->id == 4) handleBackEvent(false);
-	else if (button->id==CountToggle) fullStack=!fullStack;
-	else if (button->id<4 || (button->id==InventoryTab && localInventory())) { category = button->id; scroll = 0; }
+	if (button->id==CloseTab) handleBackEvent(false);
+	else if (button->id==CraftButton) {
+		if (button->active) CraftingRecipes::craft(*minecraft->getPlayer()->inventory,handRecipes()[recipePick],true);
+		updateCraftButton();
+	} else if (button->id<CloseTab || localInventory()) { category=button->id; scroll=0; setupPositions(); }
 }
 
 void CreativeInventoryScreen::lostFocus()
@@ -195,6 +231,7 @@ void CreativeInventoryScreen::lostFocus()
 	pressed = -1;
 	pressedHotbar = -1;
 	scrolling = gridPointer = false;
+	splitPointer=false;
 }
 
 void CreativeInventoryScreen::mouseClicked(int x, int y, int button)
@@ -204,6 +241,8 @@ void CreativeInventoryScreen::mouseClicked(int x, int y, int button)
 	gridPointer = x >= gridX && x < gridX + columns * cell && y >= gridY && y < gridY + gridHeight;
 	startY = lastY = y;
 	scrolling = false;
+	splitPointer=inventoryPick>=0 && localInventory() && minecraft->getItemMoving() && storageSlotAt(x,y)>=0;
+	splitX=x; splitY=y;
 	Screen::mouseClicked(x, y, button);
 }
 
@@ -215,6 +254,7 @@ void CreativeInventoryScreen::mouseScrolled(int x,int y,double steps)
 
 void CreativeInventoryScreen::mouseMoved(int, int y)
 {
+	if (splitPointer) return;
 	if (!gridPointer) return;
 	scrolling = scrolling || std::abs(y - startY) >= 4;
 	if (scrolling) scroll = std::clamp(scroll + lastY - y, 0, maxScroll());
@@ -229,6 +269,13 @@ void CreativeInventoryScreen::mouseReleased(int x, int y, int button)
 	gridPointer = false;
 	const int slotHit = pressedHotbar;
 	pressedHotbar = -1;
+	const bool split=splitPointer && std::abs(x-splitX)+std::abs(y-splitY)>=4;
+	splitPointer=false;
+	if (split) {
+		auto& inventory=*minecraft->getPlayer()->inventory;
+		Container::moveStack(inventory,inventoryPick,inventory,storageSlotAt(x,y),true);
+		return;
+	}
 	if (minecraft && slotHit >= 0 && slotHit == minecraft->hotbarSlotAt(x, y)) {
 		if (slotHit == minecraft->hotbarItemSlots()) handleBackEvent(false);
 		else if (minecraft->getPlayer() && minecraft->getPlayer()->inventory) useSlot(slotHit);
@@ -241,7 +288,14 @@ void CreativeInventoryScreen::mouseReleased(int x, int y, int button)
 	auto* player = minecraft ? minecraft->getPlayer() : nullptr;
 	if (!player || !player->inventory) return;
 	auto& inventory = *player->inventory;
-	if (category==InventoryTab) {
+	if (category==CraftTab) {
+		recipePick=index;
+		updateCraftButton();
+		return;
+	}
+	if (category==InventoryTab) { useSlot(index); return; }
+	if (category==ArmorTab) {
+		if (!minecraft->getItemMoving()) { player->changeArmor(index<4 ? -index-1 : index-4); return; }
 		if (index>=4) useSlot(index-4);
 		else if (catalogPick) {
 			const auto* armor=dynamic_cast<const ArmorItem*>(catalogPick->item);
@@ -261,7 +315,7 @@ void CreativeInventoryScreen::mouseReleased(int x, int y, int button)
 	if (slots <= 0) return;
 	const int slot = std::clamp(inventory.getSelectedSlot(), 0, slots - 1);
 	auto* choice = items[category][index];
-	if (minecraft->getJavaCreativeSelection()) { catalogPick=choice; inventoryPick=-1; return; }
+	if (minecraft->getItemMoving()) { catalogPick=choice; inventoryPick=-1; return; }
 	for (int i = 0; i < slots; ++i) {
 		const auto* existing = inventory.getItem(i);
 		if (i != slot && existing && existing->getId() == choice->getId() && existing->getAuxValue() == choice->getAuxValue()) {
@@ -270,7 +324,7 @@ void CreativeInventoryScreen::mouseReleased(int x, int y, int button)
 		}
 	}
 	auto stack=*choice;
-	stack.count=fullStack ? std::max(1,stack.getMaxStackSize()) : 1;
+	stack.count=std::max(1,stack.getMaxStackSize());
 	inventory.setItem(slot, &stack);
 	minecraft->selectHotbarSlot(slot);
 }

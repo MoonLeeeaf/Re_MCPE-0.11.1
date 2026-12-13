@@ -55,6 +55,7 @@ public:
 	void draw(GuiRenderContext& context, float x, float y);
 
 	NinePatchLayer* exclude(int excludeId);
+	bool mirrorX=false;
 	NinePatchLayer* setExcluded(int excludeBits);
 
 	float getWidth() const { return w; }

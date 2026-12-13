@@ -26,7 +26,7 @@ public:
 	int hotbarSlotAt(int x, int y) const;
 	int hotbarItemSlots() const;
 	void selectHotbarSlot(int slot);
-	void renderHotbar(GuiRenderContext& context, unsigned opacity);
+	void renderHotbar(GuiRenderContext& context, unsigned opacity,int moveSource=-1);
 
 private:
 	struct Rect {

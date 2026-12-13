@@ -4,6 +4,8 @@
 #include "client/WorldRenderer.h"
 #include "client/gui/GuiRenderContext.h"
 #include "client/gui/CreativeInventoryScreen.h"
+#include "client/gui/ChestScreen.h"
+#include "client/gui/FurnaceScreen.h"
 #include "client/gui/MenuSettingsScreen.h"
 #include "client/gui/Button.h"
 #include "client/player/LocalPlayer.h"
@@ -2565,21 +2567,59 @@ int main() {
 		assert(drop.removed && inventory.getItem(0)->getId()==Item::coal->id && inventory.getItem(0)->count==3);
 		host.openInventory();
 		auto* creative=dynamic_cast<CreativeInventoryScreen*>(host.getScreen());
-		assert(creative && host.getJavaCreativeSelection());
+		assert(creative && host.getItemMoving());
+		const int hotbarY=creative->height-8;
+		const auto hotbarX=[&](int slot) {
+			for (int x=0;x<host.getScreen()->width;++x) if (host.hotbarSlotAt(x,hotbarY)==slot) return x;
+			return -1;
+		};
+		const int firstHotbar=hotbarX(0), secondHotbar=hotbarX(1);
+		assert(firstHotbar>=0 && secondHotbar>=0);
 		creative->setSize(320,180);
 		const auto click=[&](int x,int y){creative->onMouseDown(x,y,1); creative->onMouseUp(x,y,1);};
-		const auto button=[&](int id){ for (auto* b:creative->buttons) if (b->id==id) { click(b->x+1,b->y+1); return; } assert(false); };
+		const auto button=[&](int id){ for (auto* b:creative->buttons) if (b->id==id) {
+			assert((b->x<160)==(id>=5)); click(b->x+1,b->y+1); return;
+		} assert(false); };
 		// First two catalog cells: changing the selection must not overwrite the hotbar.
-		click(45,32); click(71,32);
+		click(60,15); click(86,15);
 		assert(inventory.getItem(0)->getId()==Item::coal->id);
-		button(5); // Real inventory, with four armor slots before storage.
-		click(45+5*26,32);
+		click(secondHotbar,hotbarY);
 		const auto* stack=inventory.getItem(1);
 		assert(stack && !stack->isNull() && stack->count==stack->getMaxStackSize());
 		const int chosen=stack->getId();
-		button(7);
-		click(45+6*26,32);
-		assert(inventory.getItem(2)->getId()==chosen && inventory.getItem(2)->count==1);
+		click(firstHotbar,hotbarY); click(secondHotbar,hotbarY);
+		assert(inventory.getItem(0)->getId()==chosen && inventory.getItem(1)->getId()==Item::coal->id && inventory.getItem(1)->count==3);
+		button(5);
+		click(secondHotbar,hotbarY); click(60,15+26); // Hotbar to empty storage slot 9.
+		assert(!inventory.getItem(1) && inventory.getItem(9) && inventory.getItem(9)->getId()==Item::coal->id);
+		click(60,15+26); click(firstHotbar,hotbarY); // Storage back to an occupied hotbar slot.
+		assert(inventory.getItem(0)->getId()==Item::coal->id && inventory.getItem(9)->getId()==chosen);
+		button(0); click(86,15); button(5); click(60+26,15+26);
+		assert(inventory.getItem(10) && inventory.getItem(10)->getId()==chosen && inventory.getItem(10)->count==inventory.getItem(10)->getMaxStackSize());
+		ItemInstance coalA(Item::coal,10,0), coalB(Item::coal,60,0);
+		inventory.setItem(9,&coalA);
+		inventory.setItem(10,&coalB);
+		click(60,41); click(86,41);
+		assert(inventory.getItem(9)->count==6 && inventory.getItem(10)->count==64);
+		creative->onMouseDown(60,41,1);
+		creative->onMouseMove(112,41);
+		creative->onMouseUp(112,41,1);
+		assert(inventory.getItem(9)->count==3 && inventory.getItem(11)->count==3);
+		ItemInstance log(Tile::log,1,0);
+		inventory.setItem(12,&log);
+		button(6); click(60,15);
+		for (auto* b:creative->buttons) if (b->id==8) {
+			assert(b->visible && b->active);
+			click(b->x+1,b->y+1);
+		}
+		assert(!inventory.getItem(12) || inventory.getItem(12)->getId()!=Tile::log->id);
+		const auto countItem=[&](int id) {
+			int count=0;
+			for (int i=0;i<inventory.getContainerSize();++i)
+				if (const auto* s=inventory.getItem(i); s && s->getId()==id) count+=s->count;
+			return count;
+		};
+		assert(countItem(Tile::wood->id)>=4);
 		host.setScreen(new MenuSettingsScreen(false,true));
 		auto* settings=host.getScreen();
 		settings->setSize(320,180);
@@ -2593,19 +2633,47 @@ int main() {
 			assert(false);
 		};
 		clickSetting(12); // Controls
-		clickSetting(42); // Java-style creative selection
+		clickSetting(42); // Enable item moving
 		host.setScreen(nullptr);
 		host.openInventory();
 		creative=dynamic_cast<CreativeInventoryScreen*>(host.getScreen());
 		assert(creative);
 		creative->setSize(320,180);
-		button(5);
-		assert(!host.getJavaCreativeSelection());
+		button(7);
+		assert(!host.getItemMoving());
 		ItemInstance helmet(Item::helmet_iron,1,0);
 		inventory.setItem(2,&helmet);
-		click(45+6*26,32); click(45,32);
+		click(60+6*26,15);
 		assert(player->getArmor(0) && player->getArmor(0)->getId()==Item::helmet_iron->id);
-		host.setJavaCreativeSelection(true);
+		host.setItemMoving(true);
+		const auto tap=[](Screen& screen,int x,int y) { screen.onMouseDown(x,y,1); screen.onMouseUp(x,y,1); };
+		const auto drag=[](Screen& screen,int x,int y,int tx,int ty) {
+			screen.onMouseDown(x,y,1); screen.onMouseMove(tx,ty); screen.onMouseUp(tx,ty,1);
+		};
+		player->setPos(8.5f,5.f,8.5f);
+		{
+			ChestTileEntity chest(TilePos(8,4,8));
+			chest.setItem(0,&coalB);
+			inventory.setItem(9,&coalA);
+			ChestScreen screen(player,&chest,"chestScreen.header.small");
+			screen.Screen::init(host,320,180);
+			tap(screen,17,35); tap(screen,177,35);
+			assert(chest.getItem(0)->count==64 && inventory.getItem(9)->count==6);
+			drag(screen,17,35,203,35);
+			assert(chest.getItem(1) && chest.getItem(1)->count==3 && inventory.getItem(9)->count==3);
+		}
+		{
+			FurnaceTileEntity furnace(TilePos(8,4,8));
+			inventory.setItem(9,&coalA);
+			FurnaceScreen screen(player,&furnace);
+			screen.Screen::init(host,320,180);
+			tap(screen,15,37);
+			tap(screen,255,94); // Output rejects deposits.
+			assert(!furnace.getItem(FurnaceTileEntity::SLOT_RESULT) && inventory.getItem(9)->count==10);
+			drag(screen,15,37,183,120);
+			assert(furnace.getItem(FurnaceTileEntity::SLOT_FUEL) && furnace.getItem(FurnaceTileEntity::SLOT_FUEL)->count==5);
+			assert(inventory.getItem(9)->count==5);
+		}
 		assert(host.stopLocalGame());
 	}
 	{
