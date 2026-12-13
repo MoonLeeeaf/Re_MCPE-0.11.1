@@ -66,19 +66,12 @@ void Minecart::tick(TileSource& source)
 		const float side=(Vec3(posX,0,posZ)-Vec3(player->posX,0,player->posZ)).dot(axis);
 		if (push*side>0.f && std::abs(push)>std::abs(speed)) speed=push*.5f;
 	}
-	if (track->poweredRail) {
-		if (!track->powered) speed=std::abs(speed)<.03f ? 0.f : speed*.5f;
-		else if (std::abs(speed)>.01f) speed+=std::copysign(.06f,speed);
-		else if (line.y==0.f && (line.x==0.f || line.z==0.f)) {
-			const auto& a=track->exits[0];
-			const auto& b=track->exits[1];
-			if (source.isSolidBlockingTile(a.x,a.y,a.z)) speed=.02f;
-			else if (source.isSolidBlockingTile(b.x,b.y,b.z)) speed=-.02f;
-		}
-	}
-	speed=std::clamp(speed,-MaxSpeed,MaxSpeed);
+	if (track->poweredRail && !track->powered)
+		speed=std::abs(speed)<.03f ? 0.f : speed*.5f;
+	// moveAlongTrack @ 0x17924c scales ridden displacement before clamping.
+	const float travel=std::clamp(speed*(riddenBy ? .75f : 1.f),-MaxSpeed,MaxSpeed);
 	const int out=speed<0.f ? 0 : 1;
-	const float step=along+speed;
+	const float step=along+travel;
 	along=std::clamp(step,0.f,length);
 	Vec3 target=track->ends[0]+line*(along/length);
 	Vec3 heading=axis*(out ? 1.f : -1.f);
@@ -120,7 +113,18 @@ void Minecart::tick(TileSource& source)
 	setPos(target);
 	onGround=false;
 	motionY=0.f;
-	const float retained=std::abs(speed)*(riddenBy ? .997f : .96f);
+	float retained=std::abs(speed)*(riddenBy ? .997f : .96f);
+	// Apply powered acceleration after movement and natural slowdown.
+	if (track->poweredRail && track->powered) {
+		if (retained>.01f) retained+=.06f;
+		else if (line.y==0.f && (line.x==0.f || line.z==0.f)) {
+			const auto& a=track->exits[0];
+			const auto& b=track->exits[1];
+			if (source.isSolidBlockingTile(a.x,a.y,a.z)) { retained=.02f; heading=axis; }
+			else if (source.isSolidBlockingTile(b.x,b.y,b.z)) { retained=.02f; heading=axis*-1.f; }
+		}
+	}
+	retained=std::min(retained,2.f);
 	motionX=heading.x*retained; motionZ=heading.z*retained;
 	if (std::abs(speed)>.001f) {
 		const float yaw=std::atan2(heading.x,heading.z)*57.2957795f;

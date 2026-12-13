@@ -789,7 +789,7 @@ int main() {
 		auto* powered=static_cast<Minecart*>(world.getEntities().back());
 		powered->motionX=.1f;
 		powered->tick(source);
-		assert(powered->posX>9.64f && powered->motionX>.1f);
+		assert(std::abs(powered->posX-9.6f)<.001f && std::abs(powered->motionX-.156f)<.001f);
 		assert(source.setTileAndDataNoUpdate(9,4,8,TileID(Tile::goldenRail->id),1));
 		powered->tick(source);
 		assert(powered->motionX<.08f);
@@ -816,8 +816,11 @@ int main() {
 		assert(std::abs(rider.bb.y0-(cart->posY-.3f))<.001f);
 		assert(!cart->mount(other));
 		assert(source.setTileAndDataNoUpdate(10,5,8,TileID(Tile::stoneSlabHalf->id),8));
+		assert(source.setTileAndDataNoUpdate(8,4,8,TileID(Tile::goldenRail->id),9));
 		rider.setInput(1.f,0.f,false,false);
-		for (int i=0;i<8;++i) { rider.tick(source); cart->tick(source); }
+		rider.tick(source); cart->tick(source);
+		assert(std::abs(cart->posX-8.575f)<.001f && std::abs(cart->motionX-.1597f)<.001f);
+		for (int i=0;i<7;++i) { rider.tick(source); cart->tick(source); }
 		assert(cart->posX>9.25f && rider.posX==cart->posX && rider.posZ==cart->posZ);
 		for (int i=0;i<20;++i) { rider.tick(source); cart->tick(source); }
 		assert(cart->posX<9.71f && cart->motionX==0.f);
