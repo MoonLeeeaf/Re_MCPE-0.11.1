@@ -3,6 +3,18 @@
 #include "Vanilla011PacketWriter.h"
 
 namespace Vanilla011 {
+struct SetEntityLinkPacket {
+	static constexpr uint8_t Id=0xa0;
+	static constexpr uint8_t Unlink=0, Ride=1;
+	uint64_t vehicle,rider;
+	uint8_t type;
+	void write(Bytes& out) const {
+		out.push_back(Id);
+		detail::integer(out,vehicle,8); detail::integer(out,rider,8);
+		out.push_back(type);
+	}
+};
+
 struct EntityEventPacket {
 	static constexpr uint8_t Id=0x96;
 	static constexpr uint8_t SheepGraze=10;

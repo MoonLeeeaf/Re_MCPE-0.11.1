@@ -120,6 +120,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	uint64_t squidId=0;
 	uint64_t cartId=0;
 	Minecart* vanillaCart=nullptr;
+	bool sawCartLink=false, sawCartUnlink=false;
 	bool sawInk=false;
 	int grazingEvents=0, grazingPolls=0;
 	SpawnedAnimal* skeleton=nullptr;
@@ -327,6 +328,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 					} else if (reconnect && ready && plain[0]!=0xaa) {
 						// Existing world entities may arrive while the container is open.
 					} else if (plain[0]==0x88) {
+						if (creative && entityStage==10) {
+							assert(be64(plain.data()+22)==hostId && host.riding==vanillaCart);
+							continue;
+						}
 						assert(ready && playerStage==0 && len==11+11+8+36+4+3+8192+1);
 						assert(std::string(plain.begin()+11,plain.begin()+22)=="PreviewHost" && plain[len-1]==0x7f);
 						hostGuid=be64(plain.data()+1); hostId=be64(plain.data()+22);
@@ -335,6 +340,10 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						host.setRot(90.f,15.f);
 						playerStage=1;
 					} else if (plain[0]==0x8f) {
+						if (creative && entityStage>=10) {
+							assert(len==35 && be64(plain.data()+1)==hostId);
+							continue;
+						}
 						assert(playerStage==1 && len==35 && be64(plain.data()+1)==hostId && be(plain.data()+9)==0x3fc00000);
 						assert(be(plain.data()+21)==0xc2b40000 && be(plain.data()+25)==0xc2b40000 && be(plain.data()+29)==0x41700000);
 						hostVisible=false;
@@ -404,15 +413,27 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 						vanillaCart=dynamic_cast<Minecart*>(level.getEntities().back());
 						assert(vanillaCart);
 						cartId=be64(plain.data()+1);
-						vanillaCart->motionX=.1f;
-						vanillaCart->tick(source);
-						assert(vanillaCart->posX> -18.5f);
+						assert(vanillaCart->mount(host));
+						hostVisible=true;
 						entityStage=10;
+					} else if (creative && plain[0]==0xa0) {
+						assert(len==18 && be64(plain.data()+1)==cartId && be64(plain.data()+9)==hostId);
+						if (plain[17]==1) {
+							assert(entityStage==10 && !sawCartLink);
+							sawCartLink=true;
+							vanillaCart->motionX=.1f;
+							vanillaCart->tick(source);
+							assert(vanillaCart->posX> -18.5f);
+						} else {
+							assert(plain[17]==0 && entityStage==11 && !sawCartUnlink);
+							sawCartUnlink=true;
+							Bytes attack{0x9a,2};
+							appendBE(attack,cartId,8);
+							frame(attack);
+						}
 					} else if (creative && entityStage==10 && plain[0]==0x8e) {
 						assert(len==37 && be(plain.data()+1)==1 && be64(plain.data()+5)==cartId);
-						Bytes attack{0x9a,2};
-						appendBE(attack,cartId,8);
-						frame(attack);
+						assert(sawCartLink && vanillaCart->dismount());
 						entityStage=11;
 					} else if (creative && entityStage==11 && plain[0]==0x8b) {
 						assert(len==9 && be64(plain.data()+1)==cartId);
@@ -640,7 +661,7 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	if (creative) assert(sawHardDifficulty);
 	assert(expectedBlocks.empty() && updatePackets>=2);
 	assert(playerStage==3);
-	assert(creative ? entityStage==12 && grazingEvents==1 && sawInk : entityStage==4);
+	assert(creative ? entityStage==12 && grazingEvents==1 && sawInk && sawCartLink && sawCartUnlink : entityStage==4);
 	if (creative) level.setSquidInkListener({});
 	assert(creative ? inventoryUpdates==0 : inventoryUpdates==7 && pickupStage==3 && survivalBlocks==4 && dropped);
 	assert(actionStage==3 && source.getTile(-64,111,0)==Tile::rock->id);
