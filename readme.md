@@ -1,4 +1,4 @@
-## Re: MCPE
+## ReEleven (`re_mcpe_eleven`)
 
 一个基于 Minecraft PE 0.11.1 反汇编伪代码的修复及修改版本, 添加了高版本物品, 以及一些新的特性, 未来还会添加模组功能和跨平台支持
 

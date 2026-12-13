@@ -1,4 +1,4 @@
-## Re: MCPE for Linux
+## ReEleven for Linux
 
 ## 构建与运行
 
@@ -9,14 +9,16 @@ sudo apt install build-essential cmake ninja-build pkg-config libsdl3-dev libegl
 # 在仓库根目录运行下面的命令, 或者 cd linux && ./build.sh
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build
-./linux/build/remcpe
+./linux/build/reeleven
 ```
 
 资源文件默认从可执行文件的目录读取 (./assets), 也可以通过下面的参数指定
 
 ```sh
-./linux/build/remcpe --assets-dir=./public_source/assets --data-dir=/tmp/remcpe-worlds
+./linux/build/reeleven --assets-dir=./public_source/assets --data-dir=/tmp/re_mcpe_eleven-worlds
 ```
+
+数据目录默认为 `$XDG_DATA_HOME/re_mcpe_eleven` 或 `~/.local/share/re_mcpe_eleven`。
 
 如果需要关闭音频, 构建时加入参数 `-DMCPE_LINUX_AUDIO=OFF`
 
@@ -59,8 +61,8 @@ Re: MCPE 两端在游戏刻检查位置、朝向和挥手变化，并向其他�
 SDL 默认选择可用的显示后端，启动日志会显示实际使用的驱动。若要分别验证两个后端，可运行：
 
 ```sh
-SDL_VIDEO_DRIVER=wayland ./linux/build/remcpe
-SDL_VIDEO_DRIVER=x11 ./linux/build/remcpe  # Wayland 会话下需要 XWayland
+SDL_VIDEO_DRIVER=wayland ./linux/build/reeleven
+SDL_VIDEO_DRIVER=x11 ./linux/build/reeleven  # Wayland 会话下需要 XWayland
 ```
 
 使用原生 Wayland 时，候选框和输入法激活取决于合成器与 Fcitx5 的配置；参见 [Fcitx5 Wayland 指南](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)。如果原生路径在你的桌面不可用，可以用同一程序切至 X11/XWayland；两种驱动均需包含在已安装的 SDL3 中。
@@ -72,7 +74,7 @@ SDL_VIDEO_DRIVER=x11 ./linux/build/remcpe  # Wayland 会话下需要 XWayland
 用 `RelWithDebInfo` 构建，优化前后固定种子、生成器版本、渲染距离、网格线程数和显示后端。分别采样「走进未生成区域」和「重走已保存区域」；前者每次从同一份干净存档副本开始。
 
 ```sh
-perf record -e cpu/cycles/P --call-graph dwarf -- ./linux/build/remcpe --data-dir=/tmp/remcpe-worlds
+perf record -e cpu/cycles/P --call-graph dwarf -- ./linux/build/reeleven --data-dir=/tmp/re_mcpe_eleven-worlds
 perf report --no-children
 ```
 

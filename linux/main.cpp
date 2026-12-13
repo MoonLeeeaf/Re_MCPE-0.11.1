@@ -43,9 +43,9 @@ namespace {
 fs::path dataDirectory()
 {
 	if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && fs::path(xdg).is_absolute())
-		return fs::path(xdg) / "remcpe";
+		return fs::path(xdg) / "re_mcpe_eleven";
 	if (const char* home = std::getenv("HOME"); home && *home)
-		return fs::path(home) / ".local/share/remcpe";
+		return fs::path(home) / ".local/share/re_mcpe_eleven";
 	throw std::runtime_error("Set HOME or XDG_DATA_HOME, or pass a data directory.");
 }
 
@@ -344,8 +344,8 @@ int main(int argc,char** argv)
 		constexpr std::string_view assetsOption="--assets-dir=";
 		constexpr std::string_view dataOption="--data-dir=";
 		constexpr auto usage=LanProtocol::CrossVersionEnabled
-			? "Usage: remcpe [--assets-dir=PATH] [--data-dir=PATH] [--lan-discovery | --lan-ignore-version]\n"
-			: "Usage: remcpe [--assets-dir=PATH] [--data-dir=PATH] [--lan-discovery]\n";
+			? "Usage: reeleven [--assets-dir=PATH] [--data-dir=PATH] [--lan-discovery | --lan-ignore-version]\n"
+			: "Usage: reeleven [--assets-dir=PATH] [--data-dir=PATH] [--lan-discovery]\n";
 		fs::path assetsOverride, dataOverride;
 		bool advertiseLan=false, ignoreLanVersion=false;
 		for (int i=1; i<argc; ++i) {
@@ -379,7 +379,7 @@ int main(int argc,char** argv)
 			SDL_Window* window;
 			SDL_GLContext context=nullptr;
 			~WindowLifetime() { if (context) SDL_GL_DestroyContext(context); if (window) SDL_DestroyWindow(window); }
-		} display{SDL_CreateWindow("Re: MCPE",960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)};
+		} display{SDL_CreateWindow("ReEleven",960,540,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY)};
 		if (!display.window) throw std::runtime_error(SDL_GetError());
 		display.context=SDL_GL_CreateContext(display.window);
 		if (!display.context) throw std::runtime_error(SDL_GetError());
@@ -421,7 +421,7 @@ int main(int argc,char** argv)
 		if (!saved) std::cerr << "Could not save the active world.\n";
 		return saved ? 0 : 1;
 	} catch (const std::exception& e) {
-		std::cerr << "Re: MCPE: " << e.what() << '\n';
+		std::cerr << "ReEleven: " << e.what() << '\n';
 		return 1;
 	}
 }

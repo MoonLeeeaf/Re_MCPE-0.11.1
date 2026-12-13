@@ -802,7 +802,7 @@ int main(int argc,char** argv) {
 		std::string getDataPath() const override { return path; }
 		bool supportsLocalServer() const override { return true; }
 	} platform;
-	char folder[]="/tmp/remcpe-lan-survival-XXXXXX";
+	char folder[]="/tmp/re_mcpe_eleven-lan-survival-XXXXXX";
 	assert(mkdtemp(folder));
 	platform.path=folder;
 	MinecraftClient host;

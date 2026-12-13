@@ -174,7 +174,7 @@ private:
 std::unique_ptr<BrowserGame> game;
 }
 
-extern "C" EMSCRIPTEN_KEEPALIVE void remcpe_save_web()
+extern "C" EMSCRIPTEN_KEEPALIVE void re_mcpe_eleven_save_web()
 {
 	if (game) game->save();
 }
@@ -189,7 +189,7 @@ int main()
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,16);
 	game=std::make_unique<BrowserGame>();
 	auto& platform=game->platform;
-	platform.window=SDL_CreateWindow("Re: MCPE",960,540,SDL_WINDOW_OPENGL);
+	platform.window=SDL_CreateWindow("ReEleven",960,540,SDL_WINDOW_OPENGL);
 	if (!platform.window || !(platform.context=SDL_GL_CreateContext(platform.window))) {
 		SDL_Log("%s",SDL_GetError());
 		game.reset(); SDL_Quit(); return 1;

@@ -28,7 +28,7 @@ Module.preRun = (Module.preRun || []).concat(function () {
     };
 
     function saveWorld() {
-        if (ready && Module._remcpe_save_web) Module._remcpe_save_web();
+        if (ready && Module._re_mcpe_eleven_save_web) Module._re_mcpe_eleven_save_web();
     }
     save.addEventListener('click', function () {
         explicitSave = true;
