@@ -15,6 +15,7 @@ public:
 	WaterlilyTile(int id);
 
 	bool mayPlaceOn(int tileId) override;
+	int getColor(TileSource*,int,int,int) override;
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	AABB* getAABB(TileSource* level, int x, int y, int z, AABB& out,
 	              int unknown1, bool unknown2, int unknown3) override;

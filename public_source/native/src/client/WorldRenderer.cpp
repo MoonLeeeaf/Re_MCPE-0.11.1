@@ -449,7 +449,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
 	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false,
 	                      bool reverse = false, bool dustSide = false, const std::array<float,2>* cornerLight = nullptr,
-	                      const float* cornerShade = nullptr) {
+	                      const float* cornerShade = nullptr, bool grassSide = false) {
 		auto& vertices = section.layers[dustSide ? DustSideLayer : hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
 		for (int i : quad) {
 			if (reverse) i = (4 - i) & 3;
@@ -457,7 +457,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 			const auto& lit=cornerLight ? cornerLight[i] : light;
 			const float brightness=shade*(cornerShade ? cornerShade[i] : 1.f);
 			vertices.push_back({p.x-x0,p.y-y0,p.z-z0,us[i],vs[i],
-				((color>>16)&255)*brightness/255.f, ((color>>8)&255)*brightness/255.f, (color&255)*brightness/255.f,lit[0],lit[1]});
+				((color>>16)&255)*brightness/255.f, ((color>>8)&255)*brightness/255.f, (color&255)*brightness/255.f,lit[0],lit[1],0.f,grassSide ? brightness : -1.f});
 		}
 	};
 
@@ -485,16 +485,23 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				const auto texture = [&](int side) {
 					TexUV uv{};
 					const auto* actual = block->getTexture(&source, bx, by, bz, side);
-					if (grassColor && block==Tile::grass && side>=Facing::NORTH && side<=Facing::EAST) {
+					if (block==Tile::grass && side>=Facing::NORTH && side<=Facing::EAST) {
 						const auto* grass=static_cast<const GrassTile*>(block);
-						if (actual!=&grass->snowySideTex && !grass->sideTextures.empty())
-							actual=&grass->sideTextures[std::min<size_t>(grass->getGrassSide(grassColor),grass->sideTextures.size()-1)];
+						if (actual!=&grass->snowySideTex && grass->sideTex.u1>grass->sideTex.u0) actual=&grass->sideTex;
 					}
 					if (actual && actual->u1 > actual->u0 && actual->v1 > actual->v0)
 						return TexUV{actual->u0, actual->v0, actual->u1, actual->v1, true};
 					tileUV(tile, side == Facing::UP ? FACE_TOP : FACE_POS_X, atlas, uv);
 					return uv;
 				};
+				if (block==Tile::waterlily) {
+					const auto uv=texture(Facing::UP);
+					const float x=bx,y=by+1.f/64.f,z=bz;
+					const Vec3 points[]={{x,y,z},{x,y,z+1},{x+1,y,z+1},{x+1,y,z}};
+					const float u[]={uv.u0,uv.u0,uv.u1,uv.u1},v[]={uv.v0,uv.v1,uv.v1,uv.v0};
+					emit(points,u,v,uv.valid,false,block->getColor(&source,bx,by,bz),1.f);
+					continue;
+				}
 				if (renderShape == Tile::SHAPE_WATER) {
 					auto* liquid = static_cast<LiquidTile*>(block);
 					const auto flow = liquid->getFlow(source,bx,by,bz);
@@ -984,6 +991,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 								if (start < low[tangent] || end > high[tangent]) paneEdge = false;
 							}
 						}
+						const auto* grass=block==Tile::grass ? static_cast<const GrassTile*>(block) : nullptr;
+						const bool grassSide=grass && !dy && grass->sideTex.u1>grass->sideTex.u0 &&
+						    block->getTexture(&source,bx,by,bz,side)!=&grass->snowySideTex;
 						const auto uv = paneEdge && pane->topTex.u0 < pane->topTex.u1
 						    ? TexUV{pane->topTex.u0,pane->topTex.v0,pane->topTex.u1,pane->topTex.v1,true} : texture(side);
 						Vec3 p[4]; float us[4], vs[4];
@@ -1029,7 +1039,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 							vs[i] = uv.v0 + (uv.v1-uv.v0)*std::clamp(v,inset,1.f-inset);
 						}
 						unsigned tint = BlockItemGeometry::tint(block,data,side);
-						if (grassColor && block==Tile::grass && side==Facing::UP) tint=grassColor;
+						if (block==Tile::grass && (side==Facing::UP || grassSide)) tint=grassColor ? grassColor : 0x80bc52;
 						if (foliageColor && (block==Tile::leaves2 || (block==Tile::leaves && (data&3)!=1 && (data&3)!=2))) tint=foliageColor;
 						const bool singleSided = glass || glassPane;
 						const bool reverse = singleSided && (p[1] - p[0]).cross(p[2] - p[0]).dot(Vec3(dx, dy, dz)) < 0.f;
@@ -1072,8 +1082,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 									for (int c=0;c<2;++c) samples[i][c]+=cornersLight[u][v][c]*weight;
 								}
 							}
-							emit(p,us,vs,uv.valid,blend,uv.valid ? tint : colorForTile(tile),shade,singleSided,reverse,false,samples,ao);
-						} else emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shade, singleSided, reverse);
+							emit(p,us,vs,uv.valid,blend,uv.valid ? tint : colorForTile(tile),shade,singleSided,reverse,false,samples,ao,grassSide && uv.valid);
+						} else emit(p, us, vs, uv.valid, blend, uv.valid ? tint : colorForTile(tile), shade, singleSided, reverse,false,nullptr,nullptr,grassSide && uv.valid);
 					}
 				};
 				if (renderShape == Tile::SHAPE_STAIRS) {

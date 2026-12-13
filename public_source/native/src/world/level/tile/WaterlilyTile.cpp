@@ -25,6 +25,11 @@ TextureUVCoordinateSet* WaterlilyTile::getCarriedTexture(int, int)
 	return &carriedTex;
 }
 
+int WaterlilyTile::getColor(TileSource*,int,int,int)
+{
+	return 0x208030; // WaterlilyTile::getColor @ 0x2db328; the carried icon is already colored.
+}
+
 // _ZN13WaterlilyTile7getAABBEP10TileSourceiiiR4AABBibi @ 0x2dc190
 AABB* WaterlilyTile::getAABB(TileSource* level, int x, int y, int z, AABB& out,
                              int a, bool b, int c)

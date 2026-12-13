@@ -52,8 +52,8 @@ const char* TEX_FRAGMENT_SHADER =
 	"void main() { gl_FragColor = texture2D(uTex, vTex) * uColor; }\n";
 
 const char* WORLD_VERTEX_SHADER =
-	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor; attribute vec3 aLight;\n"
-	"varying mediump vec3 vLight;\n"
+	"attribute vec3 aPos; attribute vec2 aTex; attribute vec3 aColor; attribute vec4 aLight;\n"
+	"varying mediump vec4 vLight;\n"
 	"uniform vec4 uProjection; varying mediump vec2 vTex; varying mediump vec3 vColor;\n"
 	"uniform vec4 uView[3];\n"
 	"varying mediump float vDepth; varying mediump vec3 vWorldOffset;\n"
@@ -69,7 +69,7 @@ const char* WORLD_VERTEX_SHADER =
 
 const char* WORLD_FRAGMENT_SHADER =
 	"precision mediump float; varying vec2 vTex; varying vec3 vColor;\n"
-	"varying mediump vec3 vLight;\n"
+	"varying mediump vec4 vLight;\n"
 	"uniform sampler2D uTex; uniform bool uTextured; uniform bool uTranslucent;\n"
 	"uniform vec4 uFog; uniform bool uWater; varying mediump float vDepth;\n"
 	"uniform vec2 uDistanceFade; uniform float uLight; varying mediump vec3 vWorldOffset;\n"
@@ -80,6 +80,12 @@ const char* WORLD_FRAGMENT_SHADER =
 	"  if (uColorMask) { c.rgb = mix(c.rgb, c.rgb*vColor, c.a); c.a = 1.0; }\n"
 	"  else if (c.a < (uTranslucent ? 0.01 : 0.5)) discard;\n"
 	"  vec4 tint = vec4(uColorMask ? vec3(1.0) : vColor, 1.0);\n"
+	// grass[1] uses neutral/cyan texels for the fringe and brown texels for dirt.
+	"  if (vLight.w >= 0.0) {\n"
+	"    bool fringe = c.r <= c.g;\n"
+	"    c.rgb = fringe ? vec3(c.g) : c.rgb;\n"
+	"    tint.rgb = fringe ? vColor : vec3(vLight.w);\n"
+	"  }\n"
 	// Adapt renderchunk.vertex's FANCY/NEAR_WATER branch to the world shader.
 	"  if (uWater) {\n"
 	"    vec3 offset = vWorldOffset * 0.25;\n"
@@ -599,7 +605,7 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 	attribute(worldPosition, 3, offsetof(WorldVertex, x));
 	attribute(worldUV, 2, offsetof(WorldVertex, u));
 	attribute(worldColor, 3, offsetof(WorldVertex, r));
-	attribute(worldLightCoord, 3, offsetof(WorldVertex, blockLight));
+	attribute(worldLightCoord, 4, offsetof(WorldVertex, blockLight));
 	glDrawArrays(lines ? GL_LINES : GL_TRIANGLES, 0, count);
 	glDisableVertexAttribArray(worldPosition);
 	glDisableVertexAttribArray(worldUV);
