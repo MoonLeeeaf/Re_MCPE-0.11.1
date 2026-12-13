@@ -522,7 +522,7 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 	else if (button->id==WorldDifficulty) {
 		if (auto* level=minecraft->getLevel(); level && !level->isClientSide) {
 			auto* data=level->getLevelData();
-			data->setDifficulty(data->getDifficulty()==3 ? 2 : 3);
+			data->setDifficulty((data->getDifficulty()+1)%4);
 		}
 	}
 	else if (button->id==InputMode) { minecraft->setInputMode((minecraft->getInputMode()+1)%3); minecraft->saveGameOptions(); }

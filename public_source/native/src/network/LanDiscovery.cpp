@@ -598,7 +598,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			sent.blockLight.assign(std::begin(chunk.blockLight),std::end(chunk.blockLight));
 		}
 	};
-	const auto syncVanillaDifficulty=[&](Session& peer) {
+	const auto syncDifficulty=[&](Session& peer) {
 		const int difficulty=level->getLevelData()->getDifficulty();
 		if (peer.lastDifficulty==difficulty) return;
 		Vanilla011::Bytes packet;
@@ -1975,7 +1975,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queuePacket(peer,{format.status,0,0,0,3});
 					std::clog << "LAN session: initial chunk transfer finished; queued spawn status\n";
 				} else if (&format==&LanProtocol::legacy) {
-					syncVanillaDifficulty(peer);
+					syncDifficulty(peer);
 					if (!peer.vanillaSlotEdits.empty() && now>=peer.vanillaSlotDeadline) {
 						peer.vanillaSlotEdits.clear(); peer.lastInventory.clear();
 						peer.vanillaContainerData.clear();
@@ -2008,6 +2008,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (peer.outgoing.empty()) syncVanillaPlayers(peer);
 					if (peer.outgoing.empty()) syncVanillaEntities(peer);
 				} else if (format.batch) {
+					if (peer.nativeClient) syncDifficulty(peer);
 					if (peer.nativeClient && now>=peer.nextTime) queueTime(peer);
 					const int cx=int(std::floor(peer.x))>>4, cz=int(std::floor(peer.z))>>4;
 					for (auto it=peer.chunks.begin();it!=peer.chunks.end();) {
@@ -2459,8 +2460,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					for (int xyz : {spawn.x,spawn.y,spawn.z}) putBE(spawnPacket,uint32_t(xyz),4);
 					queueLevelPacket(*peer,spawnPacket);
 					queueTime(*peer);
+					if (vanilla || peer->nativeClient) syncDifficulty(*peer);
 					if (vanilla) {
-						syncVanillaDifficulty(*peer);
 						queueLevelPacket(*peer,{0xac,0,0,0,uint8_t(peer->mayFly ? 0x80 : 0)});
 						if (peer->mayFly) queueLevelPacket(*peer,{0xa1,0,0,0,20});
 						else syncHealth(*peer);

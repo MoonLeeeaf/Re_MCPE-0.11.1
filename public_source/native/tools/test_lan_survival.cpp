@@ -744,6 +744,32 @@ int main() {
 	{
 		Level world(false);
 		auto& source=world.getTileSource();
+		auto* data=world.getLevelData();
+		Player player(world,false);
+		player.setPos(8.5f,5.f,8.5f);
+		world.addEntity(&player);
+		assert(SpawnedAnimal::spawn(source,32,10.5f,4.f,8.5f));
+		auto* zombie=world.getEntities().back();
+		const auto zombieId=zombie->uniqueID;
+		EntityDamageSource attack(zombie);
+		for (const auto [difficulty,damage]:std::array<std::pair<int,int>,4>{{{1,4},{2,6},{3,9},{0,0}}}) {
+			data->setDifficulty(difficulty);
+			player.health=20;
+			assert(player.hurt(attack,6)==(damage>0));
+			assert(player.health==20-damage);
+		}
+		assert(!SpawnedAnimal::spawn(source,SpawnedAnimal::SkeletonType,12.5f,4.f,8.5f));
+		assert(SpawnedAnimal::spawn(source,11,12.5f,4.f,8.5f));
+		const auto cowId=world.getEntities().back()->uniqueID;
+		auto fall=EntityDamageSource::ofCause(5);
+		assert(player.hurt(fall,3) && player.health==17);
+		for (int i=0;i<20;++i) world.tickEntities();
+		assert(player.health==18 && !world.getEntity(zombieId,false) && world.getEntity(cowId,false));
+		world.removeEntity(&player);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
 		Player player(world,false);
 		ItemInstance pick(Item::pickAxe_wood,1,0);
 		player.inventory->setItem(0,&pick);
@@ -1971,6 +1997,7 @@ int main() {
 	{
 		LanDiscovery server;
 		checkVanilla011(server,level,folder,true);
+		level.getLevelData()->setDifficulty(2); // The vanilla door test leaves the world on Hard.
 		assert(source.getTile(8,110,0)==256 && source.getData(8,110,0)==5);
 		Player rosterHost(level,false);
 		rosterHost.setName("RosterHost");
@@ -2000,6 +2027,7 @@ int main() {
 			std::array<int,36> ids{}, data{};
 			int wornChestplate=-1, wornDamage=-1;
 			int health=-1;
+			int guestDifficulty=-1;
 			uint32_t respawnGeneration=0;
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
@@ -2022,6 +2050,7 @@ int main() {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if (p.size()==5 && p[0]==0xb0 && !p[1] && !p[2] && !p[3]) guestDifficulty=p[4];
 						if (p.size()>5 && p[0]==0x92) {
 							LanClient::Packet plain(131072); uLongf len=plain.size();
 							assert(uncompress(plain.data(),&len,p.data()+5,p.size()-5)==Z_OK);
@@ -2127,9 +2156,13 @@ int main() {
 					}
 					assert(condition());
 				};
-				wait([&]{return ready && sawRoster;});
+				wait([&]{return ready && sawRoster && guestDifficulty==2;});
 				assert(server.guestNames()==std::vector<std::string>{pass ? "Renamed" : "Player"});
 				if (!pass) {
+					for (int difficulty:{0,1,2}) {
+						level.getLevelData()->setDifficulty(difficulty);
+						wait([&]{return guestDifficulty==difficulty;});
+					}
 					wait([&]{return sawWideChunk;});
 					assert(source.setTileAndData(9,110,0,TileID(257),6,2));
 					wait([&]{return sawWideUpdate;});
@@ -2664,6 +2697,10 @@ int main() {
 			}
 			assert(false);
 		};
+		for (int expected:{3,0,1,2}) {
+			clickSetting(41);
+			assert(host.getLevel()->getLevelData()->getDifficulty()==expected);
+		}
 		clickSetting(12); // Controls
 		clickSetting(42); // Enable item moving
 		host.setScreen(nullptr);

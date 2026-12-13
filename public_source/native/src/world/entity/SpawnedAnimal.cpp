@@ -50,6 +50,7 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 {
 	auto* level = source.getLevel();
 	if (!level || level->isClientSide || !supportsType(type) || y < 0.f || y >= 128.f ||
+	    (isHostileType(type) && level->getLevelData()->getDifficulty()==0) ||
 	    !source.getWritableChunk(ChunkPos(int(std::floor(x)) >> 4, int(std::floor(z)) >> 4))) return false;
 	auto animal = std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source, type));
 	animal->naturallySpawned=natural;
@@ -93,6 +94,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	prevPosX=posX; prevPosY=posY; prevPosZ=posZ; yRotO=yRot;
 	if (hurtTime > 0) --hurtTime;
 	auto& level=*source.getLevel();
+	if (!level.isClientSide && isHostileType(type) && level.getLevelData()->getDifficulty()==0) { remove(); return; }
 	checkNaturalDespawn(level);
 	if (removed) return;
 	navigation.tick();

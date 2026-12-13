@@ -22,4 +22,5 @@ private:
 	int embeddedTile=0, embeddedData=0;
 	int flightTicks=0, groundTicks=0, shake=0;
 	bool embedded=false, critical, recoverable;
+	bool mobShot=false;
 };

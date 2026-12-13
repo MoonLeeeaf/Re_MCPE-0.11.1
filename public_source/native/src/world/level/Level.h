@@ -182,6 +182,7 @@ private:
 	void tickCactusContact(Entity&);
 	void tickNaturalSpawning();
 	unsigned spawnTick=0;
+	unsigned peacefulHealTick=0;
 	std::size_t nextSpawnPlayer=0;
 	std::vector<Particle> particles;
 	Random particleRandom{7319};

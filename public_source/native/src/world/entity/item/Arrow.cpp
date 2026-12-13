@@ -21,7 +21,7 @@ Arrow::Arrow(TileSource& source, Player& shooter, float power, bool canRecover)
 }
 
 Arrow::Arrow(TileSource& source, Mob& shooter, Mob& target)
-	: Entity(&source,false), owner(shooter.uniqueID), critical(false), recoverable(false)
+	: Entity(&source,false), owner(shooter.uniqueID), critical(false), recoverable(false), mobShot(true)
 {
 	const float dx=target.posX-shooter.posX, dz=target.posZ-shooter.posZ, distance=std::hypot(dx,dz);
 	const float y=shooter.bb.y0+1.52f;
@@ -97,6 +97,7 @@ void Arrow::tick(TileSource& source)
 		int damage=int(std::ceil(step.length()*2.f));
 		if (critical) damage+=level.getRandom().nextInt(damage/2+2);
 		EntityDamageSource sourceOfDamage(level.getEntity(owner,false));
+		sourceOfDamage.difficultyScaled=mobShot;
 		sourceOfDamage.cause=3;
 		if (target->hurt(sourceOfDamage,damage)) {
 			setPos(impact.pos);

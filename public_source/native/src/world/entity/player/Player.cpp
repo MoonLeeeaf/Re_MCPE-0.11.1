@@ -1,4 +1,5 @@
 #include "Player.h"
+#include "../SpawnedAnimal.h"
 
 #include "Inventory.h"
 #include "../Mob.h"
@@ -161,6 +162,16 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 {
 	if (abilities.invulnerable || isDead || health <= 0 || (getLevel() && getLevel()->isClientSide)) return false;
 	if (damage <= 0) return false;
+	const auto* attacker=dynamic_cast<const SpawnedAnimal*>(source.source);
+	if (auto* world=getLevel(); world && (source.difficultyScaled ||
+	    (attacker && SpawnedAnimal::isHostileType(attacker->getEntityTypeId())))) {
+		// Java 1.12.2 EntityPlayer::attackEntityFrom, using whole health points.
+		switch (world->getLevelData()->getDifficulty()) {
+		case 0: return false;
+		case 1: damage=std::min(damage,damage/2+1); break;
+		case 3: damage+=damage/2; break;
+		}
+	}
 
 	int armorValue = getArmorValue();
 	if (armorValue > 0) {

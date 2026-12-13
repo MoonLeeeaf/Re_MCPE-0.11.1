@@ -977,7 +977,9 @@ void MinecraftClient::pollLan()
 			const float yaw=lanFloat(p+1), pitch=lanFloat(p+5);
 			if (std::isfinite(yaw) && std::isfinite(pitch)) player->setRot(yaw,std::clamp(pitch,-90.f,90.f));
 		}
-		else if (p[0]==0xbc && n==5 && player) {
+		else if (p[0]==0xb0 && n==5 && level && lanInt(p+1)<=3) {
+			level->getLevelData()->setDifficulty(lanInt(p+1));
+		} else if (p[0]==0xbc && n==5 && player) {
 			player->abilities.flying=player->abilities.mayfly && (lanInt(p+1)&0x200);
 		} else if (p[0]==LanProtocol::Chest && n>=6 && remoteReady && player) {
 			const uint32_t token=lanInt(p+2);

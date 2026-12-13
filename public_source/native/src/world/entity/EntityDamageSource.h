@@ -29,6 +29,7 @@ public:
 
 	Entity* source;
 	int cause;
+	bool difficultyScaled=false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ENTITY__ENTITYDAMAGESOURCE_H__*/

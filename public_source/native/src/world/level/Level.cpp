@@ -457,7 +457,7 @@ void Level::tickNaturalSpawning()
 				if (distant(y) && source.getMaterial(x,y,z)==Material::water && !source.isSolidBlockingTile(x,y+1,z) &&
 				    SpawnedAnimal::spawn(source,17,x+.5f,float(y),z+.5f,true)) { ++aquatic; ++squidSpawned; ++spawned; }
 			}
-			if (hostile>=hostileCap || hostileSpawned>=hostileSize || group==2 || landGroup(biome)==2) continue;
+			if (levelData.getDifficulty()==0 || hostile>=hostileCap || hostileSpawned>=hostileSize || group==2 || landGroup(biome)==2) continue;
 			// Check the surface first, then a bounded underground sample.
 			for (int y:{top,1+random.nextInt(std::max(1,top-1))}) {
 				if (y<=0 || y>=127 || !distant(y) || source.getRawBrightness(x,y,z,true)>7 ||
@@ -493,6 +493,13 @@ void Level::tickTiles()
 
 void Level::tickEntities()
 {
+	if (!isClientSide && levelData.getDifficulty()==0) {
+		if (++peacefulHealTick==20) {
+			peacefulHealTick=0;
+			for (auto* player:players)
+				if (player && !player->removed && !player->isRemoved && player->isAlive() && player->isHurt()) player->heal(1);
+		}
+	} else peacefulHealTick=0;
 	std::vector<Entity*> snapshot = entities;
 	for (size_t i = 0; i < snapshot.size(); ++i) {
 		Entity* entity = snapshot[i];
