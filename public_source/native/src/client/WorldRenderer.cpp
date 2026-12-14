@@ -1509,7 +1509,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				                   view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],
 				                   uv->u0+(uv->u1-uv->u0)*BlockItemGeometry::textureU(cell,face),
 				                   uv->v0+(uv->v1-uv->v0)*BlockItemGeometry::textureV(cell,face),shade,shade,shade};
-				vertex.whiteOverlay=white;
+				vertex.overlay=white;
 				movingMesh.push_back(vertex);
 			}
 		}
@@ -1604,12 +1604,12 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						const float headingZ = (-s * px - c * pz) * scale / 16.f;
 						// MinecartRenderer flips Y around the cart origin, not the humanoid foot plane.
 						py = ((minecart ? 0.f : 24.f) - py) * scale / 16.f;
-						const float light = hurt ? .8f : 1.f;
+						// EntityShaderManager::getOverlayColor @ 0x2c0494: RGBA (1,0,0,.6).
 						vertices->push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
 						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
 							                us[i]/64.f, vs[i]/(!armorLayer && (sheep || villager || humanoid) ? 64.f : 32.f),
-						                ((tint>>16)&255)*light/255.f, ((tint>>8)&255)*light/255.f, (tint&255)*light/255.f,blockLight,skyLight});
+						                ((tint>>16)&255)/255.f, ((tint>>8)&255)/255.f, (tint&255)/255.f,blockLight,skyLight,hurt ? -.6f : 0.f});
 					}
 				}
 			};
@@ -1822,7 +1822,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                  creeper ? "mob/creeper.png" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 	};
-	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,false,
+	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,cameraPlayer->hurtTime>0,
 	                             false,0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,0.f,false,0.f,0,0.f,localCartRiding);
 	const auto poseNow=std::chrono::steady_clock::now();
 	for (auto it=remoteMotion.begin();it!=remoteMotion.end();) {

@@ -841,6 +841,7 @@ int main(int argc,char** argv) {
 			player.health=20;
 			assert(player.hurt(attack,6)==(damage>0));
 			assert(player.health==20-damage);
+			if (damage>0) assert(player.hurtTime==10 && player.motionX<-.39f && player.motionY==.4f);
 		}
 		assert(!SpawnedAnimal::spawn(source,SpawnedAnimal::SkeletonType,12.5f,4.f,8.5f));
 		assert(SpawnedAnimal::spawn(source,11,12.5f,4.f,8.5f));
@@ -850,6 +851,40 @@ int main(int argc,char** argv) {
 		for (int i=0;i<20;++i) world.tickEntities();
 		assert(player.health==18 && !world.getEntity(zombieId,false) && world.getEntity(cowId,false));
 		world.removeEntity(&player);
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		Player attacker(world,false);
+		attacker.setPos(7.5f,4.f,8.5f);
+		assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
+		auto* cow=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		EntityDamageSource hit(&attacker);
+		assert(cow->hurt(hit,1) && cow->hurtTime==10);
+		assert(!cow->hurt(hit,1));
+		assert(cow->motionX>.39f && cow->motionY==.4f);
+		const float startX=cow->posX,startY=cow->posY;
+		cow->tick(source);
+		assert(cow->posX>startX+.2f && cow->posY>startY+.2f && cow->hurtTime==9);
+	}
+	{
+		FurnaceTileEntity furnace(TilePos(0,4,0));
+		const auto check=[&](ItemInstance input,const ItemInstance& expected) {
+			furnace.setItem(FurnaceTileEntity::SLOT_INGREDIENT,&input);
+			const auto result=furnace.getIngredientResult();
+			assert(FurnaceTileEntity::isIngredient(input)==!expected.isNull());
+			if (expected.isNull()) assert(result.isNull());
+			else assert(result.getId()==expected.getId() && result.getAuxValue()==expected.getAuxValue() && result.count==1);
+		};
+		check(ItemInstance(Tile::log,1,3),ItemInstance(Item::coal,1,1));
+		check(ItemInstance(Tile::log2,1,1),ItemInstance(Item::coal,1,1));
+		check(ItemInstance(Tile::stoneBrickSmooth,1,0),ItemInstance(Tile::stoneBrickSmooth,1,2));
+		check(ItemInstance(Tile::stoneBrickSmooth,1,1),ItemInstance());
+		check(ItemInstance(Tile::cactus),ItemInstance(Item::dye_powder,1,2));
+		check(ItemInstance(Tile::redMushroom),ItemInstance(Item::dye_powder,1,1));
+		check(ItemInstance(Tile::netherrack),ItemInstance(Item::netherbrick));
+		check(ItemInstance(Tile::clay),ItemInstance(Tile::hardenedClay));
+		check(ItemInstance(Item::fish_raw,1,2),ItemInstance());
 	}
 	{
 		Level world(false);

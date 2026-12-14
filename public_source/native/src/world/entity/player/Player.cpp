@@ -183,10 +183,10 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 
 	if (source.cause==9 && getLevel()) getLevel()->addDrowningBubbles(*this);
 	health -= damage;
-	hurtTime = 10;
 	hurtCameraDirection = source.source && source.source != this
 		? std::atan2(source.source->posZ-posZ,source.source->posX-posX)*57.2957795f-yRot : 0.f;
 	animateHurt();
+	knockbackFrom(source.source);
 	playSound("random.hurt", 1.f, 1.f);
 	if (health <= 0) {
 		health = 0;

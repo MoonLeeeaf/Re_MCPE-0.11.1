@@ -772,6 +772,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		decltype(peer.vanillaEntities) visible;
 		decltype(peer.vanillaAnimalData) animalData;
 		decltype(peer.vanillaGrazingSheep) grazingSheep;
+		decltype(peer.vanillaHurtMobs) hurtMobs;
 		decltype(peer.vanillaCartRiders) cartRiders;
 		const auto riderId=[&](const Entity* rider) -> uint64_t {
 			if (!rider) return 0;
@@ -784,6 +785,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return 0;
 		};
 		std::vector<uint64_t> startedGrazing;
+		std::vector<uint64_t> newlyHurt;
 		std::vector<uint8_t> batch;
 		Vanilla011::MoveEntityPacket movement;
 		for (const auto* entity:level->getEntities()) {
@@ -819,6 +821,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const uint64_t wireId=vanillaNonPlayerNamespace|uint64_t(entity->uniqueID);
 			const Vanilla011::MoveEntityPacket::Pose pose{{x,y,z},yaw,yaw,pitch};
 			if (!visible.emplace(wireId,pose).second) continue;
+			if (animal && animal->hurtTime>0) {
+				hurtMobs.insert(wireId);
+				if (!peer.vanillaHurtMobs.count(wireId)) newlyHurt.push_back(wireId);
+			}
 			if (cart) if (const auto rider=riderId(cart->riddenBy)) cartRiders.emplace(wireId,rider);
 			const auto old=peer.vanillaEntities.find(wireId);
 			const int wool=type==13 ? animal->getWoolColor()|(animal->isSheared() ? 16 : 0) : -1;
@@ -864,6 +870,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			Vanilla011::RemoveEntityPacket{entry.first}.write(batch);
 		if (!movement.entries.empty()) movement.write(batch);
 		if (!batch.empty()) queueLevelPacket(peer,batch);
+		for (const auto wireId:newlyHurt) {
+			Vanilla011::Bytes event;
+			Vanilla011::EntityEventPacket{wireId,Vanilla011::EntityEventPacket::Hurt}.write(event);
+			queueLevelPacket(peer,event);
+		}
 		for (const auto& [cart,rider]:cartRiders) {
 			const auto previous=peer.vanillaCartRiders.find(cart);
 			if (previous==peer.vanillaCartRiders.end() || previous->second!=rider)
@@ -878,6 +889,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		peer.vanillaEntities=std::move(visible);
 		peer.vanillaAnimalData=std::move(animalData);
 		peer.vanillaGrazingSheep=std::move(grazingSheep);
+		peer.vanillaHurtMobs=std::move(hurtMobs);
 	};
 	const auto syncInventory=[&](Session& peer) {
 		if (!peer.player || !peer.nativeClient) return;

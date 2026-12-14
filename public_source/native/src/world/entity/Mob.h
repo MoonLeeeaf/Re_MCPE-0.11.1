@@ -60,6 +60,7 @@ public:
 	int getArmorValue();
 	void setSize(float width, float height) override;
 	void animateHurt() override;
+	void knockbackFrom(const Entity* attacker);
 	float getAttackAnim(float partialTick);
 	void updateAttackAnim();
 	void swing();

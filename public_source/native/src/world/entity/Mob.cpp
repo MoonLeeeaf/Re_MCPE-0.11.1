@@ -5,6 +5,8 @@
 
 #include <cstring>
 #include <cstddef>
+#include <algorithm>
+#include <cmath>
 
 #if defined(__arm__) && !defined(__aarch64__)
 static_assert(offsetof(Mob, field_144) == 324, "Mob uses Entity tail padding");
@@ -196,9 +198,26 @@ void Mob::setSize(float width, float height)
 // _ZN3Mob11animateHurtEv @ 0x251ec8
 void Mob::animateHurt()
 {
+	hurtTime = 10;
 	field_174 = 10;
 	field_178 = 10;
 	field_17C = 0;
+}
+
+// Mob::hurt @ 0x268ed8 and Mob::knockback @ 0x251e10.
+void Mob::knockbackFrom(const Entity* attacker)
+{
+	if (!attacker || attacker==this) return;
+	float dx=attacker->posX-posX,dz=attacker->posZ-posZ;
+	if (dx*dx+dz*dz<.0001f) {
+		const float angle=yRot*.0174532925f;
+		dx=-std::sin(angle); dz=std::cos(angle);
+	}
+	const float scale=.4f/std::hypot(dx,dz);
+	motionX=.5f*motionX-dx*scale;
+	motionY=std::min(.4f,.5f*motionY+.4f);
+	motionZ=.5f*motionZ-dz*scale;
+	markHurt();
 }
 
 // _ZN3Mob13getAttackAnimEf @ 0x251f6c

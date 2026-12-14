@@ -119,7 +119,8 @@ const char* WORLD_FRAGMENT_SHADER =
 	"    dark *= dark;\n"
 	"    light = mix(base, vec3(1.0)-dark*dark, uBrightness)*0.96+0.03;\n"
 	"  }\n"
-	"  gl_FragColor = vec4(mix(mix(c.rgb * tint.rgb * light, vec3(1.0), vLight.z), uFog.rgb, fog), c.a * tint.a);\n"
+	"  vec3 overlay = vLight.z < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(1.0);\n"
+	"  gl_FragColor = vec4(mix(mix(c.rgb * tint.rgb * light, overlay, abs(vLight.z)), uFog.rgb, fog), c.a * tint.a);\n"
 	"}\n";
 
 const char* SKY_VERTEX_SHADER =

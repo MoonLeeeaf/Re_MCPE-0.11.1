@@ -70,6 +70,20 @@ bool FurnaceTileEntity::isSlotEmpty(int slot)
 
 static ItemInstance smeltResult(int itemId, int data)
 {
+	// FurnaceRecipes constructor @ 0x2a6458: smooth stone brick is aux-specific;
+	// logs, cactus, mushrooms, netherrack and clay blocks match by item ID.
+	if (Tile::stoneBrickSmooth && itemId == Tile::stoneBrickSmooth->id && data == 0)
+		return ItemInstance(Tile::stoneBrickSmooth, 1, 2);
+	if (Item::coal && ((Tile::log && itemId == Tile::log->id) || (Tile::log2 && itemId == Tile::log2->id)))
+		return ItemInstance(Item::coal, 1, 1);
+	if (Tile::cactus && itemId == Tile::cactus->id && Item::dye_powder)
+		return ItemInstance(Item::dye_powder, 1, 2);
+	if (Tile::redMushroom && itemId == Tile::redMushroom->id && Item::dye_powder)
+		return ItemInstance(Item::dye_powder, 1, 1);
+	if (Tile::netherrack && itemId == Tile::netherrack->id && Item::netherbrick)
+		return ItemInstance(Item::netherbrick, 1, 0);
+	if (Tile::clay && itemId == Tile::clay->id && Tile::hardenedClay)
+		return ItemInstance(Tile::hardenedClay, 1, 0);
 	if (Tile::sand && itemId == Tile::sand->id && Tile::glass) {
 		return ItemInstance(Tile::glass->id, 1, 0);
 	}

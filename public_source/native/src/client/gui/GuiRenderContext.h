@@ -18,7 +18,7 @@ struct WorldVertex {
 	float r, g, b;
 	// Negative block light denotes geometry rendered without the world lightmap.
 	float blockLight = -1.f, skyLight = 1.f;
-	float whiteOverlay = 0.f;
+	float overlay = 0.f; // Positive: white flash; negative: red hurt overlay.
 	float grassSideShade = -1.f; // Nonnegative for the tintable grass-side atlas cell.
 };
 

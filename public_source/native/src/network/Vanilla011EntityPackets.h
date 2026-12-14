@@ -17,6 +17,7 @@ struct SetEntityLinkPacket {
 
 struct EntityEventPacket {
 	static constexpr uint8_t Id=0x96;
+	static constexpr uint8_t Hurt=2;
 	static constexpr uint8_t SheepGraze=10;
 	static constexpr uint8_t SquidInk=15;
 	uint64_t entity;

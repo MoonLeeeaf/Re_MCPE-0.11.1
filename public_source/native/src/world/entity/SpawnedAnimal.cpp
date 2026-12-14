@@ -289,7 +289,8 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
 	if (type==17 && cause.source && cause.source!=this) sprayInk();
 	health -= damage;
-	hurtTime = 10;
+	animateHurt();
+	knockbackFrom(cause.source);
 	loveTicks=courtshipTicks=0;
 	mateId=0;
 	if (type==SkeletonType) playSound("mob.skeletonhurt",1.f,1.f);
