@@ -809,6 +809,54 @@ int main(int argc,char** argv) {
 	host.setPlatform(&platform);
 	host.init();
 	{
+		Level immediate(false), streamed(false);
+		const auto check=[&](Level& world,ChunkSource::LoadMode mode) {
+			auto& source=world.getTileSource();
+			assert(source.setTile(14,4,8,TileID(Tile::torch->id),3));
+			auto* chunks=world.getChunkSource();
+			const ChunkPos next(1,0);
+			assert(!chunks->getExistingChunk(next));
+			{
+				TileSource::LoadedChunksOnly loaded(source);
+				assert(source.getTile(16,3,8)==0 && !chunks->getExistingChunk(next));
+			}
+			auto* chunk=chunks->requestChunk(next,mode);
+			assert(chunk && source.getTile(16,3,8)==Tile::grass->id);
+			if (mode==ChunkSource::LOAD_MODE_VIEW) {
+				assert(chunk->getBrightness(LightLayer::Block,0,4,8).value==0);
+				assert(!chunks->advanceViewLighting(std::chrono::steady_clock::now()));
+				assert(chunks->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
+			}
+			assert(chunk->getBrightness(LightLayer::Block,0,4,8).value>0);
+			return chunk;
+		};
+		const auto* a=check(immediate,ChunkSource::LOAD_MODE_GENERATED);
+		const auto* b=check(streamed,ChunkSource::LOAD_MODE_VIEW);
+		assert(std::equal(std::begin(a->skyLight),std::end(a->skyLight),std::begin(b->skyLight)));
+		assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
+	}
+	{
+		struct RenderStub final : GuiRenderContext {
+			void fill(int,int,int,int,unsigned) override {}
+			void drawText(const std::string&,int,int,unsigned,bool) override {}
+			void drawTexture(const std::string&,int,int,int,int,int,int) override {}
+			void drawItem(const ItemInstance*,float,float) override {}
+		} context;
+		Level world(false);
+		WorldRenderer view;
+		view.camX=8.f; view.camY=6.f; view.camZ=8.f;
+		view.yaw=view.pitch=0.f;
+		view.renderChunks=2;
+		auto& source=world.getTileSource();
+		auto* chunks=world.getChunkSource();
+		const ChunkPos center(0,0),ahead(0,1);
+		assert(!chunks->getExistingChunk(center) && !chunks->getExistingChunk(ahead));
+		view.render(context,source,320,240);
+		assert(!chunks->getExistingChunk(center) && !chunks->getExistingChunk(ahead));
+		view.advanceViewChunks(source,8.f,8.f);
+		assert(chunks->getExistingChunk(center) && !chunks->getExistingChunk(ahead));
+	}
+	{
 		const LevelData data(LevelSettings(666,GameType::Survival),"original terrain",GeneratorType::NORMAL,nullptr);
 		assert(data.getGeneratorVersionLock()==LevelData::Decorated011TerrainVersion);
 		Level world(false,{},&data);

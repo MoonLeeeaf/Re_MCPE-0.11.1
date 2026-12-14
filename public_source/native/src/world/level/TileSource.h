@@ -59,6 +59,17 @@ public:
 
 	// _ZN10TileSource8getChunkERK8ChunkPos @ 0x1e75e8
 	LevelChunk* getChunk(const ChunkPos& pos);
+	// Keeps implicit block queries (camera, picking, liquid surfaces) read-only during drawing.
+	class LoadedChunksOnly {
+	public:
+		explicit LoadedChunksOnly(TileSource& source) : source(source),previous(source.loadedChunksOnly) { source.loadedChunksOnly=true; }
+		~LoadedChunksOnly() { source.loadedChunksOnly=previous; }
+		LoadedChunksOnly(const LoadedChunksOnly&)=delete;
+		LoadedChunksOnly& operator=(const LoadedChunksOnly&)=delete;
+	private:
+		TileSource& source;
+		bool previous;
+	};
 	LevelChunk* getChunk(int x, int z) { return getChunk(ChunkPos(x, z)); }
 	// _ZN10TileSource16getWritableChunkERK8ChunkPos @ 0x1e7658
 	LevelChunk* getWritableChunk(const ChunkPos& pos);
@@ -187,6 +198,7 @@ protected:
 	std::vector<PistonMotion> pistonMotions;
 	std::set<std::tuple<int,int,int>> poweredOpenables;
 	std::map<std::tuple<int,int,int>,int> comparatorOutputs;
+	bool loadedChunksOnly=false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILESOURCE_H__*/

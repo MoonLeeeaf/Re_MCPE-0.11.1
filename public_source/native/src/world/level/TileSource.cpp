@@ -52,7 +52,7 @@ LevelChunk* TileSource::getChunk(const ChunkPos& pos)
 	if (!chunkSource) return 0;
 
 	LevelChunk* chunk = chunkSource->getAvailableChunk(pos);
-	if (!chunk) chunk = chunkSource->getGeneratedChunk(pos);
+	if (!chunk && !loadedChunksOnly) chunk = chunkSource->getGeneratedChunk(pos);
 	if (chunk) cachedChunk = chunk;
 	return chunk;
 }

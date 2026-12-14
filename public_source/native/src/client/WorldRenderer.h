@@ -7,6 +7,7 @@
 #include "gui/GuiRenderContext.h"
 #include "LanPlayerView.h"
 #include "../world/level/BiomeTint.h"
+#include "../world/level/ChunkPos.h"
 #include "../world/item/ItemInstance.h"
 #include <array>
 #include <chrono>
@@ -68,6 +69,7 @@ public:
 	PlayerSkin playerSkin=PlayerSkin::Steve;
 	void offsetCamera(TileSource&,int perspective);
 	void updateSprintFov(bool sprinting);
+	void advanceViewChunks(TileSource& source, float playerX, float playerZ);
 
 	void render(GuiRenderContext& context, TileSource& source, int width,
 	            int height, const HitResult& selection = HitResult(), int crackStage = -1);
@@ -97,6 +99,7 @@ private:
 	std::map<SectionPos,std::future<Section>> pendingMeshes;
 	std::unique_ptr<MeshWorkers> workers;
 	std::map<SectionPos, Section> sections;
+	std::vector<ChunkPos> missingViewChunks;
 	std::vector<unsigned char> cloudMask;
 	BiomeTint::Palette biomeColors{};
 };

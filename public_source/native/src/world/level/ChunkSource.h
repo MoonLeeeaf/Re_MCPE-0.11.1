@@ -9,6 +9,7 @@
 // concrete in-memory implementation used by the host world.
 
 #include <map>
+#include <chrono>
 
 #include "ChunkPos.h"
 
@@ -21,7 +22,8 @@ public:
 	enum LoadMode {
 		LOAD_MODE_NONE = 0,
 		LOAD_MODE_GENERATED = 1,
-		LOAD_MODE_FULL = 2
+		LOAD_MODE_FULL = 2,
+		LOAD_MODE_VIEW = 3 // Local prefetch; allow deferred lighting.
 	};
 
 	ChunkSource();
@@ -44,6 +46,7 @@ public:
 		(void)source; (void)x; (void)z; (void)random;
 	}
 	virtual void tickChunks(class TileSource& source) { (void)source; }
+	virtual bool advanceViewLighting(std::chrono::steady_clock::time_point) { return true; }
 
 	// _ZN11ChunkSource17getAvailableChunkERK8ChunkPos @ 0x17bcc8
 	LevelChunk* getAvailableChunk(const ChunkPos& pos);

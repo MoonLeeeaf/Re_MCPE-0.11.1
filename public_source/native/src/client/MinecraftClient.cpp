@@ -295,6 +295,8 @@ void MinecraftClient::tick(int, int)
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
+		if (player && worldRenderer && (!screen || screen->renderGameBehind()))
+			worldRenderer->advanceViewChunks(level->getTileSource(),player->posX,player->posZ);
 		if (player && player->inventory)
 			handRenderer.tick(player->inventory->getSelectedItem(), !screen && miningTile != 0);
 	}
@@ -383,6 +385,7 @@ void MinecraftClient::renderFrame(float partialTick)
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
 	if (player && level && worldRenderer && (!screen || screen->renderGameBehind())) {
+		TileSource::LoadedChunksOnly loaded(level->getTileSource());
 		updateLocalPlayer(partialTick,true);
 		const auto* local = dynamic_cast<const LocalPlayer*>(player);
 		const bool moving = std::abs(player->motionX) > 0.02f || std::abs(player->motionZ) > 0.02f;

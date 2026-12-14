@@ -1,6 +1,11 @@
 #ifndef NET_MINECRAFT_WORLD_LEVEL__LIGHTUPDATE_H__
 #define NET_MINECRAFT_WORLD_LEVEL__LIGHTUPDATE_H__
 
+#include "TilePos.h"
+#include <cstdint>
+#include <deque>
+#include <unordered_set>
+
 //package net.minecraft.world.level;
 //
 // Reconstructed from class_LightUpdate_part1.c (0.11.1).
@@ -22,9 +27,8 @@ public:
 	LightUpdate(TileSource& source, const LightLayer& layer,
 	            const TilePos& min, const TilePos& max);
 
-	LightUpdate& operator=(const LightUpdate& rhs);
-
 	void update();
+	bool advance(unsigned& work);
 
 	bool expandIfCloseEnough(const TilePos& min, const TilePos& max);
 	void expandToContain(const TilePos& pos);
@@ -34,6 +38,12 @@ public:
 	TileSource* source;           // 4
 	int minX, minY, minZ;         // 8
 	int maxX, maxY, maxZ;         // 20
+
+private:
+	bool started=false, seeded=false;
+	int seedX=0,seedY=0,seedZ=0;
+	std::deque<TilePos> queue;
+	std::unordered_set<uint64_t> pending;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__LIGHTUPDATE_H__*/

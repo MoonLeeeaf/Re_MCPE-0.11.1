@@ -10,9 +10,7 @@
 
 #include <algorithm>
 #include <array>
-#include <deque>
-#include <unordered_set>
-#include <cstdint>
+#include <limits>
 
 namespace {
 // Pack the supported signed block coordinates and the 7-bit height.
@@ -40,28 +38,25 @@ LightUpdate::LightUpdate(TileSource& source_, const LightLayer& layer,
 {
 }
 
-// _ZN11LightUpdateaSEPKS_ @ 0x16da50
-LightUpdate& LightUpdate::operator=(const LightUpdate& rhs)
-{
-	lightLayer = rhs.lightLayer;
-	source = rhs.source;
-	minX = rhs.minX;
-	minY = rhs.minY;
-	minZ = rhs.minZ;
-	maxX = rhs.maxX;
-	maxY = rhs.maxY;
-	maxZ = rhs.maxZ;
-	return *this;
-}
-
 // _ZN11LightUpdate6updateEv @ 0x16da78
 void LightUpdate::update()
 {
-	if (!source || !lightLayer) return;
+	while (true) {
+		unsigned work=std::numeric_limits<unsigned>::max();
+		if (advance(work)) return;
+	}
+}
 
-	if (minX > maxX) std::swap(minX, maxX);
-	if (minY > maxY) std::swap(minY, maxY);
-	if (minZ > maxZ) std::swap(minZ, maxZ);
+bool LightUpdate::advance(unsigned& work)
+{
+	if (!source || !lightLayer) return true;
+	if (!started) {
+		if (minX > maxX) std::swap(minX, maxX);
+		if (minY > maxY) std::swap(minY, maxY);
+		if (minZ > maxZ) std::swap(minZ, maxZ);
+		seedX=minX; seedY=minY; seedZ=minZ;
+		started=true;
+	}
 
 	const bool sky = lightLayer == &LightLayer::Sky;
 	auto* chunks = source->getLevel()->getChunkSource();
@@ -75,21 +70,25 @@ void LightUpdate::update()
 		return entry.chunk;
 	};
 	constexpr int offsets[][3]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-	std::deque<TilePos> queue;
-	std::unordered_set<uint64_t> pending;
 	const auto seed = [&](int x,int y,int z) {
 		if (y>=0 && y<128 && pending.insert(lightKey(x,y,z)).second) queue.emplace_back(x,y,z);
 	};
 	// Re-evaluate both increases and decreases; every indirect step loses at
 	// least one level, so a removed source cannot sustain a light cycle.
-	for (int x=minX;x<=maxX;++x) for (int z=minZ;z<=maxZ;++z) if (auto* chunk=loaded(x,z)) {
-		const int ceiling=sky ? chunk->getHeightmap(x&15,z&15) : 127;
-		for (int y=minY;y<=maxY;++y) {
-			if (sky && y>ceiling && chunk->getBrightness(*lightLayer,x&15,y,z&15).value==15) continue;
-			seed(x,y,z);
+	while (!seeded && work) {
+		--work;
+		if (auto* chunk=loaded(seedX,seedZ)) {
+			if (!sky || seedY<=chunk->getHeightmap(seedX&15,seedZ&15) ||
+			    chunk->getBrightness(*lightLayer,seedX&15,seedY,seedZ&15).value!=15)
+				seed(seedX,seedY,seedZ);
+		} else seedY=maxY;
+		if (++seedY>maxY) {
+			seedY=minY;
+			if (++seedZ>maxZ) { seedZ=minZ; seeded=++seedX>maxX; }
 		}
 	}
-	while (!queue.empty()) {
+	while (seeded && work && !queue.empty()) {
+		--work;
 		const auto p=queue.front(); queue.pop_front(); pending.erase(lightKey(p.x,p.y,p.z));
 		auto* chunk=loaded(p.x,p.z);
 		if (!chunk) continue;
@@ -109,11 +108,13 @@ void LightUpdate::update()
 		chunk->setBrightness(*lightLayer,x,p.y,z,Brightness(value));
 		for (const auto& d : offsets) if (neighbor(d[0],d[2])) seed(p.x+d[0],p.y+d[1],p.z+d[2]);
 	}
+	return seeded && queue.empty();
 }
 
 // _ZN11LightUpdate19expandIfCloseEnoughE7TilePosS0_ @ 0x16de70
 bool LightUpdate::expandIfCloseEnough(const TilePos& min, const TilePos& max)
 {
+	if (started) return false;
 	bool close = min.x >= minX - 1 && min.y >= minY - 1 && min.z >= minZ - 1 &&
 	             max.x <= maxX + 1 && max.y <= maxY + 1 && max.z <= maxZ + 1;
 	bool overlaps = max.x >= minX && max.y >= minY && max.z >= minZ &&

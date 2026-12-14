@@ -1138,10 +1138,35 @@ void WorldRenderer::loadCloudMask(AppPlatform* platform)
 	for (size_t i=0;i<cloudMask.size();++i) cloudMask[i] = image.pixels[i*4+3] >= 128;
 }
 
+void WorldRenderer::advanceViewChunks(TileSource& source, float playerX, float playerZ)
+{
+	auto* level=source.getLevel();
+	if (!level || level->isClientSide) return;
+	auto& chunks=*level->getChunkSource();
+	const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(2);
+	if (!chunks.advanceViewLighting(deadline) || std::chrono::steady_clock::now()>=deadline) return;
+	// First service the missing column closest to the player. The latest
+	// rendered view replaces old requests after turning or moving.
+	auto best=missingViewChunks.end();
+	float nearest=0.f;
+	const float range=(std::clamp(renderChunks,2,16)+1)*16.f;
+	for (auto it=missingViewChunks.begin();it!=missingViewChunks.end();++it) {
+		const float dx=it->x*16.f+8.f-playerX,dz=it->z*16.f+8.f-playerZ;
+		const float distance=dx*dx+dz*dz;
+		if (distance>=range*range || (best!=missingViewChunks.end() && distance>=nearest) || chunks.getExistingChunk(*it)) continue;
+		best=it;
+		nearest=distance;
+	}
+	if (best!=missingViewChunks.end()) {
+		chunks.requestChunk(*best,ChunkSource::LOAD_MODE_VIEW);
+	}
+}
+
 void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
                            int width, int height, const HitResult& selection, int crackStage)
 {
 	if (width <= 0 || height <= 0) return;
+	TileSource::LoadedChunksOnly loaded(source);
 	const bool underwater = LiquidTile::isWaterAt(source,camX,camY,camZ);
 	// LevelRenderer::_setupFog @ 0x1a89c4; use the default Biome fog RGB in flat worlds.
 	const float fogLight = underwater ? .35f+.65f*source.getBrightness(int(std::floor(camX)),int(std::floor(camY)),int(std::floor(camZ))) : 1.f;
@@ -1202,6 +1227,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		} else ++it;
 	}
 	auto* chunkSource = level ? level->getChunkSource() : nullptr;
+	missingViewChunks.clear();
 	for (int x = minX; x <= maxX; ++x) for (int z = minZ; z <= maxZ; ++z) {
 		const float dx = camX-std::clamp(camX,x*16.f,x*16.f+16.f), dz = camZ-std::clamp(camZ,z*16.f,z*16.f+16.f);
 		if (dx*dx+dz*dz >= distance*distance) continue;
@@ -1221,6 +1247,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				           (py > pz ? 8u : 0u) | (pz < NEAR_PLANE ? 16u : 0u) | (pz > farPlane ? 32u : 0u);
 			}
 			if (!outside) {
+				if (!chunk) {
+					if (level && !level->isClientSide) missingViewChunks.emplace_back(x,z);
+					break;
+				}
 				const float dx = x*16.f+8-camX, dy = y*16.f+8-camY, dz = z*16.f+8-camZ;
 				visible.push_back({{x,y,z},view,dx*dx+dy*dy+dz*dz,(dx*sy+dz*cy)*cp-dy*sp});
 			}
@@ -1269,7 +1299,6 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		it=pendingMeshes.erase(it);
 	}
 	int rebuilt=0,published=0;
-	bool acquired=false;
 	auto& chunks=*source.getLevel()->getChunkSource();
 	for (const auto& item : visible) {
 		const auto& p = item.pos;
@@ -1289,16 +1318,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			continue;
 		}
 		if (previous!=sections.end() && !transition && previous->second.smooth==smoothLighting && previous->second.revisions==revisions) continue;
-		if (!transition && (rebuilt >= (workers ? meshThreads : 2) || ((rebuilt || acquired || published) && Clock::now() >= deadline))) continue;
+		if (!transition && (rebuilt >= (workers ? meshThreads : 2) || ((rebuilt || published) && Clock::now() >= deadline))) continue;
 		if (!transition && workers && (int(pendingMeshes.size())>=meshThreads || pendingMeshes.count(p))) continue;
-		const ChunkPos chunkPos(p[0],p[2]);
-		if (!chunks.getExistingChunk(chunkPos)) {
-			if (acquired) continue;
-			acquired=true;
-			source.getChunk(chunkPos);
-			// Spend this frame's preparation budget on the terrain itself.
-			continue;
-		}
 		Section section;
 		section.hidden=std::move(hidden);
 		section.smooth=smoothLighting;
