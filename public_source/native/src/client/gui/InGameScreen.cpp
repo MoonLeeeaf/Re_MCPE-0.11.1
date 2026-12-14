@@ -322,23 +322,8 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 	sprite(context, "gui/gui.png", l.chat.x, l.chat.y, l.chat.w, l.chat.h, 200, 82, 18, 18,
 	       guiPointer >= 0 && guiAction == chatAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 	const auto& pause=l.pause;
-	const bool paused=guiPointer>=0 && guiAction==pauseAction;
-	// Keep the chat sprite's bevel; cover only its speech-bubble glyph.
-	const unsigned tint=paused ? 0xffffffffu : 0xb8ffffffu;
-	const int edge=std::max(1,pause.w/6);
-	const int topEdge=std::max(1,pause.h*4/18), bottomEdge=std::max(1,pause.h*4/18);
-	sprite(context,"gui/gui.png",pause.x,pause.y,pause.w,topEdge,200,82,18,4,tint);
-	sprite(context,"gui/gui.png",pause.x,pause.y+pause.h-bottomEdge,pause.w,bottomEdge,200,96,18,4,tint);
-	const int band=pause.h-topEdge-bottomEdge;
-	if (band>0) {
-		sprite(context,"gui/gui.png",pause.x,pause.y+topEdge,edge,band,200,86,3,10,tint);
-		sprite(context,"gui/gui.png",pause.x+pause.w-edge,pause.y+topEdge,edge,band,215,86,3,10,tint);
-		if (pause.w>2*edge) sprite(context,"gui/gui.png",pause.x+edge,pause.y+topEdge,pause.w-2*edge,band,205,85,8,1,tint);
-	}
-	const int bar=std::max(1,pause.w/6), tall=std::max(1,pause.h/2);
-	const int left=pause.x+(pause.w-3*bar)/2, top=pause.y+(pause.h-tall)/2;
-	context.fill(left,top,bar,tall,0xffeeeeeeu);
-	context.fill(left+2*bar,top,bar,tall,0xffeeeeeeu);
+	sprite(context, "gui/gui.png", pause.x, pause.y, pause.w, pause.h, 200, 64, 18, 18,
+	       guiPointer >= 0 && guiAction == pauseAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
 	if (player && (dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding) || minecraft->isRemoteCartRiding())) {
 		const int x=l.chat.x-l.chat.w-2;
 		context.fill(x,l.chat.y,l.chat.w,l.chat.h,0xb8404040u);
