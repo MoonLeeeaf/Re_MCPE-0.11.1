@@ -1731,7 +1731,9 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	else if (name == "random.fallbig") variants = 2;
 	else if (name == "random.eat") variants = 3;
 	else if (name == "random.bowhit") variants = 4;
-	else if (name == "mob.skeletonhurt") variants = 4;
+	else if (name == "mob.skeletonhurt" || name == "mob.creeper" || name == "mob.villager.hit") variants = 4;
+	else if (name == "mob.cowhurt" || name == "mob.pig" || name == "mob.sheep") variants = 3;
+	else if (name == "mob.chickenhurt" || name == "mob.zombiehurt") variants = 2;
 	else if (name == "liquid.swim") variants = 4;
 	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&
 	         name != "random.door_open" && name != "random.door_close" &&

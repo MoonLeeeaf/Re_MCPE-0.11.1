@@ -293,7 +293,19 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	knockbackFrom(cause.source);
 	loveTicks=courtshipTicks=0;
 	mateId=0;
-	if (type==SkeletonType) playSound("mob.skeletonhurt",1.f,1.f);
+	// Original mob getHurtSound overrides; mooshrooms inherit Cow's sound.
+	const char* hurtSound=nullptr;
+	switch (type) {
+	case 10: hurtSound="mob.chickenhurt"; break;
+	case 11: case 16: hurtSound="mob.cowhurt"; break;
+	case 12: hurtSound="mob.pig"; break;
+	case 13: hurtSound="mob.sheep"; break;
+	case 15: hurtSound="mob.villager.hit"; break;
+	case 32: hurtSound="mob.zombiehurt"; break;
+	case SkeletonType: hurtSound="mob.skeletonhurt"; break;
+	case CreeperType: hurtSound="mob.creeper"; break;
+	}
+	if (hurtSound) playSound(hurtSound,1.f,1.f);
 	if (health <= 0) {
 		dropDeathLoot();
 		remove();
