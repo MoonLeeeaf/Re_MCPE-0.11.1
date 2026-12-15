@@ -786,6 +786,8 @@ int main(int argc,char** argv) {
 		return !loaded || errors ? 1 : 0;
 	}
 	if (argc==3 && std::string_view(argv[1])=="--compare-terrain") {
+		MinecraftClient registries;
+		registries.init(); // v12 uses the same opacity/solidity tables as gameplay.
 		const std::string path=argv[2];
 		std::string bytes;
 		if (!StorageNbt::readFile(path+"/level.dat",bytes) || bytes.size()<8) return 1;
@@ -800,7 +802,10 @@ int main(int argc,char** argv) {
 		RandomTerrain reconstruction(data.getSeed(),RandomTerrain::Version::Original011);
 		RandomTerrain decorated(data.getSeed(),RandomTerrain::Version::Decorated011);
 		RandomTerrain structures(data.getSeed(),RandomTerrain::Version::Structures011);
-		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; } scores[4];
+		RandomTerrain refined(data.getSeed(),RandomTerrain::Version::RefinedStructures011);
+		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; std::array<size_t,4> mining{},placed{}; } scores[5];
+		std::array<size_t,4> originalMining{};
+		const auto marker=[](int id){return id==85 ? 0 : id==66 ? 1 : id==30 ? 2 : id==50 ? 3 : -1;};
 		size_t originalOres=0,originalPlants=0;
 		const auto ore=[](int id){return id==14 || id==15 || id==16 || id==21 || id==56 || id==73 || id==129;};
 		const auto plant=[](int id){return id==17 || id==18 || id==31 || id==32 || id==37 || id==38 || id==81 || id==161 || id==162 || id==175;};
@@ -818,13 +823,19 @@ int main(int argc,char** argv) {
 			const auto status=original.load(target);
 			if (status!=LocalChunkStorage::LoadResult::Loaded) { errors+=status==LocalChunkStorage::LoadResult::Error; continue; }
 			++loaded;
-			for (const auto id:target.tileData) { originalOres+=ore(id); originalPlants+=plant(id); }
-			for (int mode=0;mode<4;++mode) {
+			for (size_t i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+				const int id=target.tileData[i];
+				originalOres+=ore(id); originalPlants+=plant(id);
+				if (i%128<63) if (const int m=marker(id); m>=0) ++originalMining[m];
+			}
+			for (int mode=0;mode<5;++mode) {
 				LevelChunk chunk(world,pos,false);
-				(mode==3 ? structures : mode==2 ? decorated : mode==1 ? reconstruction : baseline).generate(chunk);
+				(mode==4 ? refined : mode==3 ? structures : mode==2 ? decorated : mode==1 ? reconstruction : baseline).generate(chunk);
 				auto& score=scores[mode];
-				for (int i=0;i<LevelChunk::BLOCK_COUNT;++i) if (target.tileData[i]==chunk.tileData[i]) {
-					++score.blocks; score.ores+=ore(target.tileData[i]); score.plants+=plant(target.tileData[i]);
+				for (int i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+					const bool match=target.tileData[i]==chunk.tileData[i];
+					if (match) { ++score.blocks; score.ores+=ore(target.tileData[i]); score.plants+=plant(target.tileData[i]); }
+					if (i%128<63) if (const int m=marker(chunk.tileData[i]); m>=0) { ++score.placed[m]; score.mining[m]+=match; }
 				}
 				for (int x=0;x<16;++x) for (int z=0;z<16;++z) {
 					score.biomes+=target.getBiomeId(x,z)==chunk.getBiomeId(x,z);
@@ -838,13 +849,19 @@ int main(int argc,char** argv) {
 		const auto generatedSpawn=decorated.findSpawn();
 		std::cout<<"v10 generated spawn="<<generatedSpawn.x<<','<<generatedSpawn.y<<','<<generatedSpawn.z<<'\n';
 		if (!loaded) return 1;
-		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10","0.11.1 v11"};
-		for (int i=0;i<4;++i) {
+		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10","0.11.1 v11","0.11.1 v12"};
+		for (int i=0;i<5;++i) {
 			const auto& s=scores[i];
 			std::cout<<labels[i]<<": block match="<<100.*s.blocks/(loaded*LevelChunk::BLOCK_COUNT)
 			    <<"% biome match="<<100.*s.biomes/(loaded*256)<<"% ground-height match="<<100.*s.heights/(loaded*256)
 			    <<"% mean ground-height error="<<double(s.heightError)/(loaded*256)
 			    <<" ore hits="<<s.ores<<'/'<<originalOres<<" plant hits="<<s.plants<<'/'<<originalPlants<<'\n';
+			if (i>=3) {
+				const char* names[]={"fence","rail","web","torch"};
+				std::cout<<"  underground (match/original/generated):";
+				for (int m=0;m<4;++m) std::cout<<' '<<names[m]<<'='<<s.mining[m]<<'/'<<originalMining[m]<<'/'<<s.placed[m];
+				std::cout<<'\n';
+			}
 		}
 		for (const auto& [pair,count]:biomePairs)
 			std::cout<<"biome "<<pair.first<<" -> "<<pair.second<<": "<<count<<'\n';
@@ -888,6 +905,17 @@ int main(int argc,char** argv) {
 		assert(std::equal(std::begin(mine.tileData),std::end(mine.tileData),std::begin(mineSecond.tileData)));
 		assert(std::equal(std::begin(next.tileData),std::end(next.tileData),std::begin(nextFirst.tileData)));
 		assert(std::equal(std::begin(next.dataArray),std::end(next.dataArray),std::begin(nextFirst.dataArray)));
+		RandomTerrain refined(666,RandomTerrain::Version::RefinedStructures011);
+		RandomTerrain refinedReversed(666,RandomTerrain::Version::RefinedStructures011);
+		LevelChunk a(world,start,false),b(world,neighbor,false),bFirst(world,neighbor,false),aSecond(world,start,false);
+		refined.generate(a);
+		refined.generate(b);
+		refinedReversed.generate(bFirst);
+		refinedReversed.generate(aSecond);
+		for (const auto [chunk,reordered]:std::array<std::pair<const LevelChunk*,const LevelChunk*>,2>{{{&a,&aSecond},{&b,&bFirst}}}) {
+			assert(std::equal(std::begin(chunk->tileData),std::end(chunk->tileData),std::begin(reordered->tileData)));
+			assert(std::equal(std::begin(chunk->dataArray),std::end(chunk->dataArray),std::begin(reordered->dataArray)));
+		}
 	}
 	{
 		Level immediate(false), streamed(false);

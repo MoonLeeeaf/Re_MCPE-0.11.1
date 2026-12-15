@@ -1,5 +1,6 @@
 #include "Original011Mineshaft.h"
 #include "LevelChunk.h"
+#include "tile/Tile.h"
 #include "../../util/Random.h"
 #include <algorithm>
 #include <cstdlib>
@@ -183,7 +184,7 @@ Original011MineshaftLayout Original011Mineshaft::layout(int x,int z,bool surface
 	return result;
 }
 
-void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed) const
+void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const auto inside=[&](int x,int y,int z) {
@@ -206,12 +207,15 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed) const
 	for (const auto& p:pieces) {
 		const Box& b=p.box;
 		if (!intersects(b,Box{ox,0,oz,ox+15,127,oz+15})) continue;
-		// Approximate the original liquid rejection within this chunk, without
-		// making the output depend on whether a neighboring chunk has loaded.
+		// StructurePiece::edgesLiquid scans the faces of the expanded box
+		// after clipping it to the post-processing region.
 		bool wet=false;
-		for (int x=std::max(ox,b.minX-1);x<=std::min(ox+15,b.maxX+1) && !wet;++x)
-			for (int z=std::max(oz,b.minZ-1);z<=std::min(oz+15,b.maxZ+1) && !wet;++z)
-				for (int y=std::max(0,b.minY-1);y<=std::min(127,b.maxY+1);++y) {
+		const Box edge{std::max(ox,b.minX-1),std::max(0,b.minY-1),std::max(oz,b.minZ-1),
+		               std::min(ox+15,b.maxX+1),std::min(127,b.maxY+1),std::min(oz+15,b.maxZ+1)};
+		for (int x=edge.minX;x<=edge.maxX && !wet;++x)
+			for (int z=edge.minZ;z<=edge.maxZ && !wet;++z)
+				for (int y=edge.minY;y<=edge.maxY;++y) {
+					if (refined && x!=edge.minX && x!=edge.maxX && y!=edge.minY && y!=edge.maxY && z!=edge.minZ && z!=edge.maxZ) continue;
 					const int id=get(x,y,z);
 					if (id>=8 && id<=11) { wet=true; break; }
 				}
@@ -246,13 +250,10 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed) const
 					for (int y=b.minY;y<=b.maxY;++y) set(x,y,z,5,wood);
 			continue;
 		}
+		const auto worldX=[&](int u,int w) { return p.direction==West ? b.maxX-w : p.direction==East ? b.minX+w : b.minX+u; };
+		const auto worldZ=[&](int u,int w) { return p.direction==North ? b.maxZ-w : p.direction==South ? b.minZ+w : b.minZ+u; };
 		const auto local=[&](int u,int v,int w,int id,int aux=0) {
-			switch (p.direction) {
-			case South: set(b.minX+u,b.minY+v,b.minZ+w,id,aux); break;
-			case North: set(b.minX+u,b.minY+v,b.maxZ-w,id,aux); break;
-			case West: set(b.maxX-w,b.minY+v,b.minZ+u,id,aux); break;
-			case East: set(b.minX+w,b.minY+v,b.minZ+u,id,aux); break;
-			}
+			set(worldX(u,w),b.minY+v,worldZ(u,w),id,aux);
 		};
 		if (p.kind==Piece::Stairs) {
 			for (int u=0;u<3;++u) for (int w=0;w<9;++w) {
@@ -265,6 +266,60 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed) const
 		// Replay all rolls for the piece even when some of it lies outside the chunk.
 		Random rng{int32_t(seed ^ uint32_t(b.minX)*341872712u ^ uint32_t(b.minZ)*132899541u ^ uint32_t(b.minY))};
 		const int length=p.direction%2==0 ? b.maxZ-b.minZ+1 : b.maxX-b.minX+1;
+		if (refined) {
+			// The chunk doesn't have propagated light yet. Estimate direct sky
+			// attenuation at StructurePiece::getBrightness's Y+2 probe.
+			const auto sky=[&](int u,int v,int w) {
+				const int x=worldX(u,w),z=worldZ(u,w),y=b.minY+v+2;
+				if (!inside(x,y,z)) return 0;
+				int light=15;
+				for (int py=127;py>=y && light>0;--py) light-=Tile::lightBlock[get(x,py,z)];
+				return std::max(0,light);
+			};
+			for (int v=0;v<2;++v) for (int u=0;u<3;++u) for (int w=0;w<length;++w) local(u,v,w,0);
+			for (int u=0;u<3;++u) for (int w=0;w<length;++w) if (rng.nextFloat()<=.8f) local(u,2,w,0);
+			if (p.webs) for (int v=0;v<2;++v) for (int u=0;u<3;++u) for (int w=0;w<length;++w) {
+				const bool web=rng.nextFloat()<=.6f;
+				if (web && sky(u,v,w)<=8) local(u,v,w,30);
+			}
+			constexpr int torchData[4][2]={{3,4},{1,2},{4,3},{2,1}};
+			for (int w=2;w<length;w+=5) {
+				const bool beam=rng.nextInt(4)!=0;
+				const bool nearTorch=beam && rng.nextFloat()<.05f;
+				const bool farTorch=beam && rng.nextFloat()<.05f;
+				bool supported=true;
+				for (int u=0;u<3;++u) {
+					const int x=worldX(u,w),z=worldZ(u,w),y=b.minY+3;
+					if (inside(x,y,z) && !get(x,y,z)) supported=false;
+				}
+				if (supported) {
+					for (int u:{0,2}) for (int v=0;v<2;++v) local(u,v,w,85,wood);
+					local(0,2,w,5,wood); local(2,2,w,5,wood);
+					if (beam) local(1,2,w,5,wood);
+					if (nearTorch) local(1,2,w-1,50,torchData[p.direction][0]);
+					if (farTorch) local(1,2,w+1,50,torchData[p.direction][1]);
+				}
+				// _placeCobWeb probes light at one cell and writes one cell back.
+				const auto web=[&](int u,int z,float chance) {
+					if (rng.nextFloat()<chance && sky(u,2,z)<=7) local(u,2,z-1,30);
+				};
+				web(0,w,.1f); web(2,w-1,.1f); web(0,w+1,.1f); web(2,w+1,.1f);
+				web(0,w-2,.05f); web(2,w-2,.05f); web(0,w+2,.05f); web(2,w+2,.05f);
+				rng.genrand_int32(); rng.genrand_int32();
+			}
+			for (int w=0;w<length;++w) {
+				for (int u=0;u<3;++u) {
+					const int x=worldX(u,w),z=worldZ(u,w),y=b.minY-1;
+					if (inside(x,y,z) && !get(x,y,z) && sky(u,-1,w)<=7) local(u,-1,w,5,wood);
+				}
+				const int x=worldX(1,w),z=worldZ(1,w),y=b.minY-1;
+				if (p.rails) {
+					const float roll=rng.nextFloat();
+					if (inside(x,y,z) && Tile::solid[get(x,y,z)] && roll<(sky(1,-1,w)<9 ? .7f : .9f)) local(1,0,w,66,p.direction%2);
+				}
+			}
+			continue;
+		}
 		for (int w=0;w<length;++w) for (int u=0;u<3;++u) {
 			local(u,0,w,p.webs && rng.nextFloat()<.12f ? 30 : 0);
 			local(u,1,w,0);

@@ -23,7 +23,7 @@ struct Original011MineshaftLayout {
 	std::vector<Original011MineshaftPiece> pieces;
 	std::vector<Original011MineshaftRoom> entrances;
 	bool surface=false;
-	void place(LevelChunk&,uint32_t seed) const;
+	void place(LevelChunk&,uint32_t seed,bool refined=false) const;
 };
 
 class Original011Mineshaft {

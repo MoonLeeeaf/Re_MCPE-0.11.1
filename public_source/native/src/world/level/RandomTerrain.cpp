@@ -136,6 +136,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::Original011TerrainVersion: return Version::Original011;
 	case LevelData::Decorated011TerrainVersion: return Version::Decorated011;
 	case LevelData::Structures011TerrainVersion: return Version::Structures011;
+	case LevelData::RefinedStructures011TerrainVersion: return Version::RefinedStructures011;
 	default: return std::nullopt;
 	}
 }
@@ -146,7 +147,7 @@ RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), versio
 	if (version==Version::Java) perlin.emplace(seed,true);
 	if (version==Version::Layered || version==Version::Surface || version==Version::Java || originalTerrain())
 		biomeLayers.emplace(version==Version::Java ? uint64_t(int64_t(int32_t(seed))) : seed,version==Version::Java,decoratedTerrain());
-	if (version==Version::Structures011) mineshafts.emplace(seed);
+	if (version==Version::Structures011 || version==Version::RefinedStructures011) mineshafts.emplace(seed);
 }
 
 void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
@@ -159,7 +160,7 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 			const int biome=biomeId(x*16,z*16,true)&127;
 			it->second=mineshafts->layout(x,z,biome>=37 && biome<=39);
 		}
-		if (!it->second.pieces.empty()) it->second.place(chunk,seed);
+		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version==Version::RefinedStructures011);
 	}
 }
 
