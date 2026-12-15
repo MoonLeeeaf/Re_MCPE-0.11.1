@@ -10,6 +10,7 @@
 #include "tile/Tile.h"
 #include "material/Material.h"
 #include "../entity/SpawnedAnimal.h"
+#include "../entity/item/Minecart.h"
 #include "../entity/player/Player.h"
 #include <algorithm>
 #include <cmath>
@@ -28,6 +29,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	// stable until an original-compatible generator can fill missing regions.
 	const int version = original.hasOriginalTerrain() ? LevelData::LegacyGeneratorVersion : requestedVersion;
 	switch (version) {
+	case LevelData::MineshaftLoot011TerrainVersion:
 	case LevelData::MineshaftSpawners011TerrainVersion:
 	case LevelData::ChunkDecoratedStructures011TerrainVersion:
 	case LevelData::RefinedStructures011TerrainVersion:
@@ -149,7 +151,13 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 		viewLighting.emplace_back(std::nullopt);
 		++pendingViewChunks;
 	}
-	if (result==TerrainResult::Generated && !level->isClientSide && level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
+	if (result==TerrainResult::Generated && !level->isClientSide) {
+		for (const auto& loot:chunk->generatedLootCarts)
+			if (chunk->getTile(loot.pos.x&15,loot.pos.y,loot.pos.z&15)==Tile::rail->id)
+				Minecart::placeMineshaftLoot(source,loot.pos,loot.seed,loot.rolls);
+		if (level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
+	}
+	chunk->generatedLootCarts.clear();
 	return chunk;
 }
 

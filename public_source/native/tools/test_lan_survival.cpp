@@ -750,7 +750,7 @@ int main(int argc,char** argv) {
 		const Original011Mineshaft finder(data.getSeed());
 		OriginalChunkStorage original(path);
 		Level world(false);
-		RandomTerrain withSpawners(data.getSeed(),RandomTerrain::Version::MineshaftSpawners011);
+		RandomTerrain withSpawners(data.getSeed(),RandomTerrain::Version::MineshaftLoot011);
 		unsigned originalCages=0,generatedCages=0,matchingCages=0;
 		unsigned loaded=0,errors=0,candidates=0,marked=0;
 		constexpr int radius=12;
@@ -788,6 +788,9 @@ int main(int argc,char** argv) {
 				}
 				LevelChunk rebuilt(world,ChunkPos(x,z),false);
 				withSpawners.generate(rebuilt);
+				for (const auto& loot:rebuilt.generatedLootCarts)
+					if (rebuilt.getTile(loot.pos.x&15,loot.pos.y,loot.pos.z&15)==66)
+						std::cout<<"v15 loot cart "<<loot.pos.x<<','<<loot.pos.y<<','<<loot.pos.z<<'\n';
 				const auto isCaveSpiderCage=[](const TileEntity* entity) {
 					const auto* cage=dynamic_cast<const MobSpawnerTileEntity*>(entity);
 					return cage && cage->getEntityId()==SpawnedAnimal::CaveSpiderType;
@@ -899,6 +902,60 @@ int main(int argc,char** argv) {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		const std::string path=std::string(folder)+"/mineshaft-loot";
+		assert(std::filesystem::create_directory(path));
+		const LevelData data(LevelSettings(3351608,GameType::Survival),"mineshaft loot",GeneratorType::NORMAL,nullptr,
+		    LevelData::MineshaftLoot011TerrainVersion);
+		const TilePos loot(1422,34,30);
+		const auto cargoAt=[&](Level& world) -> Minecart* {
+			Minecart* found=nullptr;
+			for (auto* entity:world.getEntities()) if (auto* cart=dynamic_cast<Minecart*>(entity);
+			    cart && cart->storage() && cart->posX==loot.x+.5f && cart->posY==loot.y+.5f && cart->posZ==loot.z+.5f) {
+				assert(!found);
+				found=cart;
+			}
+			return found;
+		};
+		std::string expected;
+		{
+			Level world(false,path,&data);
+			world.getLevelData()->setSpawnMobs(false);
+			world.getChunkAt(loot);
+			auto* cart=cargoAt(world);
+			assert(cart && world.getTileSource().getTile(loot)==Tile::rail->id);
+			int occupied=0;
+			for (int i=0;i<27;++i) if (auto* stack=cart->storage()->getItem(i); stack && !stack->isNull()) ++occupied;
+			assert(occupied>0 && occupied<=6);
+			CompoundTag tag;
+			cart->saveLocal(tag);
+			expected=StorageNbt::write(tag);
+			assert(world.saveDirtyChunks() && world.saveLocalAnimals(path));
+		}
+		const auto sameCargo=[&](Level& world) {
+			auto* cart=cargoAt(world);
+			assert(cart);
+			CompoundTag tag;
+			cart->saveLocal(tag);
+			assert(StorageNbt::write(tag)==expected);
+		};
+		Level reopened(false,path,&data);
+		assert(reopened.loadLocalAnimals(path));
+		reopened.getChunkAt(loot);
+		sameCargo(reopened);
+		cargoAt(reopened)->remove();
+		reopened.tickEntities();
+		assert(!cargoAt(reopened) && reopened.saveLocalAnimals(path));
+		Level afterRemoval(false,path,&data);
+		assert(afterRemoval.loadLocalAnimals(path));
+		afterRemoval.getChunkAt(loot);
+		assert(!cargoAt(afterRemoval));
+		Level reordered(false,{},&data);
+		reordered.getLevelData()->setSpawnMobs(false);
+		reordered.getChunkAt(loot.x,loot.z+16);
+		reordered.getChunkAt(loot);
+		sameCargo(reordered);
+	}
 	{
 		Level world(false);
 		const ChunkPos pos(0,0);

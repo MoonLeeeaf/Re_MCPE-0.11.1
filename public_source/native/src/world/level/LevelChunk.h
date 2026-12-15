@@ -114,6 +114,8 @@ public:
 
 	std::map<int, TileEntity*> tileEntities;
 	std::vector<Entity*> entities;
+	struct GeneratedLootCart { TilePos pos; uint32_t seed; int rolls; };
+	std::vector<GeneratedLootCart> generatedLootCarts;
 	bool terrainReadFailed = false;
 	// One revision per source section and relative mesh destination. A
 	// neighbour only depends on the two blocks nearest their shared boundary.

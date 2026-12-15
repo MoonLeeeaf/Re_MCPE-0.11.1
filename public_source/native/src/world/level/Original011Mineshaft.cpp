@@ -186,7 +186,7 @@ Original011MineshaftLayout Original011Mineshaft::layout(int x,int z,bool surface
 	return result;
 }
 
-void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined,Random* postProcess,bool spawners) const
+void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined,Random* postProcess,bool spawners,bool loot) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const auto inside=[&](int x,int y,int z) {
@@ -316,7 +316,19 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 				};
 				web(0,w,.1f); web(2,w-1,.1f); web(0,w+1,.1f); web(2,w+1,.1f);
 				web(0,w-2,.05f); web(2,w-2,.05f); web(0,w+2,.05f); web(2,w+2,.05f);
-				rng.genrand_int32(); rng.genrand_int32();
+				// 0.15.10 postProcessMobsAt: two 1-in-100 attempts per section.
+				// A separate stream supplies the extra rolls of this extension.
+				for (int side=0;side<2;++side) {
+					const auto roll=rng.genrand_int32();
+					if (!loot || roll%100) continue;
+					const int u=side==0 ? 2 : 0,at=side==0 ? w : w+2;
+					const int x=worldX(u,at),z=worldZ(u,at),y=b.minY;
+					if (!inside(x,y,z) || y<1 || y>=127 || get(x,y,z) || get(x,y+1,z) || !Tile::solid[get(x,y-1,z)]) continue;
+					const uint32_t lootSeed=seed^(uint32_t(x)*341872712u)^(uint32_t(z)*132899541u)^(uint32_t(y)*0x9e3779b9u);
+					Random cargo{int32_t(lootSeed)};
+					local(u,0,at,66,cargo.nextInt(2));
+					chunk.generatedLootCarts.push_back({TilePos(x,y,z),cargo.genrand_int32(),3+cargo.nextInt(4)});
+				}
 				if (postProcess && p.webs && !spawnerRolled) {
 					// Retain the candidate roll before the rail pass. The original
 					// stores the accepted spawner across post-processing regions;

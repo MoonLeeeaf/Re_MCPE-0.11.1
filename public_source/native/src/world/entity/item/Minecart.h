@@ -11,6 +11,7 @@ public:
 	static constexpr int ChestType=98;
 	static bool isCartType(int type) { return type==Type || type==ChestType; }
 	static bool place(TileSource&,const TilePos&,bool chest=false);
+	static bool placeMineshaftLoot(TileSource&,const TilePos&,uint32_t seed,int rolls);
 	static float renderSlope(TileSource&,const Vec3& position,float modelYaw);
 	void breakCart(bool drop);
 	void tick(TileSource&) override;
@@ -25,6 +26,7 @@ public:
 	void storageChanged();
 private:
 	Minecart(TileSource&,const Vec3&,float yaw,bool chest);
+	static Minecart* placeOnRail(TileSource&,const TilePos&,bool chest);
 	void moveOffTrack(TileSource&);
 	void updateRider();
 	float forwardInput=0.f;

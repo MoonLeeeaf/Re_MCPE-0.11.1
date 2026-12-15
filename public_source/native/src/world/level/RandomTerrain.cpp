@@ -139,6 +139,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::RefinedStructures011TerrainVersion: return Version::RefinedStructures011;
 	case LevelData::ChunkDecoratedStructures011TerrainVersion: return Version::ChunkDecoratedStructures011;
 	case LevelData::MineshaftSpawners011TerrainVersion: return Version::MineshaftSpawners011;
+	case LevelData::MineshaftLoot011TerrainVersion: return Version::MineshaftLoot011;
 	default: return std::nullopt;
 	}
 }
@@ -168,7 +169,7 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 			it->second=mineshafts->layout(x,z,biome>=37 && biome<=39);
 		}
 		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version>=Version::RefinedStructures011,
-		    postProcess ? &*postProcess : nullptr,version==Version::MineshaftSpawners011);
+		    postProcess ? &*postProcess : nullptr,version>=Version::MineshaftSpawners011,version==Version::MineshaftLoot011);
 	}
 }
 

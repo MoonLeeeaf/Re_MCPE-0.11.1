@@ -9,6 +9,7 @@
 #include "../../level/tile/BaseRailTile.h"
 #include "../../level/tile/Tile.h"
 #include "../../../nbt/CompoundTag.h"
+#include "../../../util/Random.h"
 #include <cmath>
 #include <algorithm>
 
@@ -26,17 +27,53 @@ Minecart::Minecart(TileSource& source,const Vec3& pos,float yaw,bool chest) : En
 
 bool Minecart::place(TileSource& source,const TilePos& pos,bool chest)
 {
+	return placeOnRail(source,pos,chest)!=nullptr;
+}
+
+Minecart* Minecart::placeOnRail(TileSource& source,const TilePos& pos,bool chest)
+{
 	auto* level=source.getLevel();
-	if (!level || level->isClientSide || !BaseRailTile::isRail(&source,pos.x,pos.y,pos.z)) return false;
+	if (!level || level->isClientSide || !BaseRailTile::isRail(&source,pos.x,pos.y,pos.z)) return nullptr;
 	const AABB cell(pos.x,pos.y,pos.z,pos.x+1.f,pos.y+1.f,pos.z+1.f);
 	for (const auto* entity:level->getEntities())
-		if (entity && !entity->removed && !entity->isRemoved && entity->bb.intersects(cell)) return false;
+		if (entity && !entity->removed && !entity->isRemoved && entity->bb.intersects(cell)) return nullptr;
 	const auto* rail=static_cast<const BaseRailTile*>(source.getTilePtr(pos));
 	const int shape=source.getData(pos)&(rail->isUsesDataBit() ? 7 : 15);
 	const float yaw=shape==1 || shape==2 || shape==3 ? 90.f : shape==6 || shape==8 ? -45.f : shape==7 || shape==9 ? 45.f : 0.f;
 	auto cart=std::unique_ptr<Minecart>(new Minecart(source,Vec3(pos.x+.5f,pos.y+.5f,pos.z+.5f),yaw,chest));
-	if (!MobMovement::solidBoxes(source,cart->bb).empty()) return false;
+	if (!MobMovement::solidBoxes(source,cart->bb).empty()) return nullptr;
+	auto* placed=cart.get();
 	level->addOwnedEntity(std::move(cart));
+	return placed;
+}
+
+bool Minecart::placeMineshaftLoot(TileSource& source,const TilePos& pos,uint32_t seed,int rolls)
+{
+	auto* cart=placeOnRail(source,pos,true);
+	if (!cart) return false;
+	// Available entries from the 0.15.10 MineshaftCorridor loot table.
+	struct Entry { int id,aux,weight,min,max; };
+	const Entry entries[]={
+		{Item::bread->id,0,15,1,3},{Item::coal->id,0,10,3,8},
+		{Item::seeds_melon->id,0,10,2,4},{Item::seeds_pumpkin->id,0,10,2,4},
+		{Item::ironIngot->id,0,10,1,5},{Item::dye_powder->id,4,5,4,9},
+		{Item::redStone->id,0,5,4,9},{Item::goldIngot->id,0,5,1,3},
+		{Item::diamond->id,0,3,1,2},{Item::saddle->id,0,3,1,1},
+		{Tile::rail->id,0,1,4,8},{Item::pickAxe_iron->id,0,1,1,1}
+	};
+	int weight=0;
+	for (const auto& e:entries) weight+=e.weight;
+	Random rng{int32_t(seed)};
+	auto& cargo=*cart->cargo;
+	for (int i=0;i<rolls;++i) {
+		int choice=rng.nextInt(weight);
+		for (const auto& e:entries) {
+			if ((choice-=e.weight)>=0) continue;
+			ItemInstance stack(e.id,e.min+rng.nextInt(e.max-e.min+1),e.aux);
+			cargo.setItem(rng.nextInt(cargo.getContainerSize()),&stack);
+			break;
+		}
+	}
 	return true;
 }
 
