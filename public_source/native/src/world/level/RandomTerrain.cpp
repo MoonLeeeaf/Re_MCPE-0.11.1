@@ -137,6 +137,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::Decorated011TerrainVersion: return Version::Decorated011;
 	case LevelData::Structures011TerrainVersion: return Version::Structures011;
 	case LevelData::RefinedStructures011TerrainVersion: return Version::RefinedStructures011;
+	case LevelData::ChunkDecoratedStructures011TerrainVersion: return Version::ChunkDecoratedStructures011;
 	default: return std::nullopt;
 	}
 }
@@ -147,12 +148,17 @@ RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), versio
 	if (version==Version::Java) perlin.emplace(seed,true);
 	if (version==Version::Layered || version==Version::Surface || version==Version::Java || originalTerrain())
 		biomeLayers.emplace(version==Version::Java ? uint64_t(int64_t(int32_t(seed))) : seed,version==Version::Java,decoratedTerrain());
-	if (version==Version::Structures011 || version==Version::RefinedStructures011) mineshafts.emplace(seed);
+	if (version>=Version::Structures011) mineshafts.emplace(seed);
 }
 
 void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 {
 	if (!mineshafts) return;
+	// RandomLevelSource::postProcess seeds once from the region coordinates,
+	// before StructureFeature::postProcess visits any mineshaft pieces.
+	std::optional<Random> postProcess;
+	if (version==Version::ChunkDecoratedStructures011)
+		postProcess.emplace(int32_t(mineshafts->chunkSeed(chunk.chunkX,chunk.chunkZ)));
 	if (mineshaftCache.size()>4096) mineshaftCache.clear();
 	for (int x=chunk.chunkX-8;x<=chunk.chunkX+8;++x) for (int z=chunk.chunkZ-8;z<=chunk.chunkZ+8;++z) {
 		const auto [it,inserted]=mineshaftCache.try_emplace(std::make_pair(x,z));
@@ -160,7 +166,7 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 			const int biome=biomeId(x*16,z*16,true)&127;
 			it->second=mineshafts->layout(x,z,biome>=37 && biome<=39);
 		}
-		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version==Version::RefinedStructures011);
+		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version>=Version::RefinedStructures011,postProcess ? &*postProcess : nullptr);
 	}
 }
 

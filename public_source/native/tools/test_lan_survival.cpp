@@ -803,7 +803,9 @@ int main(int argc,char** argv) {
 		RandomTerrain decorated(data.getSeed(),RandomTerrain::Version::Decorated011);
 		RandomTerrain structures(data.getSeed(),RandomTerrain::Version::Structures011);
 		RandomTerrain refined(data.getSeed(),RandomTerrain::Version::RefinedStructures011);
-		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; std::array<size_t,4> mining{},placed{}; } scores[5];
+		RandomTerrain chunkDecorated(data.getSeed(),RandomTerrain::Version::ChunkDecoratedStructures011);
+		std::array<RandomTerrain*,6> generators{&baseline,&reconstruction,&decorated,&structures,&refined,&chunkDecorated};
+		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; std::array<size_t,4> mining{},placed{}; } scores[6];
 		std::array<size_t,4> originalMining{};
 		const auto marker=[](int id){return id==85 ? 0 : id==66 ? 1 : id==30 ? 2 : id==50 ? 3 : -1;};
 		size_t originalOres=0,originalPlants=0;
@@ -828,9 +830,9 @@ int main(int argc,char** argv) {
 				originalOres+=ore(id); originalPlants+=plant(id);
 				if (i%128<63) if (const int m=marker(id); m>=0) ++originalMining[m];
 			}
-			for (int mode=0;mode<5;++mode) {
+			for (size_t mode=0;mode<generators.size();++mode) {
 				LevelChunk chunk(world,pos,false);
-				(mode==4 ? refined : mode==3 ? structures : mode==2 ? decorated : mode==1 ? reconstruction : baseline).generate(chunk);
+				generators[mode]->generate(chunk);
 				auto& score=scores[mode];
 				for (int i=0;i<LevelChunk::BLOCK_COUNT;++i) {
 					const bool match=target.tileData[i]==chunk.tileData[i];
@@ -849,8 +851,8 @@ int main(int argc,char** argv) {
 		const auto generatedSpawn=decorated.findSpawn();
 		std::cout<<"v10 generated spawn="<<generatedSpawn.x<<','<<generatedSpawn.y<<','<<generatedSpawn.z<<'\n';
 		if (!loaded) return 1;
-		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10","0.11.1 v11","0.11.1 v12"};
-		for (int i=0;i<5;++i) {
+		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10","0.11.1 v11","0.11.1 v12","0.11.1 v13"};
+		for (size_t i=0;i<generators.size();++i) {
 			const auto& s=scores[i];
 			std::cout<<labels[i]<<": block match="<<100.*s.blocks/(loaded*LevelChunk::BLOCK_COUNT)
 			    <<"% biome match="<<100.*s.biomes/(loaded*256)<<"% ground-height match="<<100.*s.heights/(loaded*256)
@@ -905,16 +907,17 @@ int main(int argc,char** argv) {
 		assert(std::equal(std::begin(mine.tileData),std::end(mine.tileData),std::begin(mineSecond.tileData)));
 		assert(std::equal(std::begin(next.tileData),std::end(next.tileData),std::begin(nextFirst.tileData)));
 		assert(std::equal(std::begin(next.dataArray),std::end(next.dataArray),std::begin(nextFirst.dataArray)));
-		RandomTerrain refined(666,RandomTerrain::Version::RefinedStructures011);
-		RandomTerrain refinedReversed(666,RandomTerrain::Version::RefinedStructures011);
-		LevelChunk a(world,start,false),b(world,neighbor,false),bFirst(world,neighbor,false),aSecond(world,start,false);
-		refined.generate(a);
-		refined.generate(b);
-		refinedReversed.generate(bFirst);
-		refinedReversed.generate(aSecond);
-		for (const auto [chunk,reordered]:std::array<std::pair<const LevelChunk*,const LevelChunk*>,2>{{{&a,&aSecond},{&b,&bFirst}}}) {
-			assert(std::equal(std::begin(chunk->tileData),std::end(chunk->tileData),std::begin(reordered->tileData)));
-			assert(std::equal(std::begin(chunk->dataArray),std::end(chunk->dataArray),std::begin(reordered->dataArray)));
+		for (const auto version:{RandomTerrain::Version::RefinedStructures011,RandomTerrain::Version::ChunkDecoratedStructures011}) {
+			RandomTerrain forward(666,version),backward(666,version);
+			LevelChunk a(world,start,false),b(world,neighbor,false),bFirst(world,neighbor,false),aSecond(world,start,false);
+			forward.generate(a);
+			forward.generate(b);
+			backward.generate(bFirst);
+			backward.generate(aSecond);
+			for (const auto [chunk,reordered]:std::array<std::pair<const LevelChunk*,const LevelChunk*>,2>{{{&a,&aSecond},{&b,&bFirst}}}) {
+				assert(std::equal(std::begin(chunk->tileData),std::end(chunk->tileData),std::begin(reordered->tileData)));
+				assert(std::equal(std::begin(chunk->dataArray),std::end(chunk->dataArray),std::begin(reordered->dataArray)));
+			}
 		}
 	}
 	{

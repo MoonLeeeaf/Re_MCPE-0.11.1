@@ -184,7 +184,7 @@ Original011MineshaftLayout Original011Mineshaft::layout(int x,int z,bool surface
 	return result;
 }
 
-void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined) const
+void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined,Random* postProcess) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const auto inside=[&](int x,int y,int z) {
@@ -263,8 +263,8 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 			}
 			continue;
 		}
-		// Replay all rolls for the piece even when some of it lies outside the chunk.
-		Random rng{int32_t(seed ^ uint32_t(b.minX)*341872712u ^ uint32_t(b.minZ)*132899541u ^ uint32_t(b.minY))};
+		Random pieceRandom{int32_t(seed ^ uint32_t(b.minX)*341872712u ^ uint32_t(b.minZ)*132899541u ^ uint32_t(b.minY))};
+		Random& rng=postProcess ? *postProcess : pieceRandom;
 		const int length=p.direction%2==0 ? b.maxZ-b.minZ+1 : b.maxX-b.minX+1;
 		if (refined) {
 			// The chunk doesn't have propagated light yet. Estimate direct sky
@@ -280,18 +280,21 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 			for (int u=0;u<3;++u) for (int w=0;w<length;++w) if (rng.nextFloat()<=.8f) local(u,2,w,0);
 			if (p.webs) for (int v=0;v<2;++v) for (int u=0;u<3;++u) for (int w=0;w<length;++w) {
 				const bool web=rng.nextFloat()<=.6f;
-				if (web && sky(u,v,w)<=8) local(u,v,w,30);
+				if (web && sky(u,v,w)<(postProcess ? 8 : 9)) local(u,v,w,30);
+				// In the original both Y slices are box boundaries, so a
+				// successful roll always writes web rather than the air filler.
 			}
 			constexpr int torchData[4][2]={{3,4},{1,2},{4,3},{2,1}};
+			bool spawnerRolled=false;
 			for (int w=2;w<length;w+=5) {
-				const bool beam=rng.nextInt(4)!=0;
-				const bool nearTorch=beam && rng.nextFloat()<.05f;
-				const bool farTorch=beam && rng.nextFloat()<.05f;
 				bool supported=true;
 				for (int u=0;u<3;++u) {
 					const int x=worldX(u,w),z=worldZ(u,w),y=b.minY+3;
 					if (inside(x,y,z) && !get(x,y,z)) supported=false;
 				}
+				const bool beam=(!postProcess || supported) && rng.nextInt(4)!=0;
+				const bool nearTorch=beam && rng.nextFloat()<.05f;
+				const bool farTorch=beam && rng.nextFloat()<.05f;
 				if (supported) {
 					for (int u:{0,2}) for (int v=0;v<2;++v) local(u,v,w,85,wood);
 					local(0,2,w,5,wood); local(2,2,w,5,wood);
@@ -301,11 +304,19 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 				}
 				// _placeCobWeb probes light at one cell and writes one cell back.
 				const auto web=[&](int u,int z,float chance) {
+					if (postProcess && sky(u,2,z)>7) return;
 					if (rng.nextFloat()<chance && sky(u,2,z)<=7) local(u,2,z-1,30);
 				};
 				web(0,w,.1f); web(2,w-1,.1f); web(0,w+1,.1f); web(2,w+1,.1f);
 				web(0,w-2,.05f); web(2,w-2,.05f); web(0,w+2,.05f); web(2,w+2,.05f);
 				rng.genrand_int32(); rng.genrand_int32();
+				if (postProcess && p.webs && !spawnerRolled) {
+					// Retain the candidate roll before the rail pass. The original
+					// stores the accepted spawner across post-processing regions;
+					// here acceptance is local to this region's replay.
+					const int at=w-1+rng.nextInt(3);
+					spawnerRolled=inside(worldX(1,at),b.minY,worldZ(1,at)) && sky(1,0,at)<=7;
+				}
 			}
 			for (int w=0;w<length;++w) {
 				for (int u=0;u<3;++u) {
@@ -314,8 +325,10 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 				}
 				const int x=worldX(1,w),z=worldZ(1,w),y=b.minY-1;
 				if (p.rails) {
+					const bool solid=inside(x,y,z) && Tile::solid[get(x,y,z)];
+					if (postProcess && !solid) continue;
 					const float roll=rng.nextFloat();
-					if (inside(x,y,z) && Tile::solid[get(x,y,z)] && roll<(sky(1,-1,w)<9 ? .7f : .9f)) local(1,0,w,66,p.direction%2);
+					if (solid && roll<(sky(1,-1,w)<9 ? .7f : .9f)) local(1,0,w,66,p.direction%2);
 				}
 			}
 			continue;
