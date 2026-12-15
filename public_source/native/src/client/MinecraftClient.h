@@ -83,6 +83,7 @@ public:
 	void swapSurvivalSlots(int slot,int hotbarSlot);
 	void craftSurvivalItem(CraftingRecipes::Station station,const TilePos& pos,const CraftingRecipes::Recipe& recipe);
 	void buildAt(int x, int y, bool destroy, bool repeatThrow = false);
+	void useFishingRod();
 	void cancelMining();
 	void playGuiClick();
 	void playInventorySelectSound();

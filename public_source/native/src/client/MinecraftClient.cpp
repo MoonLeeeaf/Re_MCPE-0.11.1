@@ -1882,18 +1882,21 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		}
 		auto* mob = dynamic_cast<Mob*>(hit.entity);
 		if (!mob) return;
-		if (destroy) {
-			if (mob->hurtTime == 0) { player->attack(mob); handRenderer.swing(); }
-		} else if (item && !item->isNull()) {
+		if (!destroy && item && !item->isNull()) {
 			if (auto* animal=dynamic_cast<SpawnedAnimal*>(mob); animal && animal->interact(*player,*item)) {
 				handRenderer.swing();
 				return;
 			}
-			if (item->item != Item::dye_powder) { useHeldItem(); return; }
-			ItemInstance copy;
-			if (creative) { copy = *item; item = &copy; }
-			item->interactEnemy(mob, player);
+			if (item->item == Item::dye_powder) {
+				ItemInstance copy;
+				if (creative) { copy = *item; item = &copy; }
+				if (item->interactEnemy(mob, player)) return;
+			}
 		}
+		// UnifiedTurnBuild's tap intention (9) carries the entity attack bit.
+		if (destroy || !usesDesktopInput()) {
+			if (!mob->hurtTime) { player->attack(mob); if (destroy) handRenderer.swing(); }
+		} else useHeldItem();
 		return;
 	}
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
@@ -2065,6 +2068,13 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			if (auto* sign=dynamic_cast<SignTileEntity*>(source.getTileEntity(pos))) setScreen(new SignEditScreen(*sign));
 		}
 	} else useHeldItem();
+}
+
+void MinecraftClient::useFishingRod()
+{
+	if (screen || !player || !level || level->isClientSide || !player->inventory) return;
+	auto* stack=player->inventory->getSelectedItem();
+	if (stack && !stack->isNull() && stack->item==Item::fishingRod && stack->use(*player)) handRenderer.swing();
 }
 
 Screen* MinecraftClient::inputScreen() const

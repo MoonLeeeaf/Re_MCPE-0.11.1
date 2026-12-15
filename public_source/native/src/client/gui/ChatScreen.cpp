@@ -2,6 +2,7 @@
 
 #include "Button.h"
 #include "GuiRenderContext.h"
+#include "NinePatch.h"
 #include "../MinecraftClient.h"
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
@@ -40,15 +41,21 @@ std::vector<std::string> wrap(GuiRenderContext& context, const std::string& text
 
 void ChatScreen::init()
 {
-	if (!buttons.empty()) return;
-	buttons.push_back(new Button(Edit, ""));
-	buttons.push_back(new Button(Send, ""));
-	buttons.push_back(new Button(Back, Language::instance().get("gui.back")));
-	buttons[Back]->setTextScale(1);
+	if (buttons.empty()) {
+		buttons.push_back(new Button(Edit, ""));
+		buttons.push_back(new Button(Send, ""));
+		buttons.push_back(new Button(Back, Language::instance().get("gui.back")));
+		buttons[Back]->setTextScale(1);
+	}
 	int w, h;
 	if (renderContext && renderContext->getImageSize("gui/spritesheet.png", w, h) && w >= 72 && h >= 17) {
 		atlasWidth = w;
 		atlasHeight = h;
+		if (h>=40) {
+			NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+			buttons[Back]->setNinePatch(factory.createSymmetrical(IntRectangle(8,32,8,8),2,2,48,inputHeight));
+			buttons[Back]->setPressedNinePatch(factory.createSymmetrical(IntRectangle(0,32,8,8),2,2,48,inputHeight));
+		}
 	}
 }
 

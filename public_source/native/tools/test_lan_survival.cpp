@@ -21,6 +21,7 @@
 #include "world/entity/item/Minecart.h"
 #include "world/entity/item/Boat.h"
 #include "world/entity/SpawnedAnimal.h"
+#include "world/entity/item/FishingHook.h"
 #include "world/entity/EntityDamageSource.h"
 #include "world/entity/item/Arrow.h"
 #include "world/entity/player/Inventory.h"
@@ -2919,6 +2920,34 @@ int main(int argc,char** argv) {
 			assert(furnace.getItem(FurnaceTileEntity::SLOT_FUEL) && furnace.getItem(FurnaceTileEntity::SLOT_FUEL)->count==5);
 			assert(inventory.getItem(9)->count==5);
 		}
+		assert(host.stopLocalGame());
+	}
+	{
+		LevelData data;
+		data.setGameType(GameType::Survival);
+		assert(LevelStorageSource(folder).createLevel("touch-actions",data));
+		assert(host.startLocalGame("touch-actions") && !host.usesDesktopInput());
+		auto* player=host.getPlayer();
+		auto& world=*host.getLevel();
+		auto& source=world.getTileSource();
+		const auto tap=[&](float x,float y) { host.handleTouch(0,x,y,0); host.handleTouch(1,x,y,0); };
+		for (int type:{10,11,12,13,15,16,17,32,SpawnedAnimal::SkeletonType,SpawnedAnimal::CreeperType}) {
+			player->setPos(8.5f,4.f+player->yOffset-player->stepHeight,8.5f);
+			player->setRot(0.f,0.f);
+			assert(SpawnedAnimal::spawn(source,type,8.5f,5.4f,10.5f));
+			auto* mob=static_cast<SpawnedAnimal*>(world.getEntities().back());
+			const int hp=mob->health;
+			tap(host.displayWidth*.5f,host.displayHeight*.5f);
+			assert(mob->health<hp && mob->hurtTime==10);
+			mob->remove();
+		}
+		ItemInstance rod(Item::fishingRod);
+		player->inventory->setItem(player->inventory->getSelectedSlot(),&rod);
+		const float fishY=(host.height-32.f)*host.displayHeight/host.height;
+		tap(host.displayWidth*.5f,fishY);
+		assert(FishingHook::find(*player));
+		tap(host.displayWidth*.5f,fishY);
+		assert(!FishingHook::find(*player));
 		assert(host.stopLocalGame());
 	}
 	{

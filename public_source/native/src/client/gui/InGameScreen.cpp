@@ -34,6 +34,13 @@ namespace {
 constexpr int chatAction = 100;
 constexpr int pauseAction = 101;
 constexpr int dismountAction = 102;
+constexpr int fishingAction = 103;
+bool canFish(const Player* player)
+{
+	const auto* stack=player && player->inventory ? player->inventory->getSelectedItem() : nullptr;
+	return player && player->getLevel() && !player->getLevel()->isClientSide &&
+	       stack && !stack->isNull() && stack->item==Item::fishingRod;
+}
 void sprite(GuiRenderContext& context, const char* texture, int x, int y, int w, int h,
             int u, int v, int tw, int th, unsigned tint = 0xFFFFFFFFu)
 {
@@ -324,6 +331,14 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 	const auto& pause=l.pause;
 	sprite(context, "gui/gui.png", pause.x, pause.y, pause.w, pause.h, 200, 64, 18, 18,
 	       guiPointer >= 0 && guiAction == pauseAction ? 0xFFFFFFFFu : 0xB8FFFFFFu);
+	if (canFish(player)) {
+		// Gui::renderInteractButton @ 0x192640: centered at height - 32.
+		const auto label=Language::instance().get("action.interact.fishing");
+		const int textWidth=context.getTextWidth(label,1);
+		const int buttonWidth=textWidth>39 ? textWidth+10 : 50;
+		sprite(context,"gui/gui.png",(width-buttonWidth)/2,height-42,buttonWidth,20,0,164,118,20,0xB3FFFFFFu);
+		context.drawTextScaled(label,(width-textWidth)/2,height-36,0xCCFFFFFFu,1,false);
+	}
 	if (player && (dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding) || minecraft->isRemoteCartRiding())) {
 		const int x=l.chat.x-l.chat.w-2;
 		context.fill(x,l.chat.y,l.chat.w,l.chat.h,0xb8404040u);
@@ -418,6 +433,8 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 		const auto l=layout();
 		const Rect exit{l.chat.x-l.chat.w-2,l.chat.y,l.chat.w,l.chat.h};
 		if ((dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding) || minecraft->isRemoteCartRiding()) && exit.contains(sx,sy)) return dismountAction;
+		// TouchInputMove's interaction hit rectangle is wider than the short label.
+		if (canFish(player) && Rect{(width-86)/2,height-44,86,20}.contains(sx,sy)) return fishingAction;
 		return l.pause.contains(sx, sy) ? pauseAction : l.chat.contains(sx, sy) ? chatAction : hotbarSlotAt(sx, sy);
 	};
 	const int usableSlots = hotbarItemSlots();
@@ -516,6 +533,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			if (guiAt() != guiAction) return;
 			if (guiAction == chatAction) minecraft->openChat();
 			else if (guiAction == pauseAction) minecraft->openPauseMenu();
+			else if (guiAction == fishingAction) minecraft->useFishingRod();
 			else if (guiAction == dismountAction) {
 				if (auto* boat=dynamic_cast<Boat*>(player->riding)) boat->dismount();
 				else if (auto* cart=dynamic_cast<Minecart*>(player->riding)) cart->dismount();
