@@ -5,25 +5,31 @@
 #include "material/Material.h"
 #include "../../util/Random.h"
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
-std::optional<Original011VillageStart> original011VillageStart(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers& biomes)
+namespace {
+constexpr std::pair<int,int> limits[]={{2,4},{0,1},{0,2},{2,5},{0,2},{1,4},{2,4},{0,1},{0,3}};
+
+bool villageRandom(Random& rng,uint32_t seed,int chunkX,int chunkZ,const BiomeLayers& biomes)
 {
 	// VillageFeature::isFeatureChunk @ 0x21b210. The seed uses the
 	// adjusted chunk coordinates, not the quotients used for the grid origin.
 	const int x=chunkX<0 ? chunkX-39 : chunkX;
 	const int z=chunkZ<0 ? chunkZ-39 : chunkZ;
-	Random rng{int32_t(seed+10387312u+uint32_t(x)*0x9939f508u+uint32_t(z)*0xf1565bd5u)};
+	rng.setSeed(seed+10387312u+uint32_t(x)*0x9939f508u+uint32_t(z)*0xf1565bd5u);
 	const int candidateX=x/40*40+rng.nextInt(28);
 	const int candidateZ=z/40*40+rng.nextInt(28);
-	if (candidateX!=chunkX || candidateZ!=chunkZ) return {};
+	if (candidateX!=chunkX || candidateZ!=chunkZ) return false;
 	// containsOnly samples the raw quarter-block layer, even for radius zero.
 	const int biome=biomes.sample(chunkX*4+2,chunkZ*4+2,1,1,false).front();
-	if (biome!=1 && biome!=2 && biome!=35) return {};
+	return biome==1 || biome==2 || biome==35;
+}
+
+Original011VillageStart initialRoads(Random& rng,int chunkX,int chunkZ,const BiomeLayers& biomes)
+{
 	// VillageStart @ 0x24a688: size-zero building quotas are rolled
 	// before the well and its initial roads consume their random values.
-	constexpr std::pair<int,int> limits[]={{2,4},{0,1},{0,2},{2,5},{0,2},{1,4},{2,4},{0,1},{0,3}};
-	for (const auto& [lo,hi]:limits) rng.nextInt(hi-lo+1);
 	const int wx=chunkX*16+2,wz=chunkZ*16+2;
 	const int materialBiome=biomes.sample(wx,wz,1,1,true).front();
 	Original011VillageStart start{wx,wz,rng.nextInt(4),materialBiome==2 || materialBiome==17,{}};
@@ -34,8 +40,118 @@ std::optional<Original011VillageStart> original011VillageStart(uint32_t seed,int
 	              {wx+1,wz-north,wx+3,wz-1},{wx+1,wz+6,wx+3,wz+5+south}}};
 	return start;
 }
+}
 
-void Original011VillageStart::place(LevelChunk& chunk) const
+std::optional<Original011VillageStart> original011VillageStart(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers& biomes)
+{
+	Random rng(0);
+	if (!villageRandom(rng,seed,chunkX,chunkZ,biomes)) return {};
+	for (const auto& [lo,hi]:limits) rng.nextInt(hi-lo+1);
+	return initialRoads(rng,chunkX,chunkZ,biomes);
+}
+
+std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers& biomes)
+{
+	Random rng(0);
+	if (!villageRandom(rng,seed,chunkX,chunkZ,biomes)) return {};
+	struct Weight { int kind,weight,left; };
+	constexpr int weights[]={4,20,20,3,15,3,3,15,8};
+	std::vector<Weight> pool;
+	for (int i=0;i<9;++i) {
+		const auto [lo,hi]=limits[i];
+		const int count=lo+rng.nextInt(hi-lo+1);
+		if (count) pool.push_back({i,weights[i],count});
+	}
+	const auto start=initialRoads(rng,chunkX,chunkZ,biomes);
+	using Piece=Original011VillageLayout::Piece;
+	Original011VillageLayout layout;
+	const int wx=start.wellX,wz=start.wellZ;
+	const Piece well{-1,{wx,wz,wx+5,wz+5},64,78,start.direction,0};
+	std::vector<Piece> pending;
+	constexpr int directions[]={1,3,2,0};
+	for (int i=0;i<4;++i) {
+		pending.push_back({10,start.roads[i],74,76,directions[i],0});
+		layout.pieces.push_back(pending.back());
+	}
+	const auto overlap=[](const Piece& a,const Piece& b) {
+		return a.minY<=b.maxY && b.minY<=a.maxY && a.box.minX<=b.box.maxX && b.box.minX<=a.box.maxX &&
+		       a.box.minZ<=b.box.maxZ && b.box.minZ<=a.box.maxZ;
+	};
+	const auto collision=[&](const Piece& p) {
+		return overlap(p,well) || std::any_of(layout.pieces.begin(),layout.pieces.end(),[&](const Piece& q){return overlap(p,q);});
+	};
+	const auto box=[](int kind,int x,int y,int z,int d,int depth,int w,int h,int l) {
+		Piece p{kind,{x,z,x,z},y,y+h-1,d,depth};
+		if (d==1) { p.box.minX-=l-1; p.box.maxZ+=w-1; }
+		else if (d==3) { p.box.maxX+=l-1; p.box.maxZ+=w-1; }
+		else { p.box.maxX+=w-1; if (d==2) p.box.minZ-=l-1; else p.box.maxZ+=l-1; }
+		return p;
+	};
+	int last=-1;
+	const auto building=[&](int x,int y,int z,int d,int depth) {
+		if (depth>50 || std::abs(x-wx)>112 || std::abs(z-wz)>112 || pool.empty()) return 0;
+		// Width, height, depth, and constructor RNG draws from the nine factories.
+		constexpr int sizes[][4]={{5,6,5,1},{5,12,9,0},{9,9,6,0},{4,6,5,2},{9,7,11,0},
+		                          {13,4,9,4},{7,4,9,2},{10,6,7,0},{9,7,12,0}};
+		int total=0;
+		for (const auto& entry:pool) total+=entry.weight;
+		for (int attempt=0;attempt<5;++attempt) {
+			int roll=rng.nextInt(total);
+			for (auto it=pool.begin();it!=pool.end();++it) {
+				if ((roll-=it->weight)>=0) continue;
+				if (it->kind==last && pool.size()>1) break;
+				const auto& s=sizes[it->kind];
+				const auto p=box(it->kind,x,y,z,d,depth+1,s[0],s[1],s[2]);
+				if (collision(p)) continue;
+				for (int draw=0;draw<s[3];++draw) rng.genrand_int32();
+				last=it->kind;
+				if (!--it->left) pool.erase(it);
+				layout.pieces.push_back(p);
+				return std::max(s[0],s[2]);
+			}
+		}
+		const auto p=box(9,x,y,z,d,depth+1,3,4,2);
+		if (collision(p)) return 0;
+		layout.pieces.push_back(p);
+		return 3;
+	};
+	const auto addRoad=[&](int x,int y,int z,int d,int depth) {
+		if (depth>3 || std::abs(x-wx)>112 || std::abs(z-wz)>112) return;
+		for (int len=7*(3+rng.nextInt(3));len>=7;len-=7) {
+			const auto p=box(10,x,y,z,d,depth,3,3,len);
+			if (collision(p)) continue;
+			layout.pieces.push_back(p);
+			pending.push_back(p);
+			return;
+		}
+	};
+	// VillageStart drains the randomly selected road queue before buildings.
+	// These building classes inherit the no-op addChildren.
+	while (!pending.empty()) {
+		const auto it=pending.begin()+rng.nextInt(int(pending.size()));
+		const Piece road=*it;
+		pending.erase(it);
+		const auto& b=road.box;
+		const int y=road.minY,d=road.direction;
+		const bool ns=d%2==0;
+		const int length=ns ? b.maxZ-b.minZ+1 : b.maxX-b.minX+1;
+		bool attached=false;
+		for (int side=0;side<2;++side) for (int i=rng.nextInt(5);i<length-8;i+=2+rng.nextInt(5)) {
+			const int span=ns ? building(side ? b.maxX+1 : b.minX-1,y,b.minZ+i,side ? 3 : 1,road.depth)
+			                  : building(b.minX+i,y,side ? b.maxZ+1 : b.minZ-1,side ? 0 : 2,road.depth);
+			i+=span;
+			attached|=span!=0;
+		}
+		if (!attached) continue;
+		for (int side=0;side<2;++side) if (rng.nextInt(3)!=0) {
+			if (ns) addRoad(side ? b.maxX+1 : b.minX-1,y,d==0 ? b.maxZ-2 : b.minZ,side ? 3 : 1,road.depth);
+			else addRoad(d==3 ? b.maxX-2 : b.minX,y,side ? b.maxZ+1 : b.minZ-1,side ? 0 : 2,road.depth);
+		}
+	}
+	return layout;
+}
+
+void Original011VillageStart::place(LevelChunk& chunk,const Original011VillageLayout* layout) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const auto set=[&](int x,int y,int z,int id,int aux=0) {
@@ -71,7 +187,7 @@ void Original011VillageStart::place(LevelChunk& chunk) const
 		}
 	}
 	// StraightRoad::postProcess @ 0x1700c4 follows the terrain, including water.
-	for (const auto& road:roads)
+	const auto placeRoad=[&](const Road& road) {
 		for (int x=std::max(ox,road.minX);x<=std::min(ox+15,road.maxX);++x)
 			for (int z=std::max(oz,road.minZ);z<=std::min(oz+15,road.maxZ);++z) {
 				const int lx=x-ox,lz=z-oz,y=chunk.getTopSolidBlock(lx,lz,true);
@@ -79,4 +195,8 @@ void Original011VillageStart::place(LevelChunk& chunk) const
 				const bool liquid=tile && (tile->material==Material::water || tile->material==Material::lava);
 				set(lx,y,lz,liquid ? (desert ? 24 : 5) : (desert ? 24 : 198),liquid && desert ? 2 : 0);
 			}
+	};
+	if (layout) {
+		for (const auto& piece:layout->pieces) if (piece.kind==10) placeRoad(piece.box);
+	} else for (const auto& road:roads) placeRoad(road);
 }

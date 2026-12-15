@@ -15,7 +15,7 @@ class Random;
 
 class RandomTerrain {
 public:
-	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011, Structures011, RefinedStructures011, ChunkDecoratedStructures011, MineshaftSpawners011, MineshaftLoot011, VillageCore011 };
+	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011, Structures011, RefinedStructures011, ChunkDecoratedStructures011, MineshaftSpawners011, MineshaftLoot011, VillageCore011, VillageLayout011 };
 	static std::optional<Version> fromGeneratorVersion(int version);
 	explicit RandomTerrain(uint32_t seed, Version version=Version::Legacy);
 	void generate(LevelChunk&) const;
@@ -51,7 +51,11 @@ private:
 	std::optional<BiomeLayers> biomeLayers;
 	std::optional<Original011Mineshaft> mineshafts;
 	mutable std::map<std::pair<int,int>,Original011MineshaftLayout> mineshaftCache;
-	mutable std::map<std::pair<int,int>,std::optional<Original011VillageStart>> villageCache;
+	struct CachedVillage {
+		std::optional<Original011VillageStart> start;
+		std::optional<Original011VillageLayout> layout;
+	};
+	mutable std::map<std::pair<int,int>,CachedVillage> villageCache;
 	// Each terrain worker owns its generator and these caches.
 	mutable std::map<std::pair<int,int>,std::vector<int>> biomeCache[2];
 	struct CachedDensity { int x=0,z=0; bool valid=false; DensityColumn density{}; };

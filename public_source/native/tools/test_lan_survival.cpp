@@ -752,7 +752,7 @@ int main(int argc,char** argv) {
 		const BiomeLayers biomes(data.getSeed(),false,true);
 		OriginalChunkStorage original(path);
 		Level world(false);
-		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageCore011);
+		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageLayout011);
 		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
 		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
 		constexpr int radius=24;
@@ -794,7 +794,14 @@ int main(int argc,char** argv) {
 					}
 				std::cout<<"  well water match/generated="<<matchedWater<<'/'<<generatedWater<<'\n';
 			}
-			for (const auto& road:start->roads) {
+			const auto layout=original011VillageLayout(data.getSeed(),x,z,biomes);
+			unsigned branch=0;
+			for (const auto& piece:layout->pieces) {
+				const auto& road=piece.box;
+				if (piece.kind!=10) {
+					std::cout<<"  lot kind="<<piece.kind<<" "<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ<<'\n';
+					continue;
+				}
 				unsigned covered=0,paths=0,sameY=0;
 				for (int wx=road.minX;wx<=road.maxX;++wx) for (int wz=road.minZ;wz<=road.maxZ;++wz) {
 					const auto it=saved.find({wx>>4,wz>>4});
@@ -807,7 +814,7 @@ int main(int argc,char** argv) {
 						break;
 					}
 				}
-				std::cout<<"  road "<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ
+				std::cout<<(branch++<4 ? "  road " : "  branch ")<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ
 				         <<" same_y/grass_path/saved/total="<<sameY<<'/'<<paths<<'/'<<covered<<'/'<<(road.maxX-road.minX+1)*(road.maxZ-road.minZ+1)<<'\n';
 			}
 		}
@@ -1007,6 +1014,19 @@ int main(int argc,char** argv) {
 		for (int x=4;x<=5;++x) for (int z=4;z<=5;++z) for (int y=0;y<128;++y)
 			wellWater+=center.getTile(x,y,z)==9;
 		assert(wellWater==44);
+		const auto layout=original011VillageLayout(seed,86,2,biomes);
+		assert(layout && std::count_if(layout->pieces.begin(),layout->pieces.end(),[](const auto& piece) { return piece.kind==10; })==7);
+		RandomTerrain branches(seed,RandomTerrain::Version::VillageLayout011),reordered(seed,RandomTerrain::Version::VillageLayout011);
+		LevelChunk a(world,ChunkPos(84,2),false),b(world,ChunkPos(84,3),false),aLast(world,ChunkPos(84,2),false),bFirst(world,ChunkPos(84,3),false);
+		branches.generate(a);
+		branches.generate(b);
+		reordered.generate(bFirst);
+		reordered.generate(aLast);
+		assert(hasPath(a,6,15) && hasPath(b,6,0));
+		for (const auto [first,second]:std::array<std::pair<const LevelChunk*,const LevelChunk*>,2>{{{&a,&aLast},{&b,&bFirst}}}) {
+			assert(std::equal(std::begin(first->tileData),std::end(first->tileData),std::begin(second->tileData)));
+			assert(std::equal(std::begin(first->dataArray),std::end(first->dataArray),std::begin(second->dataArray)));
+		}
 	}
 	{
 		const std::string path=std::string(folder)+"/mineshaft-loot";

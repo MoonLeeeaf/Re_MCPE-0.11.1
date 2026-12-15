@@ -3,9 +3,11 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 class BiomeLayers;
 class LevelChunk;
+struct Original011VillageLayout;
 
 struct Original011VillageStart {
 	struct Road { int minX,minZ,maxX,maxZ; };
@@ -13,7 +15,18 @@ struct Original011VillageStart {
 	bool desert;
 	// First four road footprints, in StartPiece::addChildren order.
 	std::array<Road,4> roads;
-	void place(LevelChunk&) const;
+	void place(LevelChunk&,const Original011VillageLayout* layout=nullptr) const;
 };
 
 std::optional<Original011VillageStart> original011VillageStart(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers&);
+
+struct Original011VillageLayout {
+	struct Piece {
+		int kind; // 0–8: building factories in VillageStart order; 9: lamp; 10: road.
+		Original011VillageStart::Road box;
+		int minY,maxY,direction,depth;
+	};
+	std::vector<Piece> pieces;
+};
+
+std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers&);

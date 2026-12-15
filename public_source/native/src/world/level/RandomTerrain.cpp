@@ -141,6 +141,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::MineshaftSpawners011TerrainVersion: return Version::MineshaftSpawners011;
 	case LevelData::MineshaftLoot011TerrainVersion: return Version::MineshaftLoot011;
 	case LevelData::VillageCore011TerrainVersion: return Version::VillageCore011;
+	case LevelData::VillageLayout011TerrainVersion: return Version::VillageLayout011;
 	default: return std::nullopt;
 	}
 }
@@ -176,13 +177,18 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 
 void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 {
-	if (version!=Version::VillageCore011) return;
+	if (version<Version::VillageCore011) return;
 	if (villageCache.size()>4096) villageCache.clear();
-	// A 35-block initial road can reach three chunks west/north of the well.
-	for (int x=chunk.chunkX-3;x<=chunk.chunkX+3;++x) for (int z=chunk.chunkZ-3;z<=chunk.chunkZ+3;++z) {
+	// Branch origins may be 112 blocks from the well, with 34 more blocks of road.
+	const int radius=version==Version::VillageLayout011 ? 10 : 3;
+	for (int x=chunk.chunkX-radius;x<=chunk.chunkX+radius;++x) for (int z=chunk.chunkZ-radius;z<=chunk.chunkZ+radius;++z) {
 		const auto [it,inserted]=villageCache.try_emplace(std::make_pair(x,z));
-		if (inserted) it->second=original011VillageStart(seed,x,z,*biomeLayers);
-		if (it->second) it->second->place(chunk);
+		auto& [start,layout]=it->second;
+		if (inserted) {
+			start=original011VillageStart(seed,x,z,*biomeLayers);
+			if (start && version==Version::VillageLayout011) layout=original011VillageLayout(seed,x,z,*biomeLayers);
+		}
+		if (start) start->place(chunk,layout ? &*layout : nullptr);
 	}
 }
 
