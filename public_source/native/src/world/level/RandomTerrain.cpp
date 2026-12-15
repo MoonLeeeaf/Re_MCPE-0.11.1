@@ -135,6 +135,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::JavaTerrainVersion: return Version::Java;
 	case LevelData::Original011TerrainVersion: return Version::Original011;
 	case LevelData::Decorated011TerrainVersion: return Version::Decorated011;
+	case LevelData::Structures011TerrainVersion: return Version::Structures011;
 	default: return std::nullopt;
 	}
 }
@@ -144,7 +145,22 @@ RandomTerrain::RandomTerrain(uint32_t seed,Version version) : seed(seed), versio
 	if (version==Version::Perlin || version==Version::Layered || version==Version::Surface || originalTerrain()) perlin.emplace(seed);
 	if (version==Version::Java) perlin.emplace(seed,true);
 	if (version==Version::Layered || version==Version::Surface || version==Version::Java || originalTerrain())
-		biomeLayers.emplace(version==Version::Java ? uint64_t(int64_t(int32_t(seed))) : seed,version==Version::Java,version==Version::Decorated011);
+		biomeLayers.emplace(version==Version::Java ? uint64_t(int64_t(int32_t(seed))) : seed,version==Version::Java,decoratedTerrain());
+	if (version==Version::Structures011) mineshafts.emplace(seed);
+}
+
+void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
+{
+	if (!mineshafts) return;
+	if (mineshaftCache.size()>4096) mineshaftCache.clear();
+	for (int x=chunk.chunkX-8;x<=chunk.chunkX+8;++x) for (int z=chunk.chunkZ-8;z<=chunk.chunkZ+8;++z) {
+		const auto [it,inserted]=mineshaftCache.try_emplace(std::make_pair(x,z));
+		if (inserted && mineshafts->startRoom(x,z)) {
+			const int biome=biomeId(x*16,z*16,true)&127;
+			it->second=mineshafts->layout(x,z,biome>=37 && biome<=39);
+		}
+		if (!it->second.pieces.empty()) it->second.place(chunk,seed);
+	}
 }
 
 uint32_t RandomTerrain::hash(int x,int y,int z,uint32_t salt) const
@@ -451,7 +467,7 @@ int RandomTerrain::treeHeight(int x,int z) const
 
 TilePos RandomTerrain::findSpawn() const
 {
-	if (version==Version::Decorated011) {
+	if (decoratedTerrain()) {
 		// BiomeSource::getSpawnPosition @ 0x2f468c scans east in 40-block
 		// steps, testing a cross of eligible biomes on the raw 4-block grid.
 		const auto valid=[](int id) { return id==1 || id==4 || id==5 || id==18 || id==19 || id==21 || id==22; };
@@ -695,7 +711,7 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 				get(x,y,z)=block;
 			}
 		}
-		if (version==Version::Decorated011 || h>=127) continue;
+		if (decoratedTerrain() || h>=127) continue;
 		if (desert && (!surfacePass || get(x,h,z)==Sand)) {
 			const auto plant=hash(wx,0,wz,44)%192;
 			if (plant==0 && wx%3==0 && wz%3==0 && column(wx+1,wz).height<=h && column(wx-1,wz).height<=h &&
@@ -714,9 +730,10 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 	}
 
 	if (original) carveOriginalCaves(chunk,seed);
-	if (version==Version::Decorated011) {
+	if (decoratedTerrain()) {
 		decorateOriginal011(chunk,seed,[&](int x,int z){return biomeId(x,z,true);},
 		    [&](int x,int z){return column(x,z).height;});
+		placeMineshafts(chunk);
 		return;
 	}
 	struct Ore { int id, spacing, ceiling, radius, frequency; };

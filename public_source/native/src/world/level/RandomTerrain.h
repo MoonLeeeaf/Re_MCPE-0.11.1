@@ -3,6 +3,7 @@
 #include "TilePos.h"
 #include "TerrainNoise.h"
 #include "BiomeLayers.h"
+#include "Original011Mineshaft.h"
 #include <array>
 #include <cstdint>
 #include <map>
@@ -13,7 +14,7 @@ class Random;
 
 class RandomTerrain {
 public:
-	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011 };
+	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011, Structures011 };
 	static std::optional<Version> fromGeneratorVersion(int version);
 	explicit RandomTerrain(uint32_t seed, Version version=Version::Legacy);
 	void generate(LevelChunk&) const;
@@ -33,7 +34,9 @@ private:
 	DensityColumn computeDensityNode(int x,int z) const;
 	DensityColumn perlinNode(int x,int z) const;
 	bool usesDensity() const { return version==Version::Density || perlin.has_value(); }
-	bool originalTerrain() const { return version==Version::Original011 || version==Version::Decorated011; }
+	bool decoratedTerrain() const { return version==Version::Decorated011 || version==Version::Structures011; }
+	bool originalTerrain() const { return version==Version::Original011 || decoratedTerrain(); }
+	void placeMineshafts(LevelChunk&) const;
 	DensityColumn interpolate(const DensityColumn&,const DensityColumn&,const DensityColumn&,const DensityColumn&,int x,int z) const;
 	double densityAt(const DensityColumn&,int y) const;
 	int surfaceHeight(const DensityColumn&) const;
@@ -44,6 +47,8 @@ private:
 	Version version;
 	std::optional<TerrainNoise> perlin;
 	std::optional<BiomeLayers> biomeLayers;
+	std::optional<Original011Mineshaft> mineshafts;
+	mutable std::map<std::pair<int,int>,Original011MineshaftLayout> mineshaftCache;
 	// Each terrain worker owns its generator and these caches.
 	mutable std::map<std::pair<int,int>,std::vector<int>> biomeCache[2];
 	struct CachedDensity { int x=0,z=0; bool valid=false; DensityColumn density{}; };

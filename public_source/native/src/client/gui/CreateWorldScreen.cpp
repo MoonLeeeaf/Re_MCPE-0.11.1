@@ -76,7 +76,7 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::Decorated011TerrainVersion; ++version) {
+		for (int version = -1; version <= LevelData::Structures011TerrainVersion; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;
 			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
 			button->setTextScale(1);
@@ -96,8 +96,8 @@ private:
 			button->width = button->id < 0 ? 10 + (renderContext ? renderContext->getTextWidth(button->msg, 1) : 28) : w;
 			button->height = button->id < 0 ? 18 : rowHeight - 2;
 			if (button->id >= LevelData::JavaTerrainVersion) {
-				button->x = button->id==LevelData::Decorated011TerrainVersion ? (width-w)/2 : width / 2 + (button->id==LevelData::JavaTerrainVersion ? -w-2 : 2);
-				button->y = javaY+(button->id==LevelData::Decorated011TerrainVersion ? rowHeight : 0);
+				button->x = width / 2 + ((button->id-LevelData::JavaTerrainVersion)%2==0 ? -w-2 : 2);
+				button->y = javaY+(button->id-LevelData::JavaTerrainVersion)/2*rowHeight;
 				continue;
 			}
 			button->x = button->id < 0 ? 4 : width / 2 + (button->id % 2 ? -w - 2 : 2);
