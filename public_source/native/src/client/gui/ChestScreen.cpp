@@ -4,11 +4,35 @@
 #include "../../util/Language.h"
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/entity/player/Player.h"
+#include "../../world/entity/item/Minecart.h"
+#include "../../world/level/Level.h"
 #include "../../world/level/tile/entity/ChestTileEntity.h"
 #include "../../world/level/TileSource.h"
 #include <algorithm>
 
 namespace {
+// Resolve by entity ID on every use: the live cart may disappear while its UI is open.
+class CartStorageView final : public Container {
+public:
+	CartStorageView(Level& world,Minecart& cart) : world(world),id(cart.uniqueID) {}
+	int getContainerSize() const override { return 27; }
+	ItemInstance* getItem(int slot) override { if (auto* cart=lookup()) return cart->storage()->getItem(slot); return nullptr; }
+	void setItem(int slot,ItemInstance* item) override {
+		if (auto* cart=lookup()) {
+			cart->storage()->setItem(slot,item);
+			cart->storageChanged();
+		}
+	}
+	bool stillValid(Player* player) override { auto* cart=lookup(); return player && cart && cart->canOpenStorage(*player); }
+private:
+	Minecart* lookup() const {
+		auto* cart=dynamic_cast<Minecart*>(world.getEntity(id,false));
+		return cart && !cart->removed && !cart->isRemoved && cart->storage() ? cart : nullptr;
+	}
+	Level& world;
+	EntityUniqueID id;
+};
+
 class ChestView final : public Container {
 public:
 	ChestView(Player& player, ChestTileEntity& chest) : source(*player.region) {
@@ -46,6 +70,9 @@ ChestScreen::ChestScreen(Player* player, ChestTileEntity* chest)
 
 ChestScreen::ChestScreen(Player* player, Container* container, const char* titleKey_)
 	: TouchContainerScreen(player,container), titleKey(titleKey_) {}
+
+ChestScreen::ChestScreen(Player* player, Minecart& cart)
+	: TouchContainerScreen(player,std::make_unique<CartStorageView>(*player->getLevel(),cart)), titleKey("item.minecartChest.name") {}
 
 ChestScreen::ChestScreen(Player* player,uint32_t token,int slots)
 	: TouchContainerScreen(player,std::make_unique<FillingContainer>(slots,0,false)),

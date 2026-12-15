@@ -831,7 +831,7 @@ void MinecraftClient::pollLan()
 			size_t i=3;
 			for (;i<3+size_t(p[1])*LanProtocol::HostileStride;i+=LanProtocol::HostileStride) {
 				const float x=lanFloat(p+i+2),y=lanFloat(p+i+6),z=lanFloat(p+i+10),yaw=lanFloat(p+i+14);
-				if ((SpawnedAnimal::supportsType(p[i]) || p[i]==Minecart::Type) && valid(x,y,z) && std::isfinite(yaw)) {
+				if ((SpawnedAnimal::supportsType(p[i]) || Minecart::isCartType(p[i])) && valid(x,y,z) && std::isfinite(yaw)) {
 					WorldRenderer::LanHostile mob{x,y,z,yaw,p[i],p[i+1],(uint64_t(lanInt(p+i+18))<<32)|lanInt(p+i+22)};
 					if (mob.type==13 && (mob.flags&LanProtocol::MobActionFlag)) {
 						const auto& old=worldRenderer->lanHostiles;
@@ -1846,7 +1846,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		if (hostileId && remoteReady && lanClient) {
 			const auto& mobs=worldRenderer->lanHostiles;
 			const bool cart=std::any_of(mobs.begin(),mobs.end(),[&](const auto& mob) {
-				return mob.id==hostileId && mob.type==Minecart::Type;
+				return mob.id==hostileId && Minecart::isCartType(mob.type);
 			});
 			if (isRemoteCartRiding() || (cart && !destroy && !isRemoteSurvival())) return;
 			if (cart || destroy || !usesDesktopInput() || (item && !item->isNull())) {
@@ -1870,6 +1870,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		if (isRemoteSurvival()) return;
 		if (auto* cart=dynamic_cast<Minecart*>(hit.entity)) {
 			if (destroy) { cart->breakCart(!creative); handRenderer.swing(); }
+			else if (cart->canOpenStorage(*player)) setScreen(new ChestScreen(player,*cart));
 			else if (cart->mount(*player)) { captureCameraPosition(); handRenderer.swing(); }
 			return;
 		}

@@ -139,7 +139,16 @@ void Minecart::tick(TileSource& source)
 	setPos(target);
 	onGround=false;
 	motionY=0.f;
-	float retained=std::abs(speed)*(riddenBy ? .997f : .96f);
+	float friction=riddenBy ? .997f : .96f;
+	if (cargo) {
+		float fullness=0.f;
+		for (int slot=0;slot<cargo->getContainerSize();++slot)
+			if (auto* item=cargo->getItem(slot); item && !item->isNull()) fullness+=float(item->count)/item->getMaxStackSize();
+		const int signal=fullness>0.f ? std::min(15,1+int(14.f*fullness/cargo->getContainerSize())) : 0;
+		// MinecartChest::applyNaturalSlowdown @ 0xbed348 (0.15.10).
+		friction=.98f+.001f*(15-signal);
+	}
+	float retained=std::abs(speed)*friction;
 	// Apply powered acceleration after movement and natural slowdown.
 	if (track->poweredRail && track->powered) {
 		if (retained>.01f) retained+=.06f;

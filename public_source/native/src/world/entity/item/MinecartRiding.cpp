@@ -16,7 +16,7 @@ float collisionFeet(const Minecart& cart)
 
 bool Minecart::mount(Player& player)
 {
-	if (removed || isRemoved || riddenBy || player.riding || !player.isAlive() || player.isSleeping() ||
+	if (storage() || removed || isRemoved || riddenBy || player.riding || !player.isAlive() || player.isSleeping() ||
 	    player.region!=region || region->getLevel()->isClientSide) return false;
 	const auto seat=player.bb.translated(posX-player.posX,collisionFeet(*this)-player.bb.y0,posZ-player.posZ);
 	if (!MobMovement::solidBoxes(*region,seat).empty()) return false;

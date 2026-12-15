@@ -231,7 +231,7 @@ public:
 	static Item* ironIngot; static Item* leather; static Item* leggings_chain;
 	static Item* leggings_cloth; static Item* leggings_diamond; static Item* leggings_gold;
 	static Item* leggings_iron; static Item* magma_cream; static Item* melon;
-	static Item* minecart; static Item* mobPlacer; static Item* mushroomStew;
+	static Item* minecart; static Item* minecartChest; static Item* mobPlacer; static Item* mushroomStew;
 	static Item* netherbrick; static Item* netherQuartz; static Item* painting;
 	static Item* paper; static Item* pickAxe_diamond; static Item* pickAxe_gold;
 	static Item* pickAxe_iron; static Item* pickAxe_stone; static Item* pickAxe_wood;

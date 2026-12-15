@@ -270,7 +270,7 @@ std::pair<uint8_t,uint8_t> vanillaBlock(int id,uint8_t data)
 bool vanillaInventoryItem(const ItemInstance& item)
 {
 	const int id=item.getId();
-	return !item.isNull() && item.count && id>0 && id<=459 &&
+	return !item.isNull() && item.item!=Item::minecartChest && item.count && id>0 && id<=459 &&
 	       (id>=256 || vanillaBlock(uint8_t(id),0).first==id);
 }
 
@@ -796,6 +796,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			const auto* drop=dynamic_cast<const ItemEntity*>(entity);
 			const auto* arrow=dynamic_cast<const Arrow*>(entity);
 			const auto* cart=dynamic_cast<const Minecart*>(entity);
+			if (cart && cart->storage()) continue;
 			if ((!animal && !drop && !arrow && !cart) || (animal && animal->health<=0)) continue;
 			const float x=entity->posX,y=entity->posY,z=entity->posZ,yaw=entity->yRot,pitch=entity->xRot;
 			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && std::isfinite(y) &&
@@ -811,6 +812,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			else if (cart) type=Minecart::Type;
 			else {
 				if (drop->item.isNull() || !drop->item.count) continue;
+				if (drop->item.item==Item::minecartChest) continue;
 				itemId=drop->item.getId(); itemData=drop->item.getAuxValue();
 				if (itemId<=0 || itemId>459) continue;
 				if (itemId<256) {
@@ -1807,7 +1809,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		};
 		const float fx=getFloat(payload+14), fy=getFloat(payload+18), fz=getFloat(payload+22);
 		if (!peer.player || id<=0 || size!=45 || getBE(payload+43,2)!=0 ||
-		    (id!=Item::minecart->id && (!peer.chunks.count({tx>>4,tz>>4}) || !level->getChunkSource()->getExistingChunk(ChunkPos(tx>>4,tz>>4)))) ||
+		    (id!=Item::minecart->id && id!=Item::minecartChest->id && (!peer.chunks.count({tx>>4,tz>>4}) || !level->getChunkSource()->getExistingChunk(ChunkPos(tx>>4,tz>>4)))) ||
 		    !(fx>=0 && fx<=1 && fy>=0 && fy<=1 && fz>=0 && fz<=1) ||
 		    (creative && std::none_of(Item::creativeList.begin(),Item::creativeList.end(),allowed))) {
 			correct(x,y,z); correct(tx,ty,tz); return;

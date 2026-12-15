@@ -403,7 +403,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		result.pos = hit.pos;
 	}
 	if (hostileId) for (const auto& mob:lanHostiles) {
-		const bool cart=mob.type==Minecart::Type;
+		const bool cart=Minecart::isCartType(mob.type);
 		if (!cart && source.getLevel()->getLevelData()->getGameType()==GameType::Creative) continue;
 		const float scale=!cart && (mob.flags&128) ? .5f : 1.f;
 		const auto [width,height]=cart ? std::pair<float,float>{.98f,.7f} : SpawnedAnimal::adultSize(mob.type);
@@ -1558,13 +1558,15 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f,
 	                              int grazingTicks=0, float tentacleAngle=0.f, bool remoteRiding=false) {
 			std::vector<WorldVertex> mesh;
+			std::vector<WorldVertex> cargoMesh;
+			bool cargoLayer=false;
 			std::array<std::vector<WorldVertex>,4> armorMeshes;
 			std::array<std::string,4> armorTextures;
 			auto* vertices=&mesh;
 			bool armorLayer=false;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
 			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
-			const bool minecart=type==Minecart::Type;
+			const bool minecart=Minecart::isCartType(type);
 			const float cartTilt=minecart ? Minecart::renderSlope(source,Vec3(x,y,z),yawDegrees) : 0.f;
 			const float cartSin=std::sin(cartTilt), cartCos=std::cos(cartTilt);
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
@@ -1632,10 +1634,16 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						// MinecartRenderer flips Y around the cart origin, not the humanoid foot plane.
 						py = ((minecart ? 0.f : 24.f) - py) * scale / 16.f;
 						// EntityShaderManager::getOverlayColor @ 0x2c0494: RGBA (1,0,0,.6).
+						float texU=us[i]/64.f,texV=vs[i]/(!armorLayer && (sheep || villager || humanoid) ? 64.f : 32.f);
+						if (cargoLayer) {
+							const auto* uv=Tile::chest->getTexture(face<2 ? face : face==2 ? 3 : 2);
+							texU=(i==0 || i==3) ? uv->u1 : uv->u0;
+							texV=(i<2) ? uv->v0 : uv->v1;
+						}
 						vertices->push_back({view[0]*headingX+view[1]*py+view[2]*headingZ+view[3],
 						                view[4]*headingX+view[5]*py+view[6]*headingZ+view[7],
 						                view[8]*headingX+view[9]*py+view[10]*headingZ+view[11],
-							                us[i]/64.f, vs[i]/(!armorLayer && (sheep || villager || humanoid) ? 64.f : 32.f),
+							                texU,texV,
 						                ((tint>>16)&255)/255.f, ((tint>>8)&255)/255.f, (tint&255)/255.f,blockLight,skyLight,hurt ? -.6f : 0.f});
 					}
 				}
@@ -1756,6 +1764,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					const PartPose end{Vec3(),Vec3(0,4,7.f*side),0,side<0 ? 3.14159265f : 0.f,0};
 					box(-8,-9,-1,16,8,2,0,0,0xffffff,0.f,false,false,false,0.f,0.f,&end);
 				}
+				if (type==Minecart::ChestType) {
+					vertices=&cargoMesh;
+					cargoLayer=true;
+					box(-6,-9,-6,12,12,12,0,0);
+					cargoLayer=false;
+					vertices=&mesh;
+				}
 			} else if (squid) {
 				box(-6,-10,-6,12,16,12,0,0);
 				for (int i=0;i<8;++i) {
@@ -1858,6 +1873,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
 			                  creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
+			if (!cargoMesh.empty()) context.drawWorld("terrain-atlas.tga",cargoMesh);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,cameraPlayer->hurtTime>0,
 	                             false,0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,0.f,false,0.f,0,0.f,localCartRiding);
@@ -1963,8 +1979,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	}
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
 	for (const auto& mob:lanHostiles) {
-		if (mob.type==Minecart::Type) {
-			drawMobModel(Minecart::Type,mob.x,mob.y,mob.z,mob.yaw+90.f,1.f,0,0,false);
+		if (Minecart::isCartType(mob.type)) {
+			drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw+90.f,1.f,0,0,false);
 			continue;
 		}
 		const bool action=(mob.flags&LanProtocol::MobActionFlag)!=0;
@@ -2013,7 +2029,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		if (const auto* cart=dynamic_cast<const Minecart*>(entity); cart && !cart->removed && !cart->isRemoved) {
 			const float t=entityPartialTick;
 			const auto lerp=[t](float a,float b) { return a+(b-a)*t; };
-			drawMobModel(Minecart::Type,lerp(cart->prevPosX,cart->posX),lerp(cart->prevPosY,cart->posY),
+			drawMobModel(cart->getEntityTypeId(),lerp(cart->prevPosX,cart->posX),lerp(cart->prevPosY,cart->posY),
 			             lerp(cart->prevPosZ,cart->posZ),90.f+lerp(cart->yRotO,cart->yRot),1.f,0,0,false);
 			continue;
 		}

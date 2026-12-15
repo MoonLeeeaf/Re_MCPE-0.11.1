@@ -74,6 +74,7 @@ furnaceScreen.fuel=燃料
 furnaceScreen.result=结果
 chestScreen.header.large=大箱子
 chestScreen.header.small=箱子
+item.minecartChest.name=运输矿车
 chestScreen.header.player=库存
 pauseScreen.back=返回游戏
 pauseScreen.quit=退回至标题

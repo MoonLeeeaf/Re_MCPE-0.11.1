@@ -17,7 +17,7 @@ public:
 
 	int useOn(ItemInstance* instance, Player* player, int x, int y, int z,
 	          int face, float clickX, float clickY, float clickZ) override;
-	bool isPlaceable(int data) const override { return type==0 && data==0; }
+	bool isPlaceable(int data) const override { return (type==0 || type==1) && data==0; }
 
 	int type; // +72
 };

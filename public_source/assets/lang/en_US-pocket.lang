@@ -88,6 +88,7 @@ furnaceScreen.result=Result
 
 chestScreen.header.large=Large Chest
 chestScreen.header.small=Chest
+item.minecartChest.name=Minecart with Chest
 chestScreen.header.player=Inventory
 
 pauseScreen.back=Back to game

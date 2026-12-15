@@ -45,6 +45,7 @@ Container* DetectorRailTile::comparatorContainer(TileSource& source,const TilePo
 	// cart with an inventory, independently of the latched power bit.
 	for (auto* entity:source.getLevel()->getEntities()) {
 		if (!detects(pos,entity)) continue;
+		if (auto* cart=dynamic_cast<Minecart*>(entity); cart && cart->storage()) return cart->storage();
 		if (auto* container=dynamic_cast<Container*>(entity)) return container;
 	}
 	return nullptr;

@@ -3157,6 +3157,38 @@ int main(int argc,char** argv) {
 	{
 		LevelData data;
 		data.setGameType(GameType::Survival);
+		assert(LevelStorageSource(folder).createLevel("chest-cart",data));
+		assert(host.startLocalGame("chest-cart"));
+		auto* player=host.getPlayer();
+		auto& source=host.getLevel()->getTileSource();
+		player->setPos(8.5f,4.f+player->yOffset-player->stepHeight,6.5f);
+		player->setRot(0.f,25.f);
+		assert(source.setTile(8,4,8,TileID(Tile::detectorRail->id),3));
+		ItemInstance item(Item::minecartChest);
+		assert(item.getId()==342 && item.useOn(player,8,4,8,1,.5f,0.f,.5f) && item.isNull());
+		auto* cart=dynamic_cast<Minecart*>(host.getLevel()->getEntities().back());
+		assert(cart && cart->getEntityTypeId()==Minecart::ChestType && !cart->mount(*player));
+		assert(cart->storage()->getContainerSize()==27);
+		host.buildAt(host.width/2,host.height/2,false);
+		assert(dynamic_cast<ChestScreen*>(host.getScreen()));
+		ItemInstance cargo(Item::ironIngot,13,0);
+		player->inventory->setItem(0,&cargo);
+		assert(Container::transfer(*player->inventory,0,*cart->storage(),13,26));
+		assert(host.stopLocalGame() && host.startLocalGame("chest-cart"));
+		cart=nullptr;
+		for (auto* entity:host.getLevel()->getEntities())
+			if (entity->getEntityTypeId()==Minecart::ChestType) cart=dynamic_cast<Minecart*>(entity);
+		assert(cart && cart->storage()->getItem(26) && cart->storage()->getItem(26)->count==13);
+		cart->breakCart(true);
+		std::map<int,int> dropped;
+		for (auto* entity:host.getLevel()->getEntities()) if (auto* drop=dynamic_cast<ItemEntity*>(entity))
+			dropped[drop->item.getId()]+=drop->item.count;
+		assert(cart->removed && dropped[Item::minecart->id]==1 && dropped[Tile::chest->id]==1 && dropped[Item::ironIngot->id]==13);
+		assert(host.stopLocalGame());
+	}
+	{
+		LevelData data;
+		data.setGameType(GameType::Survival);
 		assert(LevelStorageSource(folder).createLevel("riding-save",data));
 		assert(host.startLocalGame("riding-save"));
 		auto& source=host.getLevel()->getTileSource();

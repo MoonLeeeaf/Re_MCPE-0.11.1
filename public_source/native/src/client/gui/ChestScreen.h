@@ -2,11 +2,13 @@
 #include "BaseContainerScreen.h"
 
 class ChestTileEntity;
+class Minecart;
 
 class ChestScreen : public TouchContainerScreen
 {
 public:
 	ChestScreen(Player* player, ChestTileEntity* chest);
+	ChestScreen(Player* player, Minecart& cart);
 	ChestScreen(Player* player, Container* container, const char* titleKey);
 	ChestScreen(Player* player,uint32_t remoteToken,int slots);
 	void readRemoteSlots(std::vector<ItemInstance>& items);

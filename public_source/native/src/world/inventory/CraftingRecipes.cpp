@@ -44,6 +44,7 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Tile::stonePressurePlate), {{Tile::rock->id,2,0}}, "AA " "   " "   "});
 		result.push_back({ItemInstance(Tile::woodPressurePlate), {{Tile::wood->id,2}}, "AA " "   " "   "});
 		result.push_back({ItemInstance(Tile::stonecutterBench), {{Tile::stoneBrick->id, 4}}, "AA " "AA " "   "});
+		result.push_back({ItemInstance(Item::minecartChest), {{Tile::chest->id,1},{Item::minecart->id,1}}, "A  " "B  " "   "});
 		result.push_back({ItemInstance(Item::dye_powder, 3, 15), {{Item::bone->id, 1}}, "A  " "   " "   "});
 		result.push_back({ItemInstance(Item::dye_powder, 1, 11), {{Tile::yellowFlower->id, 1, 0}}, "A  " "   " "   "});
 		result.push_back({ItemInstance(Item::dye_powder, 1, 1), {{Tile::redFlower->id, 1, 0}}, "A  " "   " "   "});
@@ -52,6 +53,7 @@ const std::vector<Recipe>& recipes(Station station)
 	if (station == Station::Hand) return hand;
 	static const auto table = [] {
 		auto result = hand;
+		result.push_back({ItemInstance(Item::minecart), {{Item::ironIngot->id,5}}, "A A" "AAA" "   "});
 		// WeaponRecipes @ 0.11.1: sticks and string form the bow; flint, stick and feather make four arrows.
 		result.push_back({ItemInstance(Item::bow), {{Item::stick->id,3},{Item::string->id,3}}, " AB" "A B" " AB"});
 		result.push_back({ItemInstance(Item::arrow,4), {{Item::flint->id,1},{Item::stick->id,1},{Item::feather->id,1}}, "A  " "B  " "C  "});

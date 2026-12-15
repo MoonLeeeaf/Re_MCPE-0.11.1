@@ -9,7 +9,7 @@ int MinecartItem::useOn(ItemInstance* stack, Player* player, int x, int y, int z
                         float, float, float)
 {
 	if (!stack || stack->isNull() || !isPlaceable(stack->getAuxValue()) || !player || !player->region || !player->getLevel() ||
-	    !player->getLevel()->mayInteract(player,x,y,z) || !Minecart::place(*player->region,TilePos(x,y,z))) return 0;
+	    !player->getLevel()->mayInteract(player,x,y,z) || !Minecart::place(*player->region,TilePos(x,y,z),type==1)) return 0;
 	if (!player->abilities.instabuild) stack->remove(1);
 	return 1;
 }

@@ -133,6 +133,7 @@ Item* Item::leggings_iron = 0;
 Item* Item::magma_cream = 0;
 Item* Item::melon = 0;
 Item* Item::minecart = 0;
+Item* Item::minecartChest = 0;
 Item* Item::mobPlacer = 0;
 Item* Item::mushroomStew = 0;
 Item* Item::netherbrick = 0;
@@ -628,6 +629,7 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::clock, 0);
 	addCreativeItem(Item::compass, 0);
 	addCreativeItem(Item::minecart, 0);
+	addCreativeItem(Item::minecartChest, 0);
 	// Keep only the standard boat until material packs can supply variant icons.
 	// for (int wood=0;wood<6;++wood) addCreativeItem(Item::boat,wood);
 	addCreativeItem(Item::boat,0);
@@ -835,6 +837,9 @@ void Item::initItems()
 		->setIcon("bucket", 0)->setCategory(3)->setDescriptionId("bucket");
 	Item::minecart = (new MinecartItem(72, 0))
 		->setIcon("minecart_normal", 0)->setCategory(3)->setDescriptionId("minecart");
+	// 0.15.10 Item::initItems: item 342 (256 + 86), minecart variant 1.
+	Item::minecartChest = (new MinecartItem(86, 1))
+		->setIcon("minecart_chest", 0)->setCategory(3)->setDescriptionId("minecartChest");
 	Item::saddle = (new SaddleItem(73))
 		->setIcon("saddle", 0)->setCategory(3)->setDescriptionId("saddle");
 	Item::door_iron = (new DoorItem(74, Material::metal))
