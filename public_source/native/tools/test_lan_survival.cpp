@@ -32,6 +32,7 @@
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
 #include "world/level/Original011Mineshaft.h"
+#include "world/level/tile/entity/MobSpawnerTileEntity.h"
 #include "world/level/RandomTerrain.h"
 #include "world/level/storage/StorageNbt.h"
 #include "world/level/LevelChunk.h"
@@ -736,6 +737,8 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 
 int main(int argc,char** argv) {
 	if (argc==3 && std::string_view(argv[1])=="--inspect-mineshafts") {
+		MinecraftClient registries;
+		registries.init();
 		const std::string path=argv[2];
 		std::string bytes;
 		if (!StorageNbt::readFile(path+"/level.dat",bytes) || bytes.size()<8) return 1;
@@ -747,6 +750,8 @@ int main(int argc,char** argv) {
 		const Original011Mineshaft finder(data.getSeed());
 		OriginalChunkStorage original(path);
 		Level world(false);
+		RandomTerrain withSpawners(data.getSeed(),RandomTerrain::Version::MineshaftSpawners011);
+		unsigned originalCages=0,generatedCages=0,matchingCages=0;
 		unsigned loaded=0,errors=0,candidates=0,marked=0;
 		constexpr int radius=12;
 		for (int x=(spawn.x>>4)-radius;x<=(spawn.x>>4)+radius;++x)
@@ -781,8 +786,21 @@ int main(int argc,char** argv) {
 					++marked;
 					std::cout<<"possible mineshaft blocks "<<x<<','<<z<<": rails="<<rails<<" webs="<<webs<<" fences="<<fences<<'\n';
 				}
+				LevelChunk rebuilt(world,ChunkPos(x,z),false);
+				withSpawners.generate(rebuilt);
+				const auto isCaveSpiderCage=[](const TileEntity* entity) {
+					const auto* cage=dynamic_cast<const MobSpawnerTileEntity*>(entity);
+					return cage && cage->getEntityId()==SpawnedAnimal::CaveSpiderType;
+				};
+				for (const auto& entry:chunk.tileEntities) originalCages+=isCaveSpiderCage(entry.second);
+				for (const auto& entry:rebuilt.tileEntities) if (isCaveSpiderCage(entry.second)) {
+					++generatedCages;
+					const auto it=chunk.tileEntities.find(entry.first);
+					matchingCages+=it!=chunk.tileEntities.end() && isCaveSpiderCage(it->second);
+				}
 			}
 		std::cout<<"seed="<<data.getSeed()<<" loaded="<<loaded<<" candidates="<<candidates<<" marked="<<marked<<" read_errors="<<errors<<'\n';
+		std::cout<<"cave_spider_spawners match/original/generated="<<matchingCages<<'/'<<originalCages<<'/'<<generatedCages<<'\n';
 		return !loaded || errors ? 1 : 0;
 	}
 	if (argc==3 && std::string_view(argv[1])=="--compare-terrain") {
@@ -804,10 +822,11 @@ int main(int argc,char** argv) {
 		RandomTerrain structures(data.getSeed(),RandomTerrain::Version::Structures011);
 		RandomTerrain refined(data.getSeed(),RandomTerrain::Version::RefinedStructures011);
 		RandomTerrain chunkDecorated(data.getSeed(),RandomTerrain::Version::ChunkDecoratedStructures011);
-		std::array<RandomTerrain*,6> generators{&baseline,&reconstruction,&decorated,&structures,&refined,&chunkDecorated};
-		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; std::array<size_t,4> mining{},placed{}; } scores[6];
-		std::array<size_t,4> originalMining{};
-		const auto marker=[](int id){return id==85 ? 0 : id==66 ? 1 : id==30 ? 2 : id==50 ? 3 : -1;};
+		RandomTerrain spawners(data.getSeed(),RandomTerrain::Version::MineshaftSpawners011);
+		std::array<RandomTerrain*,7> generators{&baseline,&reconstruction,&decorated,&structures,&refined,&chunkDecorated,&spawners};
+		struct Score { size_t blocks=0,biomes=0,heights=0,heightError=0,ores=0,plants=0; std::array<size_t,5> mining{},placed{}; } scores[7];
+		std::array<size_t,5> originalMining{};
+		const auto marker=[](int id){return id==85 ? 0 : id==66 ? 1 : id==30 ? 2 : id==50 ? 3 : id==52 ? 4 : -1;};
 		size_t originalOres=0,originalPlants=0;
 		const auto ore=[](int id){return id==14 || id==15 || id==16 || id==21 || id==56 || id==73 || id==129;};
 		const auto plant=[](int id){return id==17 || id==18 || id==31 || id==32 || id==37 || id==38 || id==81 || id==161 || id==162 || id==175;};
@@ -851,7 +870,7 @@ int main(int argc,char** argv) {
 		const auto generatedSpawn=decorated.findSpawn();
 		std::cout<<"v10 generated spawn="<<generatedSpawn.x<<','<<generatedSpawn.y<<','<<generatedSpawn.z<<'\n';
 		if (!loaded) return 1;
-		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10","0.11.1 v11","0.11.1 v12","0.11.1 v13"};
+		const char* labels[]={"terrain-v7","0.11.1 v9","0.11.1 v10","0.11.1 v11","0.11.1 v12","0.11.1 v13","0.11.1 v14"};
 		for (size_t i=0;i<generators.size();++i) {
 			const auto& s=scores[i];
 			std::cout<<labels[i]<<": block match="<<100.*s.blocks/(loaded*LevelChunk::BLOCK_COUNT)
@@ -859,9 +878,9 @@ int main(int argc,char** argv) {
 			    <<"% mean ground-height error="<<double(s.heightError)/(loaded*256)
 			    <<" ore hits="<<s.ores<<'/'<<originalOres<<" plant hits="<<s.plants<<'/'<<originalPlants<<'\n';
 			if (i>=3) {
-				const char* names[]={"fence","rail","web","torch"};
+				const char* names[]={"fence","rail","web","torch","spawner"};
 				std::cout<<"  underground (match/original/generated):";
-				for (int m=0;m<4;++m) std::cout<<' '<<names[m]<<'='<<s.mining[m]<<'/'<<originalMining[m]<<'/'<<s.placed[m];
+				for (int m=0;m<5;++m) std::cout<<' '<<names[m]<<'='<<s.mining[m]<<'/'<<originalMining[m]<<'/'<<s.placed[m];
 				std::cout<<'\n';
 			}
 		}
@@ -880,6 +899,43 @@ int main(int argc,char** argv) {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		Level world(false);
+		const ChunkPos pos(0,0);
+		LevelChunk mine(world,pos,false),restored(world,pos,false);
+		std::fill(std::begin(mine.tileData),std::end(mine.tileData),Tile::rock->id);
+		Original011MineshaftLayout layout;
+		layout.pieces.push_back({Original011MineshaftPiece::Corridor,{2,20,2,4,22,11},0,1,false,true});
+		Random rng(666);
+		layout.place(mine,666,true,&rng,true);
+		int cages=0;
+		for (int z=2;z<=11;++z) if (mine.getTile(3,20,z)==Tile::mobSpawner->id) {
+			const auto* cage=dynamic_cast<MobSpawnerTileEntity*>(mine.getTileEntity(3,20,z));
+			assert(cage && cage->getEntityId()==SpawnedAnimal::CaveSpiderType);
+			++cages;
+		}
+		assert(cages==1);
+		LocalChunkStorage storage(folder);
+		assert(storage.save(mine) && storage.load(restored)==LocalChunkStorage::LoadResult::Loaded);
+		assert(restored.saveContainerData()==mine.saveContainerData());
+		auto& source=world.getTileSource();
+		world.getLevelData()->setDifficulty(2);
+		world.getLevelData()->setStopTime(18000);
+		world.getRandom().setSeed(666);
+		world.getChunkAt(8,8);
+		for (int x=3;x<=13;++x) for (int z=3;z<=13;++z)
+			assert(source.setTile(x,7,z,TileID(Tile::rock->id),2));
+		Player player(world,false);
+		player.setPos(8.5f,5.62f,12.5f);
+		world.addEntity(&player);
+		MobSpawnerTileEntity cage(TilePos(8,4,8));
+		assert(cage.setEntityId(SpawnedAnimal::CaveSpiderType));
+		for (int i=0;i<100;++i) cage.tick(source);
+		assert(std::any_of(world.getEntities().begin(),world.getEntities().end(),[](const Entity* entity) {
+			return entity->getEntityTypeId()==SpawnedAnimal::CaveSpiderType;
+		}));
+		world.removeEntity(&player);
+	}
 	{
 		const auto mimi=Original011Mineshaft(3351608).startRoom(85,-1);
 		const auto second=Original011Mineshaft(666).startRoom(138,2);
@@ -907,7 +963,7 @@ int main(int argc,char** argv) {
 		assert(std::equal(std::begin(mine.tileData),std::end(mine.tileData),std::begin(mineSecond.tileData)));
 		assert(std::equal(std::begin(next.tileData),std::end(next.tileData),std::begin(nextFirst.tileData)));
 		assert(std::equal(std::begin(next.dataArray),std::end(next.dataArray),std::begin(nextFirst.dataArray)));
-		for (const auto version:{RandomTerrain::Version::RefinedStructures011,RandomTerrain::Version::ChunkDecoratedStructures011}) {
+		for (const auto version:{RandomTerrain::Version::RefinedStructures011,RandomTerrain::Version::ChunkDecoratedStructures011,RandomTerrain::Version::MineshaftSpawners011}) {
 			RandomTerrain forward(666,version),backward(666,version);
 			LevelChunk a(world,start,false),b(world,neighbor,false),bFirst(world,neighbor,false),aSecond(world,start,false);
 			forward.generate(a);
@@ -2072,7 +2128,7 @@ int main(int argc,char** argv) {
 			assert(SpawnedAnimal::toVanillaType(world.getEntities().back()->getEntityTypeId())==stack->getAuxValue());
 			x+=2;
 		}
-		assert(x==20);
+		assert(x==22);
 		ItemInstance unsupported(Item::mobPlacer,1,19);
 		assert(!unsupported.useOn(&player,0,3,4,1,.5f,1.f,.5f) && unsupported.count==1);
 		assert(SpawnedAnimal::spawn(source,SpawnedAnimal::CreeperType,.5f,4.f,2.5f));

@@ -138,6 +138,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::Structures011TerrainVersion: return Version::Structures011;
 	case LevelData::RefinedStructures011TerrainVersion: return Version::RefinedStructures011;
 	case LevelData::ChunkDecoratedStructures011TerrainVersion: return Version::ChunkDecoratedStructures011;
+	case LevelData::MineshaftSpawners011TerrainVersion: return Version::MineshaftSpawners011;
 	default: return std::nullopt;
 	}
 }
@@ -157,7 +158,7 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 	// RandomLevelSource::postProcess seeds once from the region coordinates,
 	// before StructureFeature::postProcess visits any mineshaft pieces.
 	std::optional<Random> postProcess;
-	if (version==Version::ChunkDecoratedStructures011)
+	if (version>=Version::ChunkDecoratedStructures011)
 		postProcess.emplace(int32_t(mineshafts->chunkSeed(chunk.chunkX,chunk.chunkZ)));
 	if (mineshaftCache.size()>4096) mineshaftCache.clear();
 	for (int x=chunk.chunkX-8;x<=chunk.chunkX+8;++x) for (int z=chunk.chunkZ-8;z<=chunk.chunkZ+8;++z) {
@@ -166,7 +167,8 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 			const int biome=biomeId(x*16,z*16,true)&127;
 			it->second=mineshafts->layout(x,z,biome>=37 && biome<=39);
 		}
-		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version>=Version::RefinedStructures011,postProcess ? &*postProcess : nullptr);
+		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version>=Version::RefinedStructures011,
+		    postProcess ? &*postProcess : nullptr,version==Version::MineshaftSpawners011);
 	}
 }
 

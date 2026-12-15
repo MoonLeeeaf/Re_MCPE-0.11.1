@@ -33,6 +33,7 @@ void SpawnedAnimal::dropDeathLoot()
 	case 17: roll(Item::dye_powder,1,0); break;
 	case 32: roll(Item::rotten_flesh); break;
 	case SkeletonType: roll(Item::arrow); roll(Item::bone); break;
+	case CaveSpiderType: roll(Item::string); break;
 	case CreeperType: roll(Item::sulphur); break;
 	}
 }

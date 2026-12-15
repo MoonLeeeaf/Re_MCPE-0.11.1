@@ -1569,6 +1569,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float cartSin=std::sin(cartTilt), cartCos=std::cos(cartTilt);
 			const bool skeleton=type==SpawnedAnimal::SkeletonType;
 			const bool creeper=type==SpawnedAnimal::CreeperType;
+			const bool caveSpider=type==SpawnedAnimal::CaveSpiderType;
+			if (caveSpider) scale*=.7f;
 			const bool localPlayer=type==-1, humanoid=localPlayer || type==-2;
 			const auto skin=localPlayer ? playerSkin : remoteSkin;
 			const float angle = yawDegrees * DEG2RAD;
@@ -1788,6 +1790,16 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				quad(bow,view,points,uv.u0,uv.v0,uv.u1,uv.v1);
 				for (auto& vertex : bow) { vertex.blockLight=blockLight; vertex.skyLight=skyLight; }
 				context.drawWorld("items-opaque.png",bow);
+			} else if (caveSpider) {
+				// SpiderModel @ 0x1e0308; cave spiders use the same mesh at 0.7 scale.
+				box(-4,11,-11,8,8,8,32,4);
+				box(-3,12,-3,6,6,6,0,0);
+				box(-5,11,3,10,8,12,0,12);
+				for (int side:{-1,1}) for (int leg=0;leg<4;++leg) {
+					const Vec3 pivot(side*4.f,15.f,2.f-leg);
+					const PartPose pose{pivot,{},0.f,side*((leg-1.5f)*.38f+(leg%2 ? -remoteStride : remoteStride)*.45f),-side*.42f};
+					box(side<0 ? -19 : 3,14,1-leg,16,2,2,18,0,0xffffff,0.f,false,false,false,0.f,0.f,&pose);
+				}
 			} else if (creeper) {
 				box(-4,-8,-4,8,8,8,0,0);
 				box(-4,0,-2,8,12,4,16,16);
@@ -1831,7 +1843,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper && !minecart) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper && !caveSpider && !minecart) for (int x : {-5,1}) for (int z : {-7,5}) {
 				const int top=pig ? 18 : 12;
 				const float stride=remoteStride*(x<0 ? 1.f : -1.f)*(z<0 ? 1.f : -1.f);
 				if (sheep) {
@@ -1844,7 +1856,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
-			                  creeper ? "mob/creeper.png" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
+			                  creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,cameraPlayer->hurtTime>0,

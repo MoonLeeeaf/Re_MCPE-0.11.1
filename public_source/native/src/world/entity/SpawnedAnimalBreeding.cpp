@@ -26,6 +26,7 @@ bool SpawnedAnimal::canBreed()
 
 std::pair<float,float> SpawnedAnimal::adultSize(int type)
 {
+	if (type==CaveSpiderType) return {.7f,.5f};
 	const bool humanoid=type==15 || type==32 || type==SkeletonType;
 	return {type==10 ? .3f : humanoid ? .6f : type==17 ? .8f : .9f,
 	        type==10 ? .7f : humanoid ? 1.8f : type==12 ? .9f : type==17 ? .8f : 1.3f};

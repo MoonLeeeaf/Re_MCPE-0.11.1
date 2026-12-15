@@ -69,7 +69,10 @@ void MobSpawnerTileEntity::tick(TileSource& source)
 void MobSpawnerTileEntity::load(CompoundTag& tag)
 {
 	TileEntity::load(tag);
-	if (tag.contains("EntityId", Tag::TAG_Int)) entityId = tag.getInt("EntityId");
+	if (tag.contains("EntityId", Tag::TAG_Int)) {
+		const int stored=tag.getInt("EntityId");
+		entityId=stored==2856 ? SpawnedAnimal::CaveSpiderType : stored;
+	}
 	const auto read = [&](const char* key, int fallback, int min, int max) {
 		const int value = tag.contains(key, Tag::TAG_Short) ? tag.getShort(key) : fallback;
 		return std::clamp(value, min, max);

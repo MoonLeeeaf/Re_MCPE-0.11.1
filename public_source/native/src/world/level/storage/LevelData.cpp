@@ -42,6 +42,7 @@ std::string LevelData::getGeneratorVersionName(int version)
 	if (version == Structures011TerrainVersion) return "MCPE 0.11.1 (mineshafts)";
 	if (version == RefinedStructures011TerrainVersion) return "MCPE 0.11.1 (mineshafts v2)";
 	if (version == ChunkDecoratedStructures011TerrainVersion) return "MCPE 0.11.1 (mineshafts v3)";
+	if (version == MineshaftSpawners011TerrainVersion) return "MCPE 0.11.1 (mineshafts v4)";
 	if (version == LegacyGeneratorVersion) return "flat-v1";
 	return "terrain-v" + std::to_string(version);
 }

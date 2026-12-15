@@ -1,6 +1,8 @@
 #include "Original011Mineshaft.h"
 #include "LevelChunk.h"
 #include "tile/Tile.h"
+#include "tile/entity/MobSpawnerTileEntity.h"
+#include "../entity/SpawnedAnimal.h"
 #include "../../util/Random.h"
 #include <algorithm>
 #include <cstdlib>
@@ -184,7 +186,7 @@ Original011MineshaftLayout Original011Mineshaft::layout(int x,int z,bool surface
 	return result;
 }
 
-void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined,Random* postProcess) const
+void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refined,Random* postProcess,bool spawners) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const auto inside=[&](int x,int y,int z) {
@@ -195,6 +197,11 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 		if (!inside(x,y,z)) return;
 		const int index=LevelChunk::index(x-ox,y,z-oz),shift=(index&1)*4;
 		if (chunk.tileData[index]==7) return;
+		if (spawners && Tile::mobSpawner && chunk.tileData[index]==Tile::mobSpawner->id) {
+			int oldTile=0,oldData=0;
+			chunk.setTileAndData(x-ox,y,z-oz,id,aux,nullptr,oldTile,oldData);
+			return;
+		}
 		chunk.tileData[index]=id;
 		chunk.dataArray[index/2]=(chunk.dataArray[index/2]&~(15<<shift))|(aux<<shift);
 	};
@@ -315,7 +322,14 @@ void Original011MineshaftLayout::place(LevelChunk& chunk,uint32_t seed,bool refi
 					// stores the accepted spawner across post-processing regions;
 					// here acceptance is local to this region's replay.
 					const int at=w-1+rng.nextInt(3);
-					spawnerRolled=inside(worldX(1,at),b.minY,worldZ(1,at)) && sky(1,0,at)<=7;
+					const int x=worldX(1,at),z=worldZ(1,at),y=b.minY;
+					spawnerRolled=inside(x,y,z) && sky(1,0,at)<=7;
+					if (spawnerRolled && spawners && y>=1 && Tile::mobSpawner && get(x,y,z)!=7) {
+						int oldTile=0,oldData=0;
+						chunk.setTileAndData(x-ox,y,z-oz,Tile::mobSpawner->id,0,nullptr,oldTile,oldData);
+						if (auto* cage=dynamic_cast<MobSpawnerTileEntity*>(chunk.getTileEntity(x-ox,y,z-oz)))
+							cage->setEntityId(SpawnedAnimal::CaveSpiderType);
+					}
 				}
 			}
 			for (int w=0;w<length;++w) {

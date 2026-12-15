@@ -159,7 +159,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	if (type>=32 && !level.isClientSide) {
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
-		if (type!=CreeperType && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
+		if (type!=CreeperType && type!=CaveSpiderType && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
 		if (source.getMaterial(x,y,z)==Material::water) fire=0;
 		if (fire>0 && --fire%20==0) {
 			auto cause=EntityDamageSource::ofCause(8);
