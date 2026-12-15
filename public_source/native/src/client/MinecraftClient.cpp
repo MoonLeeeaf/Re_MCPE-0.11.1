@@ -295,8 +295,6 @@ void MinecraftClient::tick(int, int)
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
-		if (player && worldRenderer && (!screen || screen->renderGameBehind()))
-			worldRenderer->advanceViewChunks(level->getTileSource(),player->posX,player->posZ);
 		if (player && player->inventory)
 			handRenderer.tick(player->inventory->getSelectedItem(), !screen && miningTile != 0);
 	}
@@ -366,6 +364,14 @@ void MinecraftClient::setRenderer(GuiRenderContext* renderer_)
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (worldRenderer && renderer && renderer != renderer_) worldRenderer->clearMeshes(*renderer);
 	renderer = renderer_;
+}
+
+void MinecraftClient::streamViewChunks()
+{
+	std::lock_guard<std::mutex> lock(renderMutex);
+	if (suspended || !player || !level || !worldRenderer || !platform || !platform->hasSurface()) return;
+	if (screen && (!screen->renderGameBehind() || screen->isPauseScreen())) return;
+	worldRenderer->advanceViewChunks(level->getTileSource(),player->posX,player->posZ);
 }
 
 void MinecraftClient::renderFrame(float partialTick)
@@ -461,6 +467,7 @@ void MinecraftClient::run()
 			budget -= step;
 		}
 		const float alpha = std::chrono::duration<float>(budget).count() / std::chrono::duration<float>(step).count();
+		streamViewChunks();
 		renderFrame(alpha);
 		// EGL swap normally paces rendering; bound retries when there is no surface.
 		std::this_thread::sleep_until(frameStart + std::chrono::milliseconds(8));

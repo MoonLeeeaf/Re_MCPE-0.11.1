@@ -44,6 +44,7 @@ public:
 	void init();
 	void run();
 	void update();
+	void streamViewChunks();
 	void tick(int mouseX, int mouseY);
 
 	void start();

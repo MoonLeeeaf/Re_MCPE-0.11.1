@@ -95,6 +95,7 @@ public:
 			budget-=50.;
 		}
 		if (platform.hasSurface()) {
+			client.streamViewChunks();
 			client.renderFrame(float(budget/50.));
 			SDL_GL_SwapWindow(platform.window);
 		}

@@ -81,7 +81,7 @@ LevelChunk* FlatLevelSource::requestChunk(const ChunkPos& pos, LoadMode mode)
 	const int x=chunk->pos.x,z=chunk->pos.z;
 	const TilePos lo(x,0,z), hi(x+15,127,z+15);
 	const auto light=[&](const LightLayer& layer,const TilePos& min,const TilePos& max) {
-		if (mode==LOAD_MODE_VIEW) viewLighting.emplace_back(source,layer,min,max);
+		if (mode==LOAD_MODE_VIEW) viewLighting.emplace_back(std::in_place,source,layer,min,max);
 		else source.runLightUpdates(layer,min,max);
 	};
 	for (const auto* layer : {&LightLayer::Sky,&LightLayer::Block}) {
@@ -99,6 +99,10 @@ LevelChunk* FlatLevelSource::requestChunk(const ChunkPos& pos, LoadMode mode)
 				light(*layer,TilePos(x,0,z+k),TilePos(x+15,127,z+k));
 		}
 	}
+	if (mode==LOAD_MODE_VIEW) {
+		viewLighting.emplace_back(std::nullopt);
+		++pendingViewChunks;
+	}
 	if (generated && !level->isClientSide && level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
 	return chunk;
 }
@@ -106,8 +110,13 @@ LevelChunk* FlatLevelSource::requestChunk(const ChunkPos& pos, LoadMode mode)
 bool FlatLevelSource::advanceViewLighting(std::chrono::steady_clock::time_point deadline)
 {
 	while (!viewLighting.empty() && std::chrono::steady_clock::now()<deadline) {
+		if (!viewLighting.front()) {
+			viewLighting.pop_front();
+			--pendingViewChunks;
+			continue;
+		}
 		unsigned work=512;
-		if (viewLighting.front().advance(work)) viewLighting.pop_front();
+		if (viewLighting.front()->advance(work)) viewLighting.pop_front();
 	}
 	return viewLighting.empty();
 }

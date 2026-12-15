@@ -10,6 +10,7 @@
 #include <map>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "ChunkSource.h"
@@ -32,6 +33,7 @@ public:
 	LevelChunk* getExistingChunk(const ChunkPos& pos) override;
 	LevelChunk* requestChunk(const ChunkPos& pos, LoadMode mode) override;
 	bool advanceViewLighting(std::chrono::steady_clock::time_point deadline) override;
+	bool canPrefetchViewChunk() const override { return pendingViewChunks<2; }
 	void loadChunk(LevelChunk* chunk) override;
 	void tickChunks(TileSource& source) override;
 	bool saveDirtyChunks() override;
@@ -48,7 +50,9 @@ private:
 	bool loadOrGenerateChunk(LevelChunk& chunk);
 	void populateAnimals(LevelChunk& chunk);
 	void tickLeafSamples(TileSource& source);
-	std::deque<LightUpdate> viewLighting;
+	// Empty entries delimit the lighting for a prefetched chunk.
+	std::deque<std::optional<LightUpdate>> viewLighting;
+	unsigned pendingViewChunks=0;
 	uint32_t randomTickState=0;
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;

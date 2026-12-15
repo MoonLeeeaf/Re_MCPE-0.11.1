@@ -410,6 +410,7 @@ int main(int argc,char** argv)
 				budget-=step;
 			}
 			if (platform.hasSurface()) {
+				client.streamViewChunks();
 				client.renderFrame(std::chrono::duration<float>(budget).count()/std::chrono::duration<float>(step).count());
 				platform.swapBuffers();
 			} else SDL_Delay(20);

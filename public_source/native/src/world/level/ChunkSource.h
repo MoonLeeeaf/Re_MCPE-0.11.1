@@ -47,6 +47,7 @@ public:
 	}
 	virtual void tickChunks(class TileSource& source) { (void)source; }
 	virtual bool advanceViewLighting(std::chrono::steady_clock::time_point) { return true; }
+	virtual bool canPrefetchViewChunk() const { return true; }
 
 	// _ZN11ChunkSource17getAvailableChunkERK8ChunkPos @ 0x17bcc8
 	LevelChunk* getAvailableChunk(const ChunkPos& pos);
