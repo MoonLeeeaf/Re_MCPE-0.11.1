@@ -32,6 +32,8 @@
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
 #include "world/level/Original011Mineshaft.h"
+#include "world/level/Original011Village.h"
+#include "world/level/BiomeLayers.h"
 #include "world/level/tile/entity/MobSpawnerTileEntity.h"
 #include "world/level/RandomTerrain.h"
 #include "world/level/storage/StorageNbt.h"
@@ -736,6 +738,82 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 }
 
 int main(int argc,char** argv) {
+	if (argc==3 && std::string_view(argv[1])=="--inspect-villages") {
+		MinecraftClient registries;
+		registries.init();
+		const std::string path=argv[2];
+		std::string bytes;
+		if (!StorageNbt::readFile(path+"/level.dat",bytes) || bytes.size()<8) return 1;
+		std::string_view payload(bytes.data()+8,bytes.size()-8);
+		const auto tag=StorageNbt::read(payload);
+		if (!tag || !tag->contains("RandomSeed",Tag::TAG_Long)) return 1;
+		const LevelData data(*tag);
+		const auto spawn=data.getSpawn();
+		const BiomeLayers biomes(data.getSeed(),false,true);
+		OriginalChunkStorage original(path);
+		Level world(false);
+		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageCore011);
+		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
+		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
+		constexpr int radius=24;
+		const int sx=spawn.x>>4,sz=spawn.z>>4;
+		for (int x=sx-radius;x<=sx+radius;++x) for (int z=sz-radius;z<=sz+radius;++z) {
+			auto chunk=std::make_unique<LevelChunk>(world,ChunkPos(x,z),false);
+			const auto status=original.load(*chunk);
+			if (status!=LocalChunkStorage::LoadResult::Loaded) { errors+=status==LocalChunkStorage::LoadResult::Error; continue; }
+			++loaded;
+			unsigned paths=0;
+			for (int lx=0;lx<16;++lx) for (int lz=0;lz<16;++lz)
+				for (int y=0;y<128;++y) if (chunk->getTile(lx,y,lz)==198) { ++paths; break; }
+			if (paths) std::cout<<"saved paths "<<x<<','<<z<<" columns="<<paths<<'\n';
+			pathColumns+=paths;
+			saved.emplace(std::make_pair(x,z),std::move(chunk));
+		}
+		for (int x=sx-radius;x<=sx+radius;++x) for (int z=sz-radius;z<=sz+radius;++z) {
+			const auto start=original011VillageStart(data.getSeed(),x,z,biomes);
+			if (!start) continue;
+			++candidates;
+			std::cout<<"candidate "<<x<<','<<z<<" well="<<start->wellX<<','<<start->wellZ
+			         <<" direction="<<start->direction<<" desert="<<start->desert<<" saved="<<saved.count({x,z})<<'\n';
+			std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> generated;
+			const auto rebuilt=[&](int cx,int cz) -> LevelChunk& {
+				auto& chunk=generated[{cx,cz}];
+				if (!chunk) {
+					chunk=std::make_unique<LevelChunk>(world,ChunkPos(cx,cz),false);
+					generator.generate(*chunk);
+				}
+				return *chunk;
+			};
+			if (const auto it=saved.find({x,z}); it!=saved.end()) {
+				const auto& well=rebuilt(x,z);
+				unsigned matchedWater=0,generatedWater=0;
+				for (int lx=4;lx<=5;++lx) for (int lz=4;lz<=5;++lz) for (int y=0;y<128;++y)
+					if (well.getTile(lx,y,lz)==9) {
+						++generatedWater;
+						matchedWater+=it->second->getTile(lx,y,lz)==9;
+					}
+				std::cout<<"  well water match/generated="<<matchedWater<<'/'<<generatedWater<<'\n';
+			}
+			for (const auto& road:start->roads) {
+				unsigned covered=0,paths=0,sameY=0;
+				for (int wx=road.minX;wx<=road.maxX;++wx) for (int wz=road.minZ;wz<=road.maxZ;++wz) {
+					const auto it=saved.find({wx>>4,wz>>4});
+					if (it==saved.end()) continue;
+					++covered;
+					const auto& predicted=rebuilt(wx>>4,wz>>4);
+					for (int y=0;y<128;++y) if (it->second->getTile(wx&15,y,wz&15)==198) {
+						++paths;
+						sameY+=predicted.getTile(wx&15,y,wz&15)==198;
+						break;
+					}
+				}
+				std::cout<<"  road "<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ
+				         <<" same_y/grass_path/saved/total="<<sameY<<'/'<<paths<<'/'<<covered<<'/'<<(road.maxX-road.minX+1)*(road.maxZ-road.minZ+1)<<'\n';
+			}
+		}
+		std::cout<<"seed="<<data.getSeed()<<" loaded="<<loaded<<" candidates="<<candidates<<" grass_path_columns="<<pathColumns<<" read_errors="<<errors<<'\n';
+		return !loaded || errors ? 1 : 0;
+	}
 	if (argc==3 && std::string_view(argv[1])=="--inspect-mineshafts") {
 		MinecraftClient registries;
 		registries.init();
@@ -902,6 +980,34 @@ int main(int argc,char** argv) {
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
+	{
+		constexpr uint32_t seed=3351608;
+		const BiomeLayers biomes(seed,false,true);
+		const auto village=original011VillageStart(seed,86,2,biomes);
+		assert(village && village->wellX==1378 && village->wellZ==34 && !village->desert);
+		assert(village->roads[0].minX==1350 && village->roads[0].maxX==1377);
+		Level world(false);
+		RandomTerrain forward(seed,RandomTerrain::Version::VillageCore011),reverse(seed,RandomTerrain::Version::VillageCore011);
+		LevelChunk center(world,ChunkPos(86,2),false),west(world,ChunkPos(85,2),false);
+		LevelChunk centerLast(world,ChunkPos(86,2),false),westFirst(world,ChunkPos(85,2),false);
+		forward.generate(center);
+		forward.generate(west);
+		reverse.generate(westFirst);
+		reverse.generate(centerLast);
+		for (const auto [a,b]:std::array<std::pair<const LevelChunk*,const LevelChunk*>,2>{{{&center,&centerLast},{&west,&westFirst}}}) {
+			assert(std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
+			assert(std::equal(std::begin(a->dataArray),std::end(a->dataArray),std::begin(b->dataArray)));
+		}
+		const auto hasPath=[](const LevelChunk& chunk,int x,int z) {
+			for (int y=0;y<128;++y) if (chunk.getTile(x,y,z)==198) return true;
+			return false;
+		};
+		assert(hasPath(west,15,3) && hasPath(center,0,3));
+		unsigned wellWater=0;
+		for (int x=4;x<=5;++x) for (int z=4;z<=5;++z) for (int y=0;y<128;++y)
+			wellWater+=center.getTile(x,y,z)==9;
+		assert(wellWater==44);
+	}
 	{
 		const std::string path=std::string(folder)+"/mineshaft-loot";
 		assert(std::filesystem::create_directory(path));

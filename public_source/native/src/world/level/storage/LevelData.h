@@ -150,6 +150,7 @@ public:
 	static constexpr int ChunkDecoratedStructures011TerrainVersion = 13;
 	static constexpr int MineshaftSpawners011TerrainVersion = 14;
 	static constexpr int MineshaftLoot011TerrainVersion = 15;
+	static constexpr int VillageCore011TerrainVersion = 16;
 	static constexpr int DefaultGeneratorVersion = Decorated011TerrainVersion;
 	static std::string getGeneratorVersionName(int version);
 	static constexpr int FollowLatestGenerator = 0;

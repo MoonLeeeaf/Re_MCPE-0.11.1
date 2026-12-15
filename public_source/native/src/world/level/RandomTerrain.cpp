@@ -140,6 +140,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::ChunkDecoratedStructures011TerrainVersion: return Version::ChunkDecoratedStructures011;
 	case LevelData::MineshaftSpawners011TerrainVersion: return Version::MineshaftSpawners011;
 	case LevelData::MineshaftLoot011TerrainVersion: return Version::MineshaftLoot011;
+	case LevelData::VillageCore011TerrainVersion: return Version::VillageCore011;
 	default: return std::nullopt;
 	}
 }
@@ -169,7 +170,19 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 			it->second=mineshafts->layout(x,z,biome>=37 && biome<=39);
 		}
 		if (!it->second.pieces.empty()) it->second.place(chunk,seed,version>=Version::RefinedStructures011,
-		    postProcess ? &*postProcess : nullptr,version>=Version::MineshaftSpawners011,version==Version::MineshaftLoot011);
+		    postProcess ? &*postProcess : nullptr,version>=Version::MineshaftSpawners011,version>=Version::MineshaftLoot011);
+	}
+}
+
+void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
+{
+	if (version!=Version::VillageCore011) return;
+	if (villageCache.size()>4096) villageCache.clear();
+	// A 35-block initial road can reach three chunks west/north of the well.
+	for (int x=chunk.chunkX-3;x<=chunk.chunkX+3;++x) for (int z=chunk.chunkZ-3;z<=chunk.chunkZ+3;++z) {
+		const auto [it,inserted]=villageCache.try_emplace(std::make_pair(x,z));
+		if (inserted) it->second=original011VillageStart(seed,x,z,*biomeLayers);
+		if (it->second) it->second->place(chunk);
 	}
 }
 
@@ -744,6 +757,7 @@ void RandomTerrain::generate(LevelChunk& chunk) const
 		decorateOriginal011(chunk,seed,[&](int x,int z){return biomeId(x,z,true);},
 		    [&](int x,int z){return column(x,z).height;});
 		placeMineshafts(chunk);
+		placeVillageCores(chunk);
 		return;
 	}
 	struct Ore { int id, spacing, ceiling, radius, frequency; };
