@@ -1144,6 +1144,7 @@ void WorldRenderer::advanceViewChunks(TileSource& source, float playerX, float p
 	if (!level || level->isClientSide) return;
 	auto& chunks=*level->getChunkSource();
 	const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(2);
+	chunks.publishViewChunk();
 	// Keep a small pipeline of terrain and lighting, instead of waiting for
 	// the previous chunk to finish lighting before any more terrain appears.
 	if (!chunks.canPrefetchViewChunk()) { chunks.advanceViewLighting(deadline); return; }
@@ -1160,7 +1161,7 @@ void WorldRenderer::advanceViewChunks(TileSource& source, float playerX, float p
 		nearest=distance;
 	}
 	if (best!=missingViewChunks.end()) {
-		chunks.requestChunk(*best,ChunkSource::LOAD_MODE_VIEW);
+		chunks.prefetchViewChunk(*best);
 	}
 	chunks.advanceViewLighting(deadline);
 }

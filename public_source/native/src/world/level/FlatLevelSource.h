@@ -9,6 +9,7 @@
 
 #include <map>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,7 +34,9 @@ public:
 	LevelChunk* getExistingChunk(const ChunkPos& pos) override;
 	LevelChunk* requestChunk(const ChunkPos& pos, LoadMode mode) override;
 	bool advanceViewLighting(std::chrono::steady_clock::time_point deadline) override;
-	bool canPrefetchViewChunk() const override { return pendingViewChunks<2; }
+	bool canPrefetchViewChunk() const override { return pendingViewChunks<2 && !viewJob.valid(); }
+	void prefetchViewChunk(const ChunkPos& pos) override;
+	void publishViewChunk() override;
 	void loadChunk(LevelChunk* chunk) override;
 	void tickChunks(TileSource& source) override;
 	bool saveDirtyChunks() override;
@@ -47,7 +50,17 @@ public:
 	unsigned char layers[LEVEL_HEIGHT];
 
 private:
-	bool loadOrGenerateChunk(LevelChunk& chunk);
+	enum class TerrainResult { Loaded, Generated, Fallback };
+	TerrainResult prepareTerrain(LevelChunk& chunk, RandomTerrain* generator);
+	void scheduleRestoredTiles(LevelChunk& chunk);
+	LevelChunk* publishChunk(std::unique_ptr<LevelChunk>, TerrainResult, LoadMode);
+	struct PreparedChunk {
+		std::unique_ptr<LevelChunk> chunk;
+		TerrainResult result;
+	};
+	std::future<PreparedChunk> viewJob;
+	std::optional<ChunkPos> viewJobPos;
+	std::unique_ptr<RandomTerrain> viewTerrain;
 	void populateAnimals(LevelChunk& chunk);
 	void tickLeafSamples(TileSource& source);
 	// Empty entries delimit the lighting for a prefetched chunk.

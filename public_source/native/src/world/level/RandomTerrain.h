@@ -44,7 +44,7 @@ private:
 	Version version;
 	std::optional<TerrainNoise> perlin;
 	std::optional<BiomeLayers> biomeLayers;
-	// Used only by the synchronous generator; mesh workers read chunk snapshots.
+	// Each terrain worker owns its generator and these caches.
 	mutable std::map<std::pair<int,int>,std::vector<int>> biomeCache[2];
 	struct CachedDensity { int x=0,z=0; bool valid=false; DensityColumn density{}; };
 	mutable std::array<CachedDensity,256> densityCache{};

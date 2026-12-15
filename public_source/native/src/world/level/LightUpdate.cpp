@@ -78,9 +78,16 @@ bool LightUpdate::advance(unsigned& work)
 	while (!seeded && work) {
 		--work;
 		if (auto* chunk=loaded(seedX,seedZ)) {
-			if (!sky || seedY<=chunk->getHeightmap(seedX&15,seedZ&15) ||
-			    chunk->getBrightness(*lightLayer,seedX&15,seedY,seedZ&15).value!=15)
-				seed(seedX,seedY,seedZ);
+			const int x=seedX&15,z=seedZ&15;
+			const int current=chunk->getBrightness(*lightLayer,x,seedY,z).value;
+			const bool openSky=sky && chunk->isSkyLit(x,seedY,z);
+			if (!openSky || current!=15) {
+				const int tile=chunk->getTile(x,seedY,z);
+				// An opaque, already-dark cell cannot transmit light. Only
+				// enqueue it if it can emit or currently holds stale light.
+				if (current || openSky || Tile::lightBlock[tile]<15 || (!sky && Tile::lightEmission[tile]))
+					seed(seedX,seedY,seedZ);
+			}
 		} else seedY=maxY;
 		if (++seedY>maxY) {
 			seedY=minY;

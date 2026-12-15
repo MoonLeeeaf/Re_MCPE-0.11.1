@@ -31,6 +31,7 @@
 #include "world/level/Level.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
+#include "world/level/Original011Mineshaft.h"
 #include "world/level/RandomTerrain.h"
 #include "world/level/storage/StorageNbt.h"
 #include "world/level/LevelChunk.h"
@@ -734,6 +735,45 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 }
 
 int main(int argc,char** argv) {
+	if (argc==3 && std::string_view(argv[1])=="--inspect-mineshafts") {
+		const std::string path=argv[2];
+		std::string bytes;
+		if (!StorageNbt::readFile(path+"/level.dat",bytes) || bytes.size()<8) return 1;
+		std::string_view payload(bytes.data()+8,bytes.size()-8);
+		const auto tag=StorageNbt::read(payload);
+		if (!tag || !tag->contains("RandomSeed",Tag::TAG_Long)) return 1;
+		const LevelData data(*tag);
+		const auto spawn=data.getSpawn();
+		const Original011Mineshaft finder(data.getSeed());
+		OriginalChunkStorage original(path);
+		Level world(false);
+		unsigned loaded=0,errors=0,candidates=0,marked=0;
+		constexpr int radius=12;
+		for (int x=(spawn.x>>4)-radius;x<=(spawn.x>>4)+radius;++x)
+			for (int z=(spawn.z>>4)-radius;z<=(spawn.z>>4)+radius;++z) {
+				const auto room=finder.startRoom(x,z);
+				if (room) {
+					++candidates;
+					std::cout<<"candidate "<<x<<','<<z<<" room before shift: "<<room->minX<<','<<room->minY<<','<<room->minZ
+					         <<" -> "<<room->maxX<<','<<room->maxY<<','<<room->maxZ<<'\n';
+				}
+				LevelChunk chunk(world,ChunkPos(x,z),false);
+				const auto status=original.load(chunk);
+				if (status!=LocalChunkStorage::LoadResult::Loaded) { errors+=status==LocalChunkStorage::LoadResult::Error; continue; }
+				++loaded;
+				unsigned rails=0,webs=0,fences=0;
+				for (int lx=0;lx<16;++lx) for (int lz=0;lz<16;++lz) for (int y=0;y<63;++y) {
+					const int id=chunk.getTile(lx,y,lz);
+					rails+=id==66; webs+=id==30; fences+=id==85;
+				}
+				if (rails || (webs && fences)) {
+					++marked;
+					std::cout<<"possible mineshaft blocks "<<x<<','<<z<<": rails="<<rails<<" webs="<<webs<<" fences="<<fences<<'\n';
+				}
+			}
+		std::cout<<"seed="<<data.getSeed()<<" loaded="<<loaded<<" candidates="<<candidates<<" marked="<<marked<<" read_errors="<<errors<<'\n';
+		return !loaded || errors ? 1 : 0;
+	}
 	if (argc==3 && std::string_view(argv[1])=="--compare-terrain") {
 		const std::string path=argv[2];
 		std::string bytes;
@@ -810,6 +850,13 @@ int main(int argc,char** argv) {
 	host.setPlatform(&platform);
 	host.init();
 	{
+		const auto mimi=Original011Mineshaft(3351608).startRoom(85,-1);
+		const auto second=Original011Mineshaft(666).startRoom(138,2);
+		assert(mimi && mimi->minX==1362 && mimi->minZ==-14 && mimi->maxX==1374 && mimi->maxY==58 && mimi->maxZ==-5);
+		assert(second && second->minX==2210 && second->minZ==34 && second->maxX==2220 && second->maxY==57 && second->maxZ==43);
+		assert(!Original011Mineshaft(666).startRoom(0,0));
+	}
+	{
 		Level immediate(false), streamed(false);
 		const auto check=[&](Level& world,ChunkSource::LoadMode mode) {
 			auto& source=world.getTileSource();
@@ -855,7 +902,27 @@ int main(int argc,char** argv) {
 		view.render(context,source,320,240);
 		assert(!chunks->getExistingChunk(center) && !chunks->getExistingChunk(ahead));
 		view.advanceViewChunks(source,8.f,8.f);
+		const auto timeout=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+		while (!chunks->getExistingChunk(center) && std::chrono::steady_clock::now()<timeout) {
+			chunks->publishViewChunk();
+			std::this_thread::yield();
+		}
 		assert(chunks->getExistingChunk(center) && !chunks->getExistingChunk(ahead));
+	}
+	{
+		const LevelData data(LevelSettings(666,GameType::Survival),"prefetch",GeneratorType::NORMAL,nullptr);
+		Level world(false,{},&data);
+		auto* chunks=world.getChunkSource();
+		const ChunkPos pos(132,0);
+		chunks->prefetchViewChunk(pos);
+		// A gameplay request for an in-flight chunk must reuse the result,
+		// and polling the worker later must not replace the live chunk.
+		auto* actual=chunks->requestChunk(pos,ChunkSource::LOAD_MODE_GENERATED);
+		chunks->publishViewChunk();
+		assert(actual && chunks->getExistingChunk(pos)==actual);
+		LevelChunk expected(world,pos,false);
+		RandomTerrain(666,RandomTerrain::Version::Decorated011).generate(expected);
+		assert(std::equal(std::begin(expected.tileData),std::end(expected.tileData),std::begin(actual->tileData)));
 	}
 	{
 		const LevelData data(LevelSettings(666,GameType::Survival),"original terrain",GeneratorType::NORMAL,nullptr);
