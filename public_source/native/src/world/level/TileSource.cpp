@@ -469,7 +469,8 @@ void TileSource::notifyPistonChange(const TilePos& pos)
 		const int x = pos.x+Facing::STEP_X[face], y = pos.y+Facing::STEP_Y[face], z = pos.z+Facing::STEP_Z[face];
 		if (auto* tile = getTilePtr(x,y,z)) tile->neighborChanged(this,x,y,z,id,0,0);
 	}
-	if (tickingQueue && id && Tile::tiles[id] && Tile::shouldTick[id] && Tile::tiles[id]->material!=Material::leaves)
+	if (tickingQueue && id && Tile::tiles[id] && Tile::shouldTick[id] && Tile::tiles[id]->material!=Material::leaves &&
+	    Tile::tiles[id]!=Tile::crops && Tile::tiles[id]!=Tile::carrots && Tile::tiles[id]!=Tile::potatoes && Tile::tiles[id]!=Tile::beetroot && Tile::tiles[id]!=Tile::pumpkinStem && Tile::tiles[id]!=Tile::melonStem)
 		tickingQueue->add(*this,pos,static_cast<TileID>(id),Tile::tiles[id]->getTickDelay());
 	runLightUpdates(LightLayer::Sky,TilePos(pos.x,0,pos.z),TilePos(pos.x,127,pos.z));
 	runLightUpdates(LightLayer::Block,pos,pos);
@@ -565,7 +566,8 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 			}
 			if (affected) queueRedstoneUpdate(TilePos(x,y,z));
 		}
-		if (tile && Tile::shouldTick[id] && tickingQueue && tile->material!=Material::leaves) {
+		if (tile && Tile::shouldTick[id] && tickingQueue && tile->material!=Material::leaves &&
+		    tile!=Tile::crops && tile!=Tile::carrots && tile!=Tile::potatoes && tile!=Tile::beetroot && tile!=Tile::pumpkinStem && tile!=Tile::melonStem) {
 			tickingQueue->add(*this, TilePos(x, y, z), id, tile->getTickDelay());
 		}
 

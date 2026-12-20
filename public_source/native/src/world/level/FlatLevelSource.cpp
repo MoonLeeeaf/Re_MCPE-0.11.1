@@ -296,14 +296,14 @@ void FlatLevelSource::setLayers(const unsigned char* source, int count)
 
 void FlatLevelSource::tickChunks(TileSource& source)
 {
-	if (!level->isClientSide) tickLeafSamples(source);
+	if (!level->isClientSide) tickRandomSamples(source);
 	for (std::map<ChunkPos, LevelChunk*>::iterator it = chunks.begin();
 	     it != chunks.end(); ++it) {
 		if (it->second) it->second->tickTileEntities(source);
 	}
 }
 
-void FlatLevelSource::tickLeafSamples(TileSource& source)
+void FlatLevelSource::tickRandomSamples(TileSource& source)
 {
 	// Player::tickWorld visits 57 nearby chunks, at most once per world tick.
 	std::set<ChunkPos> active;
@@ -321,7 +321,9 @@ void FlatLevelSource::tickLeafSamples(TileSource& source)
 			randomTickState=randomTickState*3u+1013904223u;
 			const int x=(randomTickState>>2)&15,z=(randomTickState>>10)&15,y=(randomTickState>>18)&127;
 			auto* tile=Tile::tiles[chunk->getTile(x,y,z)];
-			if (tile && (tile==Tile::leaves || tile==Tile::leaves2) && (chunk->getData(x,y,z)&12)==4)
+			if (tile && (((tile==Tile::leaves || tile==Tile::leaves2) && (chunk->getData(x,y,z)&12)==4) ||
+			    tile==Tile::crops || tile==Tile::carrots || tile==Tile::potatoes || tile==Tile::beetroot ||
+			    tile==Tile::pumpkinStem || tile==Tile::melonStem))
 				tile->tick(&source,chunk->pos.x+x,y,chunk->pos.z+z,&level->getRandom());
 		}
 	}

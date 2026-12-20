@@ -62,7 +62,7 @@ private:
 	std::optional<ChunkPos> viewJobPos;
 	std::unique_ptr<RandomTerrain> viewTerrain;
 	void populateAnimals(LevelChunk& chunk);
-	void tickLeafSamples(TileSource& source);
+	void tickRandomSamples(TileSource& source);
 	// Empty entries delimit the lighting for a prefetched chunk.
 	std::deque<std::optional<LightUpdate>> viewLighting;
 	unsigned pendingViewChunks=0;
