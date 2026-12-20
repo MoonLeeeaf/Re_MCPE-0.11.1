@@ -752,7 +752,7 @@ int main(int argc,char** argv) {
 		const BiomeLayers biomes(data.getSeed(),false,true);
 		OriginalChunkStorage original(path);
 		Level world(false);
-		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageLayout011);
+		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageBuildings011);
 		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
 		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
 		constexpr int radius=24;
@@ -800,6 +800,23 @@ int main(int argc,char** argv) {
 				const auto& road=piece.box;
 				if (piece.kind!=10) {
 					std::cout<<"  lot kind="<<piece.kind<<" "<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ<<'\n';
+					if (piece.kind==5 || piece.kind==6) {
+						unsigned matches=0,total=0;
+						std::map<int,unsigned> heightOffsets;
+						for (int wx=road.minX;wx<=road.maxX;++wx) for (int wz=road.minZ;wz<=road.maxZ;++wz) {
+							const auto it=saved.find({wx>>4,wz>>4});
+							if (it==saved.end()) continue;
+							const auto& predicted=rebuilt(wx>>4,wz>>4);
+							for (int y=0;y<128;++y) if (predicted.getTile(wx&15,y,wz&15)==60) {
+								++total;
+								matches+=it->second->getTile(wx&15,y,wz&15)==60;
+								for (int sy=0;sy<128;++sy) if (it->second->getTile(wx&15,sy,wz&15)==60) ++heightOffsets[sy-y];
+							}
+						}
+						std::cout<<"    farmland match/generated="<<matches<<'/'<<total;
+						for (const auto& [offset,count]:heightOffsets) std::cout<<" dy="<<offset<<':'<<count;
+						std::cout<<'\n';
+					}
 					continue;
 				}
 				unsigned covered=0,paths=0,sameY=0;
@@ -1027,6 +1044,21 @@ int main(int argc,char** argv) {
 			assert(std::equal(std::begin(first->tileData),std::end(first->tileData),std::begin(second->tileData)));
 			assert(std::equal(std::begin(first->dataArray),std::end(first->dataArray),std::begin(second->dataArray)));
 		}
+		RandomTerrain buildings(seed,RandomTerrain::Version::VillageBuildings011),buildingsReverse(seed,RandomTerrain::Version::VillageBuildings011);
+		LevelChunk north(world,ChunkPos(84,1),false),south(world,ChunkPos(84,2),false);
+		LevelChunk northLast(world,ChunkPos(84,1),false),southFirst(world,ChunkPos(84,2),false);
+		buildings.generate(north);
+		buildings.generate(south);
+		buildingsReverse.generate(southFirst);
+		buildingsReverse.generate(northLast);
+		unsigned farmland=0;
+		for (const auto [first,second]:std::array<std::pair<const LevelChunk*,const LevelChunk*>,2>{{{&north,&northLast},{&south,&southFirst}}}) {
+			assert(std::equal(std::begin(first->tileData),std::end(first->tileData),std::begin(second->tileData)));
+			assert(std::equal(std::begin(first->dataArray),std::end(first->dataArray),std::begin(second->dataArray)));
+			farmland+=std::count(std::begin(first->tileData),std::end(first->tileData),60);
+		}
+		// The western half of the large field crosses Z=32 in these two chunks.
+		assert(farmland==35);
 	}
 	{
 		const std::string path=std::string(folder)+"/mineshaft-loot";

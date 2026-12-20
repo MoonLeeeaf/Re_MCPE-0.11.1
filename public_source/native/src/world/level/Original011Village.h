@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
+#include <functional>
 
 class BiomeLayers;
 class LevelChunk;
@@ -25,8 +26,12 @@ struct Original011VillageLayout {
 		int kind; // 0–8: building factories in VillageStart order; 9: lamp; 10: road.
 		Original011VillageStart::Road box;
 		int minY,maxY,direction,depth;
+		std::array<int,4> crops{};
+		bool detail=false;
+		int table=0;
 	};
 	std::vector<Piece> pieces;
+	void placeBuildings(LevelChunk&,uint32_t seed,bool desert,const std::function<int(int,int)>& ground) const;
 };
 
 std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers&);

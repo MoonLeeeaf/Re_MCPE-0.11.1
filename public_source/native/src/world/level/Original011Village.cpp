@@ -101,9 +101,15 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 				if ((roll-=it->weight)>=0) continue;
 				if (it->kind==last && pool.size()>1) break;
 				const auto& s=sizes[it->kind];
-				const auto p=box(it->kind,x,y,z,d,depth+1,s[0],s[1],s[2]);
+				auto p=box(it->kind,x,y,z,d,depth+1,s[0],s[1],s[2]);
 				if (collision(p)) continue;
-				for (int draw=0;draw<s[3];++draw) rng.genrand_int32();
+				if (p.kind==0 || p.kind==3) {
+					p.detail=rng.nextBoolean();
+					if (p.kind==3) p.table=rng.nextInt(3);
+				} else for (int draw=0;draw<s[3];++draw) {
+					const int crop=rng.nextInt(5);
+					p.crops[draw]=crop==0 ? 141 : crop==1 ? 142 : 59;
+				}
 				last=it->kind;
 				if (!--it->left) pool.erase(it);
 				layout.pieces.push_back(p);
@@ -149,6 +155,82 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 		}
 	}
 	return layout;
+}
+
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground) const
+{
+	const int ox=chunk.pos.x,oz=chunk.pos.z;
+	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
+	for (const auto& p:pieces) {
+		const bool farm=p.kind==5 || p.kind==6, hut=p.kind==3;
+		if (!farm && !hut && p.kind!=0) continue;
+		const auto& b=p.box;
+		if (b.maxX<ox || b.minX>ox+15 || b.maxZ<oz || b.minZ>oz+15) continue;
+		int sum=0,count=0;
+		// The original caches the height from the first post-process chunk to
+		// intersect the piece. Use its northwest chunk for deterministic loading.
+		const int sampleMaxX=std::min(b.maxX,b.minX|15),sampleMaxZ=std::min(b.maxZ,b.minZ|15);
+		for (int x=b.minX;x<=sampleMaxX;++x) for (int z=b.minZ;z<=sampleMaxZ;++z) {
+			sum+=std::max(64,ground(x,z)+1);
+			++count;
+		}
+		const int base=sum/count;
+		const auto set=[&](int u,int v,int w,int id,int aux=0) {
+			const int x=p.direction==1 ? b.maxX-w : p.direction==3 ? b.minX+w : b.minX+u;
+			const int z=p.direction==2 ? b.maxZ-w : p.direction==0 ? b.minZ+w : b.minZ+u;
+			const int y=base+v;
+			if (unsigned(x-ox)>=16 || unsigned(z-oz)>=16 || y<1 || y>=128) return;
+			const int i=LevelChunk::index(x-ox,y,z-oz),shift=(i&1)*4;
+			if (chunk.tileData[i]==7) return;
+			chunk.tileData[i]=id;
+			chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(aux<<shift);
+		};
+		const auto support=[&](int u,int w,int id) {
+			const int x=p.direction==1 ? b.maxX-w : p.direction==3 ? b.minX+w : b.minX+u;
+			const int z=p.direction==2 ? b.maxZ-w : p.direction==0 ? b.minZ+w : b.minZ+u;
+			if (unsigned(x-ox)>=16 || unsigned(z-oz)>=16) return;
+			for (int y=base-1;y>1;--y) {
+				const int old=chunk.getTile(x-ox,y,z-oz);
+				if (old && (old<8 || old>11)) break;
+				set(u,y-base,w,id);
+			}
+		};
+		if (farm) {
+			const int width=p.kind==5 ? 13 : 7;
+			Random rng{int32_t(seed^uint32_t(b.minX)*341872712u^uint32_t(b.minZ)*132899541u)};
+			for (int z=0;z<9;++z) for (int x=0;x<width;++x) {
+				for (int y=1;y<=4;++y) set(x,y,z,0);
+				const bool rim=z==0 || z==8 || x%6==0;
+				if (rim) set(x,0,z,log);
+				else if (x%6==3) set(x,0,z,9);
+				else {
+					set(x,0,z,60);
+					set(x,1,z,p.crops[(x/6)*2+(x%6>3)],2+rng.nextInt(6));
+				}
+				support(x,z,3);
+			}
+			continue;
+		}
+		const int width=hut ? 4 : 5;
+		for (int x=0;x<width;++x) for (int z=0;z<5;++z) {
+			const bool edge=x==0 || x==width-1 || z==0 || z==4;
+			const bool corner=(x==0 || x==width-1) && (z==0 || z==4);
+			set(x,0,z,hut && !edge ? 3 : stone);
+			for (int y=1;y<=3;++y) set(x,y,z,corner ? (hut ? log : stone) : edge ? wood : 0,edge && !corner && desert ? 2 : 0);
+			set(x,4,z,hut ? (!corner && (edge || p.detail) ? log : 0) : edge ? log : wood,!edge && !hut && desert ? 2 : 0);
+			set(x,5,z,hut ? (!p.detail && !edge ? log : 0) : (p.detail && edge ? 85 : 0));
+			if (!hut && p.detail && x==3 && z==3) for (int y=1;y<=4;++y) set(x,y,z,65,3);
+			support(x,z,stone);
+		}
+		set(0,2,2,102); set(width-1,2,2,102);
+		if (!hut) set(2,2,4,102);
+		if (hut && p.table>0) { set(p.table,1,3,85); set(p.table,2,3,171,3); }
+		const int door=hut ? 1 : 2;
+		if (hut) {
+			constexpr int facing[]={1,2,3,0};
+			set(door,1,0,64,facing[p.direction]); set(door,2,0,64,8);
+		} else { set(door,1,0,0); set(door,2,0,0); }
+	}
 }
 
 void Original011VillageStart::place(LevelChunk& chunk,const Original011VillageLayout* layout) const

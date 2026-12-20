@@ -76,7 +76,7 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::VillageLayout011TerrainVersion; ++version) {
+		for (int version = -1; version <= LevelData::VillageBuildings011TerrainVersion; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;
 			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
 			button->setTextScale(1);
@@ -89,7 +89,7 @@ private:
 	void setupPositions() override
 	{
 		constexpr int rows = 4;
-		const int rowHeight = std::clamp((height - 91) / (rows+4), 10, 22);
+		const int rowHeight = std::clamp((height - 91) / (rows+5), 8, 22);
 		const int w = std::clamp(width / 2 - 8, 1, 128);
 		const int javaY = 40 + rows * rowHeight;
 		for (auto* button : buttons) {
@@ -103,7 +103,7 @@ private:
 			button->x = button->id < 0 ? 4 : width / 2 + (button->id % 2 ? -w - 2 : 2);
 			button->y = button->id < 0 ? 4 : 37 + ((button->id - 1) / 2) * rowHeight;
 		}
-		messageY = javaY + 5*rowHeight + 1;
+		messageY = javaY + 6*rowHeight + 1;
 	}
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override
 	{

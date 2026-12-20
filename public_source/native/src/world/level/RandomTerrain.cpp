@@ -142,6 +142,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::MineshaftLoot011TerrainVersion: return Version::MineshaftLoot011;
 	case LevelData::VillageCore011TerrainVersion: return Version::VillageCore011;
 	case LevelData::VillageLayout011TerrainVersion: return Version::VillageLayout011;
+	case LevelData::VillageBuildings011TerrainVersion: return Version::VillageBuildings011;
 	default: return std::nullopt;
 	}
 }
@@ -180,15 +181,17 @@ void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 	if (version<Version::VillageCore011) return;
 	if (villageCache.size()>4096) villageCache.clear();
 	// Branch origins may be 112 blocks from the well, with 34 more blocks of road.
-	const int radius=version==Version::VillageLayout011 ? 10 : 3;
+	const int radius=version>=Version::VillageLayout011 ? 10 : 3;
 	for (int x=chunk.chunkX-radius;x<=chunk.chunkX+radius;++x) for (int z=chunk.chunkZ-radius;z<=chunk.chunkZ+radius;++z) {
 		const auto [it,inserted]=villageCache.try_emplace(std::make_pair(x,z));
 		auto& [start,layout]=it->second;
 		if (inserted) {
 			start=original011VillageStart(seed,x,z,*biomeLayers);
-			if (start && version==Version::VillageLayout011) layout=original011VillageLayout(seed,x,z,*biomeLayers);
+			if (start && version>=Version::VillageLayout011) layout=original011VillageLayout(seed,x,z,*biomeLayers);
 		}
 		if (start) start->place(chunk,layout ? &*layout : nullptr);
+		if (layout && version==Version::VillageBuildings011)
+			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;});
 	}
 }
 
