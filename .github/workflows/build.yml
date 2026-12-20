@@ -114,7 +114,7 @@ jobs:
           if-no-files-found: error
 
   nightly:
-    name: Publish nightly prerelease
+    name: Publish nightly release
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [linux, linux-arm64-test, android, web]
     runs-on: ubuntu-24.04
@@ -154,8 +154,10 @@ jobs:
           fi
           if gh release view nightly >/dev/null 2>&1; then
             gh release upload nightly release/* --clobber
-            gh release edit nightly --title 'ReEleven Nightly' --notes "$notes" --prerelease --latest=false
+            gh release edit nightly --title 'ReEleven Nightly' --notes "$notes" --draft=false --prerelease=false --latest
           else
             gh release create nightly release/* --target "$GITHUB_SHA" \
-              --title 'ReEleven Nightly' --notes "$notes" --prerelease --latest=false
+              --title 'ReEleven Nightly' --notes "$notes" --draft=false --prerelease=false --latest
           fi
+          gh release view nightly --json isDraft,isPrerelease --jq '(.isDraft == false) and (.isPrerelease == false)' | grep -qx true
+          gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name' | grep -qx nightly
