@@ -31,6 +31,9 @@
 #include "world/item/EnchantedBookItem.h"
 #include "world/entity/item/ThrownItem.h"
 #include "client/gui/ItemLabel.h"
+#include "client/renderer/JavaResourcePack.h"
+#include "client/renderer/PNG.h"
+#include "client/renderer/TGA.h"
 #include "world/item/TileItem.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
@@ -745,6 +748,32 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 }
 
 int main(int argc,char** argv) {
+	if (argc==4 && std::string_view(argv[1])=="--inspect-resource-pack") {
+		struct PackPlatform final : AppPlatform {
+			std::string assets,root;
+			std::string getDataPath() const override { return root; }
+			std::string readAssetFile(const std::string& name) override {
+				std::ifstream f(assets+"/"+name,std::ios::binary);
+				return {std::istreambuf_iterator<char>(f),std::istreambuf_iterator<char>()};
+			}
+		} p;
+		p.assets=argv[2]; p.root=argv[3];
+		const auto packs=JavaResourcePack::list(&p);
+		assert(packs.size()>1);
+		for(bool items:{false,true}) {
+			PNGImage original;
+			assert(items ? loadPNGFile(p.assets+"/images/items-opaque.png",original) : loadTGAFile(p.assets+"/images/terrain-atlas.tga",original));
+			auto fallback=original;
+			assert(JavaResourcePack::compose(&p,"",items,fallback)==0 && fallback.pixels==original.pixels);
+			for(size_t i=1;i<packs.size();++i) {
+				auto combined=original;
+				const int count=JavaResourcePack::compose(&p,packs[i],items,combined);
+				std::cout<<packs[i]<<" "<<(items?"items":"terrain")<<": "<<count<<" frames\n";
+				assert(count>0 && combined.pixels!=original.pixels);
+			}
+		}
+		return 0;
+	}
 	if (argc==3 && std::string_view(argv[1])=="--inspect-villages") {
 		MinecraftClient registries;
 		registries.init();

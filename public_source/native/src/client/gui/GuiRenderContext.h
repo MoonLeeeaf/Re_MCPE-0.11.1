@@ -36,6 +36,7 @@ public:
 	}
 	virtual void endFrame() {}
 	virtual void onContextReset() {}
+	virtual void setResourcePack(const std::string&) {}
 	virtual void clear(unsigned color) { (void)color; }
 	virtual void setClip(int, int, int, int) {}
 	virtual void clearClip() {}

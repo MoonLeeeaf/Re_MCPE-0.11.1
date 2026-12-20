@@ -1,4 +1,5 @@
 #include "GLGuiRenderContext.h"
+#include "../renderer/JavaResourcePack.h"
 
 #if defined(__ANDROID__) || defined(MCPE_GLES2)
 
@@ -1116,6 +1117,16 @@ void GLGuiRenderContext::setSkinTexture(const std::string& name,const std::strin
 
 GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 {
+	if(resourceTexturesDirty) {
+		// Called on the render thread with the current context, unlike EGL reset.
+		for(const char* atlas:{"terrain-atlas.tga","items-opaque.png"}) {
+			if(auto old=textures.find(atlas);old!=textures.end()) {
+				glDeleteTextures(1,&old->second); textures.erase(old);
+			}
+		}
+		waterAtlas=0;
+		resourceTexturesDirty=false;
+	}
 	std::map<std::string, GLuint>::iterator it = textures.find(name);
 	if (it != textures.end()) return it->second;
 	if (!platform) return 0;
@@ -1139,6 +1150,8 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 		                    image);
 	}
 	if (!decoded) return 0;
+	if(path=="images/terrain-atlas.tga" || path=="images/items-opaque.png")
+		JavaResourcePack::compose(platform,resourcePack,path=="images/items-opaque.png",image);
 	// Unicode pages are glyph coverage masks. Discard their source RGB so
 	// both text passes get their color from the font tint, not the atlas.
 	if (path.compare(0, 18, "images/font/glyph_") == 0) {
@@ -1158,6 +1171,11 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 
 	textures[name] = texture;
 	return texture;
+}
+
+void GLGuiRenderContext::setResourcePack(const std::string& id)
+{
+	if(resourcePack!=id) { resourcePack=id; resourceTexturesDirty=true; }
 }
 
 void GLGuiRenderContext::drawTextureUV(const std::string& name, int x, int y,

@@ -27,6 +27,7 @@
 #include "gui/ChestScreen.h"
 #include "gui/FurnaceScreen.h"
 #include "gui/EnchantScreen.h"
+#include "renderer/JavaResourcePack.h"
 #include "../world/item/PotionItem.h"
 #include "../world/item/FoodItem.h"
 #include "../world/level/tile/entity/BrewingStandTileEntity.h"
@@ -231,6 +232,7 @@ void MinecraftClient::init()
 	initialized = true;
 
 	loadGameOptions();
+	if(renderer) renderer->setResourcePack(resourcePack);
 	if (platform && !platform->getDataPath().empty())
 		customSkinPixels=CustomSkin::decode(CustomSkin::readFile(platform->getDataPath()+"/custom.png"));
 	if (customSkin(playerSkin) && customSkinPixels.empty()) playerSkin=PlayerSkin::Steve;
@@ -368,6 +370,7 @@ void MinecraftClient::setRenderer(GuiRenderContext* renderer_)
 	std::lock_guard<std::mutex> lock(renderMutex);
 	if (worldRenderer && renderer && renderer != renderer_) worldRenderer->clearMeshes(*renderer);
 	renderer = renderer_;
+	if(renderer) renderer->setResourcePack(resourcePack);
 }
 
 void MinecraftClient::streamViewChunks()
@@ -1494,6 +1497,8 @@ void MinecraftClient::loadGameOptions()
 			itemMoving = value == "1";
 		} else if (key == "local_server_multiplayer" && (value == "0" || value == "1")) {
 			localServerMultiplayer = value == "1";
+		} else if (key == "resource_pack") {
+			if(JavaResourcePack::valid(platform,value)) resourcePack=value;
 		} else if (key == "username") {
 			setUsername(value);
 		} else if (key == "player_skin") {
@@ -1525,6 +1530,17 @@ void MinecraftClient::setAsyncChunks(bool value)
 	value = false;
 #endif
 	if (asyncChunks != value) { asyncChunks = value; gameOptionsDirty = true; }
+}
+
+bool MinecraftClient::setResourcePack(const std::string& id)
+{
+	if(player || !JavaResourcePack::valid(platform,id)) return false;
+	if(resourcePack!=id) {
+		resourcePack=id; gameOptionsDirty=true;
+		if(renderer) renderer->setResourcePack(id);
+		saveGameOptions();
+	}
+	return true;
 }
 
 int MinecraftClient::maxMeshThreads()
@@ -1690,6 +1706,7 @@ void MinecraftClient::saveGameOptions()
 	     << "lan_protocol:" << lanProtocol << '\n'
 	     << "lan_announcement:" << lanAnnouncement << '\n'
 	     << "username:" << username << '\n'
+	     << "resource_pack:" << resourcePack << '\n'
 	     << "player_skin:" << (playerSkin==PlayerSkin::CustomSlim ? "custom_slim" : playerSkin==PlayerSkin::Custom ? "custom" :
 	                             slimSkin(playerSkin) ? "alex" : "steve") << '\n'
 	     << "hide_gui:" << hideGui.load() << '\n'

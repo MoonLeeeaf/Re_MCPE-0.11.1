@@ -11,6 +11,7 @@
 #include "../MinecraftClient.h"
 #include "../LanProtocol.h"
 #include "../CustomSkin.h"
+#include "../renderer/JavaResourcePack.h"
 #include "../../platform/AppPlatform.h"
 #include "../../util/Language.h"
 #include "../../world/level/Level.h"
@@ -25,6 +26,7 @@ constexpr int CrosshairAim = 26;
 constexpr int InputMode = 40;
 constexpr int WorldDifficulty = 41;
 constexpr int ItemMoving = 42;
+constexpr int ResourcePackOption = 43;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
@@ -224,6 +226,7 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getAsyncChunks(); }, [this](bool v) { minecraft->setAsyncChunks(v); }));
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
+			if(!inGame) buttons.push_back(new Button(ResourcePackOption,""));
 			buttons.push_back(new OptionSlider(BrightnessOption, "",
 				[this] { return minecraft->getBrightness(); }, [this](float v) { minecraft->setBrightness(v); }));
 			buttons.push_back(new OptionSlider(GuiScale,"",[this] { return (minecraft->getGuiScaleLevel()-1)*.5f; },
@@ -261,7 +264,7 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded || id==InputMode || id==ItemMoving ||
 			                      ((!minecraft->usesDesktopInput() || minecraft->supportsHybridInput()) && (id == Dpad || id == CrosshairAim)))) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption || id==ResourcePackOption));
 		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
 #ifdef MCPE_SINGLE_THREADED
 		if (id==AsyncChunks) button->active=false;
@@ -338,14 +341,16 @@ void MenuSettingsScreen::setupPositions()
 						button->width=std::max(1,half-2);
 					}
 				}
-				if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
+				if (id==ResourcePackOption) {
+					button->y=height-17; button->height=16;
+				} else if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
 					const int ordered[]={BrightnessOption,RenderDistance,Perspective,GuiScale,MeshThreads,5,AsyncChunks,SmoothLighting};
 					const int index=int(std::find(std::begin(ordered),std::end(ordered),id)-std::begin(ordered));
 					const int column=(width-71)/2;
 					button->x=56+(index%2)*(column+4);
 					button->width=std::max(1,column-4);
 					const int top=height<150 ? 46 : 48;
-					const int rowHeight=std::clamp((height-top-16)/3, 20, 30);
+					const int rowHeight=std::clamp((height-top-(inGame?16:34))/3, 16, 30);
 					button->y=top+(index/2)*rowHeight;
 					button->height=index<6 ? rowHeight : 14;
 				}
@@ -403,6 +408,8 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 	}
 	else if (button->id==MeshThreads)
 		button->msg=Language::instance().get("options.meshThreads")+": "+std::to_string(minecraft->getMeshThreads());
+	else if (button->id==ResourcePackOption)
+		button->msg=Language::instance().get("reconstruction.resourcePack")+": "+(minecraft->getResourcePack().empty()?Language::instance().get("reconstruction.resourcePackDefault"):minecraft->getResourcePack());
 	if (!inGame) renderMenuPanorama(context);
 	else renderBackground(context);
 	drawGuiTitleBar(context, width, 0);
@@ -519,7 +526,12 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
-	else if (button->id==WorldDifficulty) {
+	else if (button->id==ResourcePackOption) {
+		const auto packs=JavaResourcePack::list(minecraft->getPlatform());
+		const auto found=std::find(packs.begin(),packs.end(),minecraft->getResourcePack());
+		const auto index=found==packs.end()?0:(size_t(found-packs.begin())+1)%packs.size();
+		minecraft->setResourcePack(packs[index]);
+	} else if (button->id==WorldDifficulty) {
 		if (auto* level=minecraft->getLevel(); level && !level->isClientSide) {
 			auto* data=level->getLevelData();
 			data->setDifficulty((data->getDifficulty()+1)%4);

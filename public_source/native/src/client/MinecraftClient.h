@@ -173,6 +173,8 @@ public:
 	bool applyCustomSkin(PlayerSkin skin,const std::string& png);
 	void setCrosshairAim(bool value);
 	void setGameLanguage(const std::string& code);
+	const std::string& getResourcePack() const { return resourcePack; }
+	bool setResourcePack(const std::string& id);
 	void saveGameOptions();
 	bool saveLocalGame();
 
@@ -263,6 +265,7 @@ private:
 	int lanProtocol = 27;
 	std::string lanAnnouncement;
 	std::string username = "Steve";
+	std::string resourcePack;
 	PlayerSkin playerSkin=PlayerSkin::Steve;
 	std::string customSkinPixels;
 	bool gameOptionsDirty = false;

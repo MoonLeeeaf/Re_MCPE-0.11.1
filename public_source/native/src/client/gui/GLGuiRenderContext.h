@@ -30,6 +30,7 @@ public:
 	                int logicalHeight) override;
 	void endFrame() override;
 	void onContextReset() override;
+	void setResourcePack(const std::string&) override;
 	void clear(unsigned color) override;
 	void setClip(int x, int y, int w, int h) override;
 	void clearClip() override;
@@ -143,6 +144,8 @@ private:
 
 	AppPlatform* platform;
 	std::map<std::string, GLuint> textures;
+	std::string resourcePack;
+	bool resourceTexturesDirty=false;
 	int width;
 	int height;
 	int viewportWidth = 1;
