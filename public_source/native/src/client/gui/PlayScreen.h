@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "ElasticScroll.h"
 #include "../../world/level/storage/LevelSummary.h"
 #include <memory>
 #include <vector>
@@ -41,6 +42,7 @@ private:
 	int listWidth = 0;
 	int listHeight = 0;
 	int scroll = 0;
+	ElasticScroll scrollMotion;
 	int pressedRow = -1;
 	bool pressedEdit = false;
 	bool dragging = false;

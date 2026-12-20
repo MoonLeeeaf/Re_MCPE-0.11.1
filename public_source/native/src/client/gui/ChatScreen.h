@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "ElasticScroll.h"
 
 class ChatScreen : public Screen
 {
@@ -35,5 +36,6 @@ private:
 	size_t caret=0;
 	bool keyboard = false, scrolling = false;
 	int scroll = 0, lastY = 0, maxScroll = 0;
+	ElasticScroll scrollMotion;
 	int atlasWidth = 128, atlasHeight = 128;
 };

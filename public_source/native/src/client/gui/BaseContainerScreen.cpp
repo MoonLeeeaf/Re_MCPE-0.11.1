@@ -145,10 +145,11 @@ void TouchContainerScreen::drawSlot(GuiRenderContext& context, const ItemInstanc
 	drawStackCount(context, *item, x, y);
 }
 
-void TouchContainerScreen::drawPane(GuiRenderContext& context, const Pane& pane, bool inventory)
+void TouchContainerScreen::drawPane(GuiRenderContext& context, Pane& pane, bool inventory)
 {
-	const int cols = pane.width / cell;
+	const int cols = std::max(1,pane.width / cell);
 	const int size = inventory ? inventoryPaneSize() : container->getContainerSize();
+	pane.motion.advance(pane.scroll,std::max(0,(size+cols-1)/cols*cell-pane.height));
 	context.fill(pane.x, pane.y, pane.width, pane.height, 0xff303030u);
 	context.setClip(pane.x, pane.y, pane.width, pane.height);
 	for (int i = 0; i < size; ++i) {
@@ -180,7 +181,7 @@ int TouchContainerScreen::slotAt(const Pane& pane, int x, int y)
 {
 	x -= pane.x;
 	y -= pane.y;
-	if (x < 0 || y < 0 || x >= pane.width || y >= pane.height) return -1;
+	if (x < 0 || y < 0 || x >= pane.width || y >= pane.height || y+pane.scroll<0) return -1;
 	return (y + pane.scroll) / cell * (pane.width / cell) + x / cell;
 }
 
@@ -206,6 +207,10 @@ int TouchContainerScreen::hit(int x, int y) const
 
 void TouchContainerScreen::lostFocus()
 {
+	for (auto* pane:{&inventoryPane,&containerPane}) {
+		const int cols=std::max(1,pane->width/cell),count=pane==&inventoryPane ? inventoryPaneSize() : container->getContainerSize();
+		pane->motion.stop(pane->scroll,std::max(0,(count+cols-1)/cols*cell-pane->height));
+	}
 	Screen::lostFocus();
 	moveSource=noSlot;
 	splitGesture.reset();
@@ -215,6 +220,10 @@ void TouchContainerScreen::lostFocus()
 
 void TouchContainerScreen::mouseClicked(int x, int y, int)
 {
+	for (auto* pane:{&inventoryPane,&containerPane}) {
+		const int cols=std::max(1,pane->width/cell),count=pane==&inventoryPane ? inventoryPaneSize() : container->getContainerSize();
+		pane->motion.stop(pane->scroll,std::max(0,(count+cols-1)/cols*cell-pane->height));
+	}
 	pressed = hit(x, y);
 	downX = x;
 	downY = lastY = y;
@@ -234,7 +243,7 @@ void TouchContainerScreen::mouseScrolled(int x,int y,double steps)
 		const int cols=std::max(1,pane->width/cell);
 		const int count=pane==&inventoryPane ? inventoryPaneSize() : container->getContainerSize();
 		const int maxScroll=std::max(0,(count+cols-1)/cols*cell-pane->height);
-		pane->scroll=std::clamp(pane->scroll-int(steps*cell),0,maxScroll);
+		pane->motion.wheel(pane->scroll,-int(steps*cell),maxScroll);
 		break;
 	}
 }
@@ -249,14 +258,20 @@ void TouchContainerScreen::mouseMoved(int x, int y)
 	}
 	if (!dragged || !scrollPane) return;
 	const int n = scrollPane == &inventoryPane ? inventoryPaneSize() : container->getContainerSize();
-	const int cols = scrollPane->width / cell;
+	const int cols = std::max(1,scrollPane->width / cell);
 	const int maxScroll = std::max(0, (n + cols - 1) / cols * cell - scrollPane->height);
-	scrollPane->scroll = std::clamp(scrollPane->scroll + lastY - y, 0, maxScroll);
+	scrollPane->motion.drag(scrollPane->scroll,lastY-y,maxScroll);
 	lastY = y;
 }
 
 void TouchContainerScreen::mouseReleased(int x, int y, int)
 {
+	if (scrollPane && dragged && !splitGesture.active()) {
+		scrollPane->motion.release();
+		pressed=noSlot;
+		scrollPane=nullptr;
+		return;
+	}
 	if (splitGesture.active()) mouseMoved(x,y);
 	const bool split=splitGesture.didDrag();
 	splitGesture.reset();

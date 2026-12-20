@@ -5,6 +5,7 @@
 
 #include "BaseContainerScreen.h"
 #include "StackSplitGesture.h"
+#include "ElasticScroll.h"
 #include "../../world/inventory/CraftingRecipes.h"
 #include <memory>
 
@@ -59,6 +60,8 @@ private:
 	int recipeColumns = 1, previewX = 0, previewWidth = 0;
 	int tabSize = 24, columns = 1, gridX = 0, gridHeight = 0;
 	int scroll = 0, lastY = 0, pressedHotbar = -1;
+	ElasticScroll scrollMotion;
+	int scrollLimit() const;
 	int pressedGrid = -1, downX = 0, downY = 0;
 	int selectedRecipe = -1;
 	bool scrolling = false, dragged = false;

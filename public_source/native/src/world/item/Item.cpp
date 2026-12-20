@@ -672,6 +672,11 @@ void Item::initCreativeItems()
 	for (int color : colors) addCreativeItem(Tile::cloth, color);
 	for (int color : colors) addCreativeItem(Tile::woolCarpet, color);
 	for (int color : colors) addCreativeItem(Item::dye_powder, color);
+	// Preserve curated variants and their ordering, then fill registry omissions.
+	bool listed[MAX_ITEMS]{};
+	for (const auto* stack:creativeList) if (stack && !stack->isNull()) listed[stack->getId()]=true;
+	for (int id=1;id<MAX_ITEMS;++id)
+		if (items[id] && !listed[id]) addCreativeItem(items[id],0);
 }
 
 // ---------------------------------------------------------------------------

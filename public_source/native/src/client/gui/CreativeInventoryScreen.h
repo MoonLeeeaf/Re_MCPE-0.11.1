@@ -2,6 +2,7 @@
 
 #include "Screen.h"
 #include "StackSplitGesture.h"
+#include "ElasticScroll.h"
 #include <array>
 #include <memory>
 
@@ -38,12 +39,13 @@ private:
 	int storageSlotAt(int x,int y) const;
 	void updateCraftButton();
 	void useSlot(int slot);
-	std::array<std::vector<ItemInstance*>, 4> items;
+	std::array<std::vector<ItemInstance*>, 5> items;
 	std::unique_ptr<NinePatchLayer> panel, gridFrame, slotPanel;
 	int previewX=0,previewWidth=0;
 	int category = 0, columns = 1, gridX = 0, gridY = 10, gridHeight = 0;
 	int tabSize = 24, pressedHotbar = -1;
 	int scroll = 0, pressed = -1, startY = 0, lastY = 0;
+	ElasticScroll scrollMotion;
 	bool scrolling = false, gridPointer = false;
 	const ItemInstance* catalogPick = nullptr;
 	int inventoryPick = -1;

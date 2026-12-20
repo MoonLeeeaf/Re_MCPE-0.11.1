@@ -152,6 +152,7 @@ class LanScreen final : public Screen {
 	bool joining=false;
 	bool dragging=false,pressedEdit=false;
 	int startY=0,lastY=0,scroll=0;
+	ElasticScroll scrollMotion;
 	int pressedRow=-1;
 	std::vector<LanServerEntry> saved;
 	std::vector<Row> displayed;
@@ -281,11 +282,11 @@ public:
 				})) displayed.push_back({host,-1});
 			}
 		}
-		scroll=std::clamp(scroll,0,maxScroll());
+		scrollMotion.advance(scroll,maxScroll());
 		if (displayed.empty()) c.drawTextScaled(lang.get(lan && !lan->failed ? "reconstruction.lanScanning" : "reconstruction.lanFailed"),10,34,0xffffffff,1,true);
 		if (height<=38 || width<=20) return;
 		c.setClip(listX,32,width-20,height-38);
-		for (size_t i=scroll/rowHeight;i<displayed.size();++i) {
+		for (size_t i=std::max(0,scroll/rowHeight);i<displayed.size();++i) {
 			const auto& row=displayed[i];
 			const int top=32+int(i)*rowHeight-scroll;
 			if (top>=height-6) break;
@@ -324,6 +325,7 @@ public:
 		c.clearClip();
 	}
 	void mouseClicked(int x,int y,int button) override {
+		scrollMotion.stop(scroll,maxScroll());
 		Screen::mouseClicked(x,y,button);
 		pressedRow=clickedButton || joining ? -1 : rowAt(x,y);
 		pressedEdit=overEdit(pressedRow,x); dragging=false; startY=lastY=y;
@@ -331,15 +333,16 @@ public:
 	void mouseMoved(int,int y) override {
 		if (pressedRow<0) return;
 		dragging=dragging || std::abs(y-startY)>4;
-		if (dragging) scroll=std::clamp(scroll+lastY-y,0,maxScroll());
+		if (dragging) scrollMotion.drag(scroll,lastY-y,maxScroll());
 		lastY=y;
 	}
 	void mouseScrolled(int x,int y,double steps) override {
 		if (x>=listX && x<width-listX && y>=32 && y<height-6)
-			scroll=std::clamp(scroll-int(steps*rowHeight),0,maxScroll());
+			scrollMotion.wheel(scroll,-int(steps*rowHeight),maxScroll());
 	}
-	void lostFocus() override { pressedRow=-1; dragging=false; Screen::lostFocus(); }
+	void lostFocus() override { scrollMotion.stop(scroll,maxScroll()); pressedRow=-1; dragging=false; Screen::lostFocus(); }
 	void mouseReleased(int x,int y,int button) override {
+		scrollMotion.release();
 		const int row=rowAt(x,y);
 		const bool activate=!dragging && row>=0 && row==pressedRow && pressedEdit==overEdit(row,x);
 		pressedRow=-1; dragging=false;
@@ -450,7 +453,7 @@ void PlayScreen::setupPositions()
 	}
 	listWidth = std::max(0, width - 20);
 	listHeight = std::max(0, height - listY - 6);
-	scroll = std::clamp(scroll, 0, maxScroll());
+	scrollMotion.stop(scroll,maxScroll());
 }
 
 int PlayScreen::maxScroll() const { return std::max(0, int(worlds.size()) * rowHeight - listHeight); }
@@ -483,12 +486,13 @@ void PlayScreen::render(GuiRenderContext& context, int x, int y, float partialTi
 
 void PlayScreen::renderList(GuiRenderContext& context, int x, int y)
 {
+	scrollMotion.advance(scroll,maxScroll());
 	if (listWidth <= 0 || listHeight <= 0) return;
 	context.setClip(listX, listY, listWidth, listHeight);
 	const int bodyWidth = listWidth - 32;
 	const int editX = listX + bodyWidth;
 	const int hovered = rowAt(x, y);
-	for (int i = scroll / rowHeight; i < int(worlds.size()); ++i) {
+	for (int i = std::max(0,scroll / rowHeight); i < int(worlds.size()); ++i) {
 		const int top = listY + i * rowHeight - scroll;
 		if (top >= listY + listHeight) break;
 		const bool pressed = !dragging && i == pressedRow && i == hovered;
@@ -538,6 +542,7 @@ void PlayScreen::buttonClicked(Button* button)
 
 void PlayScreen::mouseClicked(int x, int y, int button)
 {
+	scrollMotion.stop(scroll,maxScroll());
 	pressedRow = rowAt(x, y);
 	pressedEdit = overEdit(x);
 	dragging = false;
@@ -548,19 +553,20 @@ void PlayScreen::mouseClicked(int x, int y, int button)
 void PlayScreen::mouseScrolled(int x,int y,double steps)
 {
 	if (x>=listX && x<listX+listWidth && y>=listY && y<listY+listHeight)
-		scroll=std::clamp(scroll-int(steps*rowHeight),0,maxScroll());
+		scrollMotion.wheel(scroll,-int(steps*rowHeight),maxScroll());
 }
 
 void PlayScreen::mouseMoved(int, int y)
 {
 	if (pressedRow < 0) return;
 	if (!dragging && std::abs(y - startY) > 4) dragging = true;
-	if (dragging) scroll = std::clamp(scroll + lastY - y, 0, maxScroll());
+	if (dragging) scrollMotion.drag(scroll,lastY-y,maxScroll());
 	lastY = y;
 }
 
 void PlayScreen::mouseReleased(int x, int y, int button)
 {
+	scrollMotion.release();
 	const int row = pressedRow;
 	const bool click = !dragging && row >= 0 && row == rowAt(x, y) && pressedEdit == overEdit(x);
 	pressedRow = -1;
@@ -576,6 +582,7 @@ void PlayScreen::mouseReleased(int x, int y, int button)
 
 void PlayScreen::lostFocus()
 {
+	scrollMotion.stop(scroll,maxScroll());
 	Screen::lostFocus();
 	pressedRow = -1;
 	dragging = false;

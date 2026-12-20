@@ -3210,7 +3210,8 @@ int main(int argc,char** argv) {
 			return -1;
 		};
 		assert(tabY(3)<tabY(2) && tabY(2)<tabY(1) && tabY(1)<tabY(0));
-		assert(tabY(7)<tabY(6) && tabY(6)<tabY(5) && tabY(5)-tabY(6)==tabY(6)-tabY(7));
+		assert(tabY(4)<tabY(3) && tabY(4)>=0);
+		assert(tabY(8)<tabY(7) && tabY(7)<tabY(6) && tabY(6)-tabY(7)==tabY(7)-tabY(8));
 		const auto click=[&](int x,int y){creative->onMouseDown(x,y,1); creative->onMouseUp(x,y,1);};
 		const auto button=[&](int id){ for (auto* b:creative->buttons) if (b->id==id) {
 			assert((b->x<160)==(id>=5)); click(b->x+1,b->y+1); return;
@@ -3224,12 +3225,12 @@ int main(int argc,char** argv) {
 		const int chosen=stack->getId();
 		click(firstHotbar,hotbarY); click(secondHotbar,hotbarY);
 		assert(inventory.getItem(0)->getId()==chosen && inventory.getItem(1)->getId()==Item::coal->id && inventory.getItem(1)->count==3);
-		button(5);
+		button(6);
 		click(secondHotbar,hotbarY); click(60,15+26); // Hotbar to empty storage slot 9.
 		assert(!inventory.getItem(1) && inventory.getItem(9) && inventory.getItem(9)->getId()==Item::coal->id);
 		click(60,15+26); click(firstHotbar,hotbarY); // Storage back to an occupied hotbar slot.
 		assert(inventory.getItem(0)->getId()==Item::coal->id && inventory.getItem(9)->getId()==chosen);
-		button(0); click(86,15); button(5); click(60+26,15+26);
+		button(0); click(86,15); button(6); click(60+26,15+26);
 		assert(inventory.getItem(10) && inventory.getItem(10)->getId()==chosen && inventory.getItem(10)->count==inventory.getItem(10)->getMaxStackSize());
 		ItemInstance coalA(Item::coal,10,0), coalB(Item::coal,60,0);
 		inventory.setItem(9,&coalA);
@@ -3248,8 +3249,8 @@ int main(int argc,char** argv) {
 		assert(!inventory.getItem(11) && inventory.getItem(9)->count==3);
 		ItemInstance log(Tile::log,1,0);
 		inventory.setItem(12,&log);
-		button(6); click(60,15);
-		for (auto* b:creative->buttons) if (b->id==8) {
+		button(7); click(60,15);
+		for (auto* b:creative->buttons) if (b->id==9) {
 			assert(b->visible && b->active);
 			click(b->x+1,b->y+1);
 		}
@@ -3261,6 +3262,10 @@ int main(int argc,char** argv) {
 			return count;
 		};
 		assert(countItem(Tile::wood->id)>=4);
+		button(4);
+		click(60,15);
+		click(secondHotbar,hotbarY);
+		assert(inventory.getItem(1) && inventory.getItem(1)->getId()==Item::creativeList.front()->getId());
 		host.setScreen(new MenuSettingsScreen(false,true));
 		auto* settings=host.getScreen();
 		settings->setSize(320,180);
@@ -3284,7 +3289,7 @@ int main(int argc,char** argv) {
 		creative=dynamic_cast<CreativeInventoryScreen*>(host.getScreen());
 		assert(creative);
 		creative->setSize(320,180);
-		button(7);
+		button(8);
 		assert(!host.getItemMoving());
 		ItemInstance helmet(Item::helmet_iron,1,0);
 		inventory.setItem(2,&helmet);

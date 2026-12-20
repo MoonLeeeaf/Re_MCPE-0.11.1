@@ -5,6 +5,7 @@
 
 #include "Screen.h"
 #include "StackSplitGesture.h"
+#include "ElasticScroll.h"
 #include <chrono>
 #include <memory>
 
@@ -47,12 +48,12 @@ public:
 	bool renderGameBehind() override { return false; }
 
 protected:
-	struct Pane { int x, y, width, height, scroll = 0; };
+	struct Pane { int x, y, width, height, scroll = 0; ElasticScroll motion; };
 	void mouseClicked(int x, int y, int button) override;
 	void mouseReleased(int x, int y, int button) override;
 	void drawPanel(GuiRenderContext& context);
 	void drawHeader(GuiRenderContext& context, const std::string& title, int x, int w);
-	void drawPane(GuiRenderContext& context, const Pane& pane, bool inventory);
+	void drawPane(GuiRenderContext& context, Pane& pane, bool inventory);
 	void drawSlot(GuiRenderContext& context, const ItemInstance* item, int x, int y, bool selected = false);
 	static bool transfer(Container& from, int slot, Container& to, int count, int onlySlot = -1, int firstSlot = 0);
 	virtual int containerSlotAt(int x, int y) const;

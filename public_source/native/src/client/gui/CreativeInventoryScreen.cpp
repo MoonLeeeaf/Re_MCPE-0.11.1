@@ -18,7 +18,7 @@
 #include <cstdlib>
 
 namespace {
-constexpr int cell=26, CloseTab=4, InventoryTab=5, CraftTab=6, ArmorTab=7, CraftButton=8;
+constexpr int cell=26, AllTab=4, CloseTab=5, InventoryTab=6, CraftTab=7, ArmorTab=8, CraftButton=9;
 const auto& handRecipes() { return CraftingRecipes::recipes(CraftingRecipes::Station::Hand); }
 }
 
@@ -32,9 +32,10 @@ void CreativeInventoryScreen::init()
 		if (!item || item->isNull()) continue;
 		const int group = item->tile ? item->tile->category : (item->item ? item->item->category : 4);
 		items[std::clamp(group, 1, 4) - 1].push_back(item);
+		items[AllTab].push_back(item);
 	}
 	if (buttons.empty()) {
-		for (int i = 0; i < 4; ++i) buttons.push_back(new Button(i, ""));
+		for (int i = 0; i < CloseTab; ++i) buttons.push_back(new Button(i, ""));
 		buttons.push_back(new InventoryCloseButton(CloseTab, renderContext));
 		for (int id:{InventoryTab,CraftTab,ArmorTab}) buttons.push_back(new Button(id,""));
 		buttons.push_back(new Button(CraftButton,Language::instance().get("reconstruction.craft")));
@@ -57,7 +58,7 @@ void CreativeInventoryScreen::init()
 void CreativeInventoryScreen::setupPositions()
 {
 	// CreativeInventoryScreen::setupPositions @ 0x219e90, right-handed path.
-	tabSize = std::clamp((height - 25) / 5 - 2, 12, 30);
+	tabSize = std::clamp((height - 28) / 5 - 2, 8, 30);
 	const int panelX = tabSize + 5, panelWidth = std::max(1, width - 2*panelX);
 	columns = std::max(1, (panelWidth - 14) / cell);
 	gridX = panelX + 7 + std::max(0, panelWidth - 14 - columns * cell) / 2;
@@ -69,7 +70,7 @@ void CreativeInventoryScreen::setupPositions()
 	previewWidth=std::max(1,panelX+panelWidth-7-previewX);
 	gridY=10;
 	gridHeight = std::max(0, height - 41);
-	scroll = std::clamp(scroll, 0, maxScroll());
+	scrollMotion.stop(scroll,maxScroll());
 	for (auto* button : buttons) {
 		const int id=button->id;
 		if (id==CraftButton) {
@@ -173,12 +174,14 @@ int CreativeInventoryScreen::storageSlotAt(int x,int y) const
 int CreativeInventoryScreen::indexAt(int x, int y) const
 {
 	if (x < gridX || x >= gridX + columns * cell || y < gridY || y >= gridY + gridHeight) return -1;
+	if (y-gridY+scroll<0) return -1;
 	const int i = ((y - gridY + scroll) / cell) * columns + (x - gridX) / cell;
 	return i < gridCount() ? i : -1;
 }
 
 void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
 {
+	scrollMotion.advance(scroll,maxScroll());
 	if (minecraft) minecraft->renderInventoryHotbar(context,inventoryPick);
 	for (auto* button : buttons) {
 		if (!button->visible || button->id==CraftButton) continue;
@@ -189,7 +192,7 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 			const ItemInstance icon = button->id == 0 ? ItemInstance(Tile::redBrick) :
 				button->id == 1 ? ItemInstance(Tile::bookshelf) :
 				button->id == 2 ? ItemInstance(Item::sword_iron) : button->id==3 ? ItemInstance(Item::seeds_wheat) :
-				button->id==InventoryTab ? ItemInstance(Tile::chest) : button->id==CraftTab ? ItemInstance(Tile::workBench) : ItemInstance(Item::chestplate_iron);
+				button->id==AllTab ? ItemInstance(Item::compass) : button->id==InventoryTab ? ItemInstance(Tile::chest) : button->id==CraftTab ? ItemInstance(Tile::workBench) : ItemInstance(Item::chestplate_iron);
 			context.drawItem(&icon, px, py);
 		}
 	}
@@ -208,7 +211,7 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		gridFrame->draw(context, gridX - 1, gridY - 1);
 	}
 	context.setClip(gridX, gridY, columns * cell, gridHeight);
-	for (int i = scroll / cell * columns; i < gridCount(); ++i) {
+	for (int i = std::max(0,scroll / cell) * columns; i < gridCount(); ++i) {
 		const int px = gridX + (i % columns) * cell;
 		const int py = gridY + (i / columns) * cell - scroll;
 		if (py >= gridY + gridHeight) break;
@@ -257,6 +260,7 @@ void CreativeInventoryScreen::buttonClicked(Button* button)
 
 void CreativeInventoryScreen::lostFocus()
 {
+	scrollMotion.stop(scroll,maxScroll());
 	Screen::lostFocus();
 	pressed = -1;
 	pressedHotbar = -1;
@@ -266,6 +270,7 @@ void CreativeInventoryScreen::lostFocus()
 
 void CreativeInventoryScreen::mouseClicked(int x, int y, int button)
 {
+	scrollMotion.stop(scroll,maxScroll());
 	pressed = indexAt(x, y);
 	pressedHotbar = minecraft ? minecraft->hotbarSlotAt(x, y) : -1;
 	gridPointer = x >= gridX && x < gridX + columns * cell && y >= gridY && y < gridY + gridHeight;
@@ -280,7 +285,7 @@ void CreativeInventoryScreen::mouseClicked(int x, int y, int button)
 void CreativeInventoryScreen::mouseScrolled(int x,int y,double steps)
 {
 	if (x>=gridX && x<gridX+columns*cell && y>=gridY && y<gridY+gridHeight)
-		scroll=std::clamp(scroll-int(steps*cell),0,maxScroll());
+		scrollMotion.wheel(scroll,-int(steps*cell),maxScroll());
 }
 
 void CreativeInventoryScreen::mouseMoved(int x, int y)
@@ -297,13 +302,14 @@ void CreativeInventoryScreen::mouseMoved(int x, int y)
 	}
 	if (!gridPointer) return;
 	scrolling = scrolling || std::abs(y - startY) >= 4;
-	if (scrolling) scroll = std::clamp(scroll + lastY - y, 0, maxScroll());
+	if (scrolling) scrollMotion.drag(scroll,lastY-y,maxScroll());
 	lastY = y;
 }
 
 // CreativeInventoryScreen::addItem @ 0x2308f8, using reconstructed slots.
 void CreativeInventoryScreen::mouseReleased(int x, int y, int button)
 {
+	scrollMotion.release();
 	const int index = pressed;
 	pressed = -1;
 	gridPointer = false;

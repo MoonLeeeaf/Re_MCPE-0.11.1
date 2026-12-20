@@ -86,7 +86,7 @@ void SurvivalInventoryScreen::setupPositions()
 	previewWidth = std::max(1, guiX + width - tabSize - 8 - previewX);
 	const int listColumns = selectedTab == 1 ? recipeColumns : columns;
 	const int rows = (gridCount() + listColumns - 1) / listColumns;
-	scroll = std::clamp(scroll, 0, std::max(0, rows * cell - gridHeight));
+	scrollMotion.stop(scroll,std::max(0,rows*cell-gridHeight));
 	for (Button* button : buttons) {
 		if (button->id == craftButtonId) {
 			button->width = std::min(74, previewWidth);
@@ -133,6 +133,7 @@ void SurvivalInventoryScreen::drawSlotItemAt(GuiRenderContext& context, const It
 
 void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, float)
 {
+	scrollMotion.advance(scroll,scrollLimit());
 	if (minecraft) minecraft->renderInventoryHotbar(context,moveSource);
 	for (Button* button : buttons) {
 		if (button->id == craftButtonId) continue;
@@ -167,7 +168,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 		context.drawTexturePart("gui/gui.png", px, py, cell, cell, 200*uv, 46*uv, 216*uv, 62*uv);
 	};
 	if (selectedTab == 0) {
-		for (int i = scroll / cell * columns; i < gridCount(); ++i) {
+		for (int i = std::max(0,scroll / cell) * columns; i < gridCount(); ++i) {
 			const int px = gridX + i % columns * cell;
 			const int py = gridY + i / columns * cell - scroll;
 			if (py >= gridY + visibleHeight) break;
@@ -178,7 +179,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 			drawSlotItemAt(context, player->inventory->getItem(i), px + 5, py + 5);
 		}
 	} else if (selectedTab == 2) {
-		for (int i = scroll / cell * columns; i < gridCount(); ++i) {
+		for (int i = std::max(0,scroll / cell) * columns; i < gridCount(); ++i) {
 			const int px = gridX + i % columns * cell, py = gridY + i / columns * cell - scroll;
 			if (py >= gridY + visibleHeight) break;
 			const auto* stack = i < 4 ? player->getArmor(i) : player->inventory->getItem(i - 4);
@@ -187,7 +188,7 @@ void SurvivalInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 			drawSlotItemAt(context, stack, px + 5, py + 5);
 		}
 	} else {
-		for (int i = scroll / cell * recipeColumns; i < gridCount(); ++i) {
+		for (int i = std::max(0,scroll / cell) * recipeColumns; i < gridCount(); ++i) {
 			const int px = gridX + i % recipeColumns * cell, py = gridY + i / recipeColumns * cell - scroll;
 			if (py >= gridY + visibleHeight) break;
 			const auto& recipe = recipes(craftingType)[i];
@@ -267,6 +268,7 @@ bool SurvivalInventoryScreen::handleBackEvent(bool down)
 
 void SurvivalInventoryScreen::lostFocus()
 {
+	scrollMotion.stop(scroll,scrollLimit());
 	splitGesture.reset();
 	Screen::lostFocus();
 	pressedHotbar = -1;
@@ -276,6 +278,7 @@ void SurvivalInventoryScreen::lostFocus()
 
 void SurvivalInventoryScreen::mouseClicked(int x, int y, int button)
 {
+	scrollMotion.stop(scroll,scrollLimit());
 	pressedHotbar = minecraft ? minecraft->hotbarSlotAt(x, y) : -1;
 	pressedGrid = gridIndex(x, y);
 	scrolling = pressedGrid >= 0;
@@ -288,12 +291,18 @@ void SurvivalInventoryScreen::mouseClicked(int x, int y, int button)
 	Screen::mouseClicked(x, y, button);
 }
 
+int SurvivalInventoryScreen::scrollLimit() const
+{
+	const int cols=std::max(1,selectedTab==1 ? recipeColumns : columns);
+	return std::max(0,(gridCount()+cols-1)/cols*cell-gridHeight);
+}
+
 void SurvivalInventoryScreen::mouseScrolled(int x,int y,double steps)
 {
 	const int cols=selectedTab==1 ? recipeColumns : columns;
 	if (x<gridX || x>=gridX+cols*cell || y<gridY || y>=gridY+gridHeight) return;
 	const int maxScroll=std::max(0,(gridCount()+cols-1)/cols*cell-gridHeight);
-	scroll=std::clamp(scroll-int(steps*cell),0,maxScroll);
+	scrollMotion.wheel(scroll,-int(steps*cell),maxScroll);
 }
 
 void SurvivalInventoryScreen::mouseMoved(int x, int y)
@@ -309,12 +318,13 @@ void SurvivalInventoryScreen::mouseMoved(int x, int y)
 	const int count = gridCount();
 	const int cols = selectedTab == 1 ? recipeColumns : columns;
 	const int maxScroll = std::max(0, (count + cols - 1) / cols * cell - gridHeight);
-	scroll = std::clamp(scroll + lastY - y, 0, maxScroll);
+	scrollMotion.drag(scroll,lastY-y,maxScroll);
 	lastY = y;
 }
 
 void SurvivalInventoryScreen::mouseReleased(int x, int y, int button)
 {
+	scrollMotion.release();
 	if (splitGesture.active()) mouseMoved(x,y);
 	const bool split=splitGesture.didDrag();
 	splitGesture.reset();
@@ -382,6 +392,7 @@ int SurvivalInventoryScreen::gridIndex(int x, int y) const
 	y -= gridY;
 	const int cols = selectedTab == 1 ? recipeColumns : columns;
 	if (x < 0 || x >= cols * cell || y < 0 || y >= gridHeight) return -1;
+	if (y+scroll<0) return -1;
 	const int index = (y + scroll) / cell * cols + x / cell;
 	return index < gridCount() ? index : -1;
 }

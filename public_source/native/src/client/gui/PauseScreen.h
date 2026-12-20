@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "ElasticScroll.h"
 #include "NinePatch.h"
 #include <memory>
 
@@ -22,6 +23,7 @@ private:
 	bool inPlayerList(int x,int y) const;
 	std::unique_ptr<NinePatchLayer> listPanel, listRow;
 	int listScroll=0, listScrollMax=0, listDragY=0;
+	ElasticScroll listMotion;
 	bool listDragging=false;
 	bool saveFailed = false;
 };

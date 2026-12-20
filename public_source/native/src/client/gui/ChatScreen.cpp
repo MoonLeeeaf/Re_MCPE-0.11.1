@@ -172,12 +172,14 @@ void ChatScreen::buttonClicked(Button* button)
 
 void ChatScreen::lostFocus()
 {
+	scrollMotion.stop(scroll,maxScroll);
 	Screen::lostFocus();
 	scrolling = false;
 }
 
 void ChatScreen::mouseClicked(int x, int y, int button)
 {
+	scrollMotion.stop(scroll,maxScroll);
 	Screen::mouseClicked(x, y, button);
 	lastY = y;
 	scrolling = !clickedButton && y >= 0 && y < inputY();
@@ -185,18 +187,19 @@ void ChatScreen::mouseClicked(int x, int y, int button)
 
 void ChatScreen::mouseScrolled(int,int y,double steps)
 {
-	if (y>=0 && y<inputY()) scroll=std::clamp(scroll+int(steps*3*lineHeight),0,maxScroll);
+	if (y>=0 && y<inputY()) scrollMotion.wheel(scroll,int(steps*3*lineHeight),maxScroll);
 }
 
 void ChatScreen::mouseMoved(int, int y)
 {
 	if (!scrolling) return;
-	scroll = std::clamp(scroll + y - lastY, 0, maxScroll);
+	scrollMotion.drag(scroll,y-lastY,maxScroll);
 	lastY = y;
 }
 
 void ChatScreen::mouseReleased(int x, int y, int button)
 {
+	scrollMotion.release();
 	const bool input = !scrolling && !clickedButton && y >= inputY() && y < inputY() + inputHeight &&
 	                   x >= 0 && x < buttons[buttons[Send]->visible ? Send : Edit]->x;
 	scrolling = false;
@@ -214,7 +217,7 @@ void ChatScreen::render(GuiRenderContext& context, int x, int y, float)
 		for (const auto& message : minecraft->getChatMessages())
 			for (auto& line : wrap(context, message.text, width - 4)) lines.push_back(std::move(line));
 		maxScroll = std::max(0, int(lines.size()) * lineHeight - (bottom - top));
-		scroll = std::min(scroll, maxScroll);
+		scrollMotion.advance(scroll,maxScroll);
 		context.setClip(0, top, width, bottom - top);
 		int lineY = bottom - int(lines.size()) * lineHeight + scroll;
 		for (const auto& line : lines) {
@@ -223,7 +226,7 @@ void ChatScreen::render(GuiRenderContext& context, int x, int y, float)
 			lineY += lineHeight;
 		}
 		context.clearClip();
-	} else maxScroll = scroll = 0;
+	} else { maxScroll=0; scrollMotion.stop(scroll,0); }
 	const int inputWidth=std::max(1,buttons[Send]->visible ? buttons[Send]->x : buttons[Edit]->visible ? buttons[Edit]->x : width);
 	context.fill(0, bottom, width, inputHeight, 0xff101010u);
 	const auto line=TextCaret::layout(draft,caret,preedit,context,inputWidth-4,false,preeditStart,preeditLength);

@@ -53,7 +53,7 @@ void PauseScreen::render(GuiRenderContext& context, int x, int y, float)
 			if (listPanel) { listPanel->setSize(columnWidth,panelHeight); listPanel->draw(context,left,top); }
 			const auto names=minecraft->getLanGuestNames();
 			listScrollMax=std::max(0,15*(1+int(names.size()))-panelHeight);
-			listScroll=std::clamp(listScroll,0,listScrollMax);
+			listMotion.advance(listScroll,listScrollMax);
 			context.setClip(left,top,columnWidth,panelHeight);
 			const auto row=[&](const std::string& name,int i,uint32_t color) {
 				const int rowY=top+i*15-listScroll;
@@ -81,7 +81,7 @@ bool PauseScreen::inPlayerList(int x,int y) const
 
 void PauseScreen::mouseScrolled(int x,int y,double steps)
 {
-	if (inPlayerList(x,y)) listScroll=std::clamp(listScroll-int(std::clamp(steps,-100.,100.)*15),0,listScrollMax);
+	if (inPlayerList(x,y)) listMotion.wheel(listScroll,-int(std::clamp(steps,-100.,100.)*15),listScrollMax);
 }
 
 void PauseScreen::mouseClicked(int x,int y,int button)
@@ -92,14 +92,14 @@ void PauseScreen::mouseClicked(int x,int y,int button)
 
 void PauseScreen::mouseReleased(int x,int y,int button)
 {
-	if (listDragging) { listDragging=false; return; }
+	if (listDragging) { listDragging=false; listMotion.release(); return; }
 	Screen::mouseReleased(x,y,button);
 }
 
 void PauseScreen::mouseMoved(int x,int y)
 {
 	if (listDragging) {
-		listScroll=std::clamp(listScroll+listDragY-y,0,listScrollMax);
+		listMotion.drag(listScroll,listDragY-y,listScrollMax);
 		listDragY=y;
 		return;
 	}
@@ -108,6 +108,7 @@ void PauseScreen::mouseMoved(int x,int y)
 
 void PauseScreen::lostFocus()
 {
+	listMotion.stop(listScroll,listScrollMax);
 	listDragging=false;
 	Screen::lostFocus();
 }
