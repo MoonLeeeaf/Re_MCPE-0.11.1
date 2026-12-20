@@ -1,0 +1,91 @@
+name: Build ReEleven
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, platform: linux/amd64, runner: ubuntu-24.04, tests: 'ON' }
+          - { arch: aarch64, platform: linux/arm64, runner: ubuntu-24.04-arm, tests: 'ON' }
+          - { arch: i386, platform: linux/386, runner: ubuntu-24.04, tests: 'ON' }
+          - { arch: armhf, platform: linux/arm/v7, runner: ubuntu-24.04, tests: 'OFF' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable ARMv7 emulation
+        if: matrix.arch == 'armhf'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Build, verify and package
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          LAN_TESTS: ${{ matrix.tests }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux-output"
+          docker run --rm --platform "$TARGET_PLATFORM" \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/linux-output:/out" \
+            debian:bookworm bash /src/.github/scripts/build-linux.sh "$TARGET_ARCH" "$LAN_TESTS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reeleven-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/linux-output/reeleven-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android SDK components
+        run: sdkmanager --install 'platforms;android-34' 'build-tools;34.0.0' 'ndk;20.1.5948944' 'cmake;3.22.1'
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reeleven-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  web:
+    name: Web (WebAssembly)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emscripten and build
+        run: |
+          git clone --depth 1 --branch 7.0.3 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.3
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.3
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build web/build --parallel 4
+          for file in index.html index.js index.wasm index.data; do
+            test -s "web/build/$file"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reeleven-web
+          path: |
+            web/build/index.html
+            web/build/index.js
+            web/build/index.wasm
+            web/build/index.data
+          if-no-files-found: error

@@ -1,0 +1,14 @@
+# GitHub Actions 构建
+
+[`Build ReEleven`](workflows/build.yml) 在 GitHub 的 push、pull request 和手动运行时并行构建三个版本。构建完成后，从对应运行的 **Artifacts** 下载：
+
+| 产物 | 内容 |
+| --- | --- |
+| `reeleven-linux-x86_64` | 64 位 x86（Debian `amd64`）。 |
+| `reeleven-linux-i386` | 32 位 x86（Debian `i386`，工具链目标为 i686）。 |
+| `reeleven-linux-aarch64` | 64 位 ARM（Debian `arm64`）。 |
+| `reeleven-linux-armhf` | 32 位 ARMv7（硬浮点 ABI）。 |
+| `reeleven-android-debug` | `app-debug.apk`，包含 arm64-v8a、armeabi-v7a、x86 和 x86_64。 |
+| `reeleven-web` | `index.html`、`index.js`、`index.wasm` 和 `index.data`；解压到同一目录，用 `python3 -m http.server 8000` 启动后访问 `http://localhost:8000/`。 |
+
+Linux 每个归档包含 `reeleven` 可执行文件和 `assets/`。构建基于 Debian 12，运行时需要目标架构的 OpenGL ES、OpenAL、Vorbis 和 zlib 动态库。所有构建检查 ELF 架构并运行 `reeleven --help`；`x86_64`、`i386` 和 `aarch64` 还在 CI 运行 `lan_survival`。`armhf` 使用 QEMU 构建，并验证硬浮点 ABI。
