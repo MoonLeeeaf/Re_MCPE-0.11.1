@@ -53,6 +53,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
       - name: Install Android SDK components
         run: sdkmanager --install 'platforms;android-34' 'build-tools;34.0.0' 'ndk;20.1.5948944' 'cmake;3.22.1'
       - name: Assemble debug APK
@@ -89,3 +91,50 @@ jobs:
             web/build/index.wasm
             web/build/index.data
           if-no-files-found: error
+
+  nightly:
+    name: Publish nightly prerelease
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [linux, android, web]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: nightly-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: reeleven-*
+          path: artifacts
+      - name: Prepare release files
+        run: |
+          mkdir release
+          for arch in x86_64 i386 aarch64 armhf; do
+            name="reeleven-linux-$arch"
+            cp "artifacts/$name/$name.tar.gz" release/
+          done
+          cp artifacts/reeleven-android-debug/app-debug.apk release/reeleven-android-debug.apk
+          zip -j release/reeleven-web.zip artifacts/reeleven-web/index.{html,js,wasm,data}
+      - name: Update nightly release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo 'A newer commit is already on main; skipping this publication.'
+            exit 0
+          fi
+
+          notes="Automated build of $GITHUB_SHA."
+          if gh api "repos/$GH_REPO/git/ref/tags/nightly" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly release/* --clobber
+            gh release edit nightly --title 'ReEleven Nightly' --notes "$notes" --prerelease --latest=false
+          else
+            gh release create nightly release/* --target "$GITHUB_SHA" \
+              --title 'ReEleven Nightly' --notes "$notes" --prerelease --latest=false
+          fi

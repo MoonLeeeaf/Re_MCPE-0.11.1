@@ -12,3 +12,5 @@
 | `reeleven-web` | `index.html`、`index.js`、`index.wasm` 和 `index.data`；解压到同一目录，用 `python3 -m http.server 8000` 启动后访问 `http://localhost:8000/`。 |
 
 Linux 每个归档包含 `reeleven` 可执行文件和 `assets/`。构建基于 Debian 12，运行时需要目标架构的 OpenGL ES、OpenAL、Vorbis 和 zlib 动态库。所有构建检查 ELF 架构并运行 `reeleven --help`；`x86_64`、`i386` 和 `aarch64` 还在 CI 运行 `lan_survival`。`armhf` 使用 QEMU 构建，并验证硬浮点 ABI。
+
+GitHub 上 `main` 的推送或手动构建在全部通过后，还会更新 **Releases → ReEleven Nightly**（标签 `nightly`）：四个 Linux `.tar.gz`、`reeleven-android-debug.apk` 和 `reeleven-web.zip`。Pull request 只生成 Actions 产物。仓库需要允许发布 job 的 `GITHUB_TOKEN` 写入内容。
