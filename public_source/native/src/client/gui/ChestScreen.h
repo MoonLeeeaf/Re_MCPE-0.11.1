@@ -20,7 +20,11 @@ public:
 	void render(GuiRenderContext& context, int mouseX, int mouseY, float partialTick) override;
 
 protected:
+	int containerSlotAt(int,int) const override;
+	bool acceptsStack(int,const ItemInstance&) const override;
+	void activateSlot(int) override;
 	void moveItem(int slot, int count) override;
 	const char* titleKey;
 	bool brewing=false;
+	int brewX[4]{},brewY[4]{},brewSelected=3;
 };

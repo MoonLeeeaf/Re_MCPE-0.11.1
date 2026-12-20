@@ -28,6 +28,9 @@
 #include "world/entity/player/Inventory.h"
 #include "world/item/Item.h"
 #include "world/item/PotionItem.h"
+#include "world/item/EnchantedBookItem.h"
+#include "world/entity/item/ThrownItem.h"
+#include "client/gui/ItemLabel.h"
 #include "world/item/TileItem.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
@@ -42,6 +45,7 @@
 #include "world/level/LevelChunk.h"
 #include "world/level/LightLayer.h"
 #include "world/level/TileSource.h"
+#include "world/level/TileTickingQueue.h"
 #include "world/level/material/Material.h"
 #include "world/level/tile/Tile.h"
 #include "world/level/tile/DoorTile.h"
@@ -3423,11 +3427,22 @@ int main(int argc,char** argv) {
 		player->inventory->setItem(0,&sword);
 		host.buildAt(host.width/2,host.height/2,false);
 		assert(dynamic_cast<EnchantScreen*>(host.getScreen()));
-		assert(!EnchantScreen::enchantSelected(*player,2));
+		auto* screen=host.getScreen();
+		screen->setSize(320,180);
+		ItemInstance lapis(Item::dye_powder,3,4);
+		player->inventory->setItem(10,&sword);
+		player->inventory->setItem(11,&lapis);
+		const auto click=[&](int x,int y){screen->onMouseDown(x,y,1);screen->onMouseUp(x,y,1);};
+		click(43,43); click(69,43);
+		auto* choice=screen->buttons[1];
+		click(choice->x+2,choice->y+2);
+		assert(!player->inventory->getItem(10)->enchantmentLevel);
 		player->gainExperience(27);
-		assert(player->experienceLevel()==3 && EnchantScreen::enchantSelected(*player,2));
-		assert(player->experienceLevel()==1 && !EnchantScreen::enchantSelected(*player,1));
-		assert(!ItemInstance::matches(&sword,player->inventory->getItem(0)));
+		assert(player->experienceLevel()==3);
+		click(choice->x+2,choice->y+2);
+		assert(player->experienceLevel()==1 && player->inventory->getItem(11)->count==1);
+		assert(!ItemInstance::matches(&sword,player->inventory->getItem(10)));
+		player->inventory->setItem(0,player->inventory->getItem(10));
 		host.setScreen(nullptr);
 		assert(source.setTile(8,4,8,TileID(Tile::brewingStand->id),3));
 		auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(8,4,8));
@@ -3463,6 +3478,27 @@ int main(int argc,char** argv) {
 		assert(player->inventory->getItem(1)->use(*player));
 		for (int i=0;i<32;++i) player->tickUsingItem();
 		assert(player->health==14 && player->inventory->getItem(1)->getId()==PotionItem::BottleId);
+		ItemInstance bread(Item::bread,2);
+		player->inventory->setItem(1,&bread);
+		player->health=8;
+		assert(player->inventory->getItem(1)->use(*player));
+		for(int i=0;i<32;++i) player->tickUsingItem();
+		assert(player->health>8 && player->inventory->getItem(1)->count==1);
+		ItemInstance book(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(ItemInstance::Enchantment::Sharpness,3));
+		ItemInstance target(Item::sword_iron);
+		assert(EnchantedBookItem::apply(book,target) && target.enchantmentLevel==3 && !ItemLabel::enchantment(book).empty());
+		ItemInstance bottleXP(Item::items[384],2);
+		const int before=player->experiencePoints;
+		player->setPos(8.5f,6.f,6.5f); player->setRot(0,90);
+		assert(bottleXP.use(*player) && bottleXP.count==1);
+		for(auto* e:host.getLevel()->getEntities()) if(auto* thrown=dynamic_cast<ThrownItem*>(e))
+			for(int i=0;i<20 && !thrown->removed;++i) thrown->tick(restored);
+		assert(player->experiencePoints>=before+3 && player->experiencePoints<=before+11);
+		assert(restored.setTileAndData(10,4,8,TileID(Tile::farmland->id),7,3));
+		assert(restored.setTile(10,5,8,TileID(Tile::crops->id),3));
+		assert(!host.getLevel()->getTickingQueue()->contains(TilePos(10,5,8),TileID(Tile::crops->id)));
+		assert(ItemLabel::name(ItemInstance(Tile::wood,1,0))!=ItemLabel::name(ItemInstance(Tile::wood,1,1)));
+		assert(ItemLabel::name(ItemInstance(Item::coal,1,0))!=ItemLabel::name(ItemInstance(Item::coal,1,1)));
 		assert(host.stopLocalGame());
 	}
 	{

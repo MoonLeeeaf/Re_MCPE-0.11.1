@@ -1,4 +1,5 @@
 #include "SurvivalInventoryScreen.h"
+#include "ItemLabel.h"
 #include "InventoryCraftPreview.h"
 #include "../../world/level/Level.h"
 
@@ -245,8 +246,7 @@ void drawInventoryCraftPreview(GuiRenderContext& context,Inventory& inventory,in
 	}
 	if (recipe) {
 		const auto& output = recipe->output;
-		const auto key = output.tile ? output.tile->getDescriptionId() : output.item ? output.item->getDescriptionId(&output) : std::string();
-		const auto name = key.empty() ? std::string() : Language::instance().get(key + ".name");
+		const auto name = output.isNull() ? std::string() : ItemLabel::name(output);
 		const int center = previewX + previewWidth / 2;
 		const int resultY = button->y - 17;
 		const auto count = std::to_string(output.count) + " x";

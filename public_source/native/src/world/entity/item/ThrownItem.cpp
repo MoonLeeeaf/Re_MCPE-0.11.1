@@ -33,7 +33,7 @@ bool ThrownItem::launch(ItemInstance& stack,Player& player)
 {
 	auto* level=player.getLevel();
 	if (!player.region || !level || level->isClientSide || !player.isAlive() || stack.isNull() ||
-	    (stack.item!=Item::egg && stack.item!=Item::snowBall)) return false;
+	    (stack.item!=Item::egg && stack.item!=Item::snowBall && stack.getId()!=384)) return false;
 	auto thrown=std::unique_ptr<ThrownItem>(new ThrownItem(*player.region,player,stack.item));
 	if (!player.abilities.instabuild) stack.remove(1);
 	level->addOwnedEntity(std::move(thrown));
@@ -82,6 +82,13 @@ void ThrownItem::tick(TileSource& source)
 			target->hurt(damage,0);
 		}
 		auto& rng=level.getRandom();
+		if (item->id==384) {
+			if (auto* player=dynamic_cast<Player*>(level.getEntity(owner,false)); player && player->isAlive()) {
+				// Experience bottle reward: 3 + two independent [0,4] draws.
+				const int first=rng.nextInt(5),second=rng.nextInt(5);
+				player->gainExperience(3+first+second);
+			}
+		}
 		if (item==Item::egg && rng.nextInt(8)==0) {
 			const int count=rng.nextInt(32)==0 ? 4 : 1;
 			SpawnedAnimal::hatchChickens(source,impact-step.normalized()*.02f,count);

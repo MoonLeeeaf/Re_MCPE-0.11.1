@@ -28,6 +28,7 @@
 #include "gui/FurnaceScreen.h"
 #include "gui/EnchantScreen.h"
 #include "../world/item/PotionItem.h"
+#include "../world/item/FoodItem.h"
 #include "../world/level/tile/entity/BrewingStandTileEntity.h"
 #include "gui/GuiRenderContext.h"
 #include "gui/Button.h"
@@ -1808,13 +1809,19 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		startRemoteBow();
 		return;
 	}
+	// In 0.11.1 food is consumed to restore health. Start the food use
+	// before block picking (including when aiming at the ground or a wall).
+	if (!destroy && !repeatThrow && usesDesktopInput() && !level->isClientSide && item && !item->isNull() &&
+	    (dynamic_cast<FoodItem*>(item->item) || item->getId()==PotionItem::PotionId)) {
+		if(player->isUsingItem() || item->use(*player)) return;
+	}
 	const bool swordSwing=destroy && item && !item->isNull() && dynamic_cast<WeaponItem*>(item->item);
 	if (!destroy || creative) cancelMining();
 	if (swordSwing) { cancelMining(); handRenderer.swing(); }
 	if (destroy && !creative && miningCooldown > 0) { --miningCooldown; return; }
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
-	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall);
+	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall || item->getId()==384);
 	const auto useHeldItem=[&] {
 		if (isRemoteSurvival()) return;
 		if (!destroy && item && !item->isNull() && (usesDesktopInput() || item->item==Item::fishingRod) && item->use(*player)) handRenderer.swing();

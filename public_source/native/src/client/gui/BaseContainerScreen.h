@@ -62,7 +62,7 @@ protected:
 	virtual void activateSlot(int slot);
 	virtual void moveItem(int slot, int count) = 0;
 	virtual bool acceptsStack(int slot,const ItemInstance&) const { return true; }
-	bool itemMoving() const;
+	virtual bool itemMoving() const;
 	bool stackSelected(int slot) const;
 	static constexpr int cell = 26;
 	static constexpr int slotSize = 32;

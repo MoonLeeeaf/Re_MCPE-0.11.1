@@ -1,5 +1,6 @@
 #include "Item.h"
 #include "PotionItem.h"
+#include "EnchantedBookItem.h"
 
 #include "ItemInstance.h"
 #include "ArmorItem.h"
@@ -673,6 +674,9 @@ void Item::initCreativeItems()
 	for (int color : colors) addCreativeItem(Tile::cloth, color);
 	for (int color : colors) addCreativeItem(Tile::woolCarpet, color);
 	for (int color : colors) addCreativeItem(Item::dye_powder, color);
+	for(int data=1;data<=9;++data) addCreativeItem(items[EnchantedBookItem::Id],data);
+	for(int data:{PotionItem::Water,PotionItem::Awkward,PotionItem::Healing,PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::FireResistance}) addCreativeItem(items[PotionItem::PotionId],data);
+	addCreativeItem(Item::coal,1);
 	// Preserve curated variants and their ordering, then fill registry omissions.
 	bool listed[MAX_ITEMS]{};
 	for (const auto* stack:creativeList) if (stack && !stack->isNull()) listed[stack->getId()]=true;
@@ -921,6 +925,8 @@ void Item::initItems()
 		->setIcon("magma_cream", 0)->setCategory(4)->setDescriptionId("magma_cream");
 	new PotionItem();
 	new GlassBottleItem();
+	new EnchantedBookItem();
+	(new SnowballItem(384-256))->setIcon("experience_bottle",0)->setCategory(4)->setMaxStackSize(64)->setDescriptionId("expBottle");
 	(new Item(PotionItem::RodId-256))->setIcon("blaze_rod",0)->setCategory(4)->setDescriptionId("blazeRod");
 	(new Item(PotionItem::TearId-256))->setIcon("ghast_tear",0)->setCategory(4)->setDescriptionId("ghastTear");
 	(new Item(PotionItem::GoldNuggetId-256))->setIcon("gold_nugget",0)->setCategory(4)->setDescriptionId("goldNugget");

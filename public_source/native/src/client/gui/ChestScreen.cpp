@@ -117,6 +117,15 @@ void ChestScreen::removed()
 void ChestScreen::setupPositions()
 {
 	TouchContainerScreen::setupPositions();
+	if (brewing) {
+		// BrewingStandScreen::setupPositions (0.15.10 @ 0x75ceb8).
+		containerPane.height=0;
+		const int x=width*3/4-slotSize/2, y=std::clamp(int(height*.275),28,std::max(28,height-96));
+		brewX[3]=x; brewY[3]=y;
+		const int spread=std::min(48,std::max(34,(width/2-slotSize)/2));
+		for(int i=0;i<3;++i) { brewX[i]=x+(i-1)*spread; brewY[i]=y+slotSize+(i==1?30:20); }
+		return;
+	}
 	if (container->getContainerSize() != 9) return;
 	const int columns = std::clamp(containerPane.width / cell, 1, 3);
 	containerPane.width = columns * cell;
@@ -130,16 +139,44 @@ void ChestScreen::render(GuiRenderContext& context, int, int, float)
 	drawHeader(context, Language::instance().get("chestScreen.header.player"), 0, width / 2);
 	drawHeader(context, Language::instance().get(titleKey), width / 2, width - width / 2);
 	drawPane(context, inventoryPane, true);
-	drawPane(context, containerPane, false);
+	if (!brewing) drawPane(context, containerPane, false);
 	if (brewing) {
 		const auto* stand=static_cast<BrewingView*>(container)->lookup();
 		const int ticks=stand ? stand->remainingTicks() : 0;
-		if (ticks) {
-			const int x=width*3/4-24;
-			context.fill(x,19,48,3,0xff252525u);
-			context.fill(x,19,48*(BrewingStandTileEntity::BrewDuration-ticks)/BrewingStandTileEntity::BrewDuration,3,0xffbd86e8u);
+		const int center=brewX[3]+slotSize/2, y=brewY[3]+slotSize;
+		for(int i=0;i<3;++i) {
+			const int x=brewX[i]+slotSize/2;
+			context.fill(std::min(x,center),y+8,std::abs(x-center)+2,2,0xff505050u);
+			context.fill(x,y+8,2,brewY[i]-y-8,0xff505050u);
+		}
+		context.fill(center-4,y+3,8,24,0xff252525u);
+		if(ticks) context.fill(center-3,y+4,6,22*(BrewingStandTileEntity::BrewDuration-ticks)/BrewingStandTileEntity::BrewDuration,0xffbd86e8u);
+		for(int i=0;i<4;++i) {
+			const auto* stack=container->getItem(i);
+			drawSlot(context,stack,brewX[i],brewY[i],itemMoving()?stackSelected(i):brewSelected==i);
+			if(i<3 && !stack) {
+				ItemInstance bottle(Item::items[PotionItem::BottleId]);
+				context.drawItem(&bottle,brewX[i]+8,brewY[i]+8);
+				context.fill(brewX[i]+8,brewY[i]+8,16,16,0x65000000u);
+			}
 		}
 	}
+}
+
+int ChestScreen::containerSlotAt(int x,int y) const {
+	if(!brewing) return TouchContainerScreen::containerSlotAt(x,y);
+	for(int i=0;i<4;++i) if(x>=brewX[i] && x<brewX[i]+slotSize && y>=brewY[i] && y<brewY[i]+slotSize) return i;
+	return -1;
+}
+
+bool ChestScreen::acceptsStack(int slot,const ItemInstance& item) const {
+	return !brewing || (slot==3 ? BrewingStandTileEntity::isIngredient(item.getId()) : item.getId()==PotionItem::PotionId && item.count==1);
+}
+
+void ChestScreen::activateSlot(int slot) {
+	if(!brewing) { TouchContainerScreen::activateSlot(slot); return; }
+	if(brewSelected==slot) { const auto* item=container->getItem(slot); if(item) moveItem(slot,item->count); }
+	else brewSelected=slot;
 }
 
 // ChestScreen::handleAddItem @ 0x2d31c0: send the requested count to the other pane.
@@ -155,6 +192,7 @@ void ChestScreen::moveItem(int slot, int count)
 		const auto* item=player->inventory->getItem(from);
 		if (!item || item->isNull()) return;
 		if (item->getId()==PotionItem::PotionId) {
+			if(brewSelected<3 && transfer(*player->inventory,from,*container,1,brewSelected)) return;
 			for (int dest=0;dest<BrewingStandTileEntity::IngredientSlot;++dest)
 				if (transfer(*player->inventory,from,*container,1,dest)) break;
 		} else if (BrewingStandTileEntity::isIngredient(item->getId()))

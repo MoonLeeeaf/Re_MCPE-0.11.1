@@ -1,4 +1,5 @@
 #include "CreativeInventoryScreen.h"
+#include "ItemLabel.h"
 
 #include "Button.h"
 #include "GuiRenderContext.h"
@@ -238,6 +239,10 @@ void CreativeInventoryScreen::render(GuiRenderContext& context, int x, int y, fl
 			context.fill(px+2,py+2,cell-4,cell-4,0x88000000u);
 	}
 	context.clearClip();
+	if(catalogPick && !catalogPick->isNull()) {
+		context.fill(gridX,gridY+gridHeight-23,columns*cell,23,0xdd202020u);
+		ItemLabel::draw(context,*catalogPick,gridX+columns*cell/2,gridY+gridHeight-10);
+	}
 	if (category==CraftTab && localInventory())
 		drawInventoryCraftPreview(context,*minecraft->getPlayer()->inventory,2,previewX,previewWidth,gridY,gridHeight,
 		    recipePick>=0 ? &handRecipes()[recipePick] : nullptr,buttons.back(),slotPanel.get());

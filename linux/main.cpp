@@ -247,7 +247,7 @@ private:
 	bool holdsThrowable() const {
 		const auto* player=client.getPlayer();
 		const auto* stack=player && player->inventory ? player->inventory->getSelectedItem() : nullptr;
-		return stack && !stack->isNull() && (stack->item==Item::egg || stack->item==Item::snowBall);
+		return stack && !stack->isNull() && (stack->item==Item::egg || stack->item==Item::snowBall || stack->getId()==384);
 	}
 	void throwItem() {
 		client.buildAt(client.width/2,client.height/2,false,true);

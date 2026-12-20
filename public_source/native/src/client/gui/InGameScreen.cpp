@@ -19,6 +19,7 @@
 #include "../../world/item/Item.h"
 #include "../../world/item/FoodItem.h"
 #include "../../world/item/PotionItem.h"
+#include "ItemLabel.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../util/Language.h"
 #include <random>
@@ -27,7 +28,7 @@ namespace {
 bool holdsThrowable(Player* player)
 {
 	const auto* stack = player && player->inventory ? player->inventory->getSelectedItem() : nullptr;
-	return stack && !stack->isNull() && (stack->item == Item::egg || stack->item == Item::snowBall);
+	return stack && !stack->isNull() && (stack->item == Item::egg || stack->item == Item::snowBall || stack->getId()==384);
 }
 }
 
@@ -151,15 +152,9 @@ void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 	if (player && player->inventory && flashedSlot >= 0 && elapsed < 2.0f) {
 		const auto* item = player->inventory->getSelectedItem();
 		if (item && !item->isNull()) {
-			const std::string id = item->tile ? item->tile->getDescriptionId() :
-				(item->item ? item->item->getDescriptionId(item) : std::string());
-			if (id.empty()) return;
-			std::string name = Language::instance().get(id + ".name");
-			if (name == id + ".name") name = Language::instance().get(id);
 			const float t = std::clamp((2.f - elapsed) * 2.f, 0.f, 1.f);
 			const unsigned alpha = unsigned(255.f * t * t * (3.f - 2.f * t));
-			if (alpha) context.drawTextScaled(name, (width - context.getTextWidth(name, 1)) / 2, height - 41,
-			                                (alpha << 24) | 0xFFFFFFu, 1, true);
+			if (alpha) ItemLabel::draw(context,*item,width/2,height-41,alpha);
 		}
 	}
 }

@@ -35,7 +35,7 @@ ItemInstance* PotionItem::useTimeDepleted(ItemInstance* stack,Level* level,Playe
 
 const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
 {
-	static const std::string water="item.emptyPotion",awkward="potion.prefix.awkward",healing="potion.heal.postfix",
+	static const std::string water="item.emptyPotion",awkward="reconstruction.potion.awkward",healing="potion.heal.postfix",
 	                         regeneration="potion.regeneration.postfix",speed="potion.moveSpeed.postfix",fire="potion.fireResistance.postfix";
 	switch (stack ? stack->getAuxValue() : Water) {
 	case Awkward: return awkward;
