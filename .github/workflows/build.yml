@@ -11,30 +11,24 @@ permissions:
 jobs:
   linux:
     name: Linux ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, platform: linux/amd64, runner: ubuntu-24.04, tests: 'ON' }
-          - { arch: aarch64, platform: linux/arm64, runner: ubuntu-24.04-arm, tests: 'ON' }
-          - { arch: i386, platform: linux/386, runner: ubuntu-24.04, tests: 'ON' }
-          - { arch: armhf, platform: linux/arm/v7, runner: ubuntu-24.04, tests: 'OFF' }
+          - { arch: x86_64, tests: 'ON' }
+          - { arch: aarch64, tests: 'ON' }
+          - { arch: i386, tests: 'ON' }
+          - { arch: armhf, tests: 'OFF' }
     steps:
       - uses: actions/checkout@v4
-      - name: Enable ARMv7 emulation
-        if: matrix.arch == 'armhf'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm
       - name: Build, verify and package
         env:
-          TARGET_PLATFORM: ${{ matrix.platform }}
           TARGET_ARCH: ${{ matrix.arch }}
           LAN_TESTS: ${{ matrix.tests }}
         run: |
           mkdir -p "$RUNNER_TEMP/linux-output"
-          docker run --rm --platform "$TARGET_PLATFORM" \
+          docker run --rm --platform linux/amd64 \
             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/linux-output:/out" \
             debian:bookworm bash /src/.github/scripts/build-linux.sh "$TARGET_ARCH" "$LAN_TESTS"
       - uses: actions/upload-artifact@v4
@@ -42,6 +36,31 @@ jobs:
           name: reeleven-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/linux-output/reeleven-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
+      - name: Upload ARM64 regression binary
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64-regression
+          path: ${{ runner.temp }}/linux-output/test_lan_survival
+          if-no-files-found: error
+
+  linux-arm64-test:
+    name: Linux ARM64 regression
+    needs: linux
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-arm64-regression
+          path: regression
+      - name: Run ARM64 regression natively
+        run: |
+          docker run --rm --platform linux/arm64 -v "$PWD/regression:/regression:ro" debian:bookworm bash -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends libgles2 zlib1g libstdc++6
+            cp /regression/test_lan_survival /tmp/test_lan_survival
+            chmod +x /tmp/test_lan_survival
+            /tmp/test_lan_survival'
 
   android:
     name: Android debug APK
@@ -97,7 +116,7 @@ jobs:
   nightly:
     name: Publish nightly prerelease
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [linux, android, web]
+    needs: [linux, linux-arm64-test, android, web]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
