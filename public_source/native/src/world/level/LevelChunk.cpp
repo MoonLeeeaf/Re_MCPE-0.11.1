@@ -323,6 +323,7 @@ bool LevelChunk::loadContainerData(std::string_view bytes)
 		               (entity->type == TILE_ENTITY_FURNACE && id == "Furnace") ||
 		               (entity->type == TILE_ENTITY_MOB_SPAWNER && id == "MobSpawner") ||
 		               (entity->type == TILE_ENTITY_DROPPER && id == "Dropper") ||
+		               (entity->type == TILE_ENTITY_BREWING_STAND && id == "BrewingStand") ||
 		               (entity->type == TILE_ENTITY_SIGN && id == "Sign"))) {
 			entity->load(*tag);
 			entity->storageDirty = false;
@@ -354,7 +355,7 @@ std::string LevelChunk::saveContainerData() const
 		auto* entity = entry.second;
 		if (!entity || entity->removed || (entity->type != TILE_ENTITY_CHEST &&
 		    entity->type != TILE_ENTITY_FURNACE && entity->type != TILE_ENTITY_MOB_SPAWNER &&
-		    entity->type != TILE_ENTITY_DROPPER && entity->type != TILE_ENTITY_SIGN)) continue;
+		    entity->type != TILE_ENTITY_DROPPER && entity->type != TILE_ENTITY_SIGN && entity->type != TILE_ENTITY_BREWING_STAND)) continue;
 		CompoundTag tag;
 		if (entity->save(tag)) bytes += StorageNbt::write(tag);
 	}
@@ -368,7 +369,7 @@ bool LevelChunk::needsLocalSave() const
 		const auto* entity = entry.second;
 		if (entity && entity->storageDirty && (entity->type == TILE_ENTITY_CHEST ||
 		    entity->type == TILE_ENTITY_FURNACE || entity->type == TILE_ENTITY_MOB_SPAWNER ||
-		    entity->type == TILE_ENTITY_DROPPER || entity->type == TILE_ENTITY_SIGN)) return true;
+		    entity->type == TILE_ENTITY_DROPPER || entity->type == TILE_ENTITY_SIGN || entity->type == TILE_ENTITY_BREWING_STAND)) return true;
 	}
 	return false;
 }

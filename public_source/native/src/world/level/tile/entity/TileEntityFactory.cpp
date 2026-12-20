@@ -5,6 +5,7 @@
 #include "FurnaceTileEntity.h"
 #include "MobSpawnerTileEntity.h"
 #include "DropperTileEntity.h"
+#include "BrewingStandTileEntity.h"
 #include "SignTileEntity.h"
 #include "../../TilePos.h"
 
@@ -20,6 +21,8 @@ TileEntity* TileEntityFactory::createTileEntity(int type, const TilePos& pos)
 		return new MobSpawnerTileEntity(pos);
 	case TILE_ENTITY_DROPPER:
 		return new DropperTileEntity(pos);
+	case TILE_ENTITY_BREWING_STAND:
+		return new BrewingStandTileEntity(pos);
 	case TILE_ENTITY_SIGN:
 		return new SignTileEntity(pos);
 	default:

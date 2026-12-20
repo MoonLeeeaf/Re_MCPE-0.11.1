@@ -3,12 +3,14 @@
 
 class ChestTileEntity;
 class Minecart;
+class BrewingStandTileEntity;
 
 class ChestScreen : public TouchContainerScreen
 {
 public:
 	ChestScreen(Player* player, ChestTileEntity* chest);
 	ChestScreen(Player* player, Minecart& cart);
+	ChestScreen(Player* player, BrewingStandTileEntity& stand);
 	ChestScreen(Player* player, Container* container, const char* titleKey);
 	ChestScreen(Player* player,uint32_t remoteToken,int slots);
 	void readRemoteSlots(std::vector<ItemInstance>& items);
@@ -20,4 +22,5 @@ public:
 protected:
 	void moveItem(int slot, int count) override;
 	const char* titleKey;
+	bool brewing=false;
 };

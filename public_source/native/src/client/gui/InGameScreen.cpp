@@ -18,6 +18,7 @@
 #include "../../world/item/ItemInstance.h"
 #include "../../world/item/Item.h"
 #include "../../world/item/FoodItem.h"
+#include "../../world/item/PotionItem.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../util/Language.h"
 #include <random>
@@ -94,7 +95,7 @@ void InGameScreen::tick()
 	    now-lookDown>=std::chrono::milliseconds(250)) {
 		auto* held=player->inventory ? player->inventory->getSelectedItem() : nullptr;
 		if (minecraft->isRemoteSurvival()) heldUse=minecraft->startRemoteBow();
-		else if (held && !held->isNull() && (held->item==Item::bow || dynamic_cast<FoodItem*>(held->item) ||
+		else if (held && !held->isNull() && (held->item==Item::bow || held->getId()==PotionItem::PotionId || dynamic_cast<FoodItem*>(held->item) ||
 		    (held->item==Item::bucket && held->getAuxValue()==1))) heldUse=held->use(*player)!=0;
 	}
 	// After a hold starts mining, re-pick at the current touch position even
@@ -271,6 +272,12 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity,int 
 
 	const auto l = layout();
 	const int barWidth = l.slots * 20;
+	if (!player->abilities.instabuild && player->getLevel() && !player->getLevel()->isClientSide) {
+		const std::string xp=std::to_string(player->experienceLevel());
+		context.drawTextScaled(xp,(width-context.getTextWidth(xp,1))/2,l.barY-15,0xff80ff20u,1,true);
+		context.fill(l.barX,l.barY-5,barWidth,3,0xc0203010u);
+		context.fill(l.barX,l.barY-5,int(barWidth*player->experienceProgress()),3,0xff80cf26u);
+	}
 	const unsigned tint = (opacity << 24) | 0xFFFFFFu;
 	// The atlas has nine slot tiles; the inventory button uses one more.
 	const int atlasWidth=std::min(barWidth,180);
@@ -291,6 +298,7 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity,int 
 		if (!item || item->isNull()) continue;
 		const int x = l.barX + 4 + i * 20, y = l.barY + 3;
 		context.drawItem(item, x - .5f, y);
+		if (item->enchantmentLevel) context.fill(x+1,y+1,3,3,0xffce84ffu);
 		if (item->isDamageableItem() && item->getAuxValue() > 0 && item->getMaxDamage() > 0) {
 			const float remaining = std::clamp(1.f - float(item->getAuxValue()) / item->getMaxDamage(), 0.f, 1.f);
 			context.fill(x + 1, y + 13, 13, 2, 0xFF000000u);

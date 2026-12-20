@@ -5,6 +5,7 @@
 #include "../level/tile/Tile.h"
 #include "../entity/player/Player.h"
 #include "../../nbt/CompoundTag.h"
+#include <algorithm>
 
 const TextureUVCoordinateSet* ItemInstance::getIcon() const
 {
@@ -139,7 +140,7 @@ ItemInstance::ItemInstance(const ItemInstance& rhs)
 	  auxValue(rhs.auxValue),
 	  item(rhs.item),
 	  tile(rhs.tile),
-	  valid(rhs.valid)
+	  valid(rhs.valid), enchantment(rhs.enchantment), enchantmentLevel(rhs.enchantmentLevel)
 {
 }
 
@@ -150,6 +151,8 @@ ItemInstance& ItemInstance::operator=(const ItemInstance& rhs)
 	item = rhs.item;
 	tile = rhs.tile;
 	valid = rhs.valid;
+	enchantment = rhs.enchantment;
+	enchantmentLevel = rhs.enchantmentLevel;
 	return *this;
 }
 
@@ -172,6 +175,8 @@ bool ItemInstance::isNull() const
 // _ZN12ItemInstance7setNullEv @ 0x26c364
 ItemInstance* ItemInstance::setNull()
 {
+	enchantment=Enchantment::None;
+	enchantmentLevel=0;
 	count = 0;
 	auxValue = 0;
 	item = 0;
@@ -238,6 +243,7 @@ bool ItemInstance::isStackable(const ItemInstance* a, const ItemInstance* b)
 {
 	if (!a || !b) return false;
 	if (a->item != b->item) return false;
+	if (a->enchantment!=b->enchantment || a->enchantmentLevel!=b->enchantmentLevel) return false;
 	if (!b->isStackable()) return false;
 	if (!b->isStackedByData()) return true;
 	return a->auxValue == b->auxValue;
@@ -257,7 +263,8 @@ int ItemInstance::useOn(Player* player, int x, int y, int z, int face,
 // _ZN12ItemInstance15getDestroySpeedEP4Tile @ 0x26c844
 float ItemInstance::getDestroySpeed(Tile* tile_)
 {
-	return item->getDestroySpeed(this, tile_);
+	const float speed=item->getDestroySpeed(this,tile_);
+	return speed>1.f && enchantment==Enchantment::Efficiency ? speed+enchantmentLevel*enchantmentLevel+1.f : speed;
 }
 
 // _ZN12ItemInstance3useER6Player @ 0x26c858
@@ -304,7 +311,7 @@ int ItemInstance::mineBlock(int tile_, int x, int y, int z, Mob* miner)
 
 int ItemInstance::getAttackDamage(Entity* entity)
 {
-	return item->getAttackDamage(entity);
+	return item->getAttackDamage(entity)+(enchantment==Enchantment::Sharpness ? enchantmentLevel : 0);
 }
 
 bool ItemInstance::canDestroySpecial(Tile* tile_)
@@ -360,6 +367,7 @@ bool ItemInstance::matches(const ItemInstance* a, const ItemInstance* b)
 {
 	if (!a || !b) return false;
 	if (a->getId() != b->getId()) return false;
+	if (a->enchantment!=b->enchantment || a->enchantmentLevel!=b->enchantmentLevel) return false;
 	if (b->isStackedByData() && a->auxValue != b->auxValue) return false;
 	return true;
 }
@@ -385,6 +393,10 @@ CompoundTag ItemInstance::save() const
 	tag.putShort("id", (short)getId());
 	tag.putByte("Count", (char)count);
 	tag.putShort("Damage", (short)auxValue);
+	if (enchantmentLevel) {
+		tag.putByte("ReEnchantment",char(enchantment));
+		tag.putByte("ReEnchantmentLevel",char(enchantmentLevel));
+	}
 	return tag;
 }
 
@@ -394,6 +406,9 @@ void ItemInstance::load(const CompoundTag& tag)
 	_setItemImpl(this, (int)tag.getShort("id"));
 	count = (uint8_t)tag.getByte("Count");
 	auxValue = tag.getShort("Damage");
+	const int type=tag.getByte("ReEnchantment");
+	enchantment=type>=1 && type<=3 ? Enchantment(type) : Enchantment::None;
+	enchantmentLevel=enchantment==Enchantment::None ? 0 : std::clamp(int(tag.getByte("ReEnchantmentLevel")),0,3);
 }
 
 // _ZN12ItemInstance7fromTagERK11CompoundTag @ 0x26db8c

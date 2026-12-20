@@ -7,10 +7,31 @@
 #include "../../world/entity/item/Minecart.h"
 #include "../../world/level/Level.h"
 #include "../../world/level/tile/entity/ChestTileEntity.h"
+#include "../../world/level/tile/entity/BrewingStandTileEntity.h"
+#include "../../world/item/PotionItem.h"
+#include "GuiRenderContext.h"
 #include "../../world/level/TileSource.h"
 #include <algorithm>
 
 namespace {
+class BrewingView final : public Container {
+public:
+	BrewingView(TileSource& source,const BrewingStandTileEntity& stand)
+		: source(source),pos(stand.pos),id(stand.runningId) {}
+	int getContainerSize() const override { return 4; }
+	ItemInstance* getItem(int slot) override { auto* stand=lookup(); return stand ? stand->getItem(slot) : nullptr; }
+	void setItem(int slot,ItemInstance* item) override { if (auto* stand=lookup()) stand->setItem(slot,item); }
+	bool stillValid(Player* player) override { auto* stand=lookup(); return stand && stand->stillValid(player); }
+	BrewingStandTileEntity* lookup() const {
+		auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(pos));
+		return stand && stand->runningId==id ? stand : nullptr;
+	}
+private:
+	TileSource& source;
+	TilePos pos;
+	int id;
+};
+
 // Resolve by entity ID on every use: the live cart may disappear while its UI is open.
 class CartStorageView final : public Container {
 public:
@@ -74,6 +95,9 @@ ChestScreen::ChestScreen(Player* player, Container* container, const char* title
 ChestScreen::ChestScreen(Player* player, Minecart& cart)
 	: TouchContainerScreen(player,std::make_unique<CartStorageView>(*player->getLevel(),cart)), titleKey("item.minecartChest.name") {}
 
+ChestScreen::ChestScreen(Player* player,BrewingStandTileEntity& stand)
+	: TouchContainerScreen(player,std::make_unique<BrewingView>(*player->region,stand)), titleKey("container.brewing"), brewing(true) {}
+
 ChestScreen::ChestScreen(Player* player,uint32_t token,int slots)
 	: TouchContainerScreen(player,std::make_unique<FillingContainer>(slots,0,false)),
 	  remoteToken(token),titleKey(slots==2*LanProtocol::ChestSlots ? "chestScreen.header.large" : "chestScreen.header.small") {}
@@ -107,6 +131,15 @@ void ChestScreen::render(GuiRenderContext& context, int, int, float)
 	drawHeader(context, Language::instance().get(titleKey), width / 2, width - width / 2);
 	drawPane(context, inventoryPane, true);
 	drawPane(context, containerPane, false);
+	if (brewing) {
+		const auto* stand=static_cast<BrewingView*>(container)->lookup();
+		const int ticks=stand ? stand->remainingTicks() : 0;
+		if (ticks) {
+			const int x=width*3/4-24;
+			context.fill(x,19,48,3,0xff252525u);
+			context.fill(x,19,48*(BrewingStandTileEntity::BrewDuration-ticks)/BrewingStandTileEntity::BrewDuration,3,0xffbd86e8u);
+		}
+	}
 }
 
 // ChestScreen::handleAddItem @ 0x2d31c0: send the requested count to the other pane.
@@ -117,6 +150,15 @@ void ChestScreen::moveItem(int slot, int count)
 			minecraft->moveRemoteChestItem(remoteToken,slot,count,*item);
 		return;
 	}
-	if (slot < 0) transfer(*player->inventory, -slot - 1, *container, count);
+	if (slot<0 && brewing) {
+		const int from=-slot-1;
+		const auto* item=player->inventory->getItem(from);
+		if (!item || item->isNull()) return;
+		if (item->getId()==PotionItem::PotionId) {
+			for (int dest=0;dest<BrewingStandTileEntity::IngredientSlot;++dest)
+				if (transfer(*player->inventory,from,*container,1,dest)) break;
+		} else if (BrewingStandTileEntity::isIngredient(item->getId()))
+			transfer(*player->inventory,from,*container,count,BrewingStandTileEntity::IngredientSlot);
+	} else if (slot < 0) transfer(*player->inventory, -slot - 1, *container, count);
 	else transfer(*container, slot, *player->inventory, count, -1, Inventory::MAX_SELECTION_SIZE);
 }

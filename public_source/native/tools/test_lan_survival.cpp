@@ -5,6 +5,7 @@
 #include "client/gui/GuiRenderContext.h"
 #include "client/gui/CreativeInventoryScreen.h"
 #include "client/gui/ChestScreen.h"
+#include "client/gui/EnchantScreen.h"
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/MenuSettingsScreen.h"
 #include "client/gui/Button.h"
@@ -26,6 +27,7 @@
 #include "world/entity/item/Arrow.h"
 #include "world/entity/player/Inventory.h"
 #include "world/item/Item.h"
+#include "world/item/PotionItem.h"
 #include "world/item/TileItem.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
@@ -45,6 +47,7 @@
 #include "world/level/tile/DoorTile.h"
 #include "world/level/tile/LiquidTile.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
+#include "world/level/tile/entity/BrewingStandTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
@@ -3404,6 +3407,62 @@ int main(int argc,char** argv) {
 		for (auto* entity:host.getLevel()->getEntities()) if (auto* drop=dynamic_cast<ItemEntity*>(entity))
 			dropped[drop->item.getId()]+=drop->item.count;
 		assert(cart->removed && dropped[Item::minecart->id]==1 && dropped[Tile::chest->id]==1 && dropped[Item::ironIngot->id]==13);
+		assert(host.stopLocalGame());
+	}
+	{
+		LevelData data;
+		data.setGameType(GameType::Survival);
+		assert(LevelStorageSource(folder).createLevel("survival-progression",data));
+		assert(host.startLocalGame("survival-progression"));
+		auto* player=host.getPlayer();
+		auto& source=host.getLevel()->getTileSource();
+		player->setPos(8.5f,4.f+player->yOffset-player->stepHeight,6.5f);
+		player->setRot(0.f,25.f);
+		assert(source.setTile(8,4,8,TileID(Tile::enchantmentTable->id),3));
+		ItemInstance sword(Item::sword_diamond);
+		player->inventory->setItem(0,&sword);
+		host.buildAt(host.width/2,host.height/2,false);
+		assert(dynamic_cast<EnchantScreen*>(host.getScreen()));
+		assert(!EnchantScreen::enchantSelected(*player,2));
+		player->gainExperience(27);
+		assert(player->experienceLevel()==3 && EnchantScreen::enchantSelected(*player,2));
+		assert(player->experienceLevel()==1 && !EnchantScreen::enchantSelected(*player,1));
+		assert(!ItemInstance::matches(&sword,player->inventory->getItem(0)));
+		host.setScreen(nullptr);
+		assert(source.setTile(8,4,8,TileID(Tile::brewingStand->id),3));
+		auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(8,4,8));
+		assert(stand);
+		host.buildAt(host.width/2,host.height/2,false);
+		assert(dynamic_cast<ChestScreen*>(host.getScreen()));
+		assert(source.setTile(9,4,8,TileID(Tile::calmWater->id),3));
+		ItemInstance bottle(Item::items[PotionItem::BottleId]);
+		assert(bottle.useOn(player,9,4,8,1,.5f,.5f,.5f) && bottle.getId()==PotionItem::PotionId);
+		ItemInstance wart(Item::items[PotionItem::WartId]);
+		stand->setItem(0,&bottle);
+		stand->setItem(2,&bottle);
+		stand->setItem(3,&wart);
+		stand->tick(source);
+		assert(stand->remainingTicks()==BrewingStandTileEntity::BrewDuration);
+		assert(host.stopLocalGame() && host.startLocalGame("survival-progression"));
+		player=host.getPlayer();
+		auto& restored=host.getLevel()->getTileSource();
+		assert(player->experienceLevel()==1 && player->inventory->getItem(0)->enchantment==ItemInstance::Enchantment::Sharpness);
+		assert(player->inventory->getItem(0)->enchantmentLevel==2);
+		stand=dynamic_cast<BrewingStandTileEntity*>(restored.getTileEntity(8,4,8));
+		assert(stand && stand->remainingTicks()==BrewingStandTileEntity::BrewDuration);
+		while (stand->remainingTicks()) stand->tick(restored);
+		assert(!stand->getItem(3) && stand->getItem(0)->getAuxValue()==PotionItem::Awkward && stand->getItem(2)->getAuxValue()==PotionItem::Awkward);
+		ItemInstance melon(Item::items[PotionItem::MelonId]);
+		stand->setItem(3,&melon);
+		stand->tick(restored);
+		while (stand->remainingTicks()) stand->tick(restored);
+		assert(stand->getItem(0)->getAuxValue()==PotionItem::Healing);
+		assert(Container::transfer(*stand,0,*player->inventory,1,1));
+		player->inventory->selectSlot(1);
+		player->health=10;
+		assert(player->inventory->getItem(1)->use(*player));
+		for (int i=0;i<32;++i) player->tickUsingItem();
+		assert(player->health==14 && player->inventory->getItem(1)->getId()==PotionItem::BottleId);
 		assert(host.stopLocalGame());
 	}
 	{

@@ -166,6 +166,7 @@ void LocalPlayer::tick(TileSource& region)
 {
 	tickUsingItem();
 	if (!isAlive()) return;
+	if (!region.getLevel()->isClientSide) tickPotionEffects();
 	if (remoteCartRide) { jumpQueued=false; return; }
 	if (auto* cart=dynamic_cast<Minecart*>(riding)) {
 		if (!inputSneak || !cart->dismount()) cart->setForwardInput(inputSneak ? 0.f : inputForward);
@@ -203,8 +204,8 @@ void LocalPlayer::tick(TileSource& region)
 	const bool inLava = isInLava();
 	const bool swimmingInLava = !abilities.flying && !swimming && inLava;
 	if (!region.getLevel()->isClientSide && !abilities.invulnerable) {
-		if (touchesWater()) fire=0;
-		if (inLava) {
+		if (touchesWater() || fireResistanceTicks) fire=0;
+		if (inLava && !fireResistanceTicks) {
 			fire=600;
 			if (!hurtTime) {
 				auto damage=EntityDamageSource::ofCause(8);
@@ -242,7 +243,8 @@ void LocalPlayer::tick(TileSource& region)
 	const float friction = !abilities.flying && onGround ? groundFriction() : AIR_FRICTION;
 	const float acceleration = abilities.flying ? FLY_ACCELERATION : (swimming || swimmingInLava) ? .02f : onGround ?
 		BASE_SPEED * 0.16277f / (friction*friction*friction) : AIR_ACCELERATION;
-	const float amount = length >= 0.01f ? acceleration / std::max(1.f, length) : 0.f;
+	const float speedBoost=speedPotionTicks && !abilities.flying && !swimming && !swimmingInLava ? 1.2f : 1.f;
+	const float amount = length >= 0.01f ? speedBoost * acceleration / std::max(1.f, length) : 0.f;
 	float yawRad = yRot * DEG2RAD;
 	float fx = std::sin(yawRad);
 	float fz = std::cos(yawRad);

@@ -162,6 +162,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 {
 	if (abilities.invulnerable || isDead || health <= 0 || (getLevel() && getLevel()->isClientSide)) return false;
 	if (damage <= 0) return false;
+	if (fireResistanceTicks && (source.cause==7 || source.cause==8)) return false;
 	const auto* attacker=dynamic_cast<const SpawnedAnimal*>(source.source);
 	if (auto* world=getLevel(); world && (source.difficultyScaled ||
 	    (attacker && SpawnedAnimal::isHostileType(attacker->getEntityTypeId())))) {
@@ -178,6 +179,10 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 		damage = damage * (25 - armorValue) / 25;
 		if (damage <= 0) damage = 1;
 	}
+	int protection=0;
+	for (const auto& piece:armor)
+		if (!piece.isNull() && piece.enchantment==ItemInstance::Enchantment::Protection) protection+=piece.enchantmentLevel;
+	if (protection) damage=std::max(1,damage*(25-protection)/25);
 
 	if (sleeping) stopSleepInBed(true, false);
 
@@ -203,6 +208,7 @@ void Player::die(EntityDamageSource&)
 	if (sleeping) stopSleepInBed(true,false);
 	isDead = true;
 	sleeping = false;
+	experiencePoints=regenerationTicks=speedPotionTicks=fireResistanceTicks=0;
 
 	removeAllRiders();
 	dropAllArmor();
@@ -494,6 +500,50 @@ bool Player::canDestroy(const Tile* tile) const
 }
 
 // _ZN6Player15getDestroySpeedEP4Tile @ 0x2ef2e0
+namespace {
+int experienceAtLevel(int level)
+{
+	if (level<=16) return level*(level+6);
+	if (level<=31) return (5*level*level-81*level+720)/2;
+	return (9*level*level-325*level+4440)/2;
+}
+}
+
+void Player::gainExperience(int points)
+{
+	if (!abilities.instabuild && points>0) experiencePoints=std::min(1000000,experiencePoints+points);
+}
+
+int Player::experienceLevel() const
+{
+	int lo=0,hi=512;
+	while (lo+1<hi) { const int mid=(lo+hi)/2; if (experienceAtLevel(mid)<=experiencePoints) lo=mid; else hi=mid; }
+	return lo;
+}
+
+float Player::experienceProgress() const
+{
+	const int level=experienceLevel(), base=experienceAtLevel(level);
+	return float(experiencePoints-base)/(experienceAtLevel(level+1)-base);
+}
+
+bool Player::spendExperienceLevels(int levels)
+{
+	if (abilities.instabuild) return true;
+	const int level=experienceLevel();
+	if (levels<=0 || levels>level) return false;
+	const int progress=experiencePoints-experienceAtLevel(level), next=level-levels;
+	experiencePoints=experienceAtLevel(next)+progress*(experienceAtLevel(next+1)-experienceAtLevel(next))/(experienceAtLevel(level+1)-experienceAtLevel(level));
+	return true;
+}
+
+void Player::tickPotionEffects()
+{
+	if (regenerationTicks>0 && --regenerationTicks%50==0) heal(1);
+	if (speedPotionTicks>0) --speedPotionTicks;
+	if (fireResistanceTicks>0) { --fireResistanceTicks; fire=0; }
+}
+
 float Player::getDestroySpeed(const Tile* tile) const
 {
 	return inventory ? inventory->getDestroySpeed(const_cast<Tile*>(tile)) : 1.0f;

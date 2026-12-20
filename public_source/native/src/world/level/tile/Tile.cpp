@@ -38,6 +38,8 @@
 #include "DoorTile.h"
 #include "DoublePlantTile.h"
 #include "EndPortalFrameTile.h"
+#include "EntityTile.h"
+#include "entity/TileEntity.h"
 #include "FarmTile.h"
 #include "FenceGateTile.h"
 #include "FenceTile.h"
@@ -202,6 +204,29 @@ Tile* Tile::waterlily = 0; Tile* Tile::web = 0; Tile* Tile::wood = 0;
 Tile* Tile::woodSlab = 0; Tile* Tile::woodSlabHalf = 0; Tile* Tile::woodStairsAcacia = 0;
 Tile* Tile::woodStairsBigOak = 0; Tile* Tile::woodStairsBirch = 0; Tile* Tile::woodStairsDark = 0;
 Tile* Tile::woodStairsJungle = 0; Tile* Tile::woolCarpet = 0; Tile* Tile::workBench = 0;
+Tile* Tile::enchantmentTable=nullptr; Tile* Tile::brewingStand=nullptr;
+
+namespace {
+class EnchantmentTableTile final : public Tile {
+public:
+	EnchantmentTableTile() : Tile(116,"enchanting_table_side",Material::stone),
+		bottom(getTextureUVCoordinateSet("enchanting_table_bottom",0)), top(getTextureUVCoordinateSet("enchanting_table_top",0))
+	{ setShape(0,0,0,1,.75f,1); }
+	bool isCubeShaped() override { return false; }
+	bool isSolidRender() override { return false; }
+	TextureUVCoordinateSet* getTexture(int face) override { return face==0 ? &bottom : face==1 ? &top : Tile::getTexture(face); }
+private:
+	TextureUVCoordinateSet bottom,top;
+};
+
+class BrewingStandTile final : public EntityTile {
+public:
+	BrewingStandTile() : EntityTile(117,"brewing_stand_base",Material::stone)
+	{ tileEntityType=TILE_ENTITY_BREWING_STAND; setShape(.125f,0,.125f,.875f,.875f,.875f); }
+	bool isCubeShaped() override { return false; }
+	bool isSolidRender() override { return false; }
+};
+}
 Tile* Tile::yellowFlower = 0;
 
 // Layout check for the original 32-bit ARM ABI (4-byte vptr and pointers).
@@ -2111,6 +2136,8 @@ void Tile::initTiles()
 	Tile::woodPressurePlate = (new PressurePlateTile(72,true))->init()->setDestroyTime(.5f)->setSoundType(SOUND_WOOD)->setCategory(3)->setNameId("pressurePlateWood");
 	Tile::ironTrapdoor = (new TrapDoorTile(167,Material::metal))->init()->setDestroyTime(5.f)->setSoundType(SOUND_METAL)->setCategory(Tile::trapdoor->category)->setNameId("ironTrapdoor");
 
+	Tile::enchantmentTable=(new EnchantmentTableTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("enchantmentTable");
+	Tile::brewingStand=(new BrewingStandTile())->init()->setDestroyTime(.5f)->setCategory(3)->setNameId("brewingStand");
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&

@@ -1,4 +1,5 @@
 #include "Item.h"
+#include "PotionItem.h"
 
 #include "ItemInstance.h"
 #include "ArmorItem.h"
@@ -918,6 +919,14 @@ void Item::initItems()
 		->setIcon("spawn_egg", 0)->setCategory(3)->setDescriptionId("monsterPlacer");
 	Item::magma_cream = (new Item(122))
 		->setIcon("magma_cream", 0)->setCategory(4)->setDescriptionId("magma_cream");
+	new PotionItem();
+	new GlassBottleItem();
+	(new Item(PotionItem::RodId-256))->setIcon("blaze_rod",0)->setCategory(4)->setDescriptionId("blazeRod");
+	(new Item(PotionItem::TearId-256))->setIcon("ghast_tear",0)->setCategory(4)->setDescriptionId("ghastTear");
+	(new Item(PotionItem::GoldNuggetId-256))->setIcon("gold_nugget",0)->setCategory(4)->setDescriptionId("goldNugget");
+	(new Item(PotionItem::WartId-256))->setIcon("nether_wart",0)->setCategory(4)->setDescriptionId("netherStalkSeeds");
+	(new Item(PotionItem::PowderId-256))->setIcon("blaze_powder",0)->setCategory(4)->setDescriptionId("blazePowder");
+	(new Item(PotionItem::MelonId-256))->setIcon("melon_speckled",0)->setCategory(4)->setDescriptionId("speckledMelon");
 	Item::emerald = (new Item(132))
 		->setIcon("emerald", 0)->setCategory(4)->setDescriptionId("emerald");
 	Item::carrot = (new SeedFoodItem(135, 4, false, 0.6f,

@@ -26,6 +26,9 @@
 #include "gui/SurvivalInventoryScreen.h"
 #include "gui/ChestScreen.h"
 #include "gui/FurnaceScreen.h"
+#include "gui/EnchantScreen.h"
+#include "../world/item/PotionItem.h"
+#include "../world/level/tile/entity/BrewingStandTileEntity.h"
 #include "gui/GuiRenderContext.h"
 #include "gui/Button.h"
 #include "gui/NinePatch.h"
@@ -567,6 +570,10 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	savedInventory = std::move(inventoryBytes);
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
+		player->experiencePoints=std::clamp(inventoryTag->getInt("ExperiencePoints"),0,1000000);
+		player->regenerationTicks=std::clamp(inventoryTag->getInt("RegenerationTicks"),0,900);
+		player->speedPotionTicks=std::clamp(inventoryTag->getInt("SpeedTicks"),0,3600);
+		player->fireResistanceTicks=std::clamp(inventoryTag->getInt("FireResistanceTicks"),0,3600);
 		if (const auto* bed=inventoryTag->getCompound("BedSpawn")) {
 			const int x=bed->getInt("x"), y=bed->getInt("y"), z=bed->getInt("z");
 			if (bed->contains("x",Tag::TAG_Int) && bed->contains("y",Tag::TAG_Int) && bed->contains("z",Tag::TAG_Int) &&
@@ -638,7 +645,8 @@ bool MinecraftClient::stopLocalGame()
 	cancelMining();
 	handRenderer.reset(nullptr);
 	if (dynamic_cast<TouchContainerScreen*>(screen) || dynamic_cast<ChatScreen*>(screen) ||
-	    dynamic_cast<SurvivalInventoryScreen*>(screen) || dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
+	    dynamic_cast<SurvivalInventoryScreen*>(screen) || dynamic_cast<InBedScreen*>(screen) ||
+	    dynamic_cast<EnchantScreen*>(screen)) setScreen(nullptr);
 	chatMessages.clear();
 	localInventoryPath.clear();
 	localWorldPath.clear();
@@ -669,6 +677,10 @@ bool MinecraftClient::saveLocalGame()
 	if (localInventoryPath.empty() || !player || !player->inventory) return true;
 	CompoundTag tag;
 	ContainerNbt::save(*player->inventory, tag);
+	tag.putInt("ExperiencePoints",player->experiencePoints);
+	tag.putInt("RegenerationTicks",player->regenerationTicks);
+	tag.putInt("SpeedTicks",player->speedPotionTicks);
+	tag.putInt("FireResistanceTicks",player->fireResistanceTicks);
 	tag.putInt64("WorldTime",level->getTime());
 	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
 	if (player->hasBedSpawn) {
@@ -1812,7 +1824,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	const bool pickWater = !destroy && item && !item->isNull() &&
-	                       (item->item == Item::boat || item->tile == Tile::waterlily || (item->item == Item::bucket && !item->getAuxValue()));
+	                       (item->item == Item::boat || item->tile == Tile::waterlily || item->getId()==PotionItem::BottleId ||
+	                        (item->item == Item::bucket && !item->getAuxValue()));
 	const float reach = creative ? 12.f : 5.f;
 	uint64_t hostileId=0;
 	bool hitPlayer=false;
@@ -1898,7 +1911,12 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		}
 		// UnifiedTurnBuild's tap intention (9) carries the entity attack bit.
 		if (destroy || !usesDesktopInput()) {
-			if (!mob->hurtTime) { player->attack(mob); if (destroy) handRenderer.swing(); }
+			if (!mob->hurtTime) {
+				const bool alive=mob->isAlive();
+				player->attack(mob);
+				if (alive && !mob->isAlive()) player->gainExperience(3);
+				if (destroy) handRenderer.swing();
+			}
 		} else useHeldItem();
 		return;
 	}
@@ -2021,15 +2039,34 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			}
 			if (miningProgress < 1.f) return;
 		}
+		const bool harvest=!creative && player->canDestroy(block);
 		const bool broken=breakPlayerBlock(*player,source,*block,TilePos(hit.x,hit.y,hit.z),data,item,creative);
 		cancelMining();
 		if (broken) {
 			handRenderer.swing();
-			if (!creative) miningCooldown=5;
+			if (!creative) {
+				miningCooldown=5;
+				switch (id) {
+				case 16: case 21: case 56: case 73: case 129: case 153:
+					if (harvest) player->gainExperience(id==56 || id==129 ? 5 : 2);
+					break;
+				}
+			}
 		}
 		return;
 	}
 	const float fx = hit.pos.x - hit.x, fy = hit.pos.y - hit.y, fz = hit.pos.z - hit.z;
+	if (block==Tile::enchantmentTable && !player->isSneaking()) {
+		setScreen(new EnchantScreen(*player,TilePos(hit.x,hit.y,hit.z)));
+		return;
+	}
+	if (block==Tile::brewingStand && !player->isSneaking()) {
+		if (auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(hit.x,hit.y,hit.z)); stand && stand->stillValid(player))
+			setScreen(new ChestScreen(player,*stand));
+		return;
+	}
+	if (item && !item->isNull() && item->getId()==PotionItem::BottleId && !level->isClientSide &&
+	    item->useOn(player,hit.x,hit.y,hit.z,hit.f,fx,fy,fz)) return;
 	if (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit || block == Tile::dropper) {
 		auto* entity = source.getTileEntity(hit.x, hit.y, hit.z);
 		if (auto* chest = dynamic_cast<ChestTileEntity*>(entity)) {

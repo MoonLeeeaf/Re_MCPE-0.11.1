@@ -1,4 +1,5 @@
 #include "CraftingRecipes.h"
+#include "../item/PotionItem.h"
 
 #include "../entity/player/Inventory.h"
 #include "../item/Item.h"
@@ -73,6 +74,12 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Tile::stickyPiston), {{Item::slimeBall->id,1},{Tile::piston->id,1}}, "A  " "B  " "   "});
 		result.push_back({ItemInstance(Tile::dropper), {{Tile::stoneBrick->id,7},{Item::redStone->id,1}}, "AAA" "A A" "ABA"});
 		result.push_back({ItemInstance(Tile::observer), {{Tile::stoneBrick->id,6},{Item::redStone->id,2},{Item::netherQuartz->id,1}}, "AAA" "BBC" "AAA"});
+		result.push_back({ItemInstance(Tile::enchantmentTable),{{Item::book->id,1},{Item::diamond->id,2},{Tile::obsidian->id,4}}, " A " "BCB" "CCC"});
+		result.push_back({ItemInstance(Tile::brewingStand),{{PotionItem::RodId,1},{Tile::stoneBrick->id,3}}, " A " "BBB" "   "});
+		result.push_back({ItemInstance(Item::items[PotionItem::BottleId],3),{{Tile::glass->id,3}}, "A A" " A " "   "});
+		result.push_back({ItemInstance(Item::items[PotionItem::PowderId],2),{{PotionItem::RodId,1}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Item::items[PotionItem::GoldNuggetId],9),{{Item::goldIngot->id,1}}, "A  " "   " "   "});
+		result.push_back({ItemInstance(Item::items[PotionItem::MelonId]),{{Item::melon->id,1},{PotionItem::GoldNuggetId,8}}, "BBB" "BAB" "BBB"});
 		result.push_back({ItemInstance(Tile::redstoneLamp), {{Item::redStone->id, 4}, {Tile::lightGem->id, 1}}, " A " "ABA" " A "});
 		result.push_back({ItemInstance(Tile::detectorRail,6), {{Item::ironIngot->id,6},{Tile::stonePressurePlate->id,1},{Item::redStone->id,1}}, "A A" "ABA" "ACA"});
 		result.push_back({ItemInstance(Tile::activatorRail,6), {{Item::ironIngot->id,6},{Item::stick->id,2},{Tile::redstoneTorch->id,1}}, "ABA" "ACA" "ABA"});

@@ -100,6 +100,13 @@ public:
 	// ---- interaction / mining --------------------------------------------
 	bool canDestroy(const Tile* tile) const;
 	float getDestroySpeed(const Tile* tile) const;
+	int experiencePoints=0;
+	void gainExperience(int points);
+	int experienceLevel() const;
+	float experienceProgress() const;
+	bool spendExperienceLevels(int levels);
+	int regenerationTicks=0,speedPotionTicks=0,fireResistanceTicks=0;
+	void tickPotionEffects();
 	void attack(Entity* entity);
 	void interact(Entity* entity);
 	bool canUseCarriedItemWhileMoving() const { return true; }
