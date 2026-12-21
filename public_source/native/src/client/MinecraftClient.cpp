@@ -1781,8 +1781,11 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	}
 	volume = std::min(1.f, volume) * soundVolume;
 	pan = std::clamp(pan, -1.f, 1.f);
-	platform->playSoundAsset(path + ".ogg", volume * (1.f - std::max(0.f, pan)),
-	                         volume * (1.f + std::min(0.f, pan)), std::clamp(pitch, .5f, 2.f));
+	path+=".ogg";
+	const float left=volume*(1.f-std::max(0.f,pan)), right=volume*(1.f+std::min(0.f,pan));
+	pitch=std::clamp(pitch,.5f,2.f);
+	if(resourcePack.empty() || !platform->playPackSound(resourcePack,path,left,right,pitch))
+		platform->playSoundAsset(path,left,right,pitch);
 }
 
 void MinecraftClient::playGuiClick()

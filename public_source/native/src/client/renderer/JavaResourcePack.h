@@ -9,7 +9,15 @@ namespace JavaResourcePack {
 // A pack ID is a direct child directory of dataPath/resourcepacks.
 std::vector<std::string> list(AppPlatform*);
 bool valid(AppPlatform*,const std::string& id);
+std::string sound(AppPlatform*,const std::string& id,const std::string& asset);
 // Replace mapped atlas cells from the selected Java pack, falling back to
 // the exported PE tiles. Returns the number of external frames applied.
-int compose(AppPlatform*,const std::string& id,bool items,PNGImage&);
+struct Animation {
+	int x=0,y=0,width=0,height=0;
+	std::vector<unsigned char> pixels;
+	std::vector<unsigned> order,durations;
+	const unsigned char* frame(unsigned tick) const;
+};
+int compose(AppPlatform*,const std::string& id,bool items,PNGImage&,int maxScale=1,
+            std::vector<Animation>* animations=nullptr);
 }

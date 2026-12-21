@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <vector>
@@ -40,10 +41,8 @@ LinuxAudio::~LinuxAudio()
 	alcCloseDevice(device);
 }
 
-ALuint LinuxAudio::load(const std::filesystem::path& asset)
-{
-	OggVorbis_File file;
-	if (ov_fopen(asset.c_str(), &file) != 0) return 0;
+namespace {
+ALuint decodeBuffer(OggVorbis_File& file) {
 	struct CloseFile { OggVorbis_File& file; ~CloseFile() { ov_clear(&file); } } close{file};
 	const auto* info = ov_info(&file, 0);
 	if (!info || (info->channels != 1 && info->channels != 2) ||
@@ -74,15 +73,52 @@ ALuint LinuxAudio::load(const std::filesystem::path& asset)
 	alDeleteBuffers(1, &buffer);
 	return 0;
 }
+}
+
+ALuint LinuxAudio::load(const std::filesystem::path& asset) {
+	OggVorbis_File file;
+	return ov_fopen(asset.c_str(), &file)==0 ? decodeBuffer(file) : 0;
+}
+
+ALuint LinuxAudio::load(const std::string& bytes) {
+	struct Input { const std::string& data; size_t pos=0; } input{bytes};
+	ov_callbacks callbacks{};
+	callbacks.read_func=[](void* dst,size_t size,size_t count,void* ctx) -> size_t {
+		auto& in=*static_cast<Input*>(ctx);
+		if(!size) return 0;
+		count=std::min(count,(in.data.size()-in.pos)/size);
+		std::memcpy(dst,in.data.data()+in.pos,count*size); in.pos+=count*size;
+		return count;
+	};
+	OggVorbis_File file;
+	return ov_open_callbacks(&input,&file,nullptr,0,callbacks)==0 ? decodeBuffer(file) : 0;
+}
 
 void LinuxAudio::play(const std::filesystem::path& asset, float left, float right, float pitch)
 {
 	if (!context || !voices.front() || !std::isfinite(left) || !std::isfinite(right) || !std::isfinite(pitch)) return;
-	const float gain = std::clamp(std::max(left, right), 0.f, 1.f);
-	if (gain == 0.f) return;
 	auto [buffer, fresh] = buffers.try_emplace(asset.string(), 0);
 	if (fresh) buffer->second = load(asset);
-	if (!buffer->second) return;
+	playBuffer(buffer->second,left,right,pitch);
+}
+
+bool LinuxAudio::playPack(const std::string& key,const std::function<std::string()>& read,float left,float right,float pitch) {
+	if(!context || !voices.front()) return false;
+	auto found=buffers.find(key);
+	if(found==buffers.end()) {
+		if(buffers.size()>=512) return false;
+		const auto bytes=read();
+		found=buffers.emplace(key,bytes.empty()?0:load(bytes)).first;
+	}
+	if(!found->second) return false;
+	playBuffer(found->second,left,right,pitch);
+	return true;
+}
+
+void LinuxAudio::playBuffer(ALuint buffer,float left,float right,float pitch) {
+	if(!buffer || !std::isfinite(left) || !std::isfinite(right) || !std::isfinite(pitch)) return;
+	const float gain=std::clamp(std::max(left,right),0.f,1.f);
+	if(gain==0.f) return;
 	ALuint voice = 0;
 	for (std::size_t i = 0; i < voices.size(); ++i) {
 		const auto candidate = voices[(nextVoice+i)%voices.size()];
@@ -96,7 +132,7 @@ void LinuxAudio::play(const std::filesystem::path& asset, float left, float righ
 	if (!voices[nextVoice]) nextVoice = 0;
 	const float pan = std::clamp((right-left)/gain, -1.f, 1.f);
 	alSourceStop(voice);
-	alSourcei(voice, AL_BUFFER, static_cast<ALint>(buffer->second));
+	alSourcei(voice, AL_BUFFER, static_cast<ALint>(buffer));
 	alSourcef(voice, AL_GAIN, gain);
 	alSourcef(voice, AL_PITCH, std::clamp(pitch, .5f, 2.f));
 	alSource3f(voice, AL_POSITION, pan, 0.f, -std::sqrt(1.f-pan*pan));

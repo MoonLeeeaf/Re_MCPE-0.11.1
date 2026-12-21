@@ -3,6 +3,7 @@
 #include <zlib.h>
 
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 
@@ -53,14 +54,14 @@ bool decodePNG(const unsigned char* data, size_t size, PNGImage& out)
 	std::vector<unsigned char> idat;
 
 	size_t pos = 8;
-	while (pos + 8 <= size) {
+	while (size - pos >= 12) {
 		unsigned int length = readU32(data + pos);
 		const unsigned char* type = data + pos + 4;
 		const unsigned char* chunk = data + pos + 8;
-		if (pos + 12 + length > size) return false;
+		if (length > size - pos - 12) return false;
 
 		if (std::memcmp(type, "IHDR", 4) == 0) {
-			if (length < 13) return false;
+			if (pos != 8 || length != 13) return false;
 			width = readU32(chunk);
 			height = readU32(chunk + 4);
 			bitDepth = chunk[8];
@@ -83,7 +84,7 @@ bool decodePNG(const unsigned char* data, size_t size, PNGImage& out)
 		pos += 12 + length;
 	}
 
-	if (width == 0 || height == 0) return false;
+	if (width == 0 || height == 0 || width > 8192 || height > 8192 || uint64_t(width)*height > 16777216) return false;
 	if (bitDepth != 8 || compression != 0 || filterMethod != 0 || interlace != 0) {
 		return false;
 	}

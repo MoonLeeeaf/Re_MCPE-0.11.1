@@ -42,6 +42,7 @@ public:
 	void finishSkinPick(int status,std::string bytes);
 	void hideKeyboard() override;
 	void playSoundAsset(const std::string& path, float left, float right, float pitch) override;
+	bool playPackSound(const std::string&,const std::string&,float,float,float) override;
 	std::string readAssetFile(const std::string& name) override;
 
 	static AppPlatform_android* instance;

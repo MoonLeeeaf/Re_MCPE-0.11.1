@@ -517,22 +517,42 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 	glBindTexture(GL_TEXTURE_2D,atlas);
 	// The terrain atlas decodes top-down. FireTexture animates the first fire UV.
 	const auto still = waterAnimation.pixels(false), flow = waterAnimation.pixels(true);
-	glTexSubImage2D(GL_TEXTURE_2D,0,448,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,still.data());
+	const auto upload=[&](int x,int y,const auto& texels) {
+		if(terrainScale==1) {
+			glTexSubImage2D(GL_TEXTURE_2D,0,x,y,16,16,GL_RGBA,GL_UNSIGNED_BYTE,texels.data());
+			return;
+		}
+		const int side=16*terrainScale;
+		std::vector<unsigned char> pixels(side*side*4);
+		for(int dy=0;dy<side;++dy) for(int dx=0;dx<side;++dx)
+			std::copy_n(texels.data()+((dy/terrainScale)*16+dx/terrainScale)*4,4,pixels.data()+(dy*side+dx)*4);
+		glTexSubImage2D(GL_TEXTURE_2D,0,x*terrainScale,y*terrainScale,side,side,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+	};
+	upload(448,160,still);
 	// WaterSideTexture uses tile size 2: repeat the 16×16 frame in the
 	// reserved 32×32 atlas region so the rotated water surface stays tiled.
 	for (int y : {176,192}) for (int x : {0,16})
-		glTexSubImage2D(GL_TEXTURE_2D,0,x,y,16,16,GL_RGBA,GL_UNSIGNED_BYTE,flow.data());
+		upload(x,y,flow);
 	const auto lavaStill=lavaAnimation.pixels(false), lavaFlow=lavaAnimation.pixels(true);
-	glTexSubImage2D(GL_TEXTURE_2D,0,464,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,lavaStill.data());
+	upload(464,160,lavaStill);
 	for (int y : {176,192}) for (int x : {32,48})
-		glTexSubImage2D(GL_TEXTURE_2D,0,x,y,16,16,GL_RGBA,GL_UNSIGNED_BYTE,lavaFlow.data());
+		upload(x,y,lavaFlow);
 	const auto fire = fireAnimation.pixels();
-	glTexSubImage2D(GL_TEXTURE_2D,0,416,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,fire.data());
+	upload(416,160,fire);
 	// Both atlas slots contain placeholders; mirror the animated field for the alternate sheets.
 	auto alternate=fire;
 	for (int y=0;y<16;++y) for (int x=0;x<16;++x) for (int c=0;c<4;++c)
 		alternate[(y*16+x)*4+c]=fire[(y*16+15-x)*4+c];
-	glTexSubImage2D(GL_TEXTURE_2D,0,432,160,16,16,GL_RGBA,GL_UNSIGNED_BYTE,alternate.data());
+	upload(432,160,alternate);
+	const auto animate=[tick](const auto& animations) {
+		for(const auto& a:animations) if(const auto* frame=a.frame(tick))
+			glTexSubImage2D(GL_TEXTURE_2D,0,a.x,a.y,a.width,a.height,GL_RGBA,GL_UNSIGNED_BYTE,frame);
+	};
+	animate(terrainAnimations);
+	if(!itemAnimations.empty()) {
+		glBindTexture(GL_TEXTURE_2D,loadTexture("items-opaque.png"));
+		animate(itemAnimations);
+	}
 }
 
 void GLGuiRenderContext::setWorldDecalOffset(bool enabled)
@@ -1125,6 +1145,7 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 			}
 		}
 		waterAtlas=0;
+		terrainAnimations.clear(); itemAnimations.clear();
 		resourceTexturesDirty=false;
 	}
 	std::map<std::string, GLuint>::iterator it = textures.find(name);
@@ -1150,8 +1171,13 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 		                    image);
 	}
 	if (!decoded) return 0;
-	if(path=="images/terrain-atlas.tga" || path=="images/items-opaque.png")
-		JavaResourcePack::compose(platform,resourcePack,path=="images/items-opaque.png",image);
+	if(path=="images/terrain-atlas.tga" || path=="images/items-opaque.png") {
+		const bool items=path=="images/items-opaque.png";
+		GLint limit=0;
+		glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
+		JavaResourcePack::compose(platform,resourcePack,items,image,std::clamp(limit/image.width,1,8),items?&itemAnimations:&terrainAnimations);
+		if(!items) terrainScale=image.width/512;
+	}
 	// Unicode pages are glyph coverage masks. Discard their source RGB so
 	// both text passes get their color from the font tint, not the atlas.
 	if (path.compare(0, 18, "images/font/glyph_") == 0) {

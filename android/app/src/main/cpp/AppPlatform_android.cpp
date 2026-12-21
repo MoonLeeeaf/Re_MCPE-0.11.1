@@ -1,4 +1,5 @@
 #include "AppPlatform_android.h"
+#include "client/renderer/JavaResourcePack.h"
 
 #if defined(__ANDROID__)
 
@@ -396,6 +397,39 @@ void AppPlatform_android::playSoundAsset(const std::string& path, float left, fl
 		env->ExceptionClear();
 	}
 	if (attached) activity->vm->DetachCurrentThread();
+}
+
+bool AppPlatform_android::playPackSound(const std::string& pack,const std::string& path,float left,float right,float pitch) {
+	if(!activity || !activity->clazz || !activity->vm) return false;
+	JNIEnv* env=nullptr; bool attached=false;
+	if(activity->vm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)!=JNI_OK) {
+		if(activity->vm->AttachCurrentThread(&env,nullptr)!=JNI_OK) return false;
+		attached=true;
+	}
+	bool played=false;
+	if(auto cls=env->GetObjectClass(activity->clazz)) {
+		const auto method=env->GetMethodID(cls,"playPackSound","(Ljava/lang/String;[BFFF)I");
+		if(method) {
+			auto key=env->NewStringUTF((pack+"/"+path).c_str());
+			if(key) {
+				int state=env->CallIntMethod(activity->clazz,method,key,nullptr,left,right,pitch);
+				if(state==0 && !env->ExceptionCheck()) {
+					const auto bytes=JavaResourcePack::sound(this,pack,path);
+					auto data=env->NewByteArray(bytes.size());
+					if(data) {
+						if(!bytes.empty()) env->SetByteArrayRegion(data,0,bytes.size(),reinterpret_cast<const jbyte*>(bytes.data()));
+						state=env->CallIntMethod(activity->clazz,method,key,data,left,right,pitch);
+						env->DeleteLocalRef(data);
+					}
+				}
+				played=state==1;env->DeleteLocalRef(key);
+			}
+		}
+		env->DeleteLocalRef(cls);
+	}
+	if(env->ExceptionCheck()) {env->ExceptionClear();played=false;}
+	if(attached) activity->vm->DetachCurrentThread();
+	return played;
 }
 
 std::string AppPlatform_android::readAssetFile(const std::string& name)

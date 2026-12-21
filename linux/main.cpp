@@ -17,6 +17,7 @@
 #include "world/level/Level.h"
 #ifdef MCPE_LINUX_AUDIO
 #include "LinuxAudio.h"
+#include "client/renderer/JavaResourcePack.h"
 #endif
 
 #include <algorithm>
@@ -86,6 +87,9 @@ public:
 #ifdef MCPE_LINUX_AUDIO
 	void playSoundAsset(const std::string& name,float left,float right,float pitch) override {
 		audio.play(assets/name,left,right,pitch);
+	}
+	bool playPackSound(const std::string& pack,const std::string& name,float left,float right,float pitch) override {
+		return audio.playPack("@pack/"+pack+"/"+name,[&]{return JavaResourcePack::sound(this,pack,name);},left,right,pitch);
 	}
 #endif
 	std::string readAssetFile(const std::string& name) override {

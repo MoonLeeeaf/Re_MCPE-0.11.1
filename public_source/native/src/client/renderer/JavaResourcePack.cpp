@@ -5,15 +5,18 @@
 #include <cstdint>
 #include <dirent.h>
 #include <fstream>
+#include <map>
 #include <sstream>
+#include <string_view>
 #include <sys/stat.h>
+#include <zlib.h>
 
 namespace {
 constexpr const char* builtin="resourcepacks/pe-default/";
 bool safeId(const std::string& id) {
 	return !id.empty() && id!="." && id!=".." && id.size()<=128 && id.find_first_of("/\\\r\n") == std::string::npos && id.find('\0')==std::string::npos;
 }
-std::string root(AppPlatform* p,const std::string& id) { return p->getDataPath()+"/resourcepacks/"+id+"/"; }
+std::string root(AppPlatform* p,const std::string& id) { return p->getDataPath()+"/resourcepacks/"+id; }
 std::string read(const std::string& path,size_t limit=8*1024*1024) {
 	std::ifstream f(path,std::ios::binary|std::ios::ate);
 	if(!f) return {};
@@ -29,15 +32,180 @@ bool image(const std::string& bytes,PNGImage& out) {
 	const auto w=u32(p+16),h=u32(p+20);
 	return w>0 && h>0 && w<=2048 && h<=2048 && decodePNG(p,bytes.size(),out);
 }
+
+uint32_t le(const char* src,unsigned n) {
+	uint32_t v=0;
+	for(unsigned i=0;i<n;++i) v|=uint32_t(static_cast<unsigned char>(src[i]))<<(8*i);
+	return v;
+}
+
+unsigned animationNumber(std::string_view text,unsigned fallback,unsigned max) {
+	const auto start=text.find_first_not_of(" \t\r\n");
+	if(start==text.npos) return fallback;
+	unsigned n=0;
+	if(text[start]<'0' || text[start]>'9') return fallback;
+	for(size_t i=start;i<text.size() && text[i]>='0' && text[i]<='9';++i) {
+		const unsigned digit=text[i]-'0';
+		if(digit>max || n>(max-digit)/10) return fallback;
+		n=n*10+digit;
+	}
+	return n;
+}
+
+unsigned animationField(std::string_view text,std::string_view key,unsigned fallback,unsigned max) {
+	const auto field=text.find(key);
+	const auto colon=field==text.npos ? text.npos : text.find(':',field+key.size());
+	return colon==text.npos ? fallback : animationNumber(text.substr(colon+1),fallback,max);
+}
+
+void animationOrder(std::string_view text,unsigned count,std::vector<unsigned>& order,std::vector<unsigned>& durations) {
+	if(text.find("\"animation\"")==text.npos) return;
+	const auto time=std::max(1u,animationField(text,"\"frametime\"",1,1200));
+	const auto frames=text.find("\"frames\"");
+	if(frames==text.npos) {
+		for(unsigned i=0;i<count;++i) { order.push_back(i); durations.push_back(time); }
+		return;
+	}
+	const auto first=text.find('[',frames), last=first==text.npos ? text.npos : text.find(']',first+1);
+	if(last==text.npos) return;
+	auto list=text.substr(first+1,last-first-1);
+	while(!list.empty() && order.size()<2048) {
+		const auto i=list.find_first_not_of(" ,\r\n\t");
+		if(i==list.npos) break;
+		list.remove_prefix(i);
+		const bool object=list.front()=='{';
+		const auto end=list.find(object?'}':',');
+		if(object && end==list.npos) break;
+		const auto part=list.substr(0,end);
+		const auto index=object ? animationField(part,"\"index\"",count,count-1) : animationNumber(part,count,count-1);
+		if(index<count) {
+			order.push_back(index);
+			durations.push_back(object?std::max(1u,animationField(part,"\"time\"",time,1200)):time);
+		}
+		if(end==list.npos) break;
+		list.remove_prefix(end+1);
+	}
+}
+
+class Pack {
+	struct Entry { uint32_t offset,compressed,size,crc; unsigned method; };
+	std::string path;
+	mutable std::ifstream archive;
+	std::map<std::string,Entry> files;
+	uint64_t directory=0;
+	bool folder=false, ready=false;
+
+	std::string at(uint64_t offset,size_t size) const {
+		archive.clear(); archive.seekg(offset);
+		std::string bytes(size,'\0');
+		return archive.read(bytes.data(),size) ? bytes : std::string();
+	}
+	bool index() {
+		archive.open(path,std::ios::binary|std::ios::ate);
+		const auto end=archive.tellg();
+		if(end<22 || uint64_t(end)>0xffffffffu) return false;
+		const uint64_t total=end;
+		const auto tailSize=std::min<uint64_t>(total,65535+22);
+		const auto tail=at(total-tailSize,tailSize);
+		if(tail.size()<22) return false;
+		for(size_t i=tail.size()-22;;--i) {
+			const auto* e=tail.data()+i;
+			if(le(e,4)==0x06054b50 && i+22+le(e+20,2)==tail.size()) {
+				const auto count=le(e+10,2), length=le(e+12,4);
+				directory=le(e+16,4);
+				if(le(e+4,4) || le(e+8,2)!=count || count==65535 || length>16*1024*1024 ||
+				   directory+length!=total-tailSize+i) return false;
+				const auto table=at(directory,length);
+				if(table.size()!=length) return false;
+				size_t pos=0;
+				for(unsigned j=0;j<count;++j) {
+					if(table.size()-pos<46) return false;
+					const auto* c=table.data()+pos;
+					const size_t name=le(c+28,2), next=46+name+le(c+30,2)+le(c+32,2);
+					if(le(c,4)!=0x02014b50 || next>table.size()-pos || le(c+34,2)) return false;
+					const auto method=le(c+10,2);
+					if(!(le(c+8,2)&0x2041) && (method==0 || method==8))
+						files.emplace(std::string(c+46,name),Entry{le(c+42,4),le(c+20,4),le(c+24,4),le(c+16,4),method});
+					pos+=next;
+				}
+				return pos==table.size();
+			}
+			if(!i) return false;
+		}
+	}
+public:
+	Pack(AppPlatform* platform,const std::string& id) {
+		if(!platform || platform->getDataPath().empty() || !safeId(id)) return;
+		path=root(platform,id);
+		struct stat info{};
+		if(stat(path.c_str(),&info)) return;
+		folder=S_ISDIR(info.st_mode);
+		if(!folder && (!S_ISREG(info.st_mode) || id.size()<4 || id.substr(id.size()-4)!=".zip" || !index())) return;
+		ready=get("pack.mcmeta",64*1024).find("\"pack_format\"")!=std::string::npos;
+	}
+	bool valid() const { return ready; }
+	std::string get(const std::string& name,size_t limit=8*1024*1024) const {
+		if(folder) return read(path+"/"+name,limit);
+		const auto it=files.find(name);
+		if(it==files.end()) return {};
+		const auto& e=it->second;
+		if(!e.size || e.size>limit || e.compressed>limit || uint64_t(e.offset)+30>directory) return {};
+		const auto header=at(e.offset,30);
+		if(header.size()!=30 || le(header.data(),4)!=0x04034b50 || le(header.data()+8,2)!=e.method ||
+		   (le(header.data()+6,2)&0x2041)) return {};
+		const auto nameLen=le(header.data()+26,2);
+		const uint64_t start=uint64_t(e.offset)+30+nameLen+le(header.data()+28,2);
+		if(start+e.compressed>directory || nameLen!=name.size() || at(uint64_t(e.offset)+30,nameLen)!=name) return {};
+		auto compressed=at(start,e.compressed);
+		if(compressed.size()!=e.compressed) return {};
+		std::string data;
+		if(e.method==0) {
+			if(e.size!=e.compressed) return {};
+			data=std::move(compressed);
+		} else {
+			data.resize(e.size);
+			z_stream stream{};
+			stream.next_in=reinterpret_cast<Bytef*>(compressed.data()); stream.avail_in=e.compressed;
+			stream.next_out=reinterpret_cast<Bytef*>(data.data()); stream.avail_out=e.size;
+			if(inflateInit2(&stream,-MAX_WBITS)!=Z_OK) return {};
+			const int result=inflate(&stream,Z_FINISH);
+			inflateEnd(&stream);
+			if(result!=Z_STREAM_END || stream.total_out!=e.size || stream.total_in!=e.compressed) return {};
+		}
+		return crc32(0,reinterpret_cast<const Bytef*>(data.data()),e.size)==e.crc ? data : std::string();
+	}
+};
 }
 
 bool JavaResourcePack::valid(AppPlatform* p,const std::string& id) {
-	if(id.empty()) return true;
-	if(!p || p->getDataPath().empty() || !safeId(id)) return false;
-	const auto metadata=read(root(p,id)+"pack.mcmeta",64*1024);
-	struct stat info{};
-	return !metadata.empty() && metadata.find("\"pack_format\"")!=std::string::npos &&
-	       !stat((root(p,id)+"assets/minecraft/textures").c_str(),&info) && S_ISDIR(info.st_mode);
+	return id.empty() || Pack(p,id).valid();
+}
+
+std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const std::string& asset) {
+	if(id.empty() || asset.size()<11 || asset.substr(asset.size()-4)!=".ogg" || asset.compare(0,7,"sounds/") || asset.find("..")!=std::string::npos ||
+	   asset.find('\\')!=std::string::npos || asset.find('\0')!=std::string::npos) return {};
+	const Pack pack(p,id);
+	if(!pack.valid()) return {};
+	auto data=pack.get("assets/minecraft/"+asset,2*1024*1024);
+	if(data.empty()) {
+		// Java 1.12 names several older PE sound-bank paths differently.
+		static const std::pair<const char*,const char*> aliases[]={
+			{"sounds/random/click.ogg","sounds/gui/button/press.ogg"},
+			{"sounds/random/bow.ogg","sounds/random/bow.ogg"},
+			{"sounds/random/hurt.ogg","sounds/damage/hit1.ogg"},
+			{"sounds/random/fallsmall.ogg","sounds/damage/fallsmall.ogg"},
+			{"sounds/random/door_open.ogg","sounds/block/wooden_door/open.ogg"},
+		};
+		for(const auto& entry:aliases) if(asset==entry.first) {data=pack.get(std::string("assets/minecraft/")+entry.second,2*1024*1024);break;}
+		if(data.empty() && asset.size()>16 && asset.compare(0,12,"sounds/step/")==0) {
+			const auto material=asset.substr(12,asset.size()-12-4);
+			if(material.size()>1 && material.back()>='1' && material.back()<='4') {
+				const auto kind=material.substr(0,material.size()-1);
+				data=pack.get("assets/minecraft/sounds/block/"+kind+"/step"+material.back()+".ogg",2*1024*1024);
+			}
+		}
+	}
+	return data.compare(0,4,"OggS")==0 ? data : std::string();
 }
 
 std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {
@@ -53,23 +221,43 @@ std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {
 	return packs;
 }
 
-int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PNGImage& atlas) {
+const unsigned char* JavaResourcePack::Animation::frame(unsigned tick) const {
+	if(order.empty()) return nullptr;
+	unsigned period=0;
+	for(auto duration:durations) period+=duration;
+	if(!period) return nullptr;
+	tick%=period;
+	for(size_t i=0;i<order.size();++i) {
+		if(tick<durations[i]) return pixels.data()+size_t(order[i])*width*height*4;
+		tick-=durations[i];
+	}
+	return nullptr;
+}
+
+int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PNGImage& atlas,int maxScale,
+                              std::vector<Animation>* animations) {
+	if(animations) animations->clear();
 	if(!p || atlas.width!=(items?256:512) || atlas.height!=256 || atlas.pixels.size()!=size_t(atlas.width)*atlas.height*4) return 0;
 	const auto mapping=p->readAssetFile(std::string(builtin)+"atlas-map.txt");
-	const bool external=!id.empty() && valid(p,id);
+	const Pack pack(p,id);
+	const bool external=pack.valid();
 	std::istringstream rows(mapping);
 	std::string group,java,fallback;
 	int x,y,w,h,applied=0;
+	struct Cell { int x,y,w,h; PNGImage tile; int frameHeight; std::vector<unsigned> order,durations; };
+	std::vector<Cell> cells;
+	int scale=1;
+	size_t sourceBytes=0;
 	while(rows>>group>>x>>y>>w>>h>>java>>fallback) {
 		if(group!=(items?"items":"terrain") || x<0 || y<0 || w<=0 || h<=0 || w>atlas.width-x || h>atlas.height-y) continue;
 		PNGImage tile;
-		bool fromPack=external && java!="-" && image(read(root(p,id)+java),tile) && tile.height>=tile.width;
+		bool fromPack=external && java!="-" && image(pack.get(java),tile) && tile.height>=tile.width;
 		bool privateFrame=false;
 		if(!fromPack && external && fallback!=java)
-			fromPack=privateFrame=image(read(root(p,id)+fallback),tile);
+			fromPack=privateFrame=image(pack.get(fallback),tile);
 		if(fromPack && java=="assets/minecraft/textures/blocks/grass_side.png") {
 			PNGImage overlay;
-			if(image(read(root(p,id)+"assets/minecraft/textures/blocks/grass_side_overlay.png"),overlay) && overlay.width==tile.width && overlay.height==tile.height) {
+			if(image(pack.get("assets/minecraft/textures/blocks/grass_side_overlay.png"),overlay) && overlay.width==tile.width && overlay.height==tile.height) {
 				for(size_t i=0;i<tile.pixels.size();i+=4) if(overlay.pixels[i+3]>=128) {
 					// The existing PE shader identifies the tintable fringe via R<=G.
 					const auto gray=overlay.pixels[i+1];
@@ -78,15 +266,42 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 				}
 			} else fromPack=false;
 		}
-		if(fromPack) ++applied;
+		if(fromPack && tile.pixels.size()>32*1024*1024-sourceBytes) fromPack=false;
+		if(fromPack) { ++applied; sourceBytes+=tile.pixels.size(); scale=std::max(scale,std::min(maxScale,std::max(1,tile.width/w))); }
 		else if(!image(p->readAssetFile(std::string(builtin)+fallback),tile)) continue;
 		// Animated Java strips use their first square frame; the original
 		// dynamic liquid/fire cells are deliberately excluded from mapping.
 		const int sourceHeight=fromPack && !privateFrame && tile.height%tile.width==0 ? tile.width : tile.height;
-		for(int dy=0;dy<h;++dy) for(int dx=0;dx<w;++dx) {
-			const size_t src=(size_t(dy*sourceHeight/h)*tile.width+dx*tile.width/w)*4;
-			const size_t dst=(size_t(y+dy)*atlas.width+x+dx)*4;
-			std::copy_n(tile.pixels.data()+src,4,atlas.pixels.data()+dst);
+		std::vector<unsigned> order,durations;
+		if(animations && fromPack && !privateFrame && tile.height>sourceHeight && tile.height%sourceHeight==0)
+			animationOrder(pack.get(java+".mcmeta",64*1024),tile.height/sourceHeight,order,durations);
+		cells.push_back({x,y,w,h,std::move(tile),sourceHeight,std::move(order),std::move(durations)});
+	}
+	if(scale>1) {
+		PNGImage larger;
+		larger.width=atlas.width*scale; larger.height=atlas.height*scale;
+		larger.pixels.resize(size_t(larger.width)*larger.height*4);
+		for(int dy=0;dy<larger.height;++dy) for(int dx=0;dx<larger.width;++dx)
+			std::copy_n(atlas.pixels.data()+(size_t(dy/scale)*atlas.width+dx/scale)*4,4,larger.pixels.data()+(size_t(dy)*larger.width+dx)*4);
+		atlas=std::move(larger);
+	}
+	size_t animationBytes=0;
+	for(auto& cell:cells) {
+		const int cw=cell.w*scale,ch=cell.h*scale;
+		const auto fill=[&](unsigned char* dst,int stride,unsigned frame) {
+			for(int dy=0;dy<ch;++dy) for(int dx=0;dx<cw;++dx) {
+				const size_t src=(size_t(frame*cell.frameHeight+dy*cell.frameHeight/ch)*cell.tile.width+dx*cell.tile.width/cw)*4;
+				std::copy_n(cell.tile.pixels.data()+src,4,dst+(size_t(dy)*stride+dx)*4);
+			}
+		};
+		fill(atlas.pixels.data()+(size_t(cell.y*scale)*atlas.width+cell.x*scale)*4,atlas.width,cell.order.empty()?0:cell.order.front());
+		const auto count=cell.tile.height/cell.frameHeight;
+		const size_t bytes=size_t(cw)*ch*4*count;
+		if(!cell.order.empty() && bytes<=16*1024*1024-animationBytes) {
+			Animation a{cell.x*scale,cell.y*scale,cw,ch,{},std::move(cell.order),std::move(cell.durations)};
+			a.pixels.resize(bytes);
+			for(int i=0;i<count;++i) fill(a.pixels.data()+size_t(i)*cw*ch*4,cw,i);
+			animations->push_back(std::move(a)); animationBytes+=bytes;
 		}
 	}
 	return applied;

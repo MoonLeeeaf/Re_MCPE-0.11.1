@@ -7,6 +7,7 @@
 #include "../renderer/WaterTextureAnimation.h"
 #include "../renderer/LavaTextureAnimation.h"
 #include "../renderer/FireTextureAnimation.h"
+#include "../renderer/JavaResourcePack.h"
 
 #if defined(__ANDROID__) || defined(MCPE_GLES2)
 
@@ -146,6 +147,8 @@ private:
 	std::map<std::string, GLuint> textures;
 	std::string resourcePack;
 	bool resourceTexturesDirty=false;
+	int terrainScale=1;
+	std::vector<JavaResourcePack::Animation> terrainAnimations,itemAnimations;
 	int width;
 	int height;
 	int viewportWidth = 1;

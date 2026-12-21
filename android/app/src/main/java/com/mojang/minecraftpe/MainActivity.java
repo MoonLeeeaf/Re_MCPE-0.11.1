@@ -215,6 +215,32 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
         }
     }
 
+    // 0: needs bytes, 1: played, 2: missing or loading (use built-in fallback).
+    public int playPackSound(String key, byte[] bytes, float left, float right, float pitch) {
+        synchronized (soundLock) {
+            if (!soundActive || soundPool == null) return 2;
+            String path = "@pack/" + key;
+            Integer id = soundIds.get(path);
+            if (id != null) {
+                if (id == 0 || !loadedSounds.contains(id)) return 2;
+                return soundPool.play(id, left, right, 1, 0, pitch) == 0 ? 2 : 1;
+            }
+            if (soundIds.size() >= 512) return 2;
+            if (bytes == null) return 0;
+            if (bytes.length == 0) { soundIds.put(path, 0); return 2; }
+            java.io.File temp = null;
+            try {
+                temp = java.io.File.createTempFile("pack-sound-", ".ogg", getCacheDir());
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(temp)) { out.write(bytes); }
+                try (java.io.FileInputStream in = new java.io.FileInputStream(temp)) {
+                    soundIds.put(path, soundPool.load(in.getFD(), 0, bytes.length, 1));
+                }
+            } catch (IOException e) { soundIds.put(path, 0); }
+            finally { if (temp != null) temp.delete(); }
+            return 2;
+        }
+    }
+
     @Override // android.app.Activity, android.view.Window.Callback
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getKeyCode() == KeyEvent.KEYCODE_F5) {

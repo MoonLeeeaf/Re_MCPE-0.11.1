@@ -2,9 +2,13 @@
 
 ## 当前实现
 
+- 支持放在 `resourcepacks` 下的 `.zip`，直接读取中央目录及 Store/Deflate 条目，校验 CRC、尺寸和边界；不需要解压。ZIP 内的 `pack.mcmeta` 和 `assets/` 必须位于根目录。
+- Java 1.12.2 样本当前覆盖 281 个地形帧、202 个物品帧。高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条支持 `.png.mcmeta` 的 `frametime`、整数帧序及带 `index/time` 的帧对象。插值动画及替换水、熔岩、火焰仍未完成。
+- Linux OpenAL 与 Android SoundPool 支持从目录或 ZIP 读取同路径 `assets/minecraft/sounds/...ogg`，缓存解码结果，缺失或解码失败则使用 PE。Android 首次异步加载时也使用原声音。Java 事件名映射、`sounds.json` 以及 Web 声音覆盖仍待实现。
+
 `tools/export_java_textures.py` 已将 PE 两张图集的 585 个 UV 帧导出至 `public_source/assets/resourcepacks/pe-default/`。支持映射的帧直接使用 `assets/minecraft/textures/blocks` 或 `items` 下的 Java 1.12.2 名称；其余保存在 `assets/reeleven/textures/` 私有命名空间。`atlas-map.txt` 将同一份路径映射供运行时使用，不再需要在 C++ 中重复维护名称表。原图集仍保留用于未被 metadata 覆盖的像素及旧动画。
 
-运行时优先使用所选包中的 Java 路径，再使用导出的 PE 默认 PNG；未覆盖的区域仍来自旧图集。当前按固定 UV 尺寸采样，高分辨率包可加载但会缩小到原图集分辨率。1.12.2 原版样本已验证替换 230 个地形帧和 202 个物品帧；默认回退重组与原始图集逐像素相等。
+运行时优先使用所选包中的 Java 路径，再使用导出的 PE 默认 PNG；未覆盖的区域仍来自旧图集。默认回退重组与原始图集逐像素相等。
 
 ### 使用方法
 
@@ -16,7 +20,7 @@ resourcepacks/MyPack/assets/minecraft/textures/blocks/stone.png
 resourcepacks/MyPack/assets/minecraft/textures/items/diamond_sword.png
 ```
 
-在主菜单的设置 → 图形 → 资源包，点击切换可用包或原版 PE。所选名称保存于 `options.txt`。Linux 可直接复制目录；Android 可通过应用数据目录安装；Web 的目录位于 `/worlds/resourcepacks`，当前需通过虚拟文件系统安装，尚无浏览器导入按钮。ZIP 读取、高清图集、实体模型与资源包 UI 导入仍待接入。
+也可以直接放入 `resourcepacks/MyPack.zip`。在主菜单的设置 → 图形 → 资源包，点击切换可用包或原版 PE。所选名称保存于 `options.txt`。Linux 可直接复制目录或 ZIP；Android 可通过应用数据目录安装；Web 的目录位于 `/worlds/resourcepacks`，当前需通过虚拟文件系统安装，尚无浏览器导入按钮。实体模型与资源包 UI 导入仍待接入。
 
 ## 第一阶段目标
 

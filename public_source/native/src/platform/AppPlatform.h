@@ -36,6 +36,7 @@ public:
 	}
 	virtual void hideKeyboard() {}
 	virtual void playSoundAsset(const std::string&, float, float, float) {}
+	virtual bool playPackSound(const std::string&,const std::string&,float,float,float) { return false; }
 	virtual std::string readAssetFile(const std::string& name) {
 		(void)name;
 		return std::string();

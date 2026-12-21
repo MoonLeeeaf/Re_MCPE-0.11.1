@@ -767,9 +767,15 @@ int main(int argc,char** argv) {
 			assert(JavaResourcePack::compose(&p,"",items,fallback)==0 && fallback.pixels==original.pixels);
 			for(size_t i=1;i<packs.size();++i) {
 				auto combined=original;
-				const int count=JavaResourcePack::compose(&p,packs[i],items,combined);
-				std::cout<<packs[i]<<" "<<(items?"items":"terrain")<<": "<<count<<" frames\n";
-				assert(count>0 && combined.pixels!=original.pixels);
+				std::vector<JavaResourcePack::Animation> animations;
+				const int count=JavaResourcePack::compose(&p,packs[i],items,combined,8,&animations);
+				std::cout<<packs[i]<<" "<<(items?"items":"terrain")<<": "<<count<<" frames, "<<combined.width<<"x"<<combined.height<<", "<<animations.size()<<" animations\n";
+				assert(count>0);
+				if(packs[i]=="hd-animation.zip" && !items) {
+					assert(combined.width==1024 && animations.size()==1);
+					const auto& a=animations.front();
+					assert(a.frame(0)[2]==255 && a.frame(2)[2]==255 && a.frame(3)[0]==255 && a.frame(5)[2]==255);
+				}
 			}
 		}
 		return 0;
