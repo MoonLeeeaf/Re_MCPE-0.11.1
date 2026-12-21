@@ -35,7 +35,7 @@ def names(group, count, items):
         variants = {
             'stone': ['stone', 'stone_granite', 'stone_granite_smooth', 'stone_diorite', 'stone_diorite_smooth', 'stone_andesite', 'stone_andesite_smooth'],
             'stonebrick': ['stonebrick', 'stonebrick_mossy', 'stonebrick_cracked', 'stonebrick_carved'],
-            'sand': ['sand', 'red_sand'], 'dirt': ['dirt', 'coarse_dirt', 'dirt_podzol_top'],
+            'sand': ['sand', 'red_sand'], 'dirt': ['dirt', 'dirt_podzol_top', 'dirt_podzol_side'],
             'sandstone': ['sandstone_normal', 'sandstone_carved', 'sandstone_smooth', 'sandstone_top', 'sandstone_bottom'],
             'stone_slab': ['stone_slab_top', 'stone_slab_side'],
             'planks': ['planks_' + w for w in WOOD], 'sapling': ['sapling_' + w for w in WOOD],
@@ -47,7 +47,22 @@ def names(group, count, items):
             'flower2': ['flower_rose', 'flower_blue_orchid', 'flower_allium', 'flower_houstonia', 'flower_tulip_red', 'flower_tulip_orange', 'flower_tulip_white', 'flower_tulip_pink', 'flower_oxeye_daisy'],
             'crafting_table': ['crafting_table_top', 'crafting_table_front', 'crafting_table_side'],
             'furnace': ['furnace_front_off', 'furnace_front_on', 'furnace_side', 'furnace_top'],
-            'farmland': ['farmland_dry', 'farmland_wet'],
+            'farmland': ['farmland_wet', 'farmland_dry'],
+            'quartz_block': ['quartz_block_bottom', 'quartz_block_top', 'quartz_block_side', 'quartz_block_lines', 'quartz_block_lines_top', 'quartz_block_chiseled', 'quartz_block_chiseled_top'],
+            'cactus': ['cactus_top', 'cactus_bottom', 'cactus_side'],
+            'pumpkin': ['pumpkin_top', 'pumpkin_side', 'pumpkin_face_off', 'pumpkin_face_on'],
+            'melon': ['melon_side', 'melon_top'],
+            'melon_stem': ['melon_stem_disconnected', 'melon_stem_connected'],
+            'pumpkin_stem': ['pumpkin_stem_disconnected', 'pumpkin_stem_connected'],
+            'door': ['door_wood_upper', 'door_wood_lower', 'door_iron_upper', 'door_iron_lower'],
+            'endframee': ['endframe_eye', 'endframe_side', 'endframe_top'],
+            'hayblock': ['hay_block_top', 'hay_block_side'],
+            'mycelium': ['mycelium_side', 'mycelium_top'],
+            'tallgrass': ['tallgrass', 'deadbush', 'fern', '-', '-'],
+            'double_plant_bottom': ['double_plant_'+p+'_bottom' for p in ('sunflower','syringa','grass','fern','rose','paeonia')],
+            'double_plant_top': ['double_plant_'+p+'_top' for p in ('sunflower','syringa','grass','fern','rose','paeonia')],
+            'sunflower_additional': ['double_plant_sunflower_front','double_plant_sunflower_back'],
+            'anvil_top_damaged_x': [f'anvil_top_damaged_{i}' for i in range(3)],
             'wheat': [f'wheat_stage_{i}' for i in range(8)],
             'carrots': [f'carrots_stage_{i}' for i in range(4)],
             'potatoes': [f'potatoes_stage_{i}' for i in range(4)],
@@ -76,6 +91,13 @@ def png(width, height, rgba):
 def export(assets):
     out = assets / 'resourcepacks' / 'pe-default'
     out.mkdir(parents=True, exist_ok=True)
+    previous = out / 'atlas-map.txt'
+    if previous.exists():
+        for row in previous.read_text().splitlines():
+            *_, fallback = row.split()
+            path = Path(fallback)
+            if not path.is_absolute() and path.parts[:1] == ('assets',) and '..' not in path.parts:
+                (out / path).unlink(missing_ok=True)
     (out / 'pack.mcmeta').write_text('{"pack":{"pack_format":3,"description":"ReEleven PE fallback textures"}}\n')
     rows = []
     for meta, atlas, folder, width, height in [('terrain', 'terrain-atlas.tga', 'blocks', 512, 256), ('items', 'items-opaque.png', 'items', 256, 256)]:
