@@ -16,6 +16,8 @@ struct Animation {
 	int x=0,y=0,width=0,height=0;
 	std::vector<unsigned char> pixels;
 	std::vector<unsigned> order,durations;
+	bool interpolate=false;
+	mutable std::vector<unsigned char> blended;
 	const unsigned char* frame(unsigned tick) const;
 };
 int compose(AppPlatform*,const std::string& id,bool items,PNGImage&,int maxScale=1,

@@ -549,6 +549,10 @@ void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 			glTexSubImage2D(GL_TEXTURE_2D,0,a.x,a.y,a.width,a.height,GL_RGBA,GL_UNSIGNED_BYTE,frame);
 	};
 	animate(terrainAnimations);
+	for(const auto& a:terrainAnimations) if(a.y==176*terrainScale && (a.x==0 || a.x==32*terrainScale)) {
+		if(const auto* frame=a.frame(tick)) for(int dy:{0,16}) for(int dx:{0,16})
+			glTexSubImage2D(GL_TEXTURE_2D,0,a.x+dx*terrainScale,a.y+dy*terrainScale,a.width,a.height,GL_RGBA,GL_UNSIGNED_BYTE,frame);
+	}
 	if(!itemAnimations.empty()) {
 		glBindTexture(GL_TEXTURE_2D,loadTexture("items-opaque.png"));
 		animate(itemAnimations);

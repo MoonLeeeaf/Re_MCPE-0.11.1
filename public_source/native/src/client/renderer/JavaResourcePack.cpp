@@ -195,6 +195,13 @@ std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const s
 			{"sounds/random/hurt.ogg","sounds/damage/hit1.ogg"},
 			{"sounds/random/fallsmall.ogg","sounds/damage/fallsmall.ogg"},
 			{"sounds/random/door_open.ogg","sounds/block/wooden_door/open.ogg"},
+			{"sounds/random/door_close.ogg","sounds/block/wooden_door/close.ogg"},
+			{"sounds/random/chestopen.ogg","sounds/block/chest/open.ogg"},
+			{"sounds/random/chestclosed.ogg","sounds/block/chest/close.ogg"},
+			{"sounds/random/drink.ogg","sounds/random/drink.ogg"},
+			{"sounds/random/burp.ogg","sounds/random/burp.ogg"},
+			{"sounds/tile/piston/in.ogg","sounds/block/piston/contract.ogg"},
+			{"sounds/tile/piston/out.ogg","sounds/block/piston/extend.ogg"},
 		};
 		for(const auto& entry:aliases) if(asset==entry.first) {data=pack.get(std::string("assets/minecraft/")+entry.second,2*1024*1024);break;}
 		if(data.empty() && asset.size()>16 && asset.compare(0,12,"sounds/step/")==0) {
@@ -202,6 +209,18 @@ std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const s
 			if(material.size()>1 && material.back()>='1' && material.back()<='4') {
 				const auto kind=material.substr(0,material.size()-1);
 				data=pack.get("assets/minecraft/sounds/block/"+kind+"/step"+material.back()+".ogg",2*1024*1024);
+			}
+		}
+		if(data.empty()) {
+			static const std::pair<const char*,const char*> families[]={
+				{"sounds/mob/chickenhurt","sounds/mob/chicken/hurt"},
+				{"sounds/mob/cowhurt","sounds/mob/cow/hurt"},
+				{"sounds/mob/zombiehurt","sounds/mob/zombie/hurt"},
+				{"sounds/mob/skeletonhurt","sounds/mob/skeleton/hurt"},
+			};
+			for(const auto& entry:families) {
+				const std::string prefix=entry.first;
+				if(asset.compare(0,prefix.size(),prefix)==0) {data=pack.get(std::string("assets/minecraft/")+entry.second+asset.substr(prefix.size()),2*1024*1024);break;}
 			}
 		}
 	}
@@ -228,7 +247,15 @@ const unsigned char* JavaResourcePack::Animation::frame(unsigned tick) const {
 	if(!period) return nullptr;
 	tick%=period;
 	for(size_t i=0;i<order.size();++i) {
-		if(tick<durations[i]) return pixels.data()+size_t(order[i])*width*height*4;
+		if(tick<durations[i]) {
+			const size_t bytes=size_t(width)*height*4;
+			const auto* a=pixels.data()+size_t(order[i])*bytes;
+			if(!interpolate || !tick || order.size()==1) return a;
+			const auto* b=pixels.data()+size_t(order[(i+1)%order.size()])*bytes;
+			blended.resize(bytes);
+			for(size_t j=0;j<bytes;++j) blended[j]=j%4==3?a[j]:((durations[i]-tick)*a[j]+tick*b[j])/durations[i];
+			return blended.data();
+		}
 		tick-=durations[i];
 	}
 	return nullptr;
@@ -244,7 +271,7 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 	std::istringstream rows(mapping);
 	std::string group,java,fallback;
 	int x,y,w,h,applied=0;
-	struct Cell { int x,y,w,h; PNGImage tile; int frameHeight; std::vector<unsigned> order,durations; };
+	struct Cell { int x,y,w,h; PNGImage tile; int frameHeight; std::vector<unsigned> order,durations; bool interpolate; };
 	std::vector<Cell> cells;
 	int scale=1;
 	size_t sourceBytes=0;
@@ -266,6 +293,14 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 				}
 			} else fromPack=false;
 		}
+		if(fromPack && !privateFrame && fallback.find("/leaves_opaque")!=std::string::npos) {
+			// PE fast leaves are opaque. Fill Java cutout holes with a dark
+			// leaf-colored background instead of exposing an empty cube.
+			for(size_t i=0;i<tile.pixels.size();i+=4) {
+				if(tile.pixels[i+3]<128) tile.pixels[i]=tile.pixels[i+1]=tile.pixels[i+2]=45;
+				tile.pixels[i+3]=255;
+			}
+		}
 		if(fromPack && tile.pixels.size()>32*1024*1024-sourceBytes) fromPack=false;
 		if(fromPack) { ++applied; sourceBytes+=tile.pixels.size(); scale=std::max(scale,std::min(maxScale,std::max(1,tile.width/w))); }
 		else if(!image(p->readAssetFile(std::string(builtin)+fallback),tile)) continue;
@@ -273,9 +308,15 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		// dynamic liquid/fire cells are deliberately excluded from mapping.
 		const int sourceHeight=fromPack && !privateFrame && tile.height%tile.width==0 ? tile.width : tile.height;
 		std::vector<unsigned> order,durations;
-		if(animations && fromPack && !privateFrame && tile.height>sourceHeight && tile.height%sourceHeight==0)
-			animationOrder(pack.get(java+".mcmeta",64*1024),tile.height/sourceHeight,order,durations);
-		cells.push_back({x,y,w,h,std::move(tile),sourceHeight,std::move(order),std::move(durations)});
+		bool interpolate=false;
+		if(animations && fromPack && !privateFrame) {
+			const auto metadata=pack.get(java+".mcmeta",64*1024);
+			if(tile.height>sourceHeight && tile.height%sourceHeight==0) animationOrder(metadata,tile.height/sourceHeight,order,durations);
+			const auto key=metadata.find("\"interpolate\"");
+			if(key!=std::string::npos) {const auto colon=metadata.find(':',key);if(colon!=std::string::npos) {const auto first=metadata.find_first_not_of(" \r\n\t",colon+1);interpolate=first!=std::string::npos && metadata.compare(first,4,"true")==0;}}
+			if(!items && ((y==160 && x>=416 && x<=464) || (y==176 && (x==0 || x==32))) && order.empty()) {order={0};durations={1};}
+		}
+		cells.push_back({x,y,w,h,std::move(tile),sourceHeight,std::move(order),std::move(durations),interpolate});
 	}
 	if(scale>1) {
 		PNGImage larger;
@@ -299,6 +340,7 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		const size_t bytes=size_t(cw)*ch*4*count;
 		if(!cell.order.empty() && bytes<=16*1024*1024-animationBytes) {
 			Animation a{cell.x*scale,cell.y*scale,cw,ch,{},std::move(cell.order),std::move(cell.durations)};
+			a.interpolate=cell.interpolate;
 			a.pixels.resize(bytes);
 			for(int i=0;i<count;++i) fill(a.pixels.data()+size_t(i)*cw*ch*4,cw,i);
 			animations->push_back(std::move(a)); animationBytes+=bytes;

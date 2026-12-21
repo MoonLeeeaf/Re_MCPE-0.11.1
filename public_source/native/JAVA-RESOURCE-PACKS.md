@@ -3,7 +3,7 @@
 ## 当前实现
 
 - 支持放在 `resourcepacks` 下的 `.zip`，直接读取中央目录及 Store/Deflate 条目，校验 CRC、尺寸和边界；不需要解压。ZIP 内的 `pack.mcmeta` 和 `assets/` 必须位于根目录。
-- Java 1.12.2 样本当前覆盖 281 个地形帧、202 个物品帧。高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条支持 `.png.mcmeta` 的 `frametime`、整数帧序及带 `index/time` 的帧对象。插值动画及替换水、熔岩、火焰仍未完成。
+- Java 1.12.2 样本当前覆盖 299 个地形帧、202 个物品帧。高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条支持 `.png.mcmeta` 的 `frametime`、整数帧序、带 `index/time` 的帧对象及颜色插值。水、熔岩、火焰支持 Java 动画覆盖，缺失时保留原 PE 动画；透明和不透明树叶帧分别转换。
 - Linux OpenAL 与 Android SoundPool 支持从目录或 ZIP 读取同路径 `assets/minecraft/sounds/...ogg`，缓存解码结果，缺失或解码失败则使用 PE。Android 首次异步加载时也使用原声音。Java 事件名映射、`sounds.json` 以及 Web 声音覆盖仍待实现。
 
 `tools/export_java_textures.py` 已将 PE 两张图集的 585 个 UV 帧导出至 `public_source/assets/resourcepacks/pe-default/`。支持映射的帧直接使用 `assets/minecraft/textures/blocks` 或 `items` 下的 Java 1.12.2 名称；其余保存在 `assets/reeleven/textures/` 私有命名空间。`atlas-map.txt` 将同一份路径映射供运行时使用，不再需要在 C++ 中重复维护名称表。原图集仍保留用于未被 metadata 覆盖的像素及旧动画。

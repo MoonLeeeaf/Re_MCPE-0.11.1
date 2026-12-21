@@ -72,11 +72,11 @@ def names(group, count, items):
             'destroy': [f'destroy_stage_{i}' for i in range(10)],
             'grass': ['grass_top', 'grass_side'] + ['-'] * 17,
             'grass_path': ['grass_path_top', 'grass_path_side'],
-            'leaves': ['leaves_' + w for w in WOOD[:4]] + ['-'] * 4,
-            'leaves2': ['leaves_' + w for w in WOOD[4:]] + ['-'] * 2,
-            'leaves_opaque': ['-'] * 4, 'leaves_opaque2': ['-'] * 2,
-            'fire': ['-'] * 2, 'still_water': ['-'], 'flowing_water': ['-'],
-            'still_lava': ['-'], 'flowing_lava': ['-'],
+            'leaves': ['leaves_' + w for w in WOOD[:4]] * 2,
+            'leaves2': ['leaves_' + w for w in WOOD[4:]] * 2,
+            'leaves_opaque': ['leaves_' + w for w in WOOD[:4]], 'leaves_opaque2': ['leaves_' + w for w in WOOD[4:]],
+            'fire': ['fire_layer_0', 'fire_layer_1'], 'still_water': ['water_still'], 'flowing_water': ['water_flow'],
+            'still_lava': ['lava_still'], 'flowing_lava': ['lava_flow'],
         }
     return variants.get(group, [group] if count == 1 else ['-'] * count)
 
@@ -120,7 +120,7 @@ def export(assets):
                 rows.append(f'{meta} {x} {y} {right-x} {bottom-y} {java} {fallback}')
                 # Canonical paths are the default for mapped frames. Only PE-
                 # specific or composite frames require the private namespace.
-                if java != '-':
+                if java != '-' and not (group.startswith('leaves_opaque') or group in ('leaves','leaves2') and i>=len(uvs)//2):
                     canonical = out / java
                     canonical.parent.mkdir(parents=True, exist_ok=True)
                     path.replace(canonical)
