@@ -12,8 +12,9 @@ public:
 	void tick(TileSource&) override;
 	Item* getItem() const { return item; }
 private:
-	ThrownItem(TileSource&,Player&,Item*);
+	ThrownItem(TileSource&,Player&,Item*,int data=0);
 	Item* item;
 	EntityUniqueID owner;
 	int age=0;
+	int aux=0;
 };

@@ -13,6 +13,7 @@ inline std::string translate(const std::string& key) {
 	return name==key+".name" ? lang.get(key) : name;
 }
 inline std::string name(const ItemInstance& item) {
+	if(!item.customName.empty()) return item.customName;
 	const int n=item.getAuxValue(),id=item.getId();
 	const auto* t=item.tile;
 	std::string key=t ? t->getDescriptionId() : item.item->getDescriptionId(&item);
@@ -58,6 +59,7 @@ inline std::string name(const ItemInstance& item) {
 	}
 	auto title=translate(key);
 	if(id==PotionItem::PotionId) {
+		if(n&PotionItem::Splash) title=Language::instance().get("reconstruction.potion.splash")+" "+title;
 		if(n&PotionItem::Strong) title+=" II";
 		else if(n&PotionItem::Extended) title+=" ("+Language::instance().get("reconstruction.potion.extended")+")";
 	}
@@ -68,8 +70,11 @@ inline std::string enchantment(const ItemInstance& item) {
 	const bool book=item.getId()==EnchantedBookItem::Id;
 	const auto kind=book ? EnchantedBookItem::kind(item.getAuxValue()) : item.enchantment;
 	const int level=book ? EnchantedBookItem::level(item.getAuxValue()) : item.enchantmentLevel;
-	if(!level || kind==E::None) return {};
-	return Language::instance().get(kind==E::Sharpness?"enchantment.damage.all":kind==E::Efficiency?"enchantment.digging":"enchantment.protect.all")+" "+(level==1?"I":level==2?"II":"III");
+	const auto roman=[](int n){return n==1?"I":n==2?"II":"III";};
+	std::string text;
+	if(level && kind!=E::None) text=Language::instance().get(kind==E::Sharpness?"enchantment.damage.all":kind==E::Efficiency?"enchantment.digging":kind==E::Unbreaking?"enchantment.durability":"enchantment.protect.all")+" "+roman(level);
+	if(!book && item.unbreakingLevel) text+=(text.empty()?"":" / ")+Language::instance().get("enchantment.durability")+" "+roman(item.unbreakingLevel);
+	return text;
 }
 inline void draw(GuiRenderContext& ctx,const ItemInstance& item,int center,int y,unsigned alpha=255) {
 	const auto title=name(item),detail=enchantment(item);

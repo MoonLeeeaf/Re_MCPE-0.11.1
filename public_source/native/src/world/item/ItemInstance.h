@@ -123,9 +123,11 @@ public:
 	Item* item;        // 4
 	Tile* tile;        // 8
 	bool valid;        // 12
-	enum class Enchantment : uint8_t { None, Sharpness, Efficiency, Protection };
+	enum class Enchantment : uint8_t { None, Sharpness, Efficiency, Protection, Unbreaking };
 	Enchantment enchantment = Enchantment::None;
 	uint8_t enchantmentLevel = 0;
+	std::string customName;
+	uint8_t unbreakingLevel=0;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ITEM__ITEMINSTANCE_H__*/

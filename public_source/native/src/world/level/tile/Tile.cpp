@@ -1,4 +1,5 @@
 #include "Tile.h"
+#include <algorithm>
 
 #include "../TileSource.h"
 #include "../Level.h"
@@ -226,6 +227,23 @@ public:
 	{ tileEntityType=TILE_ENTITY_BREWING_STAND; setShape(.125f,0,.125f,.875f,.875f,.875f); }
 	bool isCubeShaped() override { return false; }
 	bool isSolidRender() override { return false; }
+};
+class AnvilTile final : public Tile {
+public:
+	AnvilTile():Tile(145,"anvil_top_damaged_x",Material::metal) {
+		for(int i=0;i<3;++i) tops[i]=getTextureUVCoordinateSet("anvil_top_damaged_x",i);
+		setShape(.125f,0,0,.875f,1,1);
+	}
+	bool isCubeShaped() override {return false;}
+	bool isSolidRender() override {return false;}
+	TextureUVCoordinateSet* getTexture(int,int data) override {return &tops[std::clamp(data>>2,0,2)];}
+	TextureUVCoordinateSet* getTexture(int face) override {return getTexture(face,0);}
+	int getPlacementDataValue(Mob* by,int,int,int,int,float,float,float,int data) override {
+		return (data&12)|(by?(int(std::floor(by->yRot/90.f+.5f))&1):0);
+	}
+	int getSpawnResourcesAuxValue(int data) override {return data&12;}
+private:
+	TextureUVCoordinateSet tops[3];
 };
 }
 Tile* Tile::yellowFlower = 0;
@@ -2139,8 +2157,7 @@ void Tile::initTiles()
 
 	Tile::enchantmentTable=(new EnchantmentTableTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("enchantmentTable");
 	Tile::brewingStand=(new BrewingStandTile())->init()->setDestroyTime(.5f)->setCategory(3)->setNameId("brewingStand");
-	Tile::anvil=(new Tile(145,"anvil_top_damaged_x",Material::metal))->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("anvil");
-	Tile::anvil->setShape(.125f,0,0,.875f,1,1);
+	Tile::anvil=(new AnvilTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("anvil");
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&

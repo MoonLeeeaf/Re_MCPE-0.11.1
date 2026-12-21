@@ -28,7 +28,7 @@ private:
 	int slotX=0,slotY[2]{};
 	TilePos tablePos;
 	int offerGear=-2,offerId=0,offerAux=0,offerXP=-1;
-	struct Offer { ItemInstance::Enchantment type; int level,requirement; };
+	struct Offer { ItemInstance::Enchantment type; int level,requirement,unbreaking; };
 	Offer offers[3]{};
 	void rollOffers();
 	bool choosing=false;

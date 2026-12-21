@@ -12,7 +12,7 @@
 
 namespace EnchantingRules {
 using Kind=ItemInstance::Enchantment;
-struct Offer { Kind type=Kind::None;int level=0,requirement=0; };
+struct Offer { Kind type=Kind::None;int level=0,requirement=0,unbreaking=0; };
 inline Kind applicable(const ItemInstance* stack) {
 	if(!stack || stack->isNull() || stack->count!=1 || stack->enchantmentLevel) return Kind::None;
 	if(stack->item==Item::book || dynamic_cast<WeaponItem*>(stack->item)) return Kind::Sharpness;
@@ -32,6 +32,8 @@ inline Offer offer(Player& p,const TilePos& pos,const ItemInstance* stack,int ch
 	Random random(int32_t(uint32_t(pos.x)*341872712u ^ uint32_t(pos.z)*132899541u ^ uint32_t(stack->getId())*31u ^ uint32_t(p.experiencePoints)*65537u ^ uint32_t(choice)));
 	const int base=1+random.nextInt(8)+shelves/2+random.nextInt(shelves+1);
 	const int required=choice==1?std::max(1,base/3):choice==2?base*2/3+1:std::max(base,2*shelves);
-	return {stack->item==Item::book?Kind(1+random.nextInt(3)):type,std::clamp(1+required/10+random.nextInt(2),1,3),required};
+	const auto primary=stack->item==Item::book?Kind(1+random.nextInt(4)):type;
+	const int level=std::clamp(1+required/10+random.nextInt(2),1,3);
+	return {primary,level,required,stack->item!=Item::book && required>=10 && random.nextInt(3)==0?std::min(3,1+required/10):0};
 }
 }

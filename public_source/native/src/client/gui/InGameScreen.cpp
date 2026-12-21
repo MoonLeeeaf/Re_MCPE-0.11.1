@@ -28,7 +28,7 @@ namespace {
 bool holdsThrowable(Player* player)
 {
 	const auto* stack = player && player->inventory ? player->inventory->getSelectedItem() : nullptr;
-	return stack && !stack->isNull() && (stack->item == Item::egg || stack->item == Item::snowBall || stack->getId()==384);
+	return stack && !stack->isNull() && (stack->item == Item::egg || stack->item == Item::snowBall || stack->getId()==384 || (stack->getId()==PotionItem::PotionId && (stack->getAuxValue()&PotionItem::Splash)));
 }
 }
 

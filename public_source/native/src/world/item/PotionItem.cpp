@@ -2,6 +2,7 @@
 
 #include "ItemInstance.h"
 #include "../entity/player/Player.h"
+#include "../entity/item/ThrownItem.h"
 #include "../entity/EntityDamageSource.h"
 #include "../level/Level.h"
 #include "../level/TileSource.h"
@@ -11,11 +12,15 @@
 PotionItem::PotionItem() : Item(PotionId-256)
 {
 	setIcon("potion_bottle_drinkable",0)->setCategory(4)->setMaxStackSize(1)->setStackedByData(true)->setDescriptionId("potion");
+	splashIcon=getTextureUVCoordinateSet("potion_bottle_splash",0);
 }
+
+const TextureUVCoordinateSet& PotionItem::getIconForData(int data) const { return data&Splash?splashIcon:icon; }
 
 int PotionItem::use(ItemInstance& stack,Player& player)
 {
 	if (!player.getLevel() || player.getLevel()->isClientSide || player.isUsingItem()) return 0;
+	if(stack.getAuxValue()&Splash) return ThrownItem::launch(stack,player);
 	player.startUsingItem(stack,32);
 	return 1;
 }
@@ -23,11 +28,20 @@ int PotionItem::use(ItemInstance& stack,Player& player)
 ItemInstance* PotionItem::useTimeDepleted(ItemInstance* stack,Level* level,Player* player)
 {
 	if (!level || level->isClientSide || !player) return stack;
-	const int data=stack->getAuxValue(),type=data&63, amp=(data&Strong)?1:0;
-	const auto duration=[&](int normal,int extended,int strong){return data&Strong?strong:data&Extended?extended:normal;};
+	applyEffect(*player,stack->getAuxValue());
+	if (!player->abilities.instabuild) *stack=ItemInstance(items[BottleId]);
+	player->playSound("random.drink",.5f,1.f);
+	return stack;
+}
+
+void PotionItem::applyEffect(Player& target,int data,float strength) {
+	if(!target.isAlive() || strength<=0) return;
+	auto* player=&target;
+	const int type=data&63, amp=(data&Strong)?1:0;
+	const auto duration=[&](int normal,int extended,int strong){return int(strength*(data&Strong?strong:data&Extended?extended:normal)+.5f);};
 	switch (type) {
-	case Healing: player->heal(4<<amp); break;
-	case Harming: { auto cause=EntityDamageSource::ofCause(13); player->hurt(cause,6<<amp); break; }
+	case Healing: player->heal(int(strength*(4<<amp)+.5f)); break;
+	case Harming: { auto cause=EntityDamageSource::ofCause(13); player->hurt(cause,int(strength*(6<<amp)+.5f)); break; }
 	case Regeneration: player->regenerationTicks=duration(900,2400,440); player->regenerationAmplifier=amp; break;
 	case Swiftness: player->speedPotionTicks=duration(3600,9600,1800); player->speedPotionAmplifier=amp; break;
 	case FireResistance: player->fireResistanceTicks=duration(3600,9600,3600); break;
@@ -40,9 +54,6 @@ ItemInstance* PotionItem::useTimeDepleted(ItemInstance* stack,Level* level,Playe
 	case NightVision: player->addFoodEffect(16,duration(3600,9600,3600),0); break;
 	case Invisibility: player->addFoodEffect(14,duration(3600,9600,3600),0); break;
 	}
-	if (!player->abilities.instabuild) *stack=ItemInstance(items[BottleId]);
-	player->playSound("random.drink",.5f,1.f);
-	return stack;
 }
 
 const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
@@ -65,6 +76,8 @@ const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
 
 int PotionItem::brew(int potion,int ingredient)
 {
+	if(potion&Splash) {if(ingredient==289)return -1;const int next=brew(potion&~Splash,ingredient);return next<0?-1:next|Splash;}
+	if(ingredient==289) return potion|Splash;
 	if (potion==Water && ingredient==WartId) return Awkward;
 	const int type=potion&63;
 	if(potion==Water) {

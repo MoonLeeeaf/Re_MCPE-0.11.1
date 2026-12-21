@@ -1,6 +1,7 @@
 #include "AnvilScreen.h"
 #include "GuiRenderContext.h"
 #include "ItemLabel.h"
+#include "TextBox.h"
 #include "../MinecraftClient.h"
 #include "../../world/entity/player/Player.h"
 #include "../../world/entity/player/Inventory.h"
@@ -25,7 +26,12 @@ private:
 };
 }
 
-AnvilScreen::AnvilScreen(Player& p,const TilePos& pos):TouchContainerScreen(&p,std::make_unique<AnvilView>(pos)) {}
+AnvilScreen::AnvilScreen(Player& p,const TilePos& pos):TouchContainerScreen(&p,std::make_unique<AnvilView>(pos)),position(pos) {}
+
+void AnvilScreen::init() {
+	TouchContainerScreen::init();
+	if(!renameBox) {renameBox=new TextBox(0,0,0,100,18,"");renameBox->maxLength=32;textBoxes.push_back(renameBox);}
+}
 
 bool AnvilScreen::result(const ItemInstance& target,const ItemInstance& material,ItemInstance& out,int& cost) {
 	out.setNull(); cost=0;
@@ -40,7 +46,8 @@ bool AnvilScreen::result(const ItemInstance& target,const ItemInstance& material
 		} else if(!target.enchantmentLevel && material.enchantmentLevel) {
 			proposed.enchantment=material.enchantment; proposed.enchantmentLevel=material.enchantmentLevel;
 		}
-		if(proposed.getAuxValue()==target.getAuxValue() && proposed.enchantmentLevel==target.enchantmentLevel) return false;
+		if(material.unbreakingLevel) proposed.unbreakingLevel=std::min(3,std::max<int>(target.unbreakingLevel,material.unbreakingLevel)+(target.unbreakingLevel==material.unbreakingLevel));
+		if(proposed.getAuxValue()==target.getAuxValue() && proposed.enchantmentLevel==target.enchantmentLevel && proposed.unbreakingLevel==target.unbreakingLevel) return false;
 		cost=2+proposed.enchantmentLevel;
 	} else {
 		const auto* armor=dynamic_cast<ArmorItem*>(target.item);
@@ -72,6 +79,7 @@ void AnvilScreen::setupPositions() {
 	const int left=width/2+4,space=width-left-4;
 	for(int i=0;i<3;++i) sx[i]=left+(space-slotSize)*i/2;
 	sy=std::max(32,height/2-16);
+	if(renameBox) {renameBox->x=left;renameBox->y=30;renameBox->width=space;}
 }
 void AnvilScreen::refresh() {
 	auto& inv=*player->inventory;
@@ -82,10 +90,20 @@ void AnvilScreen::refresh() {
 	}
 	ItemInstance output; cost=0;
 	if(input[0]>=0 && input[1]>=0 && input[0]!=input[1]) result(*inv.getItem(input[0]),*inv.getItem(input[1]),output,cost);
+	if(input[0]>=0 && renameBox) {
+		const auto* original=inv.getItem(input[0]);
+		const auto name=renameBox->getText();
+		if(name!=original->customName) {
+			if(original->count!=1) {container->setItem(2,nullptr);return;}
+			if(output.isNull()) output=*original;
+			output.customName=name; ++cost;
+		}
+	}
 	container->setItem(2,output.isNull()?nullptr:&output);
 }
 void AnvilScreen::render(GuiRenderContext& c,int,int,float) {
 	refresh(); drawPanel(c); drawHeader(c,Language::instance().get("container.repair"),0,width); drawPane(c,inventoryPane,true);
+	if(renameBox) renameBox->render(c,0,0);
 	for(int i=0;i<3;++i) drawSlot(c,container->getItem(i),sx[i],sy,selected==i);
 	if(const auto* result=container->getItem(2)) {
 		c.drawTextScaled("Lv. "+std::to_string(cost),(width*3)/4-16,sy+38,player->abilities.instabuild || player->experienceLevel()>=cost?0xff80ff20u:0xffff5555u,1,true);
@@ -97,15 +115,21 @@ int AnvilScreen::containerSlotAt(int x,int y) const {
 	return -1;
 }
 void AnvilScreen::activateSlot(int slot) {
-	if(slot<2) { selected=slot; input[slot]=-1; refresh(); return; }
+	if(slot<2) { selected=slot; input[slot]=-1;if(slot==0 && renameBox)renameBox->setText(""); refresh(); return; }
 	refresh();
 	if(!container->stillValid(player) || !container->getItem(2) || !player->spendExperienceLevels(cost)) return;
 	auto& inv=*player->inventory;
 	ItemInstance output=*container->getItem(2);
 	inv.setItem(input[0],&output);
 	if(!player->abilities.instabuild) {
-		auto* item=inv.getItem(input[1]); item->remove(1);
-		if(item->isNull()) inv.setItem(input[1],nullptr);
+		auto* item=inv.getItem(input[1]);
+		// Only consume a material if the preview actually included a repair.
+		if(item && cost>(renameBox && output.customName!=container->getItem(0)->customName ? 1 : 0)) {item->remove(1);if(item->isNull()) inv.setItem(input[1],nullptr);}
+		if(player->getLevel()->getRandom().nextInt(100)<12) {
+			const int data=player->region->getData(position), damage=(data>>2)+1;
+			if(damage>=3) player->region->removeTile(position.x,position.y,position.z);
+			else player->region->setTileAndData(position.x,position.y,position.z,TileID(Tile::anvil->id),(data&3)|(damage<<2),3);
+		}
 	}
 	input[1]=-1; refresh(); minecraft->playGuiClick();
 }
@@ -113,5 +137,16 @@ void AnvilScreen::moveItem(int slot,int) {
 	if(slot>=0) { activateSlot(slot); return; }
 	const int i=-slot-1;
 	if(input[1-selected]==i) return;
-	input[selected]=i; selected=1-selected; refresh();
+	input[selected]=i;
+	if(selected==0 && renameBox) {const auto* stack=player->inventory->getItem(i);renameBox->setText(stack?stack->customName:"");}
+	selected=1-selected; refresh();
+}
+
+void AnvilScreen::mouseClicked(int x,int y,int b) {
+	editingName=renameBox && renameBox->pointInside(x,y);
+	if(editingName) Screen::mouseClicked(x,y,b);
+	else {if(renameBox) renameBox->setFocus(false);TouchContainerScreen::mouseClicked(x,y,b);}
+}
+void AnvilScreen::mouseReleased(int x,int y,int b) {
+	if(editingName) {editingName=false;Screen::mouseReleased(x,y,b);} else TouchContainerScreen::mouseReleased(x,y,b);
 }

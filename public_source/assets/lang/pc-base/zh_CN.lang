@@ -506,6 +506,7 @@ reconstruction.potion.awkward=粗制药水
 reconstruction.potion.mundane=平凡的药水
 reconstruction.potion.thick=浓稠的药水
 reconstruction.potion.extended=延长
+reconstruction.potion.splash=喷溅型
 container.chest=箱子
 container.chestDouble=大型箱子
 container.crafting=合成

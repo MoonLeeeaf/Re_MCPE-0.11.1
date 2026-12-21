@@ -1132,6 +1132,7 @@ reconstruction.potion.awkward=Awkward Potion
 reconstruction.potion.mundane=Mundane Potion
 reconstruction.potion.thick=Thick Potion
 reconstruction.potion.extended=Extended
+reconstruction.potion.splash=Splash
 container.chest=Chest
 container.chestDouble=Large Chest
 container.minecart=Minecart

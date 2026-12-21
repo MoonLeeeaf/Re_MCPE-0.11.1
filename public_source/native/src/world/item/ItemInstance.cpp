@@ -4,6 +4,8 @@
 #include "TileItem.h"
 #include "../level/tile/Tile.h"
 #include "../entity/player/Player.h"
+#include "../level/TileSource.h"
+#include "../level/Level.h"
 #include "../../nbt/CompoundTag.h"
 #include <algorithm>
 
@@ -140,7 +142,7 @@ ItemInstance::ItemInstance(const ItemInstance& rhs)
 	  auxValue(rhs.auxValue),
 	  item(rhs.item),
 	  tile(rhs.tile),
-	  valid(rhs.valid), enchantment(rhs.enchantment), enchantmentLevel(rhs.enchantmentLevel)
+	  valid(rhs.valid), enchantment(rhs.enchantment), enchantmentLevel(rhs.enchantmentLevel), customName(rhs.customName), unbreakingLevel(rhs.unbreakingLevel)
 {
 }
 
@@ -153,6 +155,8 @@ ItemInstance& ItemInstance::operator=(const ItemInstance& rhs)
 	valid = rhs.valid;
 	enchantment = rhs.enchantment;
 	enchantmentLevel = rhs.enchantmentLevel;
+	customName=rhs.customName;
+	unbreakingLevel=rhs.unbreakingLevel;
 	return *this;
 }
 
@@ -177,6 +181,8 @@ ItemInstance* ItemInstance::setNull()
 {
 	enchantment=Enchantment::None;
 	enchantmentLevel=0;
+	customName.clear();
+	unbreakingLevel=0;
 	count = 0;
 	auxValue = 0;
 	item = 0;
@@ -244,6 +250,7 @@ bool ItemInstance::isStackable(const ItemInstance* a, const ItemInstance* b)
 	if (!a || !b) return false;
 	if (a->item != b->item) return false;
 	if (a->enchantment!=b->enchantment || a->enchantmentLevel!=b->enchantmentLevel) return false;
+	if (a->customName!=b->customName || a->unbreakingLevel!=b->unbreakingLevel) return false;
 	if (!b->isStackable()) return false;
 	if (!b->isStackedByData()) return true;
 	return a->auxValue == b->auxValue;
@@ -291,6 +298,12 @@ void ItemInstance::hurtAndBreak(int amount, Mob* miner)
 	if (amount <= 0 || !isDamageableItem() || isNull()) return;
 	const auto* player = dynamic_cast<const Player*>(miner);
 	if (player && player->abilities.instabuild) return;
+	if(unbreakingLevel && miner && miner->region) {
+		int actual=0;
+		auto& random=miner->region->getLevel()->getRandom();
+		for(int i=0;i<amount;++i) if((item->isArmor() && random.nextFloat()<.6f) || random.nextInt(unbreakingLevel+1)==0) ++actual;
+		amount=actual;
+	}
 	const int damage = getAuxValue() + amount;
 	if (damage > getMaxDamage()) {
 		remove(1);
@@ -368,6 +381,7 @@ bool ItemInstance::matches(const ItemInstance* a, const ItemInstance* b)
 	if (!a || !b) return false;
 	if (a->getId() != b->getId()) return false;
 	if (a->enchantment!=b->enchantment || a->enchantmentLevel!=b->enchantmentLevel) return false;
+	if (a->customName!=b->customName || a->unbreakingLevel!=b->unbreakingLevel) return false;
 	if (b->isStackedByData() && a->auxValue != b->auxValue) return false;
 	return true;
 }
@@ -393,6 +407,8 @@ CompoundTag ItemInstance::save() const
 	tag.putShort("id", (short)getId());
 	tag.putByte("Count", (char)count);
 	tag.putShort("Damage", (short)auxValue);
+	if(!customName.empty()) tag.putString("ReCustomName",customName);
+	if(unbreakingLevel) tag.putByte("ReUnbreaking",unbreakingLevel);
 	if (enchantmentLevel) {
 		tag.putByte("ReEnchantment",char(enchantment));
 		tag.putByte("ReEnchantmentLevel",char(enchantmentLevel));
@@ -406,6 +422,8 @@ void ItemInstance::load(const CompoundTag& tag)
 	_setItemImpl(this, (int)tag.getShort("id"));
 	count = (uint8_t)tag.getByte("Count");
 	auxValue = tag.getShort("Damage");
+	customName=tag.getString("ReCustomName").substr(0,128);
+	unbreakingLevel=std::clamp(int(tag.getByte("ReUnbreaking")),0,3);
 	const int type=tag.getByte("ReEnchantment");
 	enchantment=type>=1 && type<=3 ? Enchantment(type) : Enchantment::None;
 	enchantmentLevel=enchantment==Enchantment::None ? 0 : std::clamp(int(tag.getByte("ReEnchantmentLevel")),0,3);

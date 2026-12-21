@@ -47,7 +47,7 @@ EnchantScreen::EnchantScreen(Player& p,const TilePos& pos)
 void EnchantScreen::rollOffers() {
 	for(int i=0;i<3;++i) {
 		const auto offer=EnchantingRules::offer(*player,tablePos,player->inventory->getItem(gear),i+1);
-		offers[i]={offer.type,offer.level,offer.requirement};
+		offers[i]={offer.type,offer.level,offer.requirement,offer.unbreaking};
 	}
 }
 
@@ -123,7 +123,7 @@ void EnchantScreen::render(GuiRenderContext& context,int x,int y,float)
 			const auto* material=container->getItem(1);
 			const auto& offer=offers[button->id-1];
 			const auto type=isBook(material) ? EnchantedBookItem::kind(material->getAuxValue()) : offer.type;
-			const char* label=type==Enchant::Sharpness ? "enchantment.damage.all" : type==Enchant::Efficiency ? "enchantment.digging" : type==Enchant::Protection ? "enchantment.protect.all" : key;
+			const char* label=type==Enchant::Sharpness ? "enchantment.damage.all" : type==Enchant::Efficiency ? "enchantment.digging" : type==Enchant::Protection ? "enchantment.protect.all" : type==Enchant::Unbreaking ? "enchantment.durability" : key;
 			button->msg=Language::instance().get(label)+" "+std::to_string(isBook(material)?button->id:offer.level)+" / "+std::to_string(isBook(material)?button->id:offer.requirement);
 		}
 		button->render(context,x,y);
@@ -144,7 +144,7 @@ void EnchantScreen::buttonClicked(Button* button)
 	const bool usingBook=isBook(material);
 	if(usingBook) EnchantedBookItem::apply(*material,*item);
 	else if(item->item==Item::book) *item=ItemInstance(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(offers[button->id-1].type,offers[button->id-1].level));
-	else { item->enchantment=offers[button->id-1].type; item->enchantmentLevel=offers[button->id-1].level; }
+	else { item->enchantment=offers[button->id-1].type; item->enchantmentLevel=offers[button->id-1].level; item->unbreakingLevel=offers[button->id-1].unbreaking; }
 	if (!player->abilities.instabuild) {
 		material->remove(usingBook?1:button->id);
 		if (material->isNull()) inv.setItem(lapis,nullptr);

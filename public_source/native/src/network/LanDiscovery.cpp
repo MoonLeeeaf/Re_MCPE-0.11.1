@@ -926,7 +926,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		std::vector<uint8_t> xp{LanProtocol::Experience}; putBE(xp,peer.player->experiencePoints,4);
 		for(int i=0;i<slots;++i) {
 			const auto* item=inventory.getItem(i);
-			xp.push_back(item?uint8_t(item->enchantment):0);xp.push_back(item?item->enchantmentLevel:0);
+			xp.push_back(item?uint8_t(item->enchantment):0);xp.push_back(item?uint8_t(item->enchantmentLevel|(item->unbreakingLevel<<4)):0);
 		}
 		if(xp!=peer.lastExperience) { queuePacket(peer,xp);peer.lastExperience=std::move(xp); }
 	};
@@ -1608,7 +1608,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				const auto offer=EnchantingRules::offer(player,pos,item,choice);
 				if(offer.type==ItemInstance::Enchantment::None || player.experienceLevel()<offer.requirement) return;
 				if(item->item==Item::book) result=ItemInstance(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(offer.type,offer.level));
-				else {result.enchantment=offer.type;result.enchantmentLevel=offer.level;}
+				else {result.enchantment=offer.type;result.enchantmentLevel=offer.level;result.unbreakingLevel=offer.unbreaking;}
 			}
 			if(material->count<amount || !player.spendExperienceLevels(choice)) return;
 			inv.setItem(gear,&result); material->remove(amount);if(material->isNull()) inv.setItem(lapis,nullptr);

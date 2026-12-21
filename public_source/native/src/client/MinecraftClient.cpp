@@ -1054,7 +1054,8 @@ void MinecraftClient::pollLan()
 			player->experiencePoints=std::min<uint32_t>(1000000,lanInt(p+1));
 			for(size_t i=0;i<(n-5)/2;++i) if(auto* item=player->inventory->getItem(i)) {
 				item->enchantment=p[5+i*2]<=3?ItemInstance::Enchantment(p[5+i*2]):ItemInstance::Enchantment::None;
-				item->enchantmentLevel=item->enchantment==ItemInstance::Enchantment::None?0:std::min<int>(3,p[6+i*2]);
+				item->enchantmentLevel=item->enchantment==ItemInstance::Enchantment::None?0:std::min<int>(3,p[6+i*2]&15);
+				item->unbreakingLevel=std::min<int>(3,p[6+i*2]>>4);
 			}
 		} else if (p[0]==0xb9 && n>=4 && p[1]==0 && player) {
 			size_t offset=4;
@@ -1872,7 +1873,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (destroy && !creative && miningCooldown > 0) { --miningCooldown; return; }
 	updateLocalPlayer();
 	auto& source = level->getTileSource();
-	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall || item->getId()==384);
+	const bool throwable=item && !item->isNull() && (item->item==Item::egg || item->item==Item::snowBall || item->getId()==384 || (item->getId()==PotionItem::PotionId && (item->getAuxValue()&PotionItem::Splash)));
 	const auto useHeldItem=[&] {
 		if (isRemoteSurvival()) return;
 		if (!destroy && item && !item->isNull() && (usesDesktopInput() || item->item==Item::fishingRod) && item->use(*player)) handRenderer.swing();

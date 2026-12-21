@@ -15,6 +15,11 @@ inline bool isModel(int shape)
 
 inline std::vector<AABB> boxes(Tile& tile, int data)
 {
+	if(&tile==Tile::anvil) {
+		std::vector<AABB> result{AABB(.125f,0,.125f,.875f,.25f,.875f),AABB(.25f,.25f,.3125f,.75f,.375f,.6875f),AABB(.375f,.375f,.25f,.625f,.625f,.75f),AABB(.0f,.625f,.125f,1.f,1.f,.875f)};
+		if(data&1) for(auto& b:result) {std::swap(b.x0,b.z0);std::swap(b.x1,b.z1);}
+		return result;
+	}
 	if (tile.getRenderShape() == Tile::SHAPE_STAIRS)
 		return {AABB(0,0,0,1,.5f,1), AABB(0,.5f,.5f,1,1,1)};
 	if (tile.getRenderShape() == Tile::SHAPE_FENCE)

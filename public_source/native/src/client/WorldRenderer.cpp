@@ -914,6 +914,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (north) part(.4375f,y,0,.5625f,y+.1875f,.375f);
 						if (south) part(.4375f,y,.625f,.5625f,y+.1875f,1);
 					}
+				} else if(block==Tile::anvil) {
+					for(const auto& box:BlockItemGeometry::boxes(*block,data)) pieces.push_back(box.translated(bx,by,bz));
 				} else if (renderShape == Tile::SHAPE_STAIRS) {
 					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
 					block->addAABBs(&source, bx, by, bz, &bounds, pieces);

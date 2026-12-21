@@ -4,6 +4,7 @@
 #include "../player/Player.h"
 #include "../../item/ItemInstance.h"
 #include "../../item/Item.h"
+#include "../../item/PotionItem.h"
 #include "../../level/Level.h"
 #include "../../level/TileSource.h"
 #include "../../level/tile/Tile.h"
@@ -11,8 +12,8 @@
 #include <algorithm>
 #include <cmath>
 
-ThrownItem::ThrownItem(TileSource& source,Player& player,Item* thrown)
-	: Entity(&source,false),item(thrown),owner(player.uniqueID)
+ThrownItem::ThrownItem(TileSource& source,Player& player,Item* thrown,int data)
+	: Entity(&source,false),item(thrown),owner(player.uniqueID),aux(data)
 {
 	constexpr float radians=.01745329252f;
 	const float yaw=player.yRot*radians,pitch=player.xRot*radians;
@@ -33,8 +34,8 @@ bool ThrownItem::launch(ItemInstance& stack,Player& player)
 {
 	auto* level=player.getLevel();
 	if (!player.region || !level || level->isClientSide || !player.isAlive() || stack.isNull() ||
-	    (stack.item!=Item::egg && stack.item!=Item::snowBall && stack.getId()!=384)) return false;
-	auto thrown=std::unique_ptr<ThrownItem>(new ThrownItem(*player.region,player,stack.item));
+	    (stack.item!=Item::egg && stack.item!=Item::snowBall && stack.getId()!=384 && !(stack.getId()==PotionItem::PotionId && (stack.getAuxValue()&PotionItem::Splash)))) return false;
+	auto thrown=std::unique_ptr<ThrownItem>(new ThrownItem(*player.region,player,stack.item,stack.getAuxValue()));
 	if (!player.abilities.instabuild) stack.remove(1);
 	level->addOwnedEntity(std::move(thrown));
 	level->playSound(&player,"random.bow",.5f,.4f/(.8f+.4f*level->getRandom().nextFloat()));
@@ -77,6 +78,12 @@ void ThrownItem::tick(TileSource& source)
 		else consider(bounds.clip(start,end),entity);
 	}
 	if (collided) {
+		if(item->id==PotionItem::PotionId) {
+			for(auto* entity:level.getEntities()) if(auto* player=dynamic_cast<Player*>(entity);player && player->isAlive()) {
+				const float distance=std::sqrt(impact.distanceToSqr(Vec3(player->posX,player->posY,player->posZ)));
+				if(distance<4 || player==target) PotionItem::applyEffect(*player,aux,player==target?1.f:1.f-distance/4.f);
+			}
+		}
 		if (target) {
 			auto damage=EntityDamageSource(level.getEntity(owner,false));
 			target->hurt(damage,0);
