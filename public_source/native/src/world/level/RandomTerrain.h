@@ -15,7 +15,7 @@ class Random;
 
 class RandomTerrain {
 public:
-	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011, Structures011, RefinedStructures011, ChunkDecoratedStructures011, MineshaftSpawners011, MineshaftLoot011, VillageCore011, VillageLayout011, VillageBuildings011 };
+	enum class Version { Legacy, Biomes, Density, Perlin, Layered, Surface, Java, Original011, Decorated011, Structures011, RefinedStructures011, ChunkDecoratedStructures011, MineshaftSpawners011, MineshaftLoot011, VillageCore011, VillageLayout011, VillageBuildings011, VillageExtended011 };
 	static std::optional<Version> fromGeneratorVersion(int version);
 	explicit RandomTerrain(uint32_t seed, Version version=Version::Legacy);
 	void generate(LevelChunk&) const;

@@ -31,7 +31,7 @@ struct Original011VillageLayout {
 		int table=0;
 	};
 	std::vector<Piece> pieces;
-	void placeBuildings(LevelChunk&,uint32_t seed,bool desert,const std::function<int(int,int)>& ground) const;
+	void placeBuildings(LevelChunk&,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended=false) const;
 };
 
 std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,int chunkX,int chunkZ,const BiomeLayers&);

@@ -30,6 +30,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	const int version = original.hasOriginalTerrain() ? LevelData::LegacyGeneratorVersion : requestedVersion;
 	switch (version) {
 	case LevelData::VillageBuildings011TerrainVersion:
+	case LevelData::VillageExtended011TerrainVersion:
 	case LevelData::VillageLayout011TerrainVersion:
 	case LevelData::VillageCore011TerrainVersion:
 	case LevelData::MineshaftLoot011TerrainVersion:
@@ -159,8 +160,11 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 			if (chunk->getTile(loot.pos.x&15,loot.pos.y,loot.pos.z&15)==Tile::rail->id)
 				Minecart::placeMineshaftLoot(source,loot.pos,loot.seed,loot.rolls);
 		if (level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
+		if(level->getLevelData()->getSpawnMobs()) for(const auto& pos:chunk->generatedVillagers)
+			SpawnedAnimal::spawn(source,15,pos.x+.5f,pos.y,pos.z+.5f);
 	}
 	chunk->generatedLootCarts.clear();
+	chunk->generatedVillagers.clear();
 	return chunk;
 }
 

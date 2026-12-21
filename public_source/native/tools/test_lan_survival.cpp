@@ -1101,6 +1101,14 @@ int main(int argc,char** argv) {
 		}
 		// The western half of the large field crosses Z=32 in these two chunks.
 		assert(farmland==35);
+		RandomTerrain extended(seed,RandomTerrain::Version::VillageExtended011),extendedReverse(seed,RandomTerrain::Version::VillageExtended011);
+		LevelChunk extendedA(world,ChunkPos(86,3),false),extendedB(world,ChunkPos(87,2),false);
+		LevelChunk reversedA(world,ChunkPos(86,3),false),reversedB(world,ChunkPos(87,2),false);
+		extended.generate(extendedA);extended.generate(extendedB);
+		extendedReverse.generate(reversedB);extendedReverse.generate(reversedA);
+		assert(std::equal(std::begin(extendedA.tileData),std::end(extendedA.tileData),std::begin(reversedA.tileData)));
+		assert(std::equal(std::begin(extendedB.tileData),std::end(extendedB.tileData),std::begin(reversedB.tileData)));
+		assert(!extendedA.generatedVillagers.empty() || !extendedB.generatedVillagers.empty());
 	}
 	{
 		const std::string path=std::string(folder)+"/mineshaft-loot";

@@ -143,6 +143,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::VillageCore011TerrainVersion: return Version::VillageCore011;
 	case LevelData::VillageLayout011TerrainVersion: return Version::VillageLayout011;
 	case LevelData::VillageBuildings011TerrainVersion: return Version::VillageBuildings011;
+	case LevelData::VillageExtended011TerrainVersion: return Version::VillageExtended011;
 	default: return std::nullopt;
 	}
 }
@@ -190,8 +191,8 @@ void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 			if (start && version>=Version::VillageLayout011) layout=original011VillageLayout(seed,x,z,*biomeLayers);
 		}
 		if (start) start->place(chunk,layout ? &*layout : nullptr);
-		if (layout && version==Version::VillageBuildings011)
-			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;});
+		if (layout && version>=Version::VillageBuildings011)
+			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;},version>=Version::VillageExtended011);
 	}
 }
 

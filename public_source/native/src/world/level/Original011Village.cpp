@@ -157,13 +157,13 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
 	for (const auto& p:pieces) {
 		const bool farm=p.kind==5 || p.kind==6, hut=p.kind==3;
-		if (!farm && !hut && p.kind!=0) continue;
+		if (!farm && !hut && p.kind!=0 && (!extended || p.kind<1 || p.kind>9)) continue;
 		const auto& b=p.box;
 		if (b.maxX<ox || b.minX>ox+15 || b.maxZ<oz || b.minZ>oz+15) continue;
 		int sum=0,count=0;
@@ -175,6 +175,11 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			++count;
 		}
 		const int base=sum/count;
+		const auto villager=[&](int u,int w) {
+			const int x=p.direction==1?b.maxX-w:p.direction==3?b.minX+w:b.minX+u;
+			const int z=p.direction==2?b.maxZ-w:p.direction==0?b.minZ+w:b.minZ+u;
+			if(extended && unsigned(x-ox)<16 && unsigned(z-oz)<16 && base+1<126) chunk.generatedVillagers.emplace_back(x,base+1,z);
+		};
 		const auto set=[&](int u,int v,int w,int id,int aux=0) {
 			const int x=p.direction==1 ? b.maxX-w : p.direction==3 ? b.minX+w : b.minX+u;
 			const int z=p.direction==2 ? b.maxZ-w : p.direction==0 ? b.minZ+w : b.minZ+u;
@@ -211,6 +216,34 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			}
 			continue;
 		}
+		if(extended && !hut && p.kind!=0) {
+			const int w=p.direction%2?b.maxZ-b.minZ+1:b.maxX-b.minX+1;
+			const int l=p.direction%2?b.maxX-b.minX+1:b.maxZ-b.minZ+1;
+			if(p.kind==9) {
+				for(int z=0;z<l;++z) for(int x=0;x<w;++x) {set(x,0,z,stone);support(x,z,stone);}
+				set(1,1,0,85);set(1,2,0,85);set(1,3,0,35,15);set(0,3,0,50,2);set(2,3,0,50,1);
+				continue;
+			}
+			const bool temple=p.kind==1;
+			const int wallHeight=temple?8:3;
+			for(int z=0;z<l;++z) for(int x=0;x<w;++x) {
+				const bool edge=x==0 || z==0 || x==w-1 || z==l-1;
+				set(x,0,z,stone);support(x,z,stone);
+				for(int y=1;y<=wallHeight;++y) set(x,y,z,edge?(temple?stone:wood):0,edge && !temple && desert?2:0);
+				set(x,wallHeight+1,z,temple?stone:wood);
+				if(temple && edge && ((x+z)&1)==0) set(x,wallHeight+2,z,stone);
+			}
+			const int door=w/2; constexpr int facing[]={1,2,3,0};
+			set(door,1,0,64,facing[p.direction]);set(door,2,0,64,8);
+			for(int z=2;z<l-1;z+=3) {set(0,2,z,102);set(w-1,2,z,102);}
+			if(p.kind==2) {for(int x=1;x<w-1;++x) set(x,1,l-2,47);set(1,1,1,58);}
+			if(p.kind==7) {set(1,1,l-2,61);set(2,1,l-2,61);set(3,1,l-2,58);}
+			if(temple) {set(1,1,l-2,117);for(int y=1;y<=wallHeight;++y)set(1,y,1,65,3);}
+			set(w/2,3,l-2,50,4);
+			villager(w/2,l/2);
+			if(p.kind==8) villager(w/2+1,l/2);
+			continue;
+		}
 		const int width=hut ? 4 : 5;
 		for (int x=0;x<width;++x) for (int z=0;z<5;++z) {
 			const bool edge=x==0 || x==width-1 || z==0 || z==4;
@@ -230,6 +263,7 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			constexpr int facing[]={1,2,3,0};
 			set(door,1,0,64,facing[p.direction]); set(door,2,0,64,8);
 		} else { set(door,1,0,0); set(door,2,0,0); }
+		villager(width/2,2);
 	}
 }
 

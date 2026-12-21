@@ -116,6 +116,7 @@ public:
 	std::vector<Entity*> entities;
 	struct GeneratedLootCart { TilePos pos; uint32_t seed; int rolls; };
 	std::vector<GeneratedLootCart> generatedLootCarts;
+	std::vector<TilePos> generatedVillagers;
 	bool terrainReadFailed = false;
 	// One revision per source section and relative mesh destination. A
 	// neighbour only depends on the two blocks nearest their shared boundary.
