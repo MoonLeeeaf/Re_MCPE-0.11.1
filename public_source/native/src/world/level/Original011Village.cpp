@@ -157,7 +157,7 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -217,6 +217,23 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			continue;
 		}
 		if(extended && !hut && p.kind!=0) {
+			if(smithy && p.kind==7) {
+				// Smithy::postProcess @ 0x189508, local inclusive cuboids.
+				const auto fill=[&](int x0,int y0,int z0,int x1,int y1,int z1,int id) {
+					for(int x=x0;x<=x1;++x) for(int z=z0;z<=z1;++z) for(int y=y0;y<=y1;++y) set(x,y,z,id);
+				};
+				fill(0,1,0,9,4,6,0);fill(0,0,0,9,0,6,stone);fill(0,4,0,9,4,6,stone);
+				fill(0,5,0,9,5,6,44);fill(1,5,1,8,5,5,0);
+				fill(1,1,0,2,3,0,wood);fill(0,1,0,0,4,0,log);fill(3,1,0,3,4,0,log);fill(0,1,6,0,4,6,log);
+				set(3,3,1,wood);fill(3,1,2,3,3,2,wood);fill(4,1,3,5,3,3,wood);fill(0,1,1,0,3,5,wood);fill(1,1,6,5,3,6,wood);
+				fill(5,1,0,5,3,0,85);fill(9,1,0,9,3,0,85);fill(6,1,4,9,4,6,stone);
+				set(7,1,5,10);set(8,1,5,10);set(9,2,5,101);set(9,2,4,101);fill(7,2,4,8,2,5,0);
+				set(6,1,3,stone);set(6,2,3,61);set(6,3,3,61);set(8,1,1,43);
+				for(int z:{2,4})set(0,2,z,102);for(int x:{2,4})set(x,2,6,102);
+				set(2,1,4,85);set(2,2,4,171,3);set(1,1,5,wood);set(2,1,5,53,3);set(1,1,4,53,1);
+				for(int x=0;x<10;++x)for(int z=0;z<7;++z)support(x,z,stone);
+				villager(2,3);continue;
+			}
 			const int w=p.direction%2?b.maxZ-b.minZ+1:b.maxX-b.minX+1;
 			const int l=p.direction%2?b.maxX-b.minX+1:b.maxZ-b.minZ+1;
 			if(p.kind==9) {

@@ -31,6 +31,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	switch (version) {
 	case LevelData::VillageBuildings011TerrainVersion:
 	case LevelData::VillageExtended011TerrainVersion:
+	case LevelData::VillageSmithy011TerrainVersion:
 	case LevelData::VillageLayout011TerrainVersion:
 	case LevelData::VillageCore011TerrainVersion:
 	case LevelData::MineshaftLoot011TerrainVersion:
