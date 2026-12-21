@@ -166,7 +166,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			hurt(cause,1);
 			if (removed) return;
 		}
-		if (auto* target=level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable) {
+		if (auto* target=level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14)) {
 			pursuing=true;
 			if (strolling) { strolling=false; navigation.stop(); }
 			const float dx=target->posX-posX,dz=target->posZ-posZ,d=std::hypot(dx,dz);

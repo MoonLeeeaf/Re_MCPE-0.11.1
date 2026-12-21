@@ -2,6 +2,7 @@
 
 #include "ItemInstance.h"
 #include "../entity/player/Player.h"
+#include "../entity/EntityDamageSource.h"
 #include "../level/Level.h"
 #include "../level/TileSource.h"
 #include "../level/material/Material.h"
@@ -22,11 +23,22 @@ int PotionItem::use(ItemInstance& stack,Player& player)
 ItemInstance* PotionItem::useTimeDepleted(ItemInstance* stack,Level* level,Player* player)
 {
 	if (!level || level->isClientSide || !player) return stack;
-	switch (stack->getAuxValue()) {
-	case Healing: player->heal(4); break;
-	case Regeneration: player->regenerationTicks=std::max(player->regenerationTicks,900); break;
-	case Swiftness: player->speedPotionTicks=std::max(player->speedPotionTicks,3600); break;
-	case FireResistance: player->fireResistanceTicks=std::max(player->fireResistanceTicks,3600); break;
+	const int data=stack->getAuxValue(),type=data&63, amp=(data&Strong)?1:0;
+	const auto duration=[&](int normal,int extended,int strong){return data&Strong?strong:data&Extended?extended:normal;};
+	switch (type) {
+	case Healing: player->heal(4<<amp); break;
+	case Harming: { auto cause=EntityDamageSource::ofCause(13); player->hurt(cause,6<<amp); break; }
+	case Regeneration: player->regenerationTicks=duration(900,2400,440); player->regenerationAmplifier=amp; break;
+	case Swiftness: player->speedPotionTicks=duration(3600,9600,1800); player->speedPotionAmplifier=amp; break;
+	case FireResistance: player->fireResistanceTicks=duration(3600,9600,3600); break;
+	case Strength: player->strengthTicks=duration(3600,9600,1800); player->strengthAmplifier=amp; break;
+	case Weakness: player->weaknessTicks=duration(1800,4800,1800); break;
+	case Slowness: player->slowTicks=duration(1800,4800,1800); break;
+	case WaterBreathing: player->waterBreathingTicks=duration(3600,9600,3600); break;
+	case Leaping: player->jumpPotionTicks=duration(3600,9600,1800); player->jumpPotionAmplifier=amp; break;
+	case Poison: player->addFoodEffect(19,duration(900,2400,440),amp); break;
+	case NightVision: player->addFoodEffect(16,duration(3600,9600,3600),0); break;
+	case Invisibility: player->addFoodEffect(14,duration(3600,9600,3600),0); break;
 	}
 	if (!player->abilities.instabuild) *stack=ItemInstance(items[BottleId]);
 	player->playSound("random.drink",.5f,1.f);
@@ -37,7 +49,11 @@ const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
 {
 	static const std::string water="item.emptyPotion",awkward="reconstruction.potion.awkward",healing="potion.heal.postfix",
 	                         regeneration="potion.regeneration.postfix",speed="potion.moveSpeed.postfix",fire="potion.fireResistance.postfix";
-	switch (stack ? stack->getAuxValue() : Water) {
+	static const std::string mundane="reconstruction.potion.mundane",thick="reconstruction.potion.thick",night="potion.nightVision.postfix",invisible="potion.invisibility.postfix",jump="potion.jump.postfix",slow="potion.moveSlowdown.postfix",breathing="potion.waterBreathing.postfix",harm="potion.harm.postfix",poison="potion.poison.postfix",strength="potion.damageBoost.postfix",weak="potion.weakness.postfix";
+	switch (stack ? stack->getAuxValue()&63 : Water) {
+	case Mundane:return mundane; case Thick:return thick; case NightVision:return night; case Invisibility:return invisible;
+	case Leaping:return jump; case Slowness:return slow; case WaterBreathing:return breathing; case Harming:return harm;
+	case Poison:return poison; case Strength:return strength; case Weakness:return weak;
 	case Awkward: return awkward;
 	case Healing: return healing;
 	case Regeneration: return regeneration;
@@ -50,11 +66,29 @@ const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
 int PotionItem::brew(int potion,int ingredient)
 {
 	if (potion==Water && ingredient==WartId) return Awkward;
+	const int type=potion&63;
+	if(potion==Water) {
+		if(ingredient==376) return Weakness;
+		if(ingredient==Item::yellowDust->id) return Thick;
+		if(ingredient==Item::redStone->id || ingredient==Item::sugar->id || ingredient==TearId || ingredient==MelonId || ingredient==PowderId || ingredient==CreamId || ingredient==375) return Mundane;
+	}
+	if(ingredient==Item::redStone->id && potion==type && (type==Regeneration || type==Swiftness || type==FireResistance || type==Strength || type==Weakness || type==Slowness || type==WaterBreathing || type==Leaping || type==Poison || type==NightVision || type==Invisibility)) return type|Extended;
+	if(ingredient==Item::yellowDust->id && potion==type && (type==Healing || type==Harming || type==Regeneration || type==Swiftness || type==Strength || type==Leaping || type==Poison)) return type|Strong;
+	if(ingredient==376) {
+		if(type==NightVision) return Invisibility|(potion&Extended);
+		if(type==Healing || type==Poison) return Harming|(potion&Strong);
+		if(type==Swiftness || type==Leaping) return Slowness|(potion&Extended);
+	}
 	if (potion!=Awkward) return -1;
 	if (ingredient==MelonId) return Healing;
 	if (ingredient==TearId) return Regeneration;
 	if (ingredient==Item::sugar->id) return Swiftness;
 	if (ingredient==CreamId) return FireResistance;
+	if (ingredient==PowderId) return Strength;
+	if (ingredient==375) return Poison;
+	if (ingredient==396) return NightVision;
+	if (ingredient==414) return Leaping;
+	if (ingredient==349) return WaterBreathing;
 	return -1;
 }
 

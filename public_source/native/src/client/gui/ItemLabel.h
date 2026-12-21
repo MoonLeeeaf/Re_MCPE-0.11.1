@@ -1,6 +1,7 @@
 #pragma once
 #include "../../world/item/ItemInstance.h"
 #include "../../world/item/EnchantedBookItem.h"
+#include "../../world/item/PotionItem.h"
 #include "../../world/level/tile/Tile.h"
 #include "../../util/Language.h"
 #include "GuiRenderContext.h"
@@ -12,7 +13,7 @@ inline std::string translate(const std::string& key) {
 	return name==key+".name" ? lang.get(key) : name;
 }
 inline std::string name(const ItemInstance& item) {
-	const int n=item.getAuxValue();
+	const int n=item.getAuxValue(),id=item.getId();
 	const auto* t=item.tile;
 	std::string key=t ? t->getDescriptionId() : item.item->getDescriptionId(&item);
 	const auto variant=[&](const char* prefix,std::initializer_list<const char*> names,int index) {
@@ -55,7 +56,12 @@ inline std::string name(const ItemInstance& item) {
 		switch(n) { case 10:mob="Chicken";break;case 11:mob="Cow";break;case 12:mob="Pig";break;case 13:mob="Sheep";break;case 14:mob="Wolf";break;case 15:mob="Villager";break;case 16:mob="MushroomCow";break;case 17:mob="Squid";break;case 19:mob="Bat";break;case 32:mob="Zombie";break;case 33:mob="Creeper";break;case 34:mob="Skeleton";break;case 35:mob="Spider";break;case 36:mob="PigZombie";break;case 37:mob="Slime";break;case 38:mob="Enderman";break;case 39:mob="Silverfish";break;case 40:mob="CaveSpider";break;case 42:mob="MagmaCube";break; }
 		if(mob) return translate("item.monsterPlacer")+" "+translate(std::string("entity.")+mob);
 	}
-	return translate(key);
+	auto title=translate(key);
+	if(id==PotionItem::PotionId) {
+		if(n&PotionItem::Strong) title+=" II";
+		else if(n&PotionItem::Extended) title+=" ("+Language::instance().get("reconstruction.potion.extended")+")";
+	}
+	return title;
 }
 inline std::string enchantment(const ItemInstance& item) {
 	using E=ItemInstance::Enchantment;

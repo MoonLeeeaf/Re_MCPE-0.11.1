@@ -9,6 +9,7 @@
 #include "../../world/item/DiggerItem.h"
 #include "../../world/item/WeaponItem.h"
 #include "../../world/item/EnchantedBookItem.h"
+#include "../../world/item/EnchantingRules.h"
 #include "../../world/FillingContainer.h"
 #include "../../world/level/TileSource.h"
 #include "../../world/level/Level.h"
@@ -41,7 +42,14 @@ Enchant applicable(const ItemInstance* stack) {
 }
 
 EnchantScreen::EnchantScreen(Player& p,const TilePos& pos)
-	: TouchContainerScreen(&p,std::make_unique<EnchantView>(pos)) {}
+	: TouchContainerScreen(&p,std::make_unique<EnchantView>(pos)),tablePos(pos) {}
+
+void EnchantScreen::rollOffers() {
+	for(int i=0;i<3;++i) {
+		const auto offer=EnchantingRules::offer(*player,tablePos,player->inventory->getItem(gear),i+1);
+		offers[i]={offer.type,offer.level,offer.requirement};
+	}
+}
 
 void EnchantScreen::init()
 {
@@ -79,13 +87,18 @@ void EnchantScreen::refresh()
 	if (!isLapis(inv.getItem(lapis)) && !isBook(inv.getItem(lapis))) lapis=-1;
 	container->setItem(0,gear<0 ? nullptr : inv.getItem(gear));
 	container->setItem(1,lapis<0 ? nullptr : inv.getItem(lapis));
+	const auto* current=inv.getItem(gear);
+	const int id=current?current->getId():0,aux=current?current->getAuxValue():0;
+	if(offerGear!=gear || offerId!=id || offerAux!=aux || offerXP!=player->experiencePoints) {
+		offerGear=gear;offerId=id;offerAux=aux;offerXP=player->experiencePoints;rollOffers();
+	}
 	for (auto* b:buttons) {
 		const auto kind=applicable(container->getItem(0));
 		const auto* book=inv.getItem(lapis);
 		if(isBook(book)) {
 			ItemInstance preview=inv.getItem(gear) ? *inv.getItem(gear) : ItemInstance();
 			b->active=b->id==EnchantedBookItem::level(book->getAuxValue()) && EnchantedBookItem::apply(*book,preview) && (player->abilities.instabuild || player->experienceLevel()>=b->id);
-		} else b->active=kind!=Enchant::None && (player->abilities.instabuild || (player->experienceLevel()>=b->id && lapis>=0 && inv.getItem(lapis)->count>=b->id));
+		} else b->active=kind!=Enchant::None && (player->abilities.instabuild || (player->experienceLevel()>=offers[b->id-1].requirement && lapis>=0 && inv.getItem(lapis)->count>=b->id));
 	}
 }
 
@@ -108,9 +121,10 @@ void EnchantScreen::render(GuiRenderContext& context,int x,int y,float)
 	for (auto* button:buttons) {
 		if (button->id) {
 			const auto* material=container->getItem(1);
-			const auto type=isBook(material) ? EnchantedBookItem::kind(material->getAuxValue()) : stack && stack->item==Item::book ? Enchant(button->id) : kind;
+			const auto& offer=offers[button->id-1];
+			const auto type=isBook(material) ? EnchantedBookItem::kind(material->getAuxValue()) : offer.type;
 			const char* label=type==Enchant::Sharpness ? "enchantment.damage.all" : type==Enchant::Efficiency ? "enchantment.digging" : type==Enchant::Protection ? "enchantment.protect.all" : key;
-			button->msg=Language::instance().get(label)+"  "+std::to_string(button->id);
+			button->msg=Language::instance().get(label)+" "+std::to_string(isBook(material)?button->id:offer.level)+" / "+std::to_string(isBook(material)?button->id:offer.requirement);
 		}
 		button->render(context,x,y);
 	}
@@ -121,6 +135,7 @@ void EnchantScreen::buttonClicked(Button* button)
 {
 	refresh();
 	if (!button->active || !container->stillValid(player)) return;
+	if(minecraft->isRemoteSurvival()) { minecraft->requestRemoteEnchant(tablePos,gear,lapis,button->id);return; }
 	auto& inv=*player->inventory;
 	auto* item=inv.getItem(gear);
 	const auto kind=applicable(item);
@@ -128,8 +143,8 @@ void EnchantScreen::buttonClicked(Button* button)
 	auto* material=inv.getItem(lapis);
 	const bool usingBook=isBook(material);
 	if(usingBook) EnchantedBookItem::apply(*material,*item);
-	else if(item->item==Item::book) *item=ItemInstance(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(Enchant(button->id),button->id));
-	else { item->enchantment=kind; item->enchantmentLevel=button->id; }
+	else if(item->item==Item::book) *item=ItemInstance(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(offers[button->id-1].type,offers[button->id-1].level));
+	else { item->enchantment=offers[button->id-1].type; item->enchantmentLevel=offers[button->id-1].level; }
 	if (!player->abilities.instabuild) {
 		material->remove(usingBook?1:button->id);
 		if (material->isNull()) inv.setItem(lapis,nullptr);

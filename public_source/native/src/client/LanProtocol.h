@@ -52,9 +52,11 @@ inline constexpr unsigned char MobActionFlag = 2;
 inline constexpr unsigned char MaxHostiles = 24;
 inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;
 inline constexpr unsigned char ChestSlots = 27;
+inline constexpr unsigned char Experience = 0xe0, EnchantRequest = 0xdf;
 // Furnace contents share the container header, then three (id,data,count)
 // records and two display values: flame height and cooking arrow width.
 inline constexpr std::size_t FurnaceContentsSize = 6 + 3*5 + 2;
+inline constexpr std::size_t BrewingContentsSize = 6 + 4*5 + 2;
 struct PacketFormat {
 	unsigned char transport, login, status, start, chunk, spawn, time;
 	bool extendedLogin, dimensionInStart, columnOrder, byteTimeFlag, zeroSelfId;

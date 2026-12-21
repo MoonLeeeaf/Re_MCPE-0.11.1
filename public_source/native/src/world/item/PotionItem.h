@@ -4,7 +4,9 @@
 
 class PotionItem final : public Item {
 public:
-	enum Type { Water=0, Awkward=4, FireResistance=12, Swiftness=14, Healing=21, Regeneration=28 };
+	enum Type { Water=0, Mundane=1, Thick=3, Awkward=4, NightVision=5, Invisibility=7, Leaping=9,
+	            FireResistance=12, Swiftness=14, Slowness=17, WaterBreathing=19, Healing=21, Harming=23,
+	            Poison=25, Regeneration=28, Strength=31, Weakness=34, Extended=64, Strong=128 };
 	static constexpr int BottleId=374, PotionId=373, WartId=372, RodId=369, TearId=370,
 	                            PowderId=377, CreamId=378, MelonId=382, GoldNuggetId=371;
 	PotionItem();

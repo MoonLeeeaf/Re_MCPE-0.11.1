@@ -86,7 +86,7 @@ public:
 	void tickUsingItem();
 	void returnUseContainer(ItemInstance& stack, Item* container);
 	void addFoodEffect(int id,int duration,int amplifier);
-	void clearFoodEffects() { foodEffects.clear(); }
+	void clearFoodEffects();
 	bool hasFoodEffect(int id) const;
 	void stopUsingItem();
 	void releaseUsingItem();
@@ -106,6 +106,8 @@ public:
 	float experienceProgress() const;
 	bool spendExperienceLevels(int levels);
 	int regenerationTicks=0,speedPotionTicks=0,fireResistanceTicks=0;
+	int strengthTicks=0,weaknessTicks=0,slowTicks=0,waterBreathingTicks=0,jumpPotionTicks=0;
+	int speedPotionAmplifier=0,regenerationAmplifier=0,strengthAmplifier=0,jumpPotionAmplifier=0;
 	void tickPotionEffects();
 	void attack(Entity* entity);
 	void interact(Entity* entity);

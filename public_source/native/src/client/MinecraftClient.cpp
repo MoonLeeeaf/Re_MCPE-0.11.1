@@ -27,6 +27,7 @@
 #include "gui/ChestScreen.h"
 #include "gui/FurnaceScreen.h"
 #include "gui/EnchantScreen.h"
+#include "gui/AnvilScreen.h"
 #include "renderer/JavaResourcePack.h"
 #include "../world/item/PotionItem.h"
 #include "../world/item/FoodItem.h"
@@ -393,7 +394,7 @@ void MinecraftClient::renderFrame(float partialTick)
 
 	renderer->beginFrame(displayWidth, displayHeight, width, height);
 	if (customSkin(playerSkin)) renderer->setSkinTexture("@skin/local",customSkinPixels);
-	renderer->setWorldBrightness(brightness);
+	renderer->setWorldBrightness(player && player->hasFoodEffect(16) ? 1.f : brightness);
 	renderer->clear(0xFF87CEEBu);
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
@@ -575,9 +576,18 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
 		player->experiencePoints=std::clamp(inventoryTag->getInt("ExperiencePoints"),0,1000000);
-		player->regenerationTicks=std::clamp(inventoryTag->getInt("RegenerationTicks"),0,900);
-		player->speedPotionTicks=std::clamp(inventoryTag->getInt("SpeedTicks"),0,3600);
-		player->fireResistanceTicks=std::clamp(inventoryTag->getInt("FireResistanceTicks"),0,3600);
+		player->regenerationTicks=std::clamp(inventoryTag->getInt("RegenerationTicks"),0,2400);
+		player->speedPotionTicks=std::clamp(inventoryTag->getInt("SpeedTicks"),0,9600);
+		player->fireResistanceTicks=std::clamp(inventoryTag->getInt("FireResistanceTicks"),0,9600);
+		player->strengthTicks=std::clamp(inventoryTag->getInt("StrengthTicks"),0,9600);
+		player->weaknessTicks=std::clamp(inventoryTag->getInt("WeaknessTicks"),0,4800);
+		player->slowTicks=std::clamp(inventoryTag->getInt("SlowTicks"),0,4800);
+		player->waterBreathingTicks=std::clamp(inventoryTag->getInt("WaterBreathingTicks"),0,9600);
+		player->jumpPotionTicks=std::clamp(inventoryTag->getInt("JumpPotionTicks"),0,9600);
+		player->speedPotionAmplifier=std::clamp(inventoryTag->getInt("SpeedAmplifier"),0,1);
+		player->regenerationAmplifier=std::clamp(inventoryTag->getInt("RegenerationAmplifier"),0,1);
+		player->strengthAmplifier=std::clamp(inventoryTag->getInt("StrengthAmplifier"),0,1);
+		player->jumpPotionAmplifier=std::clamp(inventoryTag->getInt("JumpAmplifier"),0,1);
 		if (const auto* bed=inventoryTag->getCompound("BedSpawn")) {
 			const int x=bed->getInt("x"), y=bed->getInt("y"), z=bed->getInt("z");
 			if (bed->contains("x",Tag::TAG_Int) && bed->contains("y",Tag::TAG_Int) && bed->contains("z",Tag::TAG_Int) &&
@@ -685,6 +695,10 @@ bool MinecraftClient::saveLocalGame()
 	tag.putInt("RegenerationTicks",player->regenerationTicks);
 	tag.putInt("SpeedTicks",player->speedPotionTicks);
 	tag.putInt("FireResistanceTicks",player->fireResistanceTicks);
+	tag.putInt("StrengthTicks",player->strengthTicks); tag.putInt("WeaknessTicks",player->weaknessTicks);
+	tag.putInt("SlowTicks",player->slowTicks); tag.putInt("WaterBreathingTicks",player->waterBreathingTicks); tag.putInt("JumpPotionTicks",player->jumpPotionTicks);
+	tag.putInt("SpeedAmplifier",player->speedPotionAmplifier); tag.putInt("RegenerationAmplifier",player->regenerationAmplifier);
+	tag.putInt("StrengthAmplifier",player->strengthAmplifier); tag.putInt("JumpAmplifier",player->jumpPotionAmplifier);
 	tag.putInt64("WorldTime",level->getTime());
 	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
 	if (player->hasBedSpawn) {
@@ -1019,10 +1033,11 @@ void MinecraftClient::pollLan()
 				return;
 			}
 			const bool furnaceState=n==LanProtocol::FurnaceContentsSize;
-			if (p[1]!=LanProtocol::ChestContents || (!furnaceState && n!=6+5*LanProtocol::ChestSlots && n!=6+10*LanProtocol::ChestSlots)) return;
+			const bool brewingState=n==LanProtocol::BrewingContentsSize;
+			if (p[1]!=LanProtocol::ChestContents || (!furnaceState && !brewingState && n!=6+5*LanProtocol::ChestSlots && n!=6+10*LanProtocol::ChestSlots)) return;
 			const bool current=furnaceState ? furnace && furnace->remoteToken==token : chest && chest->remoteToken==token;
 			if (!current && (screen || pendingChest!=token)) return;
-			std::vector<ItemInstance> items(furnaceState ? 3 : (n-6)/5);
+			std::vector<ItemInstance> items(furnaceState ? 3 : brewingState?4:(n-6)/5);
 			for (size_t i=0;i<items.size();++i) {
 				const auto* s=p+6+5*i;
 				const int id=s[0]*256+s[1],data=s[2]*256+s[3];
@@ -1034,7 +1049,13 @@ void MinecraftClient::pollLan()
 				else { chest=new ChestScreen(player,token,int(items.size())); setScreen(chest); }
 			}
 			if (furnaceState) furnace->readRemoteState(items,std::min(int(p[21]),16),std::min(int(p[22]),24));
-			else chest->readRemoteSlots(items);
+			else { chest->readRemoteSlots(items); if(brewingState) chest->readBrewTicks(std::min(400,int(p[26])*256+p[27])); }
+		} else if(p[0]==LanProtocol::Experience && player && n>=5 && (n-5)%2==0 && (n-5)/2<=size_t(player->inventory->getContainerSize())) {
+			player->experiencePoints=std::min<uint32_t>(1000000,lanInt(p+1));
+			for(size_t i=0;i<(n-5)/2;++i) if(auto* item=player->inventory->getItem(i)) {
+				item->enchantment=p[5+i*2]<=3?ItemInstance::Enchantment(p[5+i*2]):ItemInstance::Enchantment::None;
+				item->enchantmentLevel=item->enchantment==ItemInstance::Enchantment::None?0:std::min<int>(3,p[6+i*2]);
+			}
 		} else if (p[0]==0xb9 && n>=4 && p[1]==0 && player) {
 			size_t offset=4;
 			const unsigned slots=unsigned(p[2])<<8 | p[3];
@@ -1348,6 +1369,16 @@ void MinecraftClient::moveRemoteChestItem(uint32_t token,int slot,int count,cons
 	packet.insert(packet.end(),{uint8_t(deposit),uint8_t(deposit ? -slot-1 : slot),uint8_t(count),item.count});
 	lanPut(packet,item.getId(),2); lanPut(packet,item.getAuxValue(),2);
 	if (target>=0) packet.push_back(uint8_t(target));
+	lanClient->sendGame(packet);
+#endif
+}
+
+void MinecraftClient::requestRemoteEnchant(const TilePos& pos,int gear,int lapis,int choice) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if(!isRemoteSurvival() || gear<0 || lapis<0 || gear==lapis || choice<1 || choice>3) return;
+	LanClient::Packet packet{LanProtocol::EnchantRequest};
+	for(int coord:{pos.x,pos.y,pos.z}) lanPut(packet,coord);
+	packet.insert(packet.end(),{uint8_t(gear),uint8_t(lapis),uint8_t(choice)});
 	lanClient->sendGame(packet);
 #endif
 }
@@ -1952,7 +1983,8 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (remoteReady && lanClient) {
 		if (!creative && !destroy && !player->isSneaking()) {
 			const auto* station=source.getTilePtr(hit.x,hit.y,hit.z);
-			if (station==Tile::chest || station==Tile::furnace || station==Tile::furnace_lit) {
+			if(station==Tile::enchantmentTable) { setScreen(new EnchantScreen(*player,TilePos(hit.x,hit.y,hit.z)));return; }
+			if (station==Tile::chest || station==Tile::furnace || station==Tile::furnace_lit || station==Tile::brewingStand) {
 				if (!pendingChest) {
 					if (!++chestRequest) ++chestRequest;
 					LanClient::Packet packet{LanProtocol::Chest,LanProtocol::ChestOpen}; lanPut(packet,chestRequest);
@@ -2087,6 +2119,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		setScreen(new EnchantScreen(*player,TilePos(hit.x,hit.y,hit.z)));
 		return;
 	}
+	if(block==Tile::anvil && !player->isSneaking()) { setScreen(new AnvilScreen(*player,TilePos(hit.x,hit.y,hit.z))); return; }
 	if (block==Tile::brewingStand && !player->isSneaking()) {
 		if (auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(hit.x,hit.y,hit.z)); stand && stand->stillValid(player))
 			setScreen(new ChestScreen(player,*stand));

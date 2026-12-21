@@ -267,7 +267,7 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity,int 
 
 	const auto l = layout();
 	const int barWidth = l.slots * 20;
-	if (!player->abilities.instabuild && player->getLevel() && !player->getLevel()->isClientSide) {
+	if (!player->abilities.instabuild && player->getLevel()) {
 		const std::string xp=std::to_string(player->experienceLevel());
 		context.drawTextScaled(xp,(width-context.getTextWidth(xp,1))/2,l.barY-15,0xff80ff20u,1,true);
 		context.fill(l.barX,l.barY-5,barWidth,3,0xc0203010u);

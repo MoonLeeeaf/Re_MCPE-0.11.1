@@ -209,6 +209,7 @@ void Player::die(EntityDamageSource&)
 	isDead = true;
 	sleeping = false;
 	experiencePoints=regenerationTicks=speedPotionTicks=fireResistanceTicks=0;
+	strengthTicks=weaknessTicks=slowTicks=waterBreathingTicks=jumpPotionTicks=0;
 
 	removeAllRiders();
 	dropAllArmor();
@@ -441,6 +442,11 @@ void Player::addFoodEffect(int id,int duration,int amplifier)
 	foodEffects.push_back({id,duration,amplifier});
 }
 
+void Player::clearFoodEffects() {
+	foodEffects.clear();
+	regenerationTicks=speedPotionTicks=fireResistanceTicks=strengthTicks=weaknessTicks=slowTicks=waterBreathingTicks=jumpPotionTicks=0;
+}
+
 bool Player::hasFoodEffect(int id) const
 {
 	for (const auto& effect : foodEffects) if (effect.id==id && effect.duration>0) return true;
@@ -539,9 +545,10 @@ bool Player::spendExperienceLevels(int levels)
 
 void Player::tickPotionEffects()
 {
-	if (regenerationTicks>0 && --regenerationTicks%50==0) heal(1);
+	if (regenerationTicks>0 && --regenerationTicks%(50>>std::clamp(regenerationAmplifier,0,1))==0) heal(1);
 	if (speedPotionTicks>0) --speedPotionTicks;
 	if (fireResistanceTicks>0) { --fireResistanceTicks; fire=0; }
+	for(auto* ticks:{&strengthTicks,&weaknessTicks,&slowTicks,&waterBreathingTicks,&jumpPotionTicks}) if(*ticks>0) --*ticks;
 }
 
 float Player::getDestroySpeed(const Tile* tile) const
@@ -554,6 +561,8 @@ void Player::attack(Entity* entity)
 {
 	if (!entity) return;
 	int damage = inventory ? inventory->getAttackDamage(entity) : 1;
+	if(strengthTicks) damage+=3*(strengthAmplifier+1);
+	if(weaknessTicks) damage=std::max(0,damage-4);
 	EntityDamageSource source(this);
 	entity->hurt(source, damage);
 	if (inventory) {

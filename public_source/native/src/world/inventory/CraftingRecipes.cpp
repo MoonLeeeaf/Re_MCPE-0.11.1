@@ -76,6 +76,7 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Tile::observer), {{Tile::stoneBrick->id,6},{Item::redStone->id,2},{Item::netherQuartz->id,1}}, "AAA" "BBC" "AAA"});
 		result.push_back({ItemInstance(Tile::enchantmentTable),{{Item::book->id,1},{Item::diamond->id,2},{Tile::obsidian->id,4}}, " A " "BCB" "CCC"});
 		result.push_back({ItemInstance(Tile::brewingStand),{{PotionItem::RodId,1},{Tile::stoneBrick->id,3}}, " A " "BBB" "   "});
+		result.push_back({ItemInstance(Tile::anvil),{{Tile::ironBlock->id,3},{Item::ironIngot->id,4}}, "AAA" " B " "BBB"});
 		result.push_back({ItemInstance(Item::items[PotionItem::BottleId],3),{{Tile::glass->id,3}}, "A A" " A " "   "});
 		result.push_back({ItemInstance(Item::items[PotionItem::PowderId],2),{{PotionItem::RodId,1}}, "A  " "   " "   "});
 		result.push_back({ItemInstance(Item::items[PotionItem::GoldNuggetId],9),{{Item::goldIngot->id,1}}, "A  " "   " "   "});

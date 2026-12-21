@@ -50,6 +50,7 @@ private:
 			std::array<Half,2> halves{};
 			int count=0;
 			bool furnace=false;
+			bool brewing=false;
 			uint32_t token=0;
 			std::vector<uint8_t> snapshot;
 		} chest;
@@ -109,6 +110,7 @@ private:
 		std::vector<uint8_t> lastHostiles;
 		std::vector<uint8_t> lastInventory, lastDrops;
 		std::vector<uint8_t> lastArmor, lastVisibleArmor;
+		std::vector<uint8_t> lastExperience;
 		std::vector<uint8_t> lastHealth;
 		uint32_t respawnGeneration=0;
 		float falling=0.f;

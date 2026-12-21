@@ -6,6 +6,7 @@
 #include "client/gui/CreativeInventoryScreen.h"
 #include "client/gui/ChestScreen.h"
 #include "client/gui/EnchantScreen.h"
+#include "client/gui/AnvilScreen.h"
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/MenuSettingsScreen.h"
 #include "client/gui/Button.h"
@@ -2663,6 +2664,7 @@ int main(int argc,char** argv) {
 			int chestCount=-1, secondHalfCount=-1;
 			uint8_t closedChest=0;
 			int furnaceBurn=-1, furnaceProgress=-1;
+			int brewProgress=-1,brewData=-1,brewCount=0;
 			std::array<int,3> furnaceCounts{};
 			{
 				LanClient client;
@@ -2740,6 +2742,9 @@ int main(int argc,char** argv) {
 							if (p[1]==LanProtocol::ChestContents && p.size()==LanProtocol::FurnaceContentsSize && p[5]==5) {
 								for (int i=0;i<3;++i) furnaceCounts[i]=p[10+5*i];
 								furnaceBurn=p[21]; furnaceProgress=p[22];
+							}
+							if(p[1]==LanProtocol::ChestContents && p.size()==LanProtocol::BrewingContentsSize && p[5]==6) {
+								brewData=p[8]*256+p[9];brewCount=p[10];brewProgress=p[26]*256+p[27];
 							}
 							if (p[1]==LanProtocol::ChestContents && (p.size()==6+5*LanProtocol::ChestSlots || p.size()==6+10*LanProtocol::ChestSlots)) {
 								chestCount=p[10];
@@ -3214,6 +3219,18 @@ int main(int argc,char** argv) {
 					wait([&]{return furnaceCounts[2]==0 && countItem(id)==2;});
 					assert(source.removeTile(3,4,0));
 					wait([&]{return closedChest==5;});
+					assert(source.setTile(3,4,0,TileID(Tile::brewingStand->id),3));
+					auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(3,4,0));
+					assert(stand);
+					ItemInstance water(Item::items[PotionItem::PotionId]),wart(Item::items[PotionItem::WartId]);
+					stand->setItem(0,&water);stand->setItem(3,&wart);
+					openChest(6,3);wait([&]{return brewCount==1 && brewData==PotionItem::Water;});
+					stand->tick(source);wait([&]{return brewProgress>0;});
+					while(stand->remainingTicks()) stand->tick(source);
+					wait([&]{return brewData==PotionItem::Awkward && brewProgress==0;});
+					assert(client.sendGame({LanProtocol::Chest,LanProtocol::ChestMove,0,0,0,6,0,0,1,1,uint8_t(PotionItem::PotionId>>8),uint8_t(PotionItem::PotionId),0,uint8_t(PotionItem::Awkward),0}));
+					wait([&]{return brewCount==0 && countItem(PotionItem::PotionId)==1;});
+					assert(source.removeTile(3,4,0));wait([&]{return closedChest==6;});
 					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,.5f,4.3f,.5f,ItemInstance(chestplate,1,7)));
 					wait([&]{return countItem(chestplate)==1;});
 					const int armorSlot=int(std::find(ids.begin(),ids.end(),chestplate)-ids.begin());
@@ -3480,10 +3497,12 @@ int main(int argc,char** argv) {
 		auto* choice=screen->buttons[1];
 		click(choice->x+2,choice->y+2);
 		assert(!player->inventory->getItem(10)->enchantmentLevel);
-		player->gainExperience(27);
-		assert(player->experienceLevel()==3);
+		player->gainExperience(100);
+		const int levelBefore=player->experienceLevel();
 		click(choice->x+2,choice->y+2);
-		assert(player->experienceLevel()==1 && player->inventory->getItem(11)->count==1);
+		assert(player->experienceLevel()==levelBefore-2 && player->inventory->getItem(11)->count==1);
+		const int savedEnchant=player->inventory->getItem(10)->enchantmentLevel;
+		assert(savedEnchant>=1 && savedEnchant<=3);
 		assert(!ItemInstance::matches(&sword,player->inventory->getItem(10)));
 		player->inventory->setItem(0,player->inventory->getItem(10));
 		host.setScreen(nullptr);
@@ -3504,8 +3523,8 @@ int main(int argc,char** argv) {
 		assert(host.stopLocalGame() && host.startLocalGame("survival-progression"));
 		player=host.getPlayer();
 		auto& restored=host.getLevel()->getTileSource();
-		assert(player->experienceLevel()==1 && player->inventory->getItem(0)->enchantment==ItemInstance::Enchantment::Sharpness);
-		assert(player->inventory->getItem(0)->enchantmentLevel==2);
+		assert(player->experienceLevel()==levelBefore-2 && player->inventory->getItem(0)->enchantment==ItemInstance::Enchantment::Sharpness);
+		assert(player->inventory->getItem(0)->enchantmentLevel==savedEnchant);
 		stand=dynamic_cast<BrewingStandTileEntity*>(restored.getTileEntity(8,4,8));
 		assert(stand && stand->remainingTicks()==BrewingStandTileEntity::BrewDuration);
 		while (stand->remainingTicks()) stand->tick(restored);
@@ -3530,6 +3549,13 @@ int main(int argc,char** argv) {
 		ItemInstance book(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(ItemInstance::Enchantment::Sharpness,3));
 		ItemInstance target(Item::sword_iron);
 		assert(EnchantedBookItem::apply(book,target) && target.enchantmentLevel==3 && !ItemLabel::enchantment(book).empty());
+		ItemInstance repaired;int repairCost=0; target.setAuxValue(100);
+		assert(AnvilScreen::result(target,ItemInstance(Item::ironIngot),repaired,repairCost) && repaired.getAuxValue()<100 && repaired.enchantmentLevel==3 && repairCost==1);
+		assert(PotionItem::brew(PotionItem::Awkward,PotionItem::PowderId)==PotionItem::Strength);
+		assert(PotionItem::brew(PotionItem::Strength,Item::redStone->id)==(PotionItem::Strength|PotionItem::Extended));
+		assert(PotionItem::brew(PotionItem::Healing,Item::yellowDust->id)==(PotionItem::Healing|PotionItem::Strong));
+		assert(PotionItem::brew(PotionItem::Healing,376)==PotionItem::Harming);
+		assert(PotionItem::brew(PotionItem::Healing|PotionItem::Strong,Item::redStone->id)==-1);
 		ItemInstance bottleXP(Item::items[384],2);
 		const int before=player->experiencePoints;
 		player->setPos(8.5f,6.f,6.5f); player->setRot(0,90);

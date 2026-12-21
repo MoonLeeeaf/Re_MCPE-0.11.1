@@ -2,6 +2,7 @@
 
 #include "BaseContainerScreen.h"
 #include "../../world/level/TilePos.h"
+#include "../../world/item/ItemInstance.h"
 
 class Player;
 
@@ -25,5 +26,10 @@ private:
 	void refresh();
 	int gear=-1,lapis=-1,selected=0;
 	int slotX=0,slotY[2]{};
+	TilePos tablePos;
+	int offerGear=-2,offerId=0,offerAux=0,offerXP=-1;
+	struct Offer { ItemInstance::Enchantment type; int level,requirement; };
+	Offer offers[3]{};
+	void rollOffers();
 	bool choosing=false;
 };

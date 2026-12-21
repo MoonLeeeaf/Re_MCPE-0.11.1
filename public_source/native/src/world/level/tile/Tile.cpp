@@ -205,6 +205,7 @@ Tile* Tile::woodSlab = 0; Tile* Tile::woodSlabHalf = 0; Tile* Tile::woodStairsAc
 Tile* Tile::woodStairsBigOak = 0; Tile* Tile::woodStairsBirch = 0; Tile* Tile::woodStairsDark = 0;
 Tile* Tile::woodStairsJungle = 0; Tile* Tile::woolCarpet = 0; Tile* Tile::workBench = 0;
 Tile* Tile::enchantmentTable=nullptr; Tile* Tile::brewingStand=nullptr;
+Tile* Tile::anvil=nullptr;
 
 namespace {
 class EnchantmentTableTile final : public Tile {
@@ -2138,6 +2139,8 @@ void Tile::initTiles()
 
 	Tile::enchantmentTable=(new EnchantmentTableTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("enchantmentTable");
 	Tile::brewingStand=(new BrewingStandTile())->init()->setDestroyTime(.5f)->setCategory(3)->setNameId("brewingStand");
+	Tile::anvil=(new Tile(145,"anvil_top_damaged_x",Material::metal))->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("anvil");
+	Tile::anvil->setShape(.125f,0,0,.875f,1,1);
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&

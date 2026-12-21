@@ -221,7 +221,7 @@ void LocalPlayer::tick(TileSource& region)
 	// two points of drowning damage every twenty ticks after air runs out.
 	const float eye = bb.y0 + 1.62f;
 	if (!region.getLevel()->isClientSide) {
-		if (!abilities.invulnerable && LiquidTile::isWaterAt(region,posX,eye,posZ)) {
+		if (!abilities.invulnerable && !waterBreathingTicks && LiquidTile::isWaterAt(region,posX,eye,posZ)) {
 			if (air == -19) {
 				air = 0;
 				auto damage = EntityDamageSource::ofCause(9);
@@ -243,7 +243,8 @@ void LocalPlayer::tick(TileSource& region)
 	const float friction = !abilities.flying && onGround ? groundFriction() : AIR_FRICTION;
 	const float acceleration = abilities.flying ? FLY_ACCELERATION : (swimming || swimmingInLava) ? .02f : onGround ?
 		BASE_SPEED * 0.16277f / (friction*friction*friction) : AIR_ACCELERATION;
-	const float speedBoost=speedPotionTicks && !abilities.flying && !swimming && !swimmingInLava ? 1.2f : 1.f;
+	const float speedBoost=!abilities.flying && !swimming && !swimmingInLava ?
+		(speedPotionTicks ? 1.f+.2f*(speedPotionAmplifier+1) : 1.f)*(slowTicks?.85f:1.f) : 1.f;
 	const float amount = length >= 0.01f ? speedBoost * acceleration / std::max(1.f, length) : 0.f;
 	float yawRad = yRot * DEG2RAD;
 	float fx = std::sin(yawRad);
@@ -387,7 +388,7 @@ void LocalPlayer::tick(TileSource& region)
 		fallDistance = 0.f;
 		motionY = climbUp ? .1176f : std::clamp(motionY, inputSneak ? 0.f : -.15f, 0.f);
 	} else if ((inputJump || jumpPressed) && onGround) {
-		motionY = JUMP_VELOCITY;
+		motionY = JUMP_VELOCITY+(jumpPotionTicks?.1f*(jumpPotionAmplifier+1):0.f);
 		onGround = false;
 	}
 

@@ -34,6 +34,9 @@
 #include "world/level/tile/Tile.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
+#include "world/level/tile/entity/BrewingStandTileEntity.h"
+#include "world/item/PotionItem.h"
+#include "world/item/EnchantingRules.h"
 #include "world/Facing.h"
 #include "world/level/storage/StorageNbt.h"
 #include "nbt/CompoundTag.h"
@@ -388,6 +391,7 @@ void LanDiscovery::savePlayer(const Session& peer) const
 	}
 	if (peer.player) {
 		tag.putInt("Health",peer.player->health);
+		tag.putInt("Experience",peer.player->experiencePoints);
 		auto inventory=std::make_unique<CompoundTag>();
 		ContainerNbt::save(*peer.player->inventory,*inventory);
 		tag.putCompound("Inventory",std::move(inventory));
@@ -457,6 +461,7 @@ void LanDiscovery::loadPlayer(Session& peer) const
 		peer.player->isDead=peer.player->health==0;
 	}
 	if (peer.player) if (const auto* inventory=tag->getCompound("Inventory")) ContainerNbt::load(*peer.player->inventory,*inventory);
+	if(peer.player) peer.player->experiencePoints=std::clamp(tag->getInt("Experience"),0,1000000);
 	if (peer.player) for (int i=0;i<4;++i) if (const auto* entry=tag->getCompound("Armor"+std::to_string(i))) {
 		ItemInstance stack;
 		stack.load(*entry);
@@ -909,6 +914,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (items!=peer.lastInventory) {
 			queuePacket(peer,items);
 			peer.lastInventory=std::move(items);
+			peer.lastExperience.clear();
 		}
 		std::vector<uint8_t> armor{LanProtocol::Armor,0};
 		for (int i=0;i<4;++i) {
@@ -917,6 +923,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			putBE(armor,stack ? stack->getAuxValue() : 0,2);
 		}
 		if (armor!=peer.lastArmor) { queuePacket(peer,armor); peer.lastArmor=std::move(armor); }
+		std::vector<uint8_t> xp{LanProtocol::Experience}; putBE(xp,peer.player->experiencePoints,4);
+		for(int i=0;i<slots;++i) {
+			const auto* item=inventory.getItem(i);
+			xp.push_back(item?uint8_t(item->enchantment):0);xp.push_back(item?item->enchantmentLevel:0);
+		}
+		if(xp!=peer.lastExperience) { queuePacket(peer,xp);peer.lastExperience=std::move(xp); }
 	};
 	const auto syncVanillaInventory=[&](Session& peer) {
 		if (!peer.player || peer.mayFly) return;
@@ -991,6 +1003,18 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		const auto& half=peer.chest.halves[0];
 		auto* furnace=findFurnace(peer,half.pos);
 		return furnace && furnace->runningId==half.id ? furnace : nullptr;
+	};
+	const auto findBrewing=[&](Session& peer,const TilePos& pos) -> BrewingStandTileEntity* {
+		if(!level || !peer.player || pos.y<0 || pos.y>=128 || !peer.chunks.count({pos.x>>4,pos.z>>4}) ||
+		   !withinChestReach(peer,pos) || !level->mayInteract(peer.player.get(),pos.x,pos.y,pos.z)) return nullptr;
+		auto* stand=dynamic_cast<BrewingStandTileEntity*>(level->getTileSource().getTileEntity(pos));
+		return stand && !stand->removed ? stand : nullptr;
+	};
+	const auto openedBrewing=[&](Session& peer) -> BrewingStandTileEntity* {
+		if(!peer.chest.brewing) return nullptr;
+		const auto& half=peer.chest.halves[0];
+		auto* stand=findBrewing(peer,half.pos);
+		return stand && stand->runningId==half.id ? stand : nullptr;
 	};
 	struct ChestSlotsView final : Container {
 		std::array<ChestTileEntity*,2> halves{};
@@ -1565,6 +1589,31 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			    peer.player->changeArmor(slot)) peer.mining={};
 			return;
 		}
+		if(payload[0]==LanProtocol::EnchantRequest) {
+			if(size!=16 || !peer.nativeClient || peer.mayFly || !peer.player || !peer.player->isAlive() || !acceptInventoryAction(peer,sequence)) return;
+			const TilePos pos(int32_t(getBE(payload+1,4)),int32_t(getBE(payload+5,4)),int32_t(getBE(payload+9,4)));
+			if(pos.y<0 || pos.y>=128 || !peer.chunks.count({pos.x>>4,pos.z>>4}) || !withinChestReach(peer,pos) ||
+			   level->getTileSource().getTilePtr(pos)!=Tile::enchantmentTable || !level->mayInteract(peer.player.get(),pos.x,pos.y,pos.z)) return;
+			auto& player=*peer.player;auto& inv=*player.inventory;
+			const int gear=payload[13],lapis=payload[14],choice=payload[15];
+			if(gear==lapis || choice<1 || choice>3) return;
+			auto* item=inv.getItem(gear);auto* material=inv.getItem(lapis);
+			if(!item || item->isNull() || !material || material->isNull()) return;
+			ItemInstance result=*item;int amount=choice;
+			if(material->getId()==EnchantedBookItem::Id) {
+				if(choice!=EnchantedBookItem::level(material->getAuxValue()) || !EnchantedBookItem::apply(*material,result)) return;
+				amount=1;
+			} else {
+				if(material->item!=Item::dye_powder || material->getAuxValue()!=4) return;
+				const auto offer=EnchantingRules::offer(player,pos,item,choice);
+				if(offer.type==ItemInstance::Enchantment::None || player.experienceLevel()<offer.requirement) return;
+				if(item->item==Item::book) result=ItemInstance(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(offer.type,offer.level));
+				else {result.enchantment=offer.type;result.enchantmentLevel=offer.level;}
+			}
+			if(material->count<amount || !player.spendExperienceLevels(choice)) return;
+			inv.setItem(gear,&result); material->remove(amount);if(material->isNull()) inv.setItem(lapis,nullptr);
+			syncInventory(peer);return;
+		}
 		if (payload[0]==LanProtocol::Chest) {
 			using namespace LanProtocol;
 			if (size<6 || !peer.nativeClient || peer.mayFly || !peer.player || !acceptInventoryAction(peer,sequence)) return;
@@ -1591,15 +1640,19 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					peer.chest.token=token;
 					peer.chest.furnace=true;
 					peer.mining={};
+				} else if(auto* stand=findBrewing(peer,pos)) {
+					peer.chest.halves[0]={pos,stand->runningId};peer.chest.token=token;
+					peer.chest.brewing=true;peer.mining={};
 				} else closeChest(peer,token);
 				return;
 			}
 			if (token!=peer.chest.token) return;
 			if (payload[1]==ChestClose && size==6) { releaseChest(peer,*level); return; }
-			if (payload[1]!=ChestMove || size!=(peer.chest.furnace ? 15u : 14u) || payload[6]>1) return;
-			auto chest=peer.chest.furnace ? ChestSlotsView{} : openedChest(peer);
+			if (payload[1]!=ChestMove || size!=((peer.chest.furnace || peer.chest.brewing) ? 15u : 14u) || payload[6]>1) return;
+			auto chest=(peer.chest.furnace || peer.chest.brewing) ? ChestSlotsView{} : openedChest(peer);
 			auto* furnace=openedFurnace(peer);
-			Container* container=furnace ? static_cast<Container*>(furnace) : chest.count ? &chest : nullptr;
+			auto* stand=openedBrewing(peer);
+			Container* container=stand ? static_cast<Container*>(stand) : furnace ? static_cast<Container*>(furnace) : chest.count ? &chest : nullptr;
 			if (!container) { releaseChest(peer,*level); closeChest(peer,token); return; }
 			auto& inventory=*peer.player->inventory;
 			const bool deposit=payload[6];
@@ -1612,6 +1665,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				target=payload[14];
 				if (!stack || stack->isNull() || !(target==FurnaceTileEntity::SLOT_INGREDIENT ? FurnaceTileEntity::isIngredient(*stack) :
 				    target==FurnaceTileEntity::SLOT_FUEL && FurnaceTileEntity::isFuel(*stack))) return;
+			}
+			if(stand && deposit) {
+				target=payload[14];
+				if(!stack || stack->isNull() || target<0 || target>3 ||
+				   !(target==3 ? BrewingStandTileEntity::isIngredient(stack->getId()) : stack->getId()==PotionItem::PotionId && count==1)) return;
 			}
 			if (stack && !stack->isNull() && stack->count==payload[9] && stack->getId()==getBE(payload+10,2) &&
 			    uint16_t(stack->getAuxValue())==getBE(payload+12,2) && count<=stack->count)
@@ -1915,9 +1973,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			}
 			if (peer.nativeClient && peer.chest.token && peer.outgoing.size()<16) {
 				auto& view=peer.chest;
-				auto chest=view.furnace ? ChestSlotsView{} : openedChest(peer);
+				auto chest=(view.furnace || view.brewing) ? ChestSlotsView{} : openedChest(peer);
 				auto* furnace=openedFurnace(peer);
-				Container* container=furnace ? static_cast<Container*>(furnace) : chest.count ? &chest : nullptr;
+				auto* stand=openedBrewing(peer);
+				Container* container=stand ? static_cast<Container*>(stand) : furnace ? static_cast<Container*>(furnace) : chest.count ? &chest : nullptr;
 				if (!container) {
 					closeChest(peer,view.token);
 					releaseChest(peer,*level);
@@ -1935,6 +1994,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						packet.push_back(furnace->isLit() ? std::clamp(furnace->getBurnProgress(14)+2,2,16) : 0);
 						packet.push_back(std::clamp(furnace->getLitProgress(24),0,24));
 					}
+					if(stand) putBE(packet,stand->remainingTicks(),2);
 					if (packet!=view.snapshot) { queuePacket(peer,packet); view.snapshot=std::move(packet); }
 				}
 			}
@@ -1960,7 +2020,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						level->playSound(m.x+.5f,m.y+.5f,m.z+.5f,sound.getStepSound(),(sound.getVolume()+1.f)*.125f,sound.getPitch()*.5f);
 					}
 					if (m.progress>=1.f) {
-						breakPlayerBlock(remote,level->getTileSource(),*block,TilePos(m.x,m.y,m.z),m.data,remote.inventory->getSelectedItem(),false);
+						const bool harvest=remote.canDestroy(block);
+						if(breakPlayerBlock(remote,level->getTileSource(),*block,TilePos(m.x,m.y,m.z),m.data,remote.inventory->getSelectedItem(),false) && harvest) {
+							switch(m.id) {case 16:case 21:case 56:case 73:case 129:case 153: remote.gainExperience(m.id==56||m.id==129?5:2);break;}
+						}
 						feedback(255); m={}; peer.miningCooldown=now+milliseconds(250);
 					} else {
 						feedback(std::clamp(int(m.progress*10),0,9));

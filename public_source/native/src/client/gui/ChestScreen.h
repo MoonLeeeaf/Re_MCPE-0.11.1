@@ -14,6 +14,7 @@ public:
 	ChestScreen(Player* player, Container* container, const char* titleKey);
 	ChestScreen(Player* player,uint32_t remoteToken,int slots);
 	void readRemoteSlots(std::vector<ItemInstance>& items);
+	void readBrewTicks(int ticks) { remoteBrewTicks=ticks; }
 	void removed() override;
 	uint32_t remoteToken=0;
 	void setupPositions() override;
@@ -27,4 +28,5 @@ protected:
 	const char* titleKey;
 	bool brewing=false;
 	int brewX[4]{},brewY[4]{},brewSelected=3;
+	int remoteBrewTicks=0;
 };
