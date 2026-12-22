@@ -36,6 +36,7 @@
 #include "world/level/tile/entity/FurnaceTileEntity.h"
 #include "world/level/tile/entity/BrewingStandTileEntity.h"
 #include "world/item/PotionItem.h"
+#include "world/entity/item/ThrownItem.h"
 #include "world/item/EnchantingRules.h"
 #include "world/Facing.h"
 #include "world/level/storage/StorageNbt.h"
@@ -1504,6 +1505,23 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		if (peer.player && !peer.player->isAlive()) return;
+		if(payload[0]==LanProtocol::ThrowSplashPotion) {
+			if(size!=4 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || !peer.player ||
+			   !peer.player->isAlive() || peer.chest.token || now<peer.nextPotionThrow ||
+			   payload[1]!=peer.selectedSlot || !acceptInventoryAction(peer,sequence)) return;
+			auto* stack=peer.player->inventory->getItem(peer.selectedSlot);
+			const auto data=getBE(payload+2,2);
+			if(!stack || stack->isNull() || stack->getId()!=PotionItem::PotionId ||
+			   !(data&PotionItem::Splash) || uint16_t(stack->getAuxValue())!=data) return;
+			positionPlayer(peer);
+			if(ThrownItem::launch(*stack,*peer.player)) {
+				peer.nextPotionThrow=now+milliseconds(200);
+				peer.mining={};peer.bowSlot=-1;
+				if(stack->isNull()) peer.player->inventory->setItem(peer.selectedSlot,nullptr);
+				syncInventory(peer);
+			}
+			return;
+		}
 		if (payload[0]==LanProtocol::UseBow) {
 			if (size!=3 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || payload[1]>2 ||
 			    !acceptInventoryAction(peer,sequence)) return;

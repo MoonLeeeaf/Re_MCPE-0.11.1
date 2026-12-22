@@ -38,6 +38,7 @@ public:
 	float squidTentacleAngle(float partialTick) const { return squidAnimation.sample(partialTick); }
 	bool isAimingBow() const { return type==SkeletonType && visibleTargetTicks>0; }
 	void tick(TileSource& source) override;
+	void applyPotion(int data,float strength);
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
 	bool isSheared() const { return sheared; }
@@ -74,6 +75,7 @@ private:
 	int swellTicks=0;
 	bool strolling=false;
 	int type;
+	int potionRegen=0,potionPoison=0,potionFire=0,potionRegenAmplifier=0,potionPoisonAmplifier=0;
 	int woolColor = 0;
 	bool sheared = false;
 	int profession = 0;

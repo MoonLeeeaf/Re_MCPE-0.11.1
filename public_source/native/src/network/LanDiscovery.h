@@ -117,6 +117,7 @@ private:
 		bool grounded=false;
 		std::chrono::steady_clock::time_point nextEnvironmentTick{};
 		std::chrono::steady_clock::time_point nextAttack{};
+		std::chrono::steady_clock::time_point nextPotionThrow{};
 		std::chrono::steady_clock::time_point bowStarted{};
 		int bowSlot=-1;
 		std::array<uint16_t,2> bowStack{};

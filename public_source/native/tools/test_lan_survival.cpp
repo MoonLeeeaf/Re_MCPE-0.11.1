@@ -3255,6 +3255,15 @@ int main(int argc,char** argv) {
 					wait([&]{return remotePlayer->inventory->getItem(25)->enchantmentLevel>0;});
 					assert(remotePlayer->experienceLevel()==xpBefore-2 && remotePlayer->inventory->getItem(26)->count==1);
 					assert(source.removeTile(3,4,0));
+					const int splashData=PotionItem::Healing|PotionItem::Splash;
+					ItemInstance splash(Item::items[PotionItem::PotionId],1,splashData);
+					remotePlayer->inventory->setItem(8,&splash);
+					assert(client.sendGame({0xf3,8}));pump();
+					assert(client.sendGame({LanProtocol::ThrowSplashPotion,8,0,uint8_t(PotionItem::Healing)}));pump();
+					assert(remotePlayer->inventory->getItem(8) && remotePlayer->inventory->getItem(8)->count==1);
+					assert(client.sendGame({LanProtocol::ThrowSplashPotion,8,uint8_t(splashData>>8),uint8_t(splashData)}));
+					wait([&]{return !remotePlayer->inventory->getItem(8);});
+					assert(std::any_of(level.getEntities().begin(),level.getEntities().end(),[](Entity* e){return dynamic_cast<ThrownItem*>(e)!=nullptr;}));
 					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,.5f,4.3f,.5f,ItemInstance(chestplate,1,7)));
 					wait([&]{return countItem(chestplate)==1;});
 					const int armorSlot=int(std::find(ids.begin(),ids.end(),chestplate)-ids.begin());

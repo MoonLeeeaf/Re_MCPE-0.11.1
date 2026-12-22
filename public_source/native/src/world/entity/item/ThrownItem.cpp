@@ -79,9 +79,13 @@ void ThrownItem::tick(TileSource& source)
 	}
 	if (collided) {
 		if(item->id==PotionItem::PotionId) {
-			for(auto* entity:level.getEntities()) if(auto* player=dynamic_cast<Player*>(entity);player && player->isAlive()) {
-				const float distance=std::sqrt(impact.distanceToSqr(Vec3(player->posX,player->posY,player->posZ)));
-				if(distance<4 || player==target) PotionItem::applyEffect(*player,aux,player==target?1.f:1.f-distance/4.f);
+			for(auto* entity:level.getEntities()) {
+				if(!entity || !entity->isAlive() || entity->removed || entity->isRemoved) continue;
+				const float distance=std::sqrt(impact.distanceToSqr(Vec3(entity->posX,(entity->bb.y0+entity->bb.y1)*.5f,entity->posZ)));
+				const float strength=entity==target?1.f:1.f-distance/4.f;
+				if(strength<=0) continue;
+				if(auto* player=dynamic_cast<Player*>(entity)) PotionItem::applyEffect(*player,aux,strength);
+				else if(auto* animal=dynamic_cast<SpawnedAnimal*>(entity)) animal->applyPotion(aux,strength);
 			}
 		}
 		if (target) {

@@ -1857,6 +1857,16 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (!destroy && !repeatThrow) handRenderer.swing();
 	const bool creative = isCreativeGame();
 	auto* item = player->inventory->getSelectedItem();
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if(!destroy && isRemoteSurvival() && item && !item->isNull() && item->getId()==PotionItem::PotionId && (item->getAuxValue()&PotionItem::Splash)) {
+		const int slot=player->inventory->getSelectedSlot();
+		if(slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
+		LanClient::Packet packet{LanProtocol::ThrowSplashPotion,uint8_t(slot)};
+		lanPut(packet,item->getAuxValue(),2);
+		if(lanClient->sendGame(packet)) handRenderer.swing();
+		return;
+	}
+#endif
 	if (!destroy && !repeatThrow && usesDesktopInput() && isRemoteSurvival() && item && !item->isNull() && item->item==Item::bow) {
 		startRemoteBow();
 		return;

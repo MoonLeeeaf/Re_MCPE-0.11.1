@@ -1,4 +1,5 @@
 #include "SpawnedAnimal.h"
+#include "../item/PotionItem.h"
 #include "EntityDamageSource.h"
 #include "player/Player.h"
 #include "player/Inventory.h"
@@ -89,8 +90,33 @@ void SpawnedAnimal::checkNaturalDespawn(Level& level)
 	}
 }
 
+void SpawnedAnimal::applyPotion(int data,float strength) {
+	if(!isAlive() || strength<=0.f) return;
+	using P=PotionItem;
+	const bool undead=type==32 || type==SkeletonType;
+	const int effect=data&63, amp=(data&P::Strong)?1:0;
+	const auto duration=[&](int base,int extended,int strong){return int(strength*(amp?strong:data&P::Extended?extended:base)+.5f);};
+	if(effect==P::Healing || effect==P::Harming) {
+		const bool healEffect=(effect==P::Healing)!=undead;
+		const int amount=int(strength*((healEffect?4:6)<<amp)+.5f);
+		if(healEffect) health=std::min(getMaxHealth(),health+amount);
+		else {auto cause=EntityDamageSource::ofCause(13);hurt(cause,amount);}
+	} else if(effect==P::Regeneration && !undead) {
+		potionRegen=duration(900,2400,440);potionRegenAmplifier=amp;
+	} else if(effect==P::Poison && !undead && type!=CaveSpiderType) {
+		potionPoison=duration(900,2400,440);potionPoisonAmplifier=amp;
+	} else if(effect==P::FireResistance) {
+		potionFire=duration(3600,9600,3600);fire=0;
+	}
+}
+
 void SpawnedAnimal::tick(TileSource& source)
 {
+	if(!source.getLevel()->isClientSide && isAlive()) {
+		if(potionFire>0) {--potionFire;fire=0;}
+		if(potionRegen>0 && potionRegen--%(50>>potionRegenAmplifier)==0) health=std::min(getMaxHealth(),health+1);
+		if(potionPoison>0 && potionPoison--%(25>>potionPoisonAmplifier)==0 && health>1) {auto cause=EntityDamageSource::ofCause(13);hurt(cause,1);}
+	}
 	prevPosX=posX; prevPosY=posY; prevPosZ=posZ; yRotO=yRot;
 	if (hurtTime > 0) --hurtTime;
 	auto& level=*source.getLevel();
@@ -159,7 +185,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	if (type>=32 && !level.isClientSide) {
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
-		if (type!=CreeperType && type!=CaveSpiderType && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
+		if (!potionFire && type!=CreeperType && type!=CaveSpiderType && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
 		if (source.getMaterial(x,y,z)==Material::water) fire=0;
 		if (fire>0 && --fire%20==0) {
 			auto cause=EntityDamageSource::ofCause(8);
@@ -286,6 +312,7 @@ void SpawnedAnimal::tick(TileSource& source)
 
 bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 {
+	if(potionFire && (cause.cause==7 || cause.cause==8)) return false;
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
 	if (type==17 && cause.source && cause.source!=this) sprayInk();
 	health -= damage;
@@ -378,6 +405,8 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("Pitch", xRot);
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
+	tag.putInt("PotionRegen",potionRegen);tag.putInt("PotionPoison",potionPoison);tag.putInt("PotionFire",potionFire);
+	tag.putInt("PotionRegenAmplifier",potionRegenAmplifier);tag.putInt("PotionPoisonAmplifier",potionPoisonAmplifier);
 	if (naturallySpawned) tag.putBoolean("NaturalSpawn",true);
 	if (type==10) tag.putInt("EggTimer",eggTimer);
 	if (growthTicks) tag.putInt("GrowthTicks",growthTicks);
@@ -407,6 +436,11 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->prevPosX=x; animal->prevPosY=y; animal->prevPosZ=z; animal->yRotO=animal->yRot;
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
+	animal->potionRegen=std::clamp(tag.getInt("PotionRegen"),0,2400);
+	animal->potionPoison=std::clamp(tag.getInt("PotionPoison"),0,2400);
+	animal->potionFire=std::clamp(tag.getInt("PotionFire"),0,9600);
+	animal->potionRegenAmplifier=std::clamp(tag.getInt("PotionRegenAmplifier"),0,1);
+	animal->potionPoisonAmplifier=std::clamp(tag.getInt("PotionPoisonAmplifier"),0,1);
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
 	if (type==10 || type==11 || type==12 || type==13 || type==16) {
