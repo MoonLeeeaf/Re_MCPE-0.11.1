@@ -789,7 +789,7 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 			for(int u=-1;u<=2;++u) for(int v=-1;v<=3;++v) {
 				const bool edge=u==-1 || u==2 || v==-1 || v==3;
 				if(edge) source.setTile(destX+u,y+v,destZ,TileID(Tile::obsidian->id),4);
-				else source.setTile(destX+u,y+v,destZ,TileID(Tile::netherPortal->id),4);
+				else source.setTileAndData(destX+u,y+v,destZ,TileID(Tile::netherPortal->id),1,4);
 			}
 		}
 	}
@@ -827,8 +827,14 @@ bool MinecraftClient::returnFromNetherForRespawn() {
 
 void MinecraftClient::tickLocalPortal() {
 	if(!player || !player->isAlive() || !level || level->isClientSide || player->riding || player->isSleeping()) return;
-	const TilePos feet(int(std::floor(player->posX)),int(std::floor(player->bb.y0+.01f)),int(std::floor(player->posZ)));
-	if(level->getTileSource().getTilePtr(feet)!=Tile::netherPortal) {portalLatched=false;portalTicks=0;return;}
+	bool touching=false;
+	const auto& box=player->bb;
+	auto& source=level->getTileSource();
+	for(int y=int(std::floor(box.y0));y<=int(std::floor(box.y1));++y)
+		for(int z=int(std::floor(box.z0));z<=int(std::floor(box.z1));++z)
+			for(int x=int(std::floor(box.x0));x<=int(std::floor(box.x1));++x)
+				if(source.getTilePtr(x,y,z)==Tile::netherPortal) touching=true;
+	if(!touching) {portalLatched=false;portalTicks=0;return;}
 	if(!portalLatched && ++portalTicks>=(player->abilities.instabuild?1:80)) {
 		if(switchLocalDimension(!level->isNether())) saveLocalGame();
 		else portalLatched=true;

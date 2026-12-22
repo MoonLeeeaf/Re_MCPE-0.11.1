@@ -1,4 +1,5 @@
 #include "Tile.h"
+#include "../NetherPortal.h"
 #include <algorithm>
 
 #include "../TileSource.h"
@@ -212,21 +213,30 @@ Tile* Tile::netherPortal=nullptr;
 namespace {
 class NetherPortalTile final : public Tile {
 public:
-	NetherPortalTile():Tile(90,"obsidian",Material::plant) {renderShape=SHAPE_CROSS_TEXTURE;}
+	NetherPortalTile():Tile(90,"obsidian",Material::plant) {
+		tex=TextureUVCoordinateSet(.0625f/512.f,240.0625f/256.f,15.9375f/512.f,255.9375f/256.f,512,256,480,TextureUVCoordinateSet::TERRAIN);
+		renderShape=SHAPE_CROSS_TEXTURE;renderLayer=2;
+		Tile::solid[id]=false;Tile::lightBlock[id]=0;
+	}
 	bool isCubeShaped() override {return false;}
 	bool isSolidRender() override {return false;}
 	int getResourceCount(Random*) override {return 0;}
+	bool mayPick() override {return false;}
+	AABB* getShape(uint8_t data,AABB& out,bool) override {
+		out=(data&3)==2?AABB(.375f,0,0,.625f,1,1):AABB(0,0,.375f,1,1,.625f);return &out;
+	}
+	AABB* getShape(TileSource* source,int x,int y,int z,AABB& out,bool flag) override {
+		int axis=source->getData(x,y,z)&3;
+		if(!axis) axis=(source->getTilePtr(x-1,y,z)==this || source->getTilePtr(x+1,y,z)==this)?1:2;
+		return getShape(uint8_t(axis),out,flag);
+	}
 	void addAABBs(TileSource*,int,int,int,const AABB*,std::vector<AABB>&) override {}
 	void neighborChanged(TileSource* source,int x,int y,int z,int,int,int) override {
 		if(!source || source->getTilePtr(x,y,z)!=this) return;
-		const int axis=source->getData(x,y,z)&1;
-		for(int sign:{-1,1}) {
-			const auto* vertical=source->getTilePtr(x,y+sign,z);
-			const auto* horizontal=source->getTilePtr(x+(axis?0:sign),y,z+(axis?sign:0));
-			if((vertical!=this && vertical!=Tile::obsidian)||(horizontal!=this && horizontal!=Tile::obsidian)) {
-				source->removeTile(x,y,z);return;
-			}
-		}
+		int axis=source->getData(x,y,z)&3;
+		if(!axis) axis=(source->getTilePtr(x-1,y,z)==this || source->getTilePtr(x+1,y,z)==this)?1:2;
+		const auto shape=NetherPortal::find(*source,TilePos(x,y,z),axis==2?2:1);
+		if(!shape.valid() || shape.portals!=shape.width*shape.height) source->removeTile(x,y,z);
 	}
 };
 class EnchantmentTableTile final : public Tile {
@@ -2178,7 +2188,7 @@ void Tile::initTiles()
 	Tile::enchantmentTable=(new EnchantmentTableTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("enchantmentTable");
 	Tile::brewingStand=(new BrewingStandTile())->init()->setDestroyTime(.5f)->setCategory(3)->setNameId("brewingStand");
 	Tile::anvil=(new AnvilTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("anvil");
-	Tile::netherPortal=(new NetherPortalTile())->init()->setDestroyTime(-1.f)->setLightEmission(.75f)->setNameId("portal");
+	Tile::netherPortal=(new NetherPortalTile())->init()->setDestroyTime(-1.f)->setSoundType(SOUND_GLASS)->setLightEmission(.75f)->setNameId("portal");
 	(new Tile(88,"soul_sand",Material::sand))->init()->setDestroyTime(.5f)->setCategory(1)->setNameId("hellsand");
 	(new OreTile(153,"quartz_ore"))->init()->setDestroyTime(3.f)->setCategory(1)->setNameId("netherquartz");
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.

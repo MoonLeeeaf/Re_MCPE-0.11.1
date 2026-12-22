@@ -3,7 +3,6 @@
 #include "../Facing.h"
 #include "../entity/player/Player.h"
 #include "../level/Level.h"
-#include "../level/NetherPortal.h"
 #include "../level/TileSource.h"
 #include "../level/tile/Tile.h"
 #include "../level/tile/TntTile.h"
@@ -32,7 +31,7 @@ int FlintAndSteelItem::useOn(ItemInstance* stack, Player* player, int x, int y, 
 	if (y < 0 || y >= 128 || !level.mayInteract(player,x,y,z)) return 0;
 	if (source.isEmptyTile(x,y,z)) {
 		level.playSound(x+.5f,y+.5f,z+.5f,"fire.ignite",1.f,.8f+.4f*level.getRandom().nextFloat());
-		if(!NetherPortal::ignite(source,TilePos(x,y,z))) source.setTile(x,y,z,static_cast<TileID>(Tile::fire->id),11);
+		source.setTile(x,y,z,static_cast<TileID>(Tile::fire->id),11);
 	}
 	if (!player->abilities.instabuild) stack->hurtAndBreak(1,player);
 	return 1;

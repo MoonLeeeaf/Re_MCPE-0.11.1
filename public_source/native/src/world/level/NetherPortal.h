@@ -3,27 +3,45 @@
 #include "tile/Tile.h"
 
 namespace NetherPortal {
+struct Shape {
+	TilePos base;
+	int axis=1,width=0,height=0,portals=0;
+	TilePos at(int x,int y) const {return TilePos(base.x+(axis==1?x:0),base.y+y,base.z+(axis==2?x:0));}
+	bool valid() const {return width>=2 && width<=21 && height>=3 && height<=21;}
+};
+
+inline Shape find(TileSource& source,const TilePos& hit,int axis) {
+	Shape s{hit,axis};
+	const auto empty=[&](const TilePos& p){const auto* t=source.getTilePtr(p);return !t || t==Tile::fire || t==Tile::netherPortal;};
+	if(hit.y<1 || hit.y>126 || !empty(hit)) return s;
+	// PortalShape constructor / getDistanceUntilEdge / calculatePortalHeight.
+	while(s.base.y>1 && hit.y-s.base.y<20 && empty(s.at(0,-1))) --s.base.y;
+	int left=0;
+	while(left<21 && empty(s.at(-left-1,0)) && source.getTilePtr(s.at(-left-1,-1))==Tile::obsidian) ++left;
+	if(source.getTilePtr(s.at(-left-1,0))!=Tile::obsidian) return s;
+	s.base=s.at(-left,0);
+	while(s.width<22 && empty(s.at(s.width,0)) && source.getTilePtr(s.at(s.width,-1))==Tile::obsidian) ++s.width;
+	if(s.width<2 || s.width>21 || source.getTilePtr(s.at(s.width,0))!=Tile::obsidian) {s.width=0;return s;}
+	for(;s.height<22 && s.base.y+s.height<128;++s.height) {
+		bool row=source.getTilePtr(s.at(-1,s.height))==Tile::obsidian && source.getTilePtr(s.at(s.width,s.height))==Tile::obsidian;
+		for(int x=0;x<s.width && row;++x) row=empty(s.at(x,s.height));
+		if(!row) break;
+		for(int x=0;x<s.width;++x) if(source.getTilePtr(s.at(x,s.height))==Tile::netherPortal) ++s.portals;
+	}
+	for(int x=0;x<s.width;++x) if(source.getTilePtr(s.at(x,s.height))!=Tile::obsidian) {s.height=0;break;}
+	return s;
+}
+
 inline bool ignite(TileSource& source,const TilePos& hit) {
-	for(int axis=0;axis<2;++axis) for(int u=0;u<2;++u) for(int v=0;v<3;++v) {
-		const TilePos base(hit.x-(axis?0:u),hit.y-v,hit.z-(axis?u:0));
-		if(base.y<1 || base.y>123) continue;
-		const auto at=[&](int x,int y){return TilePos(base.x+(axis?0:x),base.y+y,base.z+(axis?x:0));};
-		bool fits=true;
-		for(int x=-1;x<=2;++x) for(int y=-1;y<=3;++y) {
-			const bool side=x==-1 || x==2, end=y==-1 || y==3;
-			if(side && end) continue;
-			const auto cell=at(x,y);
-			const auto* tile=source.getTilePtr(cell);
-			if(side || end) fits &= tile==Tile::obsidian;
-			else fits &= !tile || tile==Tile::fire || tile==Tile::netherPortal;
+	for(int axis:{1,2}) {
+		const auto s=find(source,hit,axis);
+		if(!s.valid() || s.portals) continue;
+		for(int x=0;x<s.width;++x) for(int y=0;y<s.height;++y) {
+			const auto p=s.at(x,y);
+			if(!source.getWritableChunk(ChunkPos(p.x>>4,p.z>>4))) return false;
 		}
-		if(!fits) continue;
-		for(int x=0;x<2;++x) for(int y=0;y<3;++y) {
-			const auto p=at(x,y);
-			if(source.getTilePtr(p)!=Tile::netherPortal && !source.getWritableChunk(ChunkPos(p.x>>4,p.z>>4))) return false;
-		}
-		for(int x=0;x<2;++x) for(int y=0;y<3;++y) {
-			const auto p=at(x,y);
+		for(int x=0;x<s.width;++x) for(int y=0;y<s.height;++y) {
+			const auto p=s.at(x,y);
 			source.setTileAndData(p.x,p.y,p.z,TileID(Tile::netherPortal->id),axis,4);
 		}
 		return true;

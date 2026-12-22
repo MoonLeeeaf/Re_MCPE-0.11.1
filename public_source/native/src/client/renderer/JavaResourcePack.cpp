@@ -310,7 +310,8 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
                               std::vector<Animation>* animations) {
 	if(animations) animations->clear();
 	if(!p || atlas.width!=(items?256:512) || atlas.height!=256 || atlas.pixels.size()!=size_t(atlas.width)*atlas.height*4) return 0;
-	const auto mapping=p->readAssetFile(std::string(builtin)+"atlas-map.txt");
+	const auto mapping=p->readAssetFile(std::string(builtin)+"atlas-map.txt")+
+		"\nterrain 0 240 16 16 assets/minecraft/textures/blocks/portal.png assets/minecraft/textures/blocks/portal.png\n";
 	const Pack pack(p,id);
 	const bool external=pack.valid();
 	std::istringstream rows(mapping);
@@ -351,7 +352,8 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		else if(!image(p->readAssetFile(std::string(builtin)+fallback),tile)) continue;
 		// Animated Java strips use their first square frame; the original
 		// dynamic liquid/fire cells are deliberately excluded from mapping.
-		const int sourceHeight=fromPack && !privateFrame && tile.height%tile.width==0 ? tile.width : tile.height;
+		const bool portal=java=="assets/minecraft/textures/blocks/portal.png";
+		const int sourceHeight=(portal || (fromPack && !privateFrame)) && tile.height%tile.width==0 ? tile.width : tile.height;
 		std::vector<unsigned> order,durations;
 		bool interpolate=false;
 		if(animations && fromPack && !privateFrame) {
@@ -361,6 +363,7 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 			if(key!=std::string::npos) {const auto colon=metadata.find(':',key);if(colon!=std::string::npos) {const auto first=metadata.find_first_not_of(" \r\n\t",colon+1);interpolate=first!=std::string::npos && metadata.compare(first,4,"true")==0;}}
 			if(!items && ((y==160 && x>=416 && x<=464) || (y==176 && (x==0 || x==32))) && order.empty()) {order={0};durations={1};}
 		}
+		if(portal && animations && order.empty()) for(int i=0;i<tile.height/sourceHeight;++i) {order.push_back(i);durations.push_back(1);}
 		cells.push_back({x,y,w,h,std::move(tile),sourceHeight,std::move(order),std::move(durations),interpolate});
 	}
 	if(scale>1) {

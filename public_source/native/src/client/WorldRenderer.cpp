@@ -376,7 +376,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	for (int n = 0; n < 128; ++n) {
 		const int bx = voxel[0], by = voxel[1], bz = voxel[2];
 		if (auto* tile = source.getTilePtr(bx, by, bz)) {
-			if (tile->mayPick(source.getData(bx, by, bz), liquids)) {
+			if (tile->mayPick(source.getData(bx, by, bz), liquids) || (tile==Tile::netherPortal && source.getLevel()->getLevelData()->getGameType()==GameType::Creative)) {
 				const auto hit = tile->clip(&source, bx, by, bz, start, end, false, 0);
 				if (hit.isHit()) { result = hit; break; }
 			}
@@ -713,6 +713,19 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					}
 					continue;
 				}
+				if(block==Tile::netherPortal) {
+					const auto uv=texture(Facing::NORTH);
+					const float x=bx,y=by,z=bz;
+					const float u[]={uv.u0,uv.u0,uv.u1,uv.u1},v[]={uv.v0,uv.v1,uv.v1,uv.v0};
+					const int axis=(data&3)?(data&3):(source.getTilePtr(bx-1,by,bz)==block || source.getTilePtr(bx+1,by,bz)==block?1:2);
+					for(float offset:{.375f,.625f}) {
+						const Vec3 alongX[]={{x,y+1,z+offset},{x,y,z+offset},{x+1,y,z+offset},{x+1,y+1,z+offset}};
+						const Vec3 alongZ[]={{x+offset,y+1,z},{x+offset,y,z},{x+offset,y,z+1},{x+offset,y+1,z+1}};
+						if(axis==2) emit(alongZ,u,v,true,true,0xffffffu,1.f);
+						else emit(alongX,u,v,true,true,0xffffffu,1.f);
+					}
+					continue;
+				}
 				if (renderShape == Tile::SHAPE_CROSS_TEXTURE || renderShape == 65 || renderShape == 40 ||
 				    renderShape == 66 || renderShape == Tile::SHAPE_ROWS || renderShape == Tile::SHAPE_STEM) {
 					// TileTessellator::tessellateCrossTexture @ 0x221f60.
@@ -732,7 +745,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const float vEnd = uv.v0 + (uv.v1 - uv.v0) * height;
 					const float u[] = {uv.u0,uv.u0,uv.u1,uv.u1}, v[] = {uv.v0,vEnd,vEnd,uv.v0};
 					const int plantType = data & 8 ? source.getData(bx, by - 1, bz) & 7 : data & 7;
-					const unsigned tint = block==Tile::netherPortal ? 0xb060ffu : stem || (block == Tile::tallgrass && data != 0) ||
+					const unsigned tint = stem || (block == Tile::tallgrass && data != 0) ||
 					                      ((renderShape == 40 || renderShape == 66) && (plantType == 2 || plantType == 3)) ? (grassColor ? grassColor : 0x80BC52u) : 0xFFFFFFu;
 					if (renderShape == Tile::SHAPE_ROWS) {
 						for (float offset : {.25f, .75f}) {

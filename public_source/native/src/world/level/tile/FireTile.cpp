@@ -2,6 +2,7 @@
 
 #include "../TileSource.h"
 #include "../Level.h"
+#include "../NetherPortal.h"
 #include "../ChunkSource.h"
 #include "../TileTickingQueue.h"
 #include <algorithm>
@@ -39,6 +40,7 @@ TextureUVCoordinateSet* FireTile::getTexture(int face) { return face == 1 ? &sec
 
 void FireTile::onPlace(TileSource* source, int x, int y, int z)
 {
+	if(!source->getLevel()->isClientSide && NetherPortal::ignite(*source,TilePos(x,y,z))) return;
 	if (!mayPlace(source,x,y,z)) { source->removeTile(x,y,z); return; }
 	const TilePos pos(x,y,z);
 	if (auto* queue = source->getTickQueue(pos)) queue->add(*source,pos,static_cast<TileID>(id),getTickDelay());

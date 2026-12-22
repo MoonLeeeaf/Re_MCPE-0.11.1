@@ -770,7 +770,16 @@ int main(int argc,char** argv) {
 			PNGImage original;
 			assert(items ? loadPNGFile(p.assets+"/images/items-opaque.png",original) : loadTGAFile(p.assets+"/images/terrain-atlas.tga",original));
 			auto fallback=original;
-			assert(JavaResourcePack::compose(&p,"",items,fallback)==0 && fallback.pixels==original.pixels);
+			assert(JavaResourcePack::compose(&p,"",items,fallback)==0);
+			if(!items) {
+				auto animated=original;std::vector<JavaResourcePack::Animation> animations;
+				JavaResourcePack::compose(&p,"",false,animated,1,&animations);
+				const auto portal=std::find_if(animations.begin(),animations.end(),[](const auto& a){return a.x==0 && a.y==240;});
+				assert(portal!=animations.end() && portal->order.size()==32 && portal->frame(0)!=portal->frame(1));
+			}
+			if(!items) for(int y=240;y<256;++y) for(int x=0;x<16;++x)
+				std::copy_n(original.pixels.data()+(y*512+x)*4,4,fallback.pixels.data()+(y*512+x)*4);
+			assert(fallback.pixels==original.pixels);
 			for(size_t i=1;i<packs.size();++i) {
 				if(packs[i]=="sound-event.zip") continue;
 				auto combined=original;
@@ -3631,7 +3640,17 @@ int main(int argc,char** argv) {
 		for(int u=-1;u<=2;++u) for(int v=-1;v<=3;++v) {
 			if(u==-1||u==2||v==-1||v==3) source.setTile(8+u,4+v,8,TileID(Tile::obsidian->id),2);
 		}
-		assert(NetherPortal::ignite(source,TilePos(8,4,8)));
+		assert(source.setTile(8,4,8,TileID(Tile::fire->id),3));
+		assert(source.getTilePtr(8,4,8)==Tile::netherPortal && source.getData(8,4,8)==1);
+		// Larger, perpendicular frames with missing corners are also valid.
+		for(int u=-1;u<=3;++u) for(int v=-1;v<=4;++v) {
+			const bool edge=u==-1||u==3,cap=v==-1||v==4;
+			if(edge!=cap) source.setTile(12,4+v,8+u,TileID(Tile::obsidian->id),2);
+		}
+		assert(source.setTile(12,5,9,TileID(Tile::fire->id),3));
+		assert(source.getTilePtr(12,7,10)==Tile::netherPortal && source.getData(12,7,10)==2);
+		assert(source.removeTile(12,5,7));
+		assert(source.getTilePtr(12,7,10)!=Tile::netherPortal);
 		ItemInstance diamond(Item::diamond,3);player->inventory->setItem(0,&diamond);
 		player->setPos(8.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
 		host.configureLanHosting(false,false);host.setLocalServerMultiplayer(false);
