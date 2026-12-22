@@ -450,8 +450,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	const auto emit = [&](const Vec3 (&points)[4], const float (&us)[4], const float (&vs)[4],
 	                      bool hasTexture, bool blend, unsigned color, float shade, bool singleSided = false,
 	                      bool reverse = false, bool dustSide = false, const std::array<float,2>* cornerLight = nullptr,
-	                      const float* cornerShade = nullptr, bool grassSide = false) {
-		auto& vertices = section.layers[dustSide ? DustSideLayer : hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
+	                      const float* cornerShade = nullptr, bool grassSide = false, bool portal=false) {
+		auto& vertices = section.layers[portal?PortalLayer:dustSide ? DustSideLayer : hasTexture ? (singleSided ? 3 : blend ? 2 : 1) : 0];
 		for (int i : quad) {
 			if (reverse) i = (4 - i) & 3;
 			const auto& p = points[i];
@@ -721,8 +721,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					for(float offset:{.375f,.625f}) {
 						const Vec3 alongX[]={{x,y+1,z+offset},{x,y,z+offset},{x+1,y,z+offset},{x+1,y+1,z+offset}};
 						const Vec3 alongZ[]={{x+offset,y+1,z},{x+offset,y,z},{x+offset,y,z+1},{x+offset,y+1,z+1}};
-						if(axis==2) emit(alongZ,u,v,true,true,0xffffffu,1.f);
-						else emit(alongX,u,v,true,true,0xffffffu,1.f);
+						if(axis==2) emit(alongZ,u,v,true,true,0xffffffu,1.f,true,offset==.625f,false,nullptr,nullptr,false,true);
+						else emit(alongX,u,v,true,true,0xffffffu,1.f,true,offset==.375f,false,nullptr,nullptr,false,true);
 					}
 					continue;
 				}
@@ -1462,7 +1462,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		const auto it = sections.find(item.pos);
 		if (it == sections.end() || it->second.layers[layer].empty()) return;
 		const auto& s = it->second;
-		context.drawWorldMesh(s.handles[layer],layer ? "terrain-atlas.tga" : "",s.layers[layer],item.view.data(),layer == 2,layer == 3);
+		context.drawWorldMesh(s.handles[layer],layer==PortalLayer?"@portal-atlas":layer ? "terrain-atlas.tga" : "",s.layers[layer],item.view.data(),layer == 2 || layer==PortalLayer,layer == 3 || layer==PortalLayer);
 	};
 	for (const auto& item : visible) { draw(item,0); draw(item,1); }
 	for (const auto& item : visible) draw(item,3);
@@ -1558,6 +1558,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	if (!movingMesh.empty()) context.drawWorld("terrain-atlas.tga",movingMesh);
 	std::sort(visible.begin(),visible.end(),[](const Visible& a,const Visible& b) { return a.depth > b.depth; });
 	for (const auto& item : visible) draw(item,2);
+	for (const auto& item : visible) draw(item,PortalLayer);
 	const auto quad = [](std::vector<WorldVertex>& vertices, const std::array<float,12>& view,
 	                     const Vec3 (&points)[4], float u0, float v0, float u1, float v1) {
 		const float u[] = {u0,u1,u1,u0}, v[] = {v1,v1,v0,v0};

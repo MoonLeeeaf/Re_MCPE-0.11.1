@@ -3668,6 +3668,7 @@ int main(int argc,char** argv) {
 		player->setPos(returnX+.5f,returnY+.02f+player->yOffset-player->stepHeight,returnZ+.5f);
 		host.update();
 		assert(!host.getLevel()->isNether() && player->inventory->getItem(0)->count==3);
+		host.configureLanHosting(false,false);host.setLocalServerMultiplayer(false);
 		assert(host.stopLocalGame());
 	}
 	{

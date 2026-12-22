@@ -301,7 +301,7 @@ void MinecraftClient::tick(int, int)
 	if (level && (multiplayer || !screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
-		if(!screen && !multiplayer) tickLocalPortal();
+		if(!screen && !level->isClientSide && getLanGuestNames().empty()) tickLocalPortal();
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
@@ -796,6 +796,9 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	if(auto* chunk=next->getChunkAt(destX,destZ);!chunk || chunk->terrainReadFailed) return false;
 	if(!saved && !next->saveDirtyChunks()) return false;
 	const auto time=level->getTime();
+	#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if(lanHost) {lanHost->savePlayers();lanHost->detachWorld(*level);lanHost.reset();activeLanProtocol=0;}
+	#endif
 	player->stopUsingItem();
 	level->removeEntity(player);
 	if(worldRenderer && renderer) worldRenderer->clearMeshes(*renderer);

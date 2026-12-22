@@ -614,7 +614,7 @@ void GLGuiRenderContext::drawWorldBuffer(GLuint buffer, GLsizei count, const std
 {
 	glUniform4fv(worldView, 3, view);
 	glActiveTexture(GL_TEXTURE0);
-	const GLuint texture = name.empty() ? 0 : loadTexture(name);
+	const GLuint texture = name.empty() ? 0 : loadTexture(name=="@portal-atlas"?"terrain-atlas.tga":name);
 	glBindTexture(GL_TEXTURE_2D, texture);
 	glUniform1i(worldSampler, 0);
 	glUniform1i(worldTextured, texture != 0);

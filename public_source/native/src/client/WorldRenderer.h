@@ -87,10 +87,11 @@ private:
 	std::chrono::steady_clock::time_point lastFovUpdate{};
 	using SectionPos = std::array<int, 3>;
 	static constexpr unsigned DustSideLayer = 4;
+	static constexpr unsigned PortalLayer = 5;
 	struct Section {
 		std::array<uint64_t, 27> revisions{};
-		std::array<uint64_t, DustSideLayer + 1> handles{};
-		std::array<std::vector<WorldVertex>, DustSideLayer + 1> layers;
+		std::array<uint64_t, PortalLayer + 1> handles{};
+		std::array<std::vector<WorldVertex>, PortalLayer + 1> layers;
 		std::vector<SectionPos> hidden;
 		bool smooth = true;
 	};
