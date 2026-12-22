@@ -10,10 +10,12 @@ class JavaTerrainRandom;
 // Noise banks used by the 0.11.1-inspired density pass.
 class TerrainNoise {
 public:
-	explicit TerrainNoise(uint32_t seed, bool java = false);
+	explicit TerrainNoise(uint32_t seed, bool java = false,bool nether=false);
 	double depth(int x,int z) const;
 	float originalDepth(int x,int z) const;
 	std::array<float,17> originalDensityColumn(int x,int z) const;
+	std::array<float,17> netherDensityColumn(int x,int z) const;
+	std::array<float,3> netherSurface(int x,int z) const;
 	float originalSurface(int x,int z) const;
 	static float originalPlainsNoise(int x,int z);
 	double density(int x,int y,int z) const;
@@ -38,4 +40,5 @@ private:
 	std::array<Octave,16> lower,upper,depthBank;
 	std::array<Octave,8> selector;
 	std::array<Octave,4> surfaceBank;
+	std::array<Octave,4> netherThicknessBank;
 };

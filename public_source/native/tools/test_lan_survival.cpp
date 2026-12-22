@@ -3653,9 +3653,19 @@ int main(int argc,char** argv) {
 		assert(source.getTilePtr(12,7,10)!=Tile::netherPortal);
 		ItemInstance diamond(Item::diamond,3);player->inventory->setItem(0,&diamond);
 		player->setPos(8.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
-		host.configureLanHosting(false,false);host.setLocalServerMultiplayer(false);
+		host.configureLanHosting(true,false);host.setLocalServerMultiplayer(true);
 		host.update();
 		assert(host.getLevel()->isNether());
+		assert(host.getPlayer()->isAlive());
+		{
+			Level first(false,"",&data,false,Level::Dimension::Nether),second(false,"",&data,false,Level::Dimension::Nether);
+			const auto* a=first.getChunkAt(48,-32);
+			second.getChunkAt(64,-32);
+			const auto* b=second.getChunkAt(48,-32);
+			assert(a && b && std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
+			assert(std::count(std::begin(a->tileData),std::end(a->tileData),87)>0);
+			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
+		}
 		assert(player->inventory->getItem(0)->count==3);
 		const int x=int(std::floor(player->posX)),z=int(std::floor(player->posZ));
 		assert(host.getLevel()->getTileSource().getTile(x,127,z)==Tile::unbreakable->id);

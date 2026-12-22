@@ -4,6 +4,7 @@
 #include "Level.h"
 #include "LevelChunk.h"
 #include "RandomTerrain.h"
+#include "TerrainNoise.h"
 #include "TileSource.h"
 #include "TileTickingQueue.h"
 #include "LightLayer.h"
@@ -16,6 +17,8 @@
 #include <cmath>
 #include <cstdio>
 #include <set>
+#include <fstream>
+#include <sys/stat.h>
 
 namespace {
 float netherNoise(uint32_t seed,int x,int y,int z,int scale) {
@@ -45,6 +48,51 @@ void generateNether(LevelChunk& chunk,uint32_t seed) {
 		chunk.tileData[LevelChunk::index(x,y,z)]=id;
 	}
 }
+
+void generateNether015(LevelChunk& chunk,uint32_t seed) {
+	TerrainNoise noise(seed,false,true);
+	std::array<float,17> grid[5][5];
+	for(int x=0;x<5;++x)for(int z=0;z<5;++z)grid[x][z]=noise.netherDensityColumn(chunk.chunkX*4+x,chunk.chunkZ*4+z);
+	const auto mix=[](float a,float b,float t){return a+(b-a)*t;};
+	for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=0;y<128;++y) {
+		const int cx=x/4,cz=z/4,cy=y/8; const float fx=(x%4)*.25f,fz=(z%4)*.25f,fy=(y%8)*.125f;
+		const auto plane=[&](int yy){return mix(mix(grid[cx][cz][yy],grid[cx+1][cz][yy],fx),mix(grid[cx][cz+1][yy],grid[cx+1][cz+1][yy],fx),fz);};
+		const float density=mix(plane(cy),plane(cy+1),fy);
+		chunk.tileData[LevelChunk::index(x,y,z)]=density>0?87:y<32?11:0;
+	}
+	// buildSurfaces @ 0xd73b50: bedrock is applied separately on both
+	// ends and surface replacement is limited to the 60..65 band.
+	Random rng(int32_t(uint32_t(chunk.chunkX)*341872712u+uint32_t(chunk.chunkZ)*132899541u));
+	for(int x=0;x<16;++x)for(int z=0;z<16;++z) {
+		const int wx=chunk.pos.x+x,wz=chunk.pos.z+z;
+		const auto surface=noise.netherSurface(wx,wz);
+		const bool soul=surface[0]+rng.nextFloat()*.2f>0;
+		const bool gravel=surface[1]+rng.nextFloat()*.2f>0;
+		const int depth=int(3.f+surface[2]/3.f+rng.nextFloat()*.25f);
+		int remaining=-1,filler=87;
+		for(int y=127;y>=0;--y) {
+			auto& id=chunk.tileData[LevelChunk::index(x,y,z)];
+			if(y>=127-rng.nextInt(5) || y<=rng.nextInt(5)) {id=7;continue;}
+			if(!id) {remaining=-1;continue;}
+			if(id!=87)continue;
+			if(remaining==-1) {
+				int top=87;filler=87;
+				if(depth<=0) top=y<=63?11:0;
+				if(y>=60 && y<=65) {if(gravel)top=13;if(soul)top=filler=88;}
+				id=y>=63?top:filler;remaining=depth;
+			} else if(remaining>0) {id=filler;--remaining;}
+		}
+	}
+	// Preserve access to the Nether's materials while the original
+	// post-process ore and glowstone features are still being reconstructed.
+	for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=7;y<119;++y) {
+		auto& id=chunk.tileData[LevelChunk::index(x,y,z)];
+		if(id!=87) continue;
+		const int wx=chunk.pos.x+x,wz=chunk.pos.z+z;
+		if(netherNoise(seed+3,wx,y,wz,3)>.68f) id=153;
+		else if(y>40 && netherNoise(seed+5,wx,y,wz,4)>.79f) id=89;
+	}
+}
 }
 
 // _ZN15FlatLevelSourceC2EP5LevelRKSs @ 0x188914 (layer part)
@@ -53,7 +101,20 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	  chunks(), storage(worldPath), original(worldPath)
 {
 	for (int i = 0; i < LEVEL_HEIGHT; ++i) layers[i] = 0;
-	if(level && level->isNether()) {generatorSupported=true;return;}
+	if(level && level->isNether()) {
+		generatorSupported=true;
+		if(!worldPath.empty()) {
+			const auto marker=worldPath+"/nether-generator";
+			std::ifstream in(marker); int version=0;
+			if(in>>version) legacyNether=version!=2;
+			else {
+				struct stat st{};legacyNether=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0;
+				std::ofstream out(marker);out<<(legacyNether?1:2)<<'\n';
+				if(!out) generatorSupported=false;
+			}
+		}
+		return;
+	}
 
 	const int requestedVersion = level ? level->getLevelData()->getEffectiveGeneratorVersion() : LevelData::LegacyGeneratorVersion;
 	// Imported terrain always takes precedence. Keep its existing fallback
@@ -260,7 +321,8 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 	}
 
 	if(level->isNether() && result==LocalChunkStorage::LoadResult::Missing) {
-		generateNether(*chunk,level->getLevelData()->getSeed());
+		if(legacyNether) generateNether(*chunk,level->getLevelData()->getSeed());
+		else generateNether015(*chunk,level->getLevelData()->getSeed());
 	} else if (generator && result==LocalChunkStorage::LoadResult::Missing) {
 		generator->generate(*chunk);
 	}

@@ -109,7 +109,7 @@ double TerrainNoise::sum(const std::array<Octave,N>& bank,double x,double y,doub
 	return value;
 }
 
-TerrainNoise::TerrainNoise(uint32_t seed, bool java)
+TerrainNoise::TerrainNoise(uint32_t seed, bool java,bool nether)
 {
 	if (java) {
 		JavaTerrainRandom random{uint64_t(int64_t(int32_t(seed)))};
@@ -128,6 +128,7 @@ TerrainNoise::TerrainNoise(uint32_t seed, bool java)
 	// RandomLevelSource constructs 4 simplex and 10 Perlin octaves before depth.
 	// Both initializers consume three offsets and one draw per swap.
 	for (auto& octave : surfaceBank) octave.init(random);
+	if(nether) for(auto& octave:netherThicknessBank) octave.init(random);
 	for (int i=0;i<10*(3+256);++i) random.genrand_int32();
 	for (auto& octave : depthBank) octave.init(random);
 }
@@ -197,6 +198,37 @@ std::array<float,17> TerrainNoise::originalDensityColumn(int x,int z) const
 		out[y]=low+(high-low)*t;
 	}
 	return out;
+}
+
+std::array<float,17> TerrainNoise::netherDensityColumn(int x,int z) const {
+	// 0.15.10 HellRandomLevelSource::getHeights @ 0xd736c0.
+	// The first three Perlin banks are 16,16,8 octaves, as in the
+	// Overworld. The Nether samples both limits at triple vertical scale.
+	const auto column=[&](const auto& bank,float h,float v) {
+		std::array<float,17> out{}; float f=1.f;
+		for(const auto& octave:bank) {octave.addOriginalColumn(out,x,z,h*f,v*f,1.f/f);f*=.5f;}
+		return out;
+	};
+	const auto a=column(lower,684.412f,2053.2358f),b=column(upper,684.412f,2053.2358f),s=column(selector,8.55515f,34.220596f);
+	std::array<float,17> out{};
+	for(int y=0;y<17;++y) {
+		float vertical=2.f*std::cos(y*3.14159265358979323846f*6.f/17.f);
+		const int edge=std::min(y,16-y);
+		if(edge<4) {const float d=4-edge;vertical-=d*d*d*10.f;}
+		const float t=std::clamp((s[y]*.1f+1.f)*.5f,0.f,1.f);
+		float density=a[y]/512.f+(b[y]-a[y])/512.f*t-vertical;
+		if(y>13) {const float fade=(y-13)/3.f;density=density*(1.f-fade)-10.f*fade;}
+		out[y]=density;
+	}
+	return out;
+}
+
+std::array<float,3> TerrainNoise::netherSurface(int x,int z) const {
+	// First four-octave bank follows the density banks in the Hell constructor.
+	// Reuse it for the two surface masks; the depth bank offsets are still an approximation.
+	return {float(sum(surfaceBank,x*.03125,0,z*.03125,true)),
+	        float(sum(surfaceBank,x*.03125,109,z*.03125)),
+	        float(sum(netherThicknessBank,x*.0625,0,z*.0625,true))};
 }
 
 float TerrainNoise::originalDepth(int x,int z) const
