@@ -761,12 +761,17 @@ int main(int argc,char** argv) {
 		p.assets=argv[2]; p.root=argv[3];
 		const auto packs=JavaResourcePack::list(&p);
 		assert(packs.size()>1);
+		if(std::find(packs.begin(),packs.end(),"sound-event.zip")!=packs.end()) {
+			assert(!JavaResourcePack::sound(&p,"sound-event.zip","sounds/random/click.ogg").empty());
+			assert(JavaResourcePack::sound(&p,"sound-event.zip","sounds/random/hurt.ogg").empty());
+		}
 		for(bool items:{false,true}) {
 			PNGImage original;
 			assert(items ? loadPNGFile(p.assets+"/images/items-opaque.png",original) : loadTGAFile(p.assets+"/images/terrain-atlas.tga",original));
 			auto fallback=original;
 			assert(JavaResourcePack::compose(&p,"",items,fallback)==0 && fallback.pixels==original.pixels);
 			for(size_t i=1;i<packs.size();++i) {
+				if(packs[i]=="sound-event.zip") continue;
 				auto combined=original;
 				std::vector<JavaResourcePack::Animation> animations;
 				const int count=JavaResourcePack::compose(&p,packs[i],items,combined,8,&animations);
