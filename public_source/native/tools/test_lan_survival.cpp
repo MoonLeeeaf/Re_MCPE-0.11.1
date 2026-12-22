@@ -38,6 +38,7 @@
 #include "world/item/TileItem.h"
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
+#include "world/level/NetherPortal.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
 #include "world/level/Original011Mineshaft.h"
@@ -3608,6 +3609,46 @@ int main(int argc,char** argv) {
 		assert(!host.getLevel()->getTickingQueue()->contains(TilePos(10,5,8),TileID(Tile::crops->id)));
 		assert(ItemLabel::name(ItemInstance(Tile::wood,1,0))!=ItemLabel::name(ItemInstance(Tile::wood,1,1)));
 		assert(ItemLabel::name(ItemInstance(Item::coal,1,0))!=ItemLabel::name(ItemInstance(Item::coal,1,1)));
+		assert(host.stopLocalGame());
+	}
+	{
+		LevelData data;data.setGameType(GameType::Creative);
+		{
+			Level world(false);auto& source=world.getTileSource();
+			assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));
+			auto* cow=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
+			cow->health=2;cow->applyPotion(PotionItem::Healing,1.f);assert(cow->health==6);
+			cow->applyPotion(PotionItem::Poison,1.f);cow->tick(source);assert(cow->health==5);
+			assert(SpawnedAnimal::spawn(source,32,10.5f,4.f,8.5f));
+			auto* zombie=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
+			zombie->applyPotion(PotionItem::Healing,1.f);assert(zombie->health==14);
+			zombie->applyPotion(PotionItem::Harming,1.f);assert(zombie->health==18);
+		}
+		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
+		assert(host.startLocalGame("dimension-test"));
+		auto* player=host.getPlayer();
+		auto& source=host.getLevel()->getTileSource();
+		for(int u=-1;u<=2;++u) for(int v=-1;v<=3;++v) {
+			if(u==-1||u==2||v==-1||v==3) source.setTile(8+u,4+v,8,TileID(Tile::obsidian->id),2);
+		}
+		assert(NetherPortal::ignite(source,TilePos(8,4,8)));
+		ItemInstance diamond(Item::diamond,3);player->inventory->setItem(0,&diamond);
+		player->setPos(8.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
+		host.configureLanHosting(false,false);host.setLocalServerMultiplayer(false);
+		host.update();
+		assert(host.getLevel()->isNether());
+		assert(player->inventory->getItem(0)->count==3);
+		const int x=int(std::floor(player->posX)),z=int(std::floor(player->posZ));
+		assert(host.getLevel()->getTileSource().getTile(x,127,z)==Tile::unbreakable->id);
+		assert(host.stopLocalGame() && host.startLocalGame("dimension-test"));
+		assert(host.getLevel()->isNether() && host.getPlayer()->inventory->getItem(0)->count==3);
+		player=host.getPlayer();
+		const auto returnX=int(std::floor(player->posX)),returnZ=int(std::floor(player->posZ)),returnY=int(std::floor(player->bb.y0+.01f));
+		player->setPos(returnX+.5f,returnY+.02f+player->yOffset-player->stepHeight,returnZ+1.5f);
+		host.update();
+		player->setPos(returnX+.5f,returnY+.02f+player->yOffset-player->stepHeight,returnZ+.5f);
+		host.update();
+		assert(!host.getLevel()->isNether() && player->inventory->getItem(0)->count==3);
 		assert(host.stopLocalGame());
 	}
 	{

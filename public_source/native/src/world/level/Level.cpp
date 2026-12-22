@@ -30,7 +30,7 @@
 #include <unistd.h>
 
 // _ZN5LevelC2ER11SoundPlayerSt10unique_ptrI12LevelStorage... @ 0x2848c0
-Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* savedData,bool remoteTerrain)
+Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* savedData,bool remoteTerrain,Dimension dimension_)
 	: isClientSide(isClientSide_),
 	  sender(0),
 	  random(),
@@ -44,6 +44,7 @@ Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* 
 	  time(0),
 	  nextEntityID(1),
 	  skyDarken(0),
+	  dimension(dimension_),
 	  raining(false),
 	  thundering(false),
 	  nightMode(false),
@@ -402,6 +403,7 @@ void Level::tick()
 
 void Level::tickNaturalSpawning()
 {
+	if(isNether()) return; // Nether-specific population is independent of Overworld biomes.
 	if (isClientSide || !levelData.getSpawnMobs() || players.empty() || !tileSource || !chunkSource || ++spawnTick%20) return;
 	// MobFactory::tick samples a ring 24–54 blocks out and tries five
 	// nearby positions per cluster. Keep the work bounded to loaded terrain.
@@ -565,6 +567,7 @@ void Level::animateTick(Entity* entity)
 // _ZN5Level5isDayEv @ 0x2652a0
 bool Level::isDay() const
 {
+	if(isNether()) return false;
 	return getOldSkyDarken(1.f) <= 3;
 }
 

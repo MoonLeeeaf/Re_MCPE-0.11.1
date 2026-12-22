@@ -103,6 +103,7 @@ public:
 	// Starts a local single-player session: creates/loads the level data for
 	// the given world id and clears the active menu.
 	bool startLocalGame(const std::string& levelId);
+	bool returnFromNetherForRespawn();
 	bool stopLocalGame();
 	void configureLanHosting(bool force,bool ignoreVersion);
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -232,6 +233,10 @@ private:
 	std::deque<ChatMessage> chatMessages;
 	std::string localInventoryPath;
 	std::string localWorldPath;
+	int portalTicks=0;
+	bool portalLatched=false;
+	bool switchLocalDimension(bool nether,const TilePos* saved=nullptr);
+	void tickLocalPortal();
 	std::string savedInventory;
 	void syncScreenLayout();
 	using TouchTime = std::chrono::steady_clock::time_point;

@@ -75,6 +75,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cerrno>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <fstream>
 #include <limits>
@@ -127,6 +128,7 @@ class DeathScreen : public Screen {
 			return;
 		}
 		if (minecraft->requestRemoteRespawn()) return;
+		if(minecraft->getLevel()->isNether() && !minecraft->returnFromNetherForRespawn()) return;
 		auto* player = minecraft->getPlayer();
 		auto& source = minecraft->getLevel()->getTileSource();
 		TilePos safe;
@@ -272,7 +274,7 @@ void MinecraftClient::tick(int, int)
 	bool multiplayer=false;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	pollLan();
-	const int protocol=player && level && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
+	const int protocol=player && level && !level->isNether() && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
 		? (LanProtocol::CrossVersionEnabled ? lanProtocol : LanProtocol::NativeProtocol) : 0;
 	if (protocol!=activeLanProtocol) {
 		activeLanProtocol=protocol;
@@ -299,6 +301,7 @@ void MinecraftClient::tick(int, int)
 	if (level && (multiplayer || !screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
+		if(!screen && !multiplayer) tickLocalPortal();
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
@@ -395,7 +398,7 @@ void MinecraftClient::renderFrame(float partialTick)
 	renderer->beginFrame(displayWidth, displayHeight, width, height);
 	if (customSkin(playerSkin)) renderer->setSkinTexture("@skin/local",customSkinPixels);
 	renderer->setWorldBrightness(player && player->hasFoodEffect(16) ? 1.f : brightness);
-	renderer->clear(0xFF87CEEBu);
+	renderer->clear(level && level->isNether()?0xff331010u:0xFF87CEEBu);
 	// GameRenderer::render @ 0x23ada8 (GameRenderer_part1.c:1721-1822):
 	// world -> Gui::render -> input overlay (only without a screen) -> Screen.
 	if (player && level && worldRenderer && (!screen || screen->renderGameBehind())) {
@@ -537,8 +540,10 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 		    savedFeetY < -40.f || savedFeetY > 30000000.f) {
 			location = nullptr;
 		} else {
-			const auto* chunk = next->getChunkAt(int(std::floor(savedX)), int(std::floor(savedZ)));
-			if (!chunk || chunk->terrainReadFailed) location = nullptr;
+			if(inventoryTag->getInt("Dimension")!=1) {
+				const auto* chunk = next->getChunkAt(int(std::floor(savedX)), int(std::floor(savedZ)));
+				if (!chunk || chunk->terrainReadFailed) location = nullptr;
+			}
 		}
 	}
 	if (!stopLocalGame()) return false;
@@ -572,6 +577,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	player->setRespawnPosition(spawn);
 	localInventoryPath = inventoryPath;
 	localWorldPath = worldPath;
+	portalTicks=0;portalLatched=false;
 	savedInventory = std::move(inventoryBytes);
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
@@ -610,7 +616,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	player->setPos((float)spawn.x + 0.5f, (float)surfaceY + 0.02f + player->yOffset - player->stepHeight,
 	               (float)spawn.z + 0.5f);
 	player->setRot(0.0f, 20.0f);
-	if (location) {
+	if (location && inventoryTag->getInt("Dimension")!=1) {
 		player->setPos(savedX, savedFeetY + player->yOffset - player->stepHeight, savedZ);
 		// Preserve the stored contact plane rather than rounding through entity Y.
 		player->bb.y0 = savedFeetY;
@@ -630,6 +636,14 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	worldRenderer->loadCloudMask(platform);
 	inGame = std::make_unique<InGameScreen>();
 	inGame->init(*this, width, height);
+	if(location && inventoryTag->getInt("Dimension")==1 && savedFeetY>=1 && savedFeetY<126) {
+		const TilePos saved(int(std::floor(savedX)),int(std::floor(savedFeetY+.001f)),int(std::floor(savedZ)));
+		if(switchLocalDimension(true,&saved)) {
+			player->setPos(savedX,savedFeetY+player->yOffset-player->stepHeight,savedZ);
+			const float yaw=location->getFloat("Yaw"),pitch=location->getFloat("Pitch");
+			if(std::isfinite(yaw) && std::isfinite(pitch)) player->setRot(yaw,std::clamp(pitch,-90.f,90.f));
+		}
+	}
 	captureCameraPosition();
 	updateLocalPlayer();
 	setScreen(nullptr);
@@ -687,10 +701,11 @@ bool MinecraftClient::saveLocalGame()
 #endif
 	if (!level) return true;
 	if (!level->saveDirtyChunks()) return false;
-	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath,player && player->isAlive() ? player : nullptr)) return false;
+	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath+(level->isNether()?"/DIM-1":""),player && player->isAlive() ? player : nullptr)) return false;
 	if (localInventoryPath.empty() || !player || !player->inventory) return true;
 	CompoundTag tag;
 	ContainerNbt::save(*player->inventory, tag);
+	tag.putInt("Dimension",level->isNether()?1:0);
 	tag.putInt("ExperiencePoints",player->experiencePoints);
 	tag.putInt("RegenerationTicks",player->regenerationTicks);
 	tag.putInt("SpeedTicks",player->speedPotionTicks);
@@ -725,6 +740,99 @@ bool MinecraftClient::saveLocalGame()
 	if (!StorageNbt::replaceFile(localInventoryPath, bytes)) return false;
 	savedInventory = std::move(bytes);
 	return true;
+}
+
+bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
+	if(!player || !level || level->isClientSide || localWorldPath.empty() || level->isNether()==nether) return false;
+	if(!saved && !saveLocalGame()) return false;
+	const auto path=localWorldPath+(nether?"/DIM-1":"");
+	if(nether && ::mkdir(path.c_str(),0755)!=0 && errno!=EEXIST) return false;
+	const auto data=*level->getLevelData();
+	auto next=std::make_unique<Level>(false,path,&data,false,nether?Level::Dimension::Nether:Level::Dimension::Overworld);
+	if(!next->getChunkSource()->canOpenTerrain() || !next->loadLocalAnimals(path)) return false;
+	auto& source=next->getTileSource();
+	const float factor=nether?.125f:8.f;
+	const int x=saved?saved->x:int(std::floor(std::clamp(player->posX*factor,-29999900.f,29999900.f)));
+	const int z=saved?saved->z:int(std::floor(std::clamp(player->posZ*factor,-29999900.f,29999900.f)));
+	int y=saved?saved->y:0, destX=x,destZ=z;
+	if(!saved) {
+		// Reuse a nearby existing portal before looking for a safe arrival column.
+		int best=1000000;
+		for(int dz=-8;dz<=8;++dz) for(int dx=-8;dx<=8;++dx) for(int yy=1;yy<124;++yy) {
+			const int score=dx*dx+dz*dz+std::abs(yy-64);
+			if(score<best && source.getTilePtr(x+dx,yy,z+dz)==Tile::netherPortal && source.isSolidBlockingTile(x+dx,yy-1,z+dz)) {
+				best=score;destX=x+dx;destZ=z+dz;y=yy;
+			}
+		}
+		if(!y) {
+			for(int radius=0;radius<=8 && !y;++radius) for(int dz=-radius;dz<=radius && !y;++dz) for(int dx=-radius;dx<=radius && !y;++dx) {
+				if(std::max(std::abs(dx),std::abs(dz))!=radius) continue;
+				for(int yy=nether?116:122;yy>=(nether?33:2);--yy) {
+					bool fits=true;
+					for(int u=-1;u<=2 && fits;++u) {
+						fits=source.isSolidBlockingTile(x+dx+u,yy-1,z+dz);
+						for(int v=0;v<4 && fits;++v) fits=source.isEmptyTile(x+dx+u,yy+v,z+dz);
+					}
+					if(fits) {y=yy;destX=x+dx;destZ=z+dz;break;}
+				}
+			}
+			if(!y && nether) {
+				y=64;destX=x;destZ=z;
+				for(int dx=-2;dx<=3;++dx) for(int dz=-2;dz<=2;++dz) if(!source.getWritableChunk(ChunkPos((x+dx)>>4,(z+dz)>>4))) return false;
+				for(int dx=-2;dx<=3;++dx) for(int dz=-2;dz<=2;++dz) {
+					source.setTile(x+dx,y-1,z+dz,TileID(Tile::netherrack->id),2);
+					for(int v=0;v<4;++v) source.removeTile(x+dx,y+v,z+dz);
+				}
+			}
+			if(!y) return false;
+			for(int u=-1;u<=2;++u) if(!source.getWritableChunk(ChunkPos((destX+u)>>4,destZ>>4))) return false;
+			for(int u=-1;u<=2;++u) for(int v=-1;v<=3;++v) {
+				const bool edge=u==-1 || u==2 || v==-1 || v==3;
+				if(edge) source.setTile(destX+u,y+v,destZ,TileID(Tile::obsidian->id),4);
+				else source.setTile(destX+u,y+v,destZ,TileID(Tile::netherPortal->id),4);
+			}
+		}
+	}
+	if(auto* chunk=next->getChunkAt(destX,destZ);!chunk || chunk->terrainReadFailed) return false;
+	if(!saved && !next->saveDirtyChunks()) return false;
+	const auto time=level->getTime();
+	player->stopUsingItem();
+	level->removeEntity(player);
+	if(worldRenderer && renderer) worldRenderer->clearMeshes(*renderer);
+	level=std::move(next);
+	level->setTime(time);
+	level->setDefaultSpawn(data.getSpawn());
+	player->region=&source;
+	player->isRemoved=false;player->removed=false;
+	player->uniqueID=0;
+	player->setPos(destX+.5f,y+.001f+player->yOffset-player->stepHeight,destZ+.5f);
+	player->motionX=player->motionY=player->motionZ=0.f;
+	player->fallDistance=0.f;
+	level->addEntity(player);
+	setMinecraftLevel(level.get());
+	bindWorldAudio();
+	worldRenderer=std::make_unique<WorldRenderer>();
+	worldRenderer->loadCloudMask(platform);
+	portalLatched=true;portalTicks=0;
+	cancelMining();captureCameraPosition();updateLocalPlayer();
+	return true;
+}
+
+bool MinecraftClient::returnFromNetherForRespawn() {
+	if(!level || !level->isNether()) return true;
+	if(!saveLocalGame()) return false;
+	const auto spawn=player->getSpawnPosition();
+	return switchLocalDimension(false,&spawn);
+}
+
+void MinecraftClient::tickLocalPortal() {
+	if(!player || !player->isAlive() || !level || level->isClientSide || player->riding || player->isSleeping()) return;
+	const TilePos feet(int(std::floor(player->posX)),int(std::floor(player->bb.y0+.01f)),int(std::floor(player->posZ)));
+	if(level->getTileSource().getTilePtr(feet)!=Tile::netherPortal) {portalLatched=false;portalTicks=0;return;}
+	if(!portalLatched && ++portalTicks>=(player->abilities.instabuild?1:80)) {
+		if(switchLocalDimension(!level->isNether())) saveLocalGame();
+		else portalLatched=true;
+	}
 }
 
 std::vector<std::string> MinecraftClient::getLanGuestNames() const

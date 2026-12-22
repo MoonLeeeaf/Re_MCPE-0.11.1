@@ -17,12 +17,43 @@
 #include <cstdio>
 #include <set>
 
+namespace {
+float netherNoise(uint32_t seed,int x,int y,int z,int scale) {
+	const auto value=[seed](int a,int b,int c) {
+		uint32_t n=seed^uint32_t(a)*0x9e3779b9u^uint32_t(b)*0x85ebca6bu^uint32_t(c)*0xc2b2ae35u;
+		n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;n^=n>>16;
+		return float(n>>8)/8388608.f-1.f;
+	};
+	const auto cell=[scale](int v){return v>=0?v/scale:(v+1)/scale-1;};
+	const int a=cell(x),b=cell(y),c=cell(z);
+	const auto blend=[scale](int v,int grid){const float t=float(v-grid*scale)/scale;return t*t*(3.f-2.f*t);};
+	const float fx=blend(x,a),fy=blend(y,b),fz=blend(z,c);
+	const auto lerp=[](float t,float p,float q){return p+(q-p)*t;};
+	return lerp(fz,lerp(fy,lerp(fx,value(a,b,c),value(a+1,b,c)),lerp(fx,value(a,b+1,c),value(a+1,b+1,c))),
+	               lerp(fy,lerp(fx,value(a,b,c+1),value(a+1,b,c+1)),lerp(fx,value(a,b+1,c+1),value(a+1,b+1,c+1))));
+}
+
+void generateNether(LevelChunk& chunk,uint32_t seed) {
+	for(int z=0;z<16;++z) for(int x=0;x<16;++x) for(int y=0;y<128;++y) {
+		const int wx=chunk.pos.x+x,wz=chunk.pos.z+z;
+		const float density=netherNoise(seed,wx,y,wz,32)+.42f*netherNoise(seed+1,wx,y,wz,12)+std::max(0.f,(std::abs(y-64)-40)/18.f);
+		int id=density>.08f ? Tile::netherrack->id : y<32 ? Tile::calmLava->id : 0;
+		if(y==0 || y==127 || ((y<4 || y>123) && netherNoise(seed+2,wx,y,wz,2)>0)) id=Tile::unbreakable->id;
+		else if(id==Tile::netherrack->id && y>7 && y<119 && netherNoise(seed+3,wx,y,wz,3)>.68f) id=153;
+		else if(id==Tile::netherrack->id && y>=32 && y<40 && netherNoise(seed+4,wx,y,wz,7)>.25f) id=88;
+		else if(id==Tile::netherrack->id && y>40 && netherNoise(seed+5,wx,y,wz,4)>.79f) id=Tile::lightGem->id;
+		chunk.tileData[LevelChunk::index(x,y,z)]=id;
+	}
+}
+}
+
 // _ZN15FlatLevelSourceC2EP5LevelRKSs @ 0x188914 (layer part)
 FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	: ChunkSource(level),
 	  chunks(), storage(worldPath), original(worldPath)
 {
 	for (int i = 0; i < LEVEL_HEIGHT; ++i) layers[i] = 0;
+	if(level && level->isNether()) {generatorSupported=true;return;}
 
 	const int requestedVersion = level ? level->getLevelData()->getEffectiveGeneratorVersion() : LevelData::LegacyGeneratorVersion;
 	// Imported terrain always takes precedence. Keep its existing fallback
@@ -228,7 +259,9 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 		std::fprintf(stderr, "Unable to read terrain for chunk (%d, %d); using read-only fallback\n", chunk->chunkX, chunk->chunkZ);
 	}
 
-	if (generator && result==LocalChunkStorage::LoadResult::Missing) {
+	if(level->isNether() && result==LocalChunkStorage::LoadResult::Missing) {
+		generateNether(*chunk,level->getLevelData()->getSeed());
+	} else if (generator && result==LocalChunkStorage::LoadResult::Missing) {
 		generator->generate(*chunk);
 	}
 	else for (int x = 0; x < LevelChunk::WIDTH; ++x) {

@@ -216,6 +216,7 @@ bool TileSource::isTopSolidBlocking(int x, int y, int z) const
 // _ZN10TileSource13getBrightnessERK10LightLayerRK7TilePos @ 0x1e8554
 Brightness TileSource::getBrightness(const LightLayer& layer, int x, int y, int z) const
 {
+	if(level && level->isNether() && &layer==&LightLayer::Sky) return Brightness(Brightness::MIN);
 	if (y > 127) return Brightness(&layer == &LightLayer::Sky ? Brightness::MAX : Brightness::MIN);
 	if (y < 0) return Brightness(Brightness::MIN);
 	const auto* chunk = chunkSource->getExistingChunk(ChunkPos(x >> 4, z >> 4));
@@ -233,6 +234,7 @@ void TileSource::setBrightness(const LightLayer& layer, const TilePos& pos,
 void TileSource::setBrightness(const LightLayer& layer, int x, int y, int z,
                                Brightness value)
 {
+	if(level && level->isNether() && &layer==&LightLayer::Sky) return;
 	if (y < 0 || y > 127) return;
 	LevelChunk* chunk = chunkSource->getExistingChunk(ChunkPos(x >> 4, z >> 4));
 	if (chunk) chunk->setBrightness(layer, x & 15, y, z & 15, value);
@@ -275,6 +277,7 @@ int TileSource::getRawBrightness(int x, int y, int z, bool unknown) const
 // _ZN10TileSource9canSeeSkyERK7TilePos @ 0x1e85c0
 bool TileSource::canSeeSky(int x, int y, int z) const
 {
+	if(level && level->isNether()) return false;
 	if (y > 127) return true;
 	if (y < 0) return false;
 	LevelChunk* chunk = const_cast<TileSource*>(this)->getChunk(ChunkPos(x >> 4, z >> 4));

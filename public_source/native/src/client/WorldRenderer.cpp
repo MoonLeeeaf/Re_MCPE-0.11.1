@@ -732,7 +732,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const float vEnd = uv.v0 + (uv.v1 - uv.v0) * height;
 					const float u[] = {uv.u0,uv.u0,uv.u1,uv.u1}, v[] = {uv.v0,vEnd,vEnd,uv.v0};
 					const int plantType = data & 8 ? source.getData(bx, by - 1, bz) & 7 : data & 7;
-					const unsigned tint = stem || (block == Tile::tallgrass && data != 0) ||
+					const unsigned tint = block==Tile::netherPortal ? 0xb060ffu : stem || (block == Tile::tallgrass && data != 0) ||
 					                      ((renderShape == 40 || renderShape == 66) && (plantType == 2 || plantType == 3)) ? (grassColor ? grassColor : 0x80BC52u) : 0xFFFFFFu;
 					if (renderShape == Tile::SHAPE_ROWS) {
 						for (float offset : {.25f, .75f}) {
@@ -1342,7 +1342,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		}
 		++rebuilt;
 	}
-	if (!underwater) {
+	if (!underwater && !(level && level->isNether())) {
 		// Sky geometry has its own depth range so it cannot fight with terrain depth.
 		context.beginWorld(-xs,ys,2.f,4096.f);
 		// _buildSkyMesh @ 0x1a7188 and sky.vertex: fan from sky color to fog color.
@@ -1439,7 +1439,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	// Camera-space depth is positive forward. At yaw zero (+Z), screen right is -X.
 	context.beginWorld(-xs,ys,NEAR_PLANE,farPlane);
 	context.setWorldLight(terrainLight);
-	if (!underwater) {
+	if (level && level->isNether()) context.setWorldFog(.2f,.063f,.063f,32.f);
+	else if (!underwater) {
 		context.setWorldFog(horizon.r,horizon.g,horizon.b,0.f);
 		context.setWorldDistanceFade(distance*.7f,distance);
 	}

@@ -394,6 +394,7 @@ public:
 	static Tile* woodStairsJungle; static Tile* woolCarpet; static Tile* workBench;
 	static Tile* enchantmentTable; static Tile* brewingStand;
 	static Tile* anvil;
+	static Tile* netherPortal;
 	static Tile* yellowFlower;
 };
 

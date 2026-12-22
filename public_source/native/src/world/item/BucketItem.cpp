@@ -92,6 +92,10 @@ bool BucketItem::emptyBucket(TileSource* source, FullTile liquid, int x, int y, 
 {
 	const int old = source->getTile(x,y,z);
 	if (!liquid.id || (old && !source->getMaterial(x,y,z)->isReplaceable())) return false;
+	if(source->getLevel()->isNether() && (liquid.id==8 || liquid.id==9)) {
+		source->getLevel()->playSound(x+.5f,y+.5f,z+.5f,"random.fizz",.5f,2.6f);
+		return true;
+	}
 	if (!source->setTileAndData(x,y,z,static_cast<TileID>(liquid.id),liquid.data,3)) return false;
 	if (liquid.id == Tile::water->id && (old == Tile::fire->id || old == Tile::lava->id || old == Tile::calmLava->id)) {
 		auto* level = source->getLevel();

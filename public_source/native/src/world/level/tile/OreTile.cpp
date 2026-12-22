@@ -8,6 +8,7 @@ int OreTile::getResource(int, Random*)
 	if (Tile::diamondOre && Tile::diamondOre->id == result) return Item::diamond ? Item::diamond->id : 0;
 	if (Tile::lapisOre && Tile::lapisOre->id == result) return Item::dye_powder ? Item::dye_powder->id : 0;
 	if (Tile::emeraldOre && Tile::emeraldOre->id == result) return Item::emerald ? Item::emerald->id : 0;
+	if(result==153) return Item::netherQuartz?Item::netherQuartz->id:0;
 	return result;
 }
 

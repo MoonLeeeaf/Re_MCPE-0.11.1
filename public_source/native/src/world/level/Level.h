@@ -37,7 +37,9 @@ class Item;
 
 class Level
 {public:
-	explicit Level(bool isClientSide = false, const std::string& worldPath = "", const LevelData* savedData = nullptr, bool remoteTerrain=false);
+	enum class Dimension { Overworld, Nether };
+	explicit Level(bool isClientSide = false, const std::string& worldPath = "", const LevelData* savedData = nullptr, bool remoteTerrain=false, Dimension dimension=Dimension::Overworld);
+	bool isNether() const { return dimension==Dimension::Nether; }
 	virtual ~Level();
 
 	// Creates the default in-memory ChunkSource and the primary TileSource.
@@ -164,6 +166,7 @@ class Level
 	int64_t time;
 	int64_t nextEntityID;
 	int skyDarken;
+	Dimension dimension;
 	bool raining;
 	bool thundering;
 	bool nightMode;

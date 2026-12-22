@@ -207,8 +207,28 @@ Tile* Tile::woodStairsBigOak = 0; Tile* Tile::woodStairsBirch = 0; Tile* Tile::w
 Tile* Tile::woodStairsJungle = 0; Tile* Tile::woolCarpet = 0; Tile* Tile::workBench = 0;
 Tile* Tile::enchantmentTable=nullptr; Tile* Tile::brewingStand=nullptr;
 Tile* Tile::anvil=nullptr;
+Tile* Tile::netherPortal=nullptr;
 
 namespace {
+class NetherPortalTile final : public Tile {
+public:
+	NetherPortalTile():Tile(90,"obsidian",Material::plant) {renderShape=SHAPE_CROSS_TEXTURE;}
+	bool isCubeShaped() override {return false;}
+	bool isSolidRender() override {return false;}
+	int getResourceCount(Random*) override {return 0;}
+	void addAABBs(TileSource*,int,int,int,const AABB*,std::vector<AABB>&) override {}
+	void neighborChanged(TileSource* source,int x,int y,int z,int,int,int) override {
+		if(!source || source->getTilePtr(x,y,z)!=this) return;
+		const int axis=source->getData(x,y,z)&1;
+		for(int sign:{-1,1}) {
+			const auto* vertical=source->getTilePtr(x,y+sign,z);
+			const auto* horizontal=source->getTilePtr(x+(axis?0:sign),y,z+(axis?sign:0));
+			if((vertical!=this && vertical!=Tile::obsidian)||(horizontal!=this && horizontal!=Tile::obsidian)) {
+				source->removeTile(x,y,z);return;
+			}
+		}
+	}
+};
 class EnchantmentTableTile final : public Tile {
 public:
 	EnchantmentTableTile() : Tile(116,"enchanting_table_side",Material::stone),
@@ -2158,6 +2178,9 @@ void Tile::initTiles()
 	Tile::enchantmentTable=(new EnchantmentTableTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("enchantmentTable");
 	Tile::brewingStand=(new BrewingStandTile())->init()->setDestroyTime(.5f)->setCategory(3)->setNameId("brewingStand");
 	Tile::anvil=(new AnvilTile())->init()->setDestroyTime(5.f)->setCategory(3)->setNameId("anvil");
+	Tile::netherPortal=(new NetherPortalTile())->init()->setDestroyTime(-1.f)->setLightEmission(.75f)->setNameId("portal");
+	(new Tile(88,"soul_sand",Material::sand))->init()->setDestroyTime(.5f)->setCategory(1)->setNameId("hellsand");
+	(new OreTile(153,"quartz_ore"))->init()->setDestroyTime(3.f)->setCategory(1)->setNameId("netherquartz");
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&

@@ -221,7 +221,7 @@ void LevelChunk::initializeLighting()
 			int height = heights[x + z * WIDTH];
 			for (int y = 0; y < HEIGHT; ++y) {
 				int idx = index(x, y, z);
-				setNibble(skyLight, idx, y > height ? Brightness::MAX : Brightness::MIN);
+				setNibble(skyLight, idx, !level->isNether() && y > height ? Brightness::MAX : Brightness::MIN);
 				setNibble(blockLight, idx, 0);
 			}
 		}
