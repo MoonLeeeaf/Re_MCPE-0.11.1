@@ -28,6 +28,7 @@
 #include "gui/FurnaceScreen.h"
 #include "gui/EnchantScreen.h"
 #include "gui/AnvilScreen.h"
+#include "../world/entity/item/Fireball.h"
 #include "renderer/JavaResourcePack.h"
 #include "../world/item/PotionItem.h"
 #include "../world/item/FoodItem.h"
@@ -634,6 +635,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (platform) TerrainAtlas::instance().load(platform);
 	worldRenderer = std::make_unique<WorldRenderer>();
 	worldRenderer->loadCloudMask(platform);
+	worldRenderer->loadResourceModels(platform,resourcePack);
 	inGame = std::make_unique<InGameScreen>();
 	inGame->init(*this, width, height);
 	if(location && inventoryTag->getInt("Dimension")==1 && savedFeetY>=1 && savedFeetY<126) {
@@ -816,6 +818,7 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	bindWorldAudio();
 	worldRenderer=std::make_unique<WorldRenderer>();
 	worldRenderer->loadCloudMask(platform);
+	worldRenderer->loadResourceModels(platform,resourcePack);
 	portalLatched=true;portalTicks=0;
 	cancelMining();captureCameraPosition();updateLocalPlayer();
 	return true;
@@ -924,7 +927,7 @@ void MinecraftClient::pollLan()
 			player->setPos(x,y+player->yOffset-player->stepHeight,z);
 			level->addEntity(player); setMinecraftPlayer(player);
 			TerrainAtlas::instance().load(platform);
-			worldRenderer=std::make_unique<WorldRenderer>(); worldRenderer->loadCloudMask(platform);
+			worldRenderer=std::make_unique<WorldRenderer>(); worldRenderer->loadCloudMask(platform);worldRenderer->loadResourceModels(platform,resourcePack);
 			inGame=std::make_unique<InGameScreen>(); inGame->init(*this,width,height);
 			captureCameraPosition(); updateLocalPlayer();
 		} else if (p[0]==LanProtocol::PlayerRoster && n>=2 && p[1]<=8) {
@@ -1170,7 +1173,7 @@ void MinecraftClient::pollLan()
 		} else if(p[0]==LanProtocol::Experience && player && n>=5 && (n-5)%2==0 && (n-5)/2<=size_t(player->inventory->getContainerSize())) {
 			player->experiencePoints=std::min<uint32_t>(1000000,lanInt(p+1));
 			for(size_t i=0;i<(n-5)/2;++i) if(auto* item=player->inventory->getItem(i)) {
-				item->enchantment=p[5+i*2]<=3?ItemInstance::Enchantment(p[5+i*2]):ItemInstance::Enchantment::None;
+				item->enchantment=p[5+i*2]<=uint8_t(ItemInstance::Enchantment::BlastProtection) && p[5+i*2]!=4?ItemInstance::Enchantment(p[5+i*2]):ItemInstance::Enchantment::None;
 				item->enchantmentLevel=item->enchantment==ItemInstance::Enchantment::None?0:std::min<int>(3,p[6+i*2]&15);
 				item->unbreakingLevel=std::min<int>(3,p[6+i*2]>>4);
 			}
@@ -2080,6 +2083,10 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		}
 		if (auto* painting=dynamic_cast<Painting*>(hit.entity)) {
 			if (destroy) { painting->breakPainting(!creative); handRenderer.swing(); }
+			return;
+		}
+		if(auto* fireball=dynamic_cast<Fireball*>(hit.entity)) {
+			if(destroy) {EntityDamageSource source(player);fireball->hurt(source,1);handRenderer.swing();}
 			return;
 		}
 		auto* mob = dynamic_cast<Mob*>(hit.entity);

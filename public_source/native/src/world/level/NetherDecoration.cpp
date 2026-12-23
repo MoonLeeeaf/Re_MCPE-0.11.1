@@ -1,0 +1,123 @@
+#include "NetherDecoration.h"
+#include "LevelChunk.h"
+#include "../../util/Random.h"
+#include <cmath>
+#include <algorithm>
+#include <map>
+#include <memory>
+
+namespace {
+struct ChunkView {
+	LevelChunk& c;
+	int get(int x,int y,int z) const {return unsigned(x)<16 && unsigned(z)<16 && unsigned(y)<128?c.tileData[LevelChunk::index(x,y,z)]:-1;}
+	void put(int x,int y,int z,int id) {if(unsigned(x)<16 && unsigned(z)<16 && unsigned(y)<128)c.tileData[LevelChunk::index(x,y,z)]=id;}
+};
+struct RegionView {
+	LevelChunk& center;
+	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>>& chunks;
+	int originX=0,originZ=0;
+	LevelChunk* find(int x,int z) const {
+		const auto key=std::make_pair((x+originX)>>4,(z+originZ)>>4);
+		if(key.first==center.chunkX && key.second==center.chunkZ)return &center;
+		auto it=chunks.find(key);return it==chunks.end()?nullptr:it->second.get();
+	}
+	int get(int x,int y,int z) const {
+		if(unsigned(y)>=128)return -1;
+		const auto* c=find(x,z);return c?c->getTile((x+originX)&15,y,(z+originZ)&15):-1;
+	}
+	void put(int x,int y,int z,int id) {
+		if(unsigned(y)>=128)return;
+		if(auto* c=find(x,z))c->tileData[LevelChunk::index((x+originX)&15,y,(z+originZ)&15)]=id;
+	}
+};
+template<class View> void quartz(View& view,Random& r,int x,int y,int z) {
+	constexpr int count=14;
+	const float angle=r.nextFloat()*3.14159265f,dx=std::sin(angle)*count/8.f,dz=std::cos(angle)*count/8.f;
+	const float y0=y+2+r.nextInt(3),y1=y+2+r.nextInt(3);
+	for(int i=0;i<=count;++i) {
+		const float t=float(i)/count,px=x+dx*(1-2*t),py=y0+(y1-y0)*t,pz=z+dz*(1-2*t);
+		const float radius=.5f+(1+std::sin(t*3.14159265f))*count*.03125f*r.nextFloat();
+		for(int bx=int(std::floor(px-radius));bx<=int(std::floor(px+radius));++bx)
+			for(int bz=int(std::floor(pz-radius));bz<=int(std::floor(pz+radius));++bz)
+				for(int by=int(std::floor(py-radius));by<=int(std::floor(py+radius));++by) {
+					const float a=(bx+.5f-px)/radius,b=(by+.5f-py)/radius,c=(bz+.5f-pz)/radius;
+					if(a*a+b*b+c*c<1 && view.get(bx,by,bz)==87)view.put(bx,by,bz,153);
+				}
+	}
+}
+}
+
+template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false) {
+	// HellRandomLevelSource::postProcess @ 0xd74174: springs, fire,
+	// two glowstone passes, mushrooms, quartz (14), enclosed springs.
+	// v3/v4 retain their initial clipped replay. The region replay uses the
+	// +8 feature origins observed in the ARM instructions at 0xd74384.
+	Random r(int32_t(seed^uint32_t(cx)*341872712u^uint32_t(cz)*132899541u));
+	const auto spring=[&](int n,bool enclosed) {
+		for(int i=0;i<n;++i) {
+			const int offset=originalOffsets && !enclosed?8:0;
+			const int x=offset+r.nextInt(16),y=originalOffsets && enclosed?10+r.nextInt(108):4+r.nextInt(120),z=offset+r.nextInt(16);
+			if(view.get(x,y+1,z)!=87 || (view.get(x,y,z)!=87 && view.get(x,y,z)!=0))continue;
+			int rock=0,air=0;
+			for(const auto& d: {std::array<int,3>{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0}}) {
+				const int id=view.get(x+d[0],y+d[1],z+d[2]);rock+=id==87;air+=id==0;
+			}
+			if((!enclosed && rock==4 && air==1)||(enclosed && rock==5))view.put(x,y,z,10);
+		}
+	};
+	spring(8,false);
+	const int fires=1+r.nextInt(1+r.nextInt(10));
+	for(int i=0;i<fires;++i) {
+		const int x=(originalOffsets?8:0)+r.nextInt(16),y=4+r.nextInt(120),z=(originalOffsets?8:0)+r.nextInt(16);
+		for(int j=0;j<64;++j) {
+			const int ax=r.nextInt(8),bx=r.nextInt(8),ay=r.nextInt(4),by=r.nextInt(4),az=r.nextInt(8),bz=r.nextInt(8);
+			const int px=x+ax-bx,py=y+ay-by,pz=z+az-bz;
+			if(view.get(px,py,pz)==0 && view.get(px,py-1,pz)==87)view.put(px,py,pz,51);
+		}
+	}
+	const auto glow=[&](int count,bool fullHeight=false) {
+		for(int i=0;i<count;++i) {
+			const int x=(originalOffsets?8:0)+r.nextInt(16),y=originalOffsets && fullHeight?r.nextInt(128):4+r.nextInt(120),z=(originalOffsets?8:0)+r.nextInt(16);
+			if(view.get(x,y,z)!=0 || view.get(x,y+1,z)!=87)continue;
+			view.put(x,y,z,89);
+			for(int j=0;j<1500;++j) {
+				const int ax=r.nextInt(8),bx=r.nextInt(8),dy=r.nextInt(12),az=r.nextInt(8),bz=r.nextInt(8);
+				const int px=x+ax-bx,py=y-dy,pz=z+az-bz;
+				if(view.get(px,py,pz)!=0)continue;
+				int adjacent=0;
+				for(const auto& d:{std::array<int,3>{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}})adjacent+=view.get(px+d[0],py+d[1],pz+d[2])==89;
+				if(adjacent==1)view.put(px,py,pz,89);
+			}
+		}
+	};
+	glow(r.nextInt(1+r.nextInt(10)));glow(10,true);
+	for(int id:{39,40}) if(originalOffsets?(r.genrand_int32(),true):r.nextBoolean()) {
+		const int x=(originalOffsets?8:0)+r.nextInt(16),y=r.nextInt(128),z=(originalOffsets?8:0)+r.nextInt(16);
+		for(int i=0;i<64;++i) {
+			const int ax=r.nextInt(8),bx=r.nextInt(8),ay=r.nextInt(4),by=r.nextInt(4),az=r.nextInt(8),bz=r.nextInt(8);
+			const int px=x+ax-bx,py=y+ay-by,pz=z+az-bz;
+			if(view.get(px,py,pz)==0 && view.get(px,py-1,pz)==87)view.put(px,py,pz,id);
+		}
+	}
+	for(int i=0;i<16;++i) {const int x=r.nextInt(16),y=10+r.nextInt(108),z=r.nextInt(16);quartz(view,r,x,y,z);}
+	spring(16,true);
+}
+
+void decorateNether(LevelChunk& chunk,uint32_t seed) {
+	ChunkView view{chunk};decorate(view,seed,chunk.chunkX,chunk.chunkZ);
+}
+
+void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare) {
+	// Replay neighboring source chunks against a private terrain window.
+	// Never mutate loaded neighboring chunks or depend on request order.
+	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> adjacent;
+	for(int x=chunk.chunkX-2;x<=chunk.chunkX+2;++x)for(int z=chunk.chunkZ-2;z<=chunk.chunkZ+2;++z) {
+		if(x==chunk.chunkX && z==chunk.chunkZ)continue;
+		auto c=std::make_unique<LevelChunk>(*chunk.level,ChunkPos(x,z),false);
+		prepare(*c);adjacent.emplace(std::make_pair(x,z),std::move(c));
+	}
+	RegionView view{chunk,adjacent};
+	for(int x=chunk.chunkX-1;x<=chunk.chunkX+1;++x)for(int z=chunk.chunkZ-1;z<=chunk.chunkZ+1;++z) {
+		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true);
+	}
+}

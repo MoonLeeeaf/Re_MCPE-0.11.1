@@ -21,10 +21,13 @@
 #include <functional>
 #include <limits>
 #include <utility>
+#include <fstream>
+#include <sys/stat.h>
+#include <cerrno>
 
 namespace {
 enum Control { Back, AdvancedOrDelete, Action, Survival, Creative, Infinite, Flat,
-               AlwaysDay, GeneratorVersion };
+               AlwaysDay, GeneratorVersion, NetherVersion };
 
 std::string tr(const char* key) { return Language::instance().get(key); }
 
@@ -76,7 +79,7 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::VillageSmithy011TerrainVersion; ++version) {
+		for (int version = -1; version <= LevelData::VillageLibrary011TerrainVersion; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;
 			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
 			button->setTextScale(1);
@@ -244,6 +247,7 @@ void CreateWorldScreen::init()
 		buttons.push_back(new OptionSwitch(AlwaysDay, tr("createWorldScreen.alwaysDay"),
 			[this] { return alwaysDay; }, [this](bool enabled) { setAlwaysDay(enabled); }));
 		buttons.push_back(new Button(GeneratorVersion, tr("reconstruction.generatorVersion") + ": " + versionLabel(generatorVersion)));
+		buttons.push_back(new Button(NetherVersion,""));
 	}
 	if (renderContext) {
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
@@ -305,6 +309,7 @@ void CreateWorldScreen::setupPositions()
 		switchWidth = std::min(switchWidth, std::max(38, width - 20));
 		place(AlwaysDay, 10, switchY, switchWidth, rowHeight);
 		place(GeneratorVersion, 10, switchY + (gameMode == GameType::Creative ? rowHeight : 0), std::max(1, width - 20), rowHeight);
+		place(NetherVersion,half+4,modeY,std::max(1,width-half-14),modeHeight);
 		// The seed occupies the upper-right field in edit mode.
 		if (generator == GeneratorType::OLD)
 			place(Action, half+4, modeY, std::max(12, int(width * 0.43478f)), modeHeight);
@@ -332,6 +337,13 @@ void CreateWorldScreen::updateControls()
 	buttons[Creative]->selected = flat || gameMode == GameType::Creative;
 	show(AlwaysDay, editing && loaded && gameMode == GameType::Creative);
 	show(GeneratorVersion, generator == GeneratorType::NORMAL && (editing ? loaded && !world.importedTerrain : advanced));
+	show(NetherVersion,editing && loaded && generator!=GeneratorType::OLD);
+	if(editing && loaded && storage) {
+		const auto path=storage->getFullPath(world.id)+"/DIM-1";
+		int n=5;std::ifstream input(path+"/nether-generator");
+		if(!(input>>n)) {struct stat info{};n=stat((path+"/reconstructed-chunks").c_str(),&info)==0?1:5;}
+		buttons[NetherVersion]->msg=tr("reconstruction.netherGenerator")+": v"+std::to_string(n);
+	}
 	buttons[GeneratorVersion]->msg = editing ? tr("reconstruction.generatorVersion") + ": " + versionLabel(generatorVersion) : versionLabel(generatorVersion);
 	seedBox->visible = advanced || editing;
 }
@@ -471,6 +483,14 @@ void CreateWorldScreen::buttonClicked(Button* button)
 		else status = "World conversion is unavailable"; // MakeInfiniteScreen needs the original chunk storage.
 		break;
 	case AlwaysDay: static_cast<OptionSwitch*>(button)->toggle(); return;
+	case NetherVersion: {
+		if(!editing || !storage || !loaded)return;
+		const auto path=storage->getFullPath(world.id)+"/DIM-1";
+		if(::mkdir(path.c_str(),0755)!=0 && errno!=EEXIST)return;
+		int n=5;{std::ifstream input(path+"/nether-generator");if(!(input>>n)){struct stat info{};n=stat((path+"/reconstructed-chunks").c_str(),&info)==0?1:5;}}
+		std::ofstream output(path+"/nether-generator",std::ios::trunc);output<<(n>=1 && n<5?n+1:1)<<'\n';output.close();
+		if(output)updateControls();return;
+	}
 	case GeneratorVersion:
 		clearTextFocus();
 		commitName();

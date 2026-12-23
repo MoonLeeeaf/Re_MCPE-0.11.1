@@ -4,6 +4,7 @@
 // Cached local terrain mesh and camera-space picking.
 
 #include "../world/phys/HitResult.h"
+#include "../world/phys/AABB.h"
 #include "gui/GuiRenderContext.h"
 #include "LanPlayerView.h"
 #include "../world/level/BiomeTint.h"
@@ -29,6 +30,7 @@ public:
 	~WorldRenderer();
 	void clearMeshes(GuiRenderContext& context);
 	void loadCloudMask(AppPlatform* platform);
+	void loadResourceModels(AppPlatform*,const std::string& pack);
 	const BiomeTint::Palette& getBiomeColors() const { return biomeColors; }
 
 	// Camera position in block coordinates and view angles in degrees.
@@ -77,6 +79,7 @@ public:
 	               uint64_t* hostileId=nullptr, bool* hitPlayer=nullptr) const;
 
 private:
+	std::map<int,std::vector<AABB>> resourceModels;
 	struct RemoteMotion {
 		std::array<float,5> from{}, target{};
 		std::chrono::steady_clock::time_point start{};

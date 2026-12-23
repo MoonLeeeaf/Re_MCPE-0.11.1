@@ -1,4 +1,5 @@
 #include "Tile.h"
+#include "NetherWartTile.h"
 #include "../NetherPortal.h"
 #include <algorithm>
 
@@ -2191,6 +2192,7 @@ void Tile::initTiles()
 	Tile::netherPortal=(new NetherPortalTile())->init()->setDestroyTime(-1.f)->setSoundType(SOUND_GLASS)->setLightEmission(.75f)->setNameId("portal");
 	(new Tile(88,"soul_sand",Material::sand))->init()->setDestroyTime(.5f)->setCategory(1)->setNameId("hellsand");
 	(new OreTile(153,"quartz_ore"))->init()->setDestroyTime(3.f)->setCategory(1)->setNameId("netherquartz");
+	(new NetherWartTile())->init()->setDestroyTime(0.f)->setCategory(4)->setNameId("netherStalk");
 	// Every tile without a specialised item gets a plain TileItem, except internal redstone states.
 	for (int i = 0; i < NUM_BLOCK_TYPES; ++i) {
 		if (Tile::tiles[i] && !dynamic_cast<DiodeTile*>(Tile::tiles[i]) && Tile::tiles[i] != Tile::redStoneDust && Tile::tiles[i] != Tile::litRedstoneLamp &&

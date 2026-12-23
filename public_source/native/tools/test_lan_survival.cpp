@@ -33,6 +33,7 @@
 #include "world/entity/item/ThrownItem.h"
 #include "client/gui/ItemLabel.h"
 #include "client/renderer/JavaResourcePack.h"
+#include "client/renderer/JavaBlockModel.h"
 #include "client/renderer/PNG.h"
 #include "client/renderer/TGA.h"
 #include "world/item/TileItem.h"
@@ -781,6 +782,10 @@ int main(int argc,char** argv) {
 				std::copy_n(original.pixels.data()+(y*512+x)*4,4,fallback.pixels.data()+(y*512+x)*4);
 			assert(fallback.pixels==original.pixels);
 			for(size_t i=1;i<packs.size();++i) {
+				if(packs[i]=="model-test.zip") {
+					std::vector<AABB> models;assert(JavaBlockModel::load(&p,packs[i],"stone","normal",models));
+					assert(models.size()==1 && models[0].y1==.5f);continue;
+				}
 				if(packs[i]=="sound-event.zip") continue;
 				auto combined=original;
 				std::vector<JavaResourcePack::Animation> animations;
@@ -788,8 +793,9 @@ int main(int argc,char** argv) {
 				std::cout<<packs[i]<<" "<<(items?"items":"terrain")<<": "<<count<<" frames, "<<combined.width<<"x"<<combined.height<<", "<<animations.size()<<" animations\n";
 				assert(count>0);
 				if(packs[i]=="hd-animation.zip" && !items) {
-					assert(combined.width==1024 && animations.size()==1);
-					const auto& a=animations.front();
+					assert(combined.width==1024);
+					const auto it=std::find_if(animations.begin(),animations.end(),[](const auto& a){return a.y!=480;});assert(it!=animations.end());
+					const auto& a=*it;
 					assert(a.frame(0)[2]==255 && a.frame(2)[2]==255 && a.frame(3)[0]==255 && a.frame(5)[2]==255);
 				}
 			}
@@ -2404,12 +2410,14 @@ int main(int argc,char** argv) {
 		int x=0;
 		for (const auto* stack:Item::creativeList) if (stack->item==Item::mobPlacer) {
 			world.getChunkAt(x,0);
+			player.setPos(x+.5f,5.62f,0.5f);
 			ItemInstance egg=*stack;
-			assert(egg.useOn(&player,x,3,0,1,.5f,1.f,.5f));
+			if(!egg.useOn(&player,x,3,0,1,.5f,1.f,.5f)) {std::fprintf(stderr,"egg type %d at %d failed\n",stack->getAuxValue(),x);assert(false);}
 			assert(SpawnedAnimal::toVanillaType(world.getEntities().back()->getEntityTypeId())==stack->getAuxValue());
-			x+=2;
+			x+=6;
 		}
-		assert(x==22);
+		assert(x==96);
+		player.setPos(.5f,5.62f,.5f);
 		ItemInstance unsupported(Item::mobPlacer,1,19);
 		assert(!unsupported.useOn(&player,0,3,4,1,.5f,1.f,.5f) && unsupported.count==1);
 		assert(SpawnedAnimal::spawn(source,SpawnedAnimal::CreeperType,.5f,4.f,2.5f));

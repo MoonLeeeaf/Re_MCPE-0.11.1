@@ -5,6 +5,10 @@
 #include "LevelChunk.h"
 #include "RandomTerrain.h"
 #include "TerrainNoise.h"
+#include "NetherDecoration.h"
+#include "NetherFortress.h"
+#include "tile/entity/MobSpawnerTileEntity.h"
+#include "tile/entity/ChestTileEntity.h"
 #include "TileSource.h"
 #include "TileTickingQueue.h"
 #include "LightLayer.h"
@@ -49,7 +53,7 @@ void generateNether(LevelChunk& chunk,uint32_t seed) {
 	}
 }
 
-void generateNether015(LevelChunk& chunk,uint32_t seed) {
+void generateNether015(LevelChunk& chunk,uint32_t seed,bool features,bool decorate=true) {
 	TerrainNoise noise(seed,false,true);
 	std::array<float,17> grid[5][5];
 	for(int x=0;x<5;++x)for(int z=0;z<5;++z)grid[x][z]=noise.netherDensityColumn(chunk.chunkX*4+x,chunk.chunkZ*4+z);
@@ -85,6 +89,7 @@ void generateNether015(LevelChunk& chunk,uint32_t seed) {
 	}
 	// Preserve access to the Nether's materials while the original
 	// post-process ore and glowstone features are still being reconstructed.
+	if(features) {carveNetherCaves(chunk,seed);if(decorate)decorateNether(chunk,seed);return;}
 	for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=7;y<119;++y) {
 		auto& id=chunk.tileData[LevelChunk::index(x,y,z)];
 		if(id!=87) continue;
@@ -106,10 +111,10 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 		if(!worldPath.empty()) {
 			const auto marker=worldPath+"/nether-generator";
 			std::ifstream in(marker); int version=0;
-			if(in>>version) legacyNether=version!=2;
+			if(in>>version) {netherVersion=version;if(version<1 || version>5)generatorSupported=false;}
 			else {
-				struct stat st{};legacyNether=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0;
-				std::ofstream out(marker);out<<(legacyNether?1:2)<<'\n';
+				struct stat st{};netherVersion=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0?1:5;
+				std::ofstream out(marker);out<<netherVersion<<'\n';
 				if(!out) generatorSupported=false;
 			}
 		}
@@ -124,6 +129,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	case LevelData::VillageBuildings011TerrainVersion:
 	case LevelData::VillageExtended011TerrainVersion:
 	case LevelData::VillageSmithy011TerrainVersion:
+	case LevelData::VillageLibrary011TerrainVersion:
 	case LevelData::VillageLayout011TerrainVersion:
 	case LevelData::VillageCore011TerrainVersion:
 	case LevelData::MineshaftLoot011TerrainVersion:
@@ -219,9 +225,9 @@ void FlatLevelSource::publishViewChunk()
 LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, TerrainResult result, LoadMode mode)
 {
 	auto* chunk=prepared.get();
-	if (result==TerrainResult::Loaded) scheduleRestoredTiles(*chunk);
 	chunks.emplace(ChunkPos(chunk->chunkX,chunk->chunkZ),chunk);
 	prepared.release();
+	if (result==TerrainResult::Loaded || (result==TerrainResult::Generated && level->isNether())) scheduleRestoredTiles(*chunk);
 	auto& source=level->getTileSource();
 	const int x=chunk->pos.x,z=chunk->pos.z;
 	const TilePos lo(x,0,z), hi(x+15,127,z+15);
@@ -249,15 +255,31 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 		++pendingViewChunks;
 	}
 	if (result==TerrainResult::Generated && !level->isClientSide) {
+		if(level->isNether()) chunk->restoreTerrainTileEntities();
+		for(const auto& pos:chunk->generatedNetherSpawners) {
+			// Raw terrain writes do not instantiate tile entities until publish.
+			if(auto* spawner=dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(pos))) spawner->setEntityId(SpawnedAnimal::BlazeType);
+		}
+		for(const auto& pos:chunk->generatedNetherChests) if(auto* chest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(pos))) {
+			Random random(int32_t(uint32_t(level->getLevelData()->getSeed())^uint32_t(pos.x)*341872712u^uint32_t(pos.z)*132899541u));
+			const int loot[]={264,265,266,283,284,329,372,371};
+			for(int n=2+random.nextInt(4);n>0;--n) {
+				const int slot=random.nextInt(27),id=loot[random.nextInt(8)];
+				ItemInstance item(id,id==265 || id==266 || id==372 || id==371?1+random.nextInt(4):1,0);
+				if(!chest->getItem(slot))chest->setItem(slot,&item);
+			}
+		}
 		for (const auto& loot:chunk->generatedLootCarts)
 			if (chunk->getTile(loot.pos.x&15,loot.pos.y,loot.pos.z&15)==Tile::rail->id)
 				Minecart::placeMineshaftLoot(source,loot.pos,loot.seed,loot.rolls);
-		if (level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
+		if (!level->isNether() && level->getLevelData()->getSpawnMobs()) populateAnimals(*chunk);
 		if(level->getLevelData()->getSpawnMobs()) for(const auto& pos:chunk->generatedVillagers)
 			SpawnedAnimal::spawn(source,15,pos.x+.5f,pos.y,pos.z+.5f);
 	}
 	chunk->generatedLootCarts.clear();
 	chunk->generatedVillagers.clear();
+	chunk->generatedNetherSpawners.clear();
+	chunk->generatedNetherChests.clear();
 	return chunk;
 }
 
@@ -291,8 +313,7 @@ void FlatLevelSource::scheduleRestoredTiles(LevelChunk& chunk)
 			if (!tile) continue;
 			const TilePos pos(chunk.pos.x+x,y,chunk.pos.z+z);
 			int delay=0;
-			if (tile==Tile::farmland || tile==Tile::crops || tile==Tile::carrots || tile==Tile::potatoes ||
-			    tile==Tile::beetroot || tile==Tile::pumpkinStem || tile==Tile::melonStem) delay=20;
+			if (tile==Tile::farmland) delay=20;
 			if (tile==Tile::water) delay=5;
 			if (tile==Tile::lava || tile==Tile::fire) delay=tile->getTickDelay();
 			if (tile->isSignalSource() || tile==Tile::activatorRail || tile==Tile::tnt || tile==Tile::redstoneLamp || tile==Tile::litRedstoneLamp ||
@@ -320,9 +341,14 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 		std::fprintf(stderr, "Unable to read terrain for chunk (%d, %d); using read-only fallback\n", chunk->chunkX, chunk->chunkZ);
 	}
 
-	if(level->isNether() && result==LocalChunkStorage::LoadResult::Missing) {
-		if(legacyNether) generateNether(*chunk,level->getLevelData()->getSeed());
-		else generateNether015(*chunk,level->getLevelData()->getSeed());
+	if(level->isNether() && generatorSupported && result==LocalChunkStorage::LoadResult::Missing) {
+		if(netherVersion==1) generateNether(*chunk,level->getLevelData()->getSeed());
+		else {
+			const auto seed=uint32_t(level->getLevelData()->getSeed());
+			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5);
+			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false);});
+			if(netherVersion>=4)placeNetherFortress(*chunk,level->getLevelData()->getSeed());
+		}
 	} else if (generator && result==LocalChunkStorage::LoadResult::Missing) {
 		generator->generate(*chunk);
 	}
@@ -342,7 +368,7 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 	if (storage.enabled() && !chunk->terrainReadFailed && !original.hasOriginalTerrain()) chunk->setUnsaved();
 	else chunk->setSaved();
 	chunk->initializeLighting();
-	return generator && !chunk->terrainReadFailed && !original.hasOriginalTerrain() ? TerrainResult::Generated : TerrainResult::Fallback;
+	return (generator || level->isNether()) && !chunk->terrainReadFailed && !original.hasOriginalTerrain() ? TerrainResult::Generated : TerrainResult::Fallback;
 }
 
 void FlatLevelSource::populateAnimals(LevelChunk& chunk)
@@ -421,9 +447,18 @@ void FlatLevelSource::tickRandomSamples(TileSource& source)
 			randomTickState=randomTickState*3u+1013904223u;
 			const int x=(randomTickState>>2)&15,z=(randomTickState>>10)&15,y=(randomTickState>>18)&127;
 			auto* tile=Tile::tiles[chunk->getTile(x,y,z)];
+			if(tile==Tile::netherPortal && !level->isNether() && level->getLevelData()->getSpawnMobs()) {
+				const int difficulty=level->getLevelData()->getDifficulty();
+				if(difficulty>=2 && level->getRandom().nextInt(2000)<difficulty) {
+					int bottom=y;
+					while(bottom>1 && !source.isSolidBlockingTile(chunk->pos.x+x,bottom-1,chunk->pos.z+z)) --bottom;
+					if(source.getTilePtr(chunk->pos.x+x,bottom,chunk->pos.z+z)==Tile::netherPortal)
+						SpawnedAnimal::spawn(source,SpawnedAnimal::PigZombieType,chunk->pos.x+x+.5f,bottom,chunk->pos.z+z+.5f);
+				}
+			}
 			if (tile && (((tile==Tile::leaves || tile==Tile::leaves2) && (chunk->getData(x,y,z)&12)==4) ||
 			    tile==Tile::crops || tile==Tile::carrots || tile==Tile::potatoes || tile==Tile::beetroot ||
-			    tile==Tile::pumpkinStem || tile==Tile::melonStem))
+			    tile==Tile::pumpkinStem || tile==Tile::melonStem || tile->id==115))
 				tile->tick(&source,chunk->pos.x+x,y,chunk->pos.z+z,&level->getRandom());
 		}
 	}

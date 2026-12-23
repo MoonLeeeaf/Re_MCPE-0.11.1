@@ -1,4 +1,5 @@
 #include "WorldRenderer.h"
+#include "renderer/JavaBlockModel.h"
 #include "LanProtocol.h"
 
 #include <algorithm>
@@ -43,6 +44,7 @@
 #include "../world/entity/item/PrimedTnt.h"
 #include "../world/entity/FallingTile.h"
 #include "../world/entity/item/ThrownItem.h"
+#include "../world/entity/item/Fireball.h"
 #include "../world/entity/item/Arrow.h"
 #include "../world/entity/item/FishingHook.h"
 #include "../world/entity/item/Painting.h"
@@ -75,6 +77,7 @@ class MeshSnapshot final : public TileSource {
 	std::array<Cell,Width*Width*Width> cells{};
 	std::array<std::array<unsigned,2>,Width*Width> colors{};
 	std::map<std::array<int,3>,AABB> chestShapes;
+	std::map<int,std::vector<AABB>> models;
 	int x0,y0,z0;
 	const Cell& at(int x,int y,int z) const {
 		static const Cell empty;
@@ -84,7 +87,7 @@ class MeshSnapshot final : public TileSource {
 	}
 public:
 	MeshSnapshot(TileSource& source,ChunkSource& chunks,int sx,int sy,int sz,
-	             const std::array<std::array<unsigned,2>,256>& palette) : x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
+	             const std::array<std::array<unsigned,2>,256>& palette,const std::map<int,std::vector<AABB>>& modelOverrides={}) : models(modelOverrides),x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
 		const LevelChunk* neighbors[3][3];
 		for (int dx=0;dx<3;++dx) for (int dz=0;dz<3;++dz)
 			neighbors[dx][dz]=chunks.getExistingChunk(ChunkPos(sx+dx-1,sz+dz-1));
@@ -145,6 +148,7 @@ public:
 		const auto it=chestShapes.find({x,y,z});
 		return it==chestShapes.end() ? nullptr : &it->second;
 	}
+	const std::vector<AABB>* model(int id)const {auto it=models.find(id);return it==models.end()?nullptr:&it->second;}
 	int getTile(int x,int y,int z) const override { return at(x,y,z).id; }
 	int getData(int x,int y,int z) const override { return at(x,y,z).data; }
 	int getComparatorOutput(const TilePos& p) const override { return at(p.x,p.y,p.z).comparator; }
@@ -389,7 +393,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	float closest = result.isHit() ? start.distanceToSqr(result.pos) : range * range;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {
 		if (!entity || entity->removed || entity->isRemoved || !entity->isAlive() || (entity->riddenBy && dynamic_cast<Minecart*>(entity)) ||
-		    (!dynamic_cast<SpawnedAnimal*>(entity) && !dynamic_cast<Painting*>(entity) &&
+		    (!dynamic_cast<SpawnedAnimal*>(entity) && !dynamic_cast<Painting*>(entity) && !dynamic_cast<Fireball*>(entity) &&
 		     !dynamic_cast<Minecart*>(entity) &&
 		     (!dynamic_cast<Boat*>(entity) || entity->riddenBy))) continue;
 		const auto hit = entity->bb.clip(start, end);
@@ -932,6 +936,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				} else if (renderShape == Tile::SHAPE_STAIRS) {
 					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
 					block->addAABBs(&source, bx, by, bz, &bounds, pieces);
+				} else if(snapshot && snapshot->model(tile)) {
+					for(const auto& part:*snapshot->model(tile))pieces.push_back(part.translated(bx,by,bz));
 				} else pieces.push_back(shape->translated(bx, by, bz));
 				// The stair tessellator uses the same base/step/corner pieces as
 				// addAABBs. Subdivide on their half-block boundaries so a covered
@@ -1116,6 +1122,16 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 		}
 	}
 
+}
+
+void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& pack) {
+	resourceModels.clear();
+	if(!platform || pack.empty())return;
+	const std::pair<int,const char*> mapping[]={{1,"stone"},{4,"cobblestone"},{20,"glass"},{41,"gold_block"},{42,"iron_block"},{45,"brick_block"},{49,"obsidian"},{57,"diamond_block"},{87,"netherrack"},{89,"glowstone"},{112,"nether_brick"},{133,"emerald_block"}};
+	for(const auto& [id,name]:mapping) {
+		std::vector<AABB> models;
+		if(JavaBlockModel::load(platform,pack,name,"normal",models))resourceModels.emplace(id,std::move(models));
+	}
 }
 
 void WorldRenderer::loadCloudMask(AppPlatform* platform)
@@ -1342,7 +1358,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		Section section;
 		section.hidden=std::move(hidden);
 		section.smooth=smoothLighting;
-		MeshSnapshot snapshot(source,chunks,p[0],p[1],p[2],biomeColors);
+		MeshSnapshot snapshot(source,chunks,p[0],p[1],p[2],biomeColors,resourceModels);
 		section.revisions=readRevisions(p);
 		if (workers && !transition) {
 			pendingMeshes.emplace(p,workers->submit(std::packaged_task<Section()>([p,section=std::move(section),snapshot=std::move(snapshot)]() mutable {
@@ -1582,11 +1598,12 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			auto* vertices=&mesh;
 			bool armorLayer=false;
 			const bool sheep = type == 13, pig = type == 12, villager = type == 15;
-			const bool chicken=type==10, zombie=type==32, mooshroom=type==16, squid=type==17;
+			const bool chicken=type==10, zombie=type==32 || type==SpawnedAnimal::PigZombieType, mooshroom=type==16, squid=type==17;
 			const bool minecart=Minecart::isCartType(type);
 			const float cartTilt=minecart ? Minecart::renderSlope(source,Vec3(x,y,z),yawDegrees) : 0.f;
 			const float cartSin=std::sin(cartTilt), cartCos=std::cos(cartTilt);
-			const bool skeleton=type==SpawnedAnimal::SkeletonType;
+			const bool skeleton=type==SpawnedAnimal::SkeletonType || type==SpawnedAnimal::WitherSkeletonType;
+			const bool ghast=type==SpawnedAnimal::GhastType,blaze=type==SpawnedAnimal::BlazeType,magma=type==SpawnedAnimal::MagmaCubeType;
 			const bool creeper=type==SpawnedAnimal::CreeperType;
 			const bool caveSpider=type==SpawnedAnimal::CaveSpiderType;
 			if (caveSpider) scale*=.7f;
@@ -1651,7 +1668,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 						// MinecartRenderer flips Y around the cart origin, not the humanoid foot plane.
 						py = ((minecart ? 0.f : 24.f) - py) * scale / 16.f;
 						// EntityShaderManager::getOverlayColor @ 0x2c0494: RGBA (1,0,0,.6).
-						float texU=us[i]/64.f,texV=vs[i]/(!armorLayer && (sheep || villager || humanoid) ? 64.f : 32.f);
+						float texU=us[i]/64.f,texV=vs[i]/(!armorLayer && (sheep || villager || humanoid || ghast) ? 64.f : 32.f);
 						if (cargoLayer) {
 							const auto* uv=Tile::chest->getTexture(face<2 ? face : face==2 ? 3 : 2);
 							texU=(i==0 || i==3) ? uv->u1 : uv->u0;
@@ -1788,6 +1805,14 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					cargoLayer=false;
 					vertices=&mesh;
 				}
+			} else if(ghast) {
+				box(-8,0,-8,16,16,16,0,0);
+				for(int i=0;i<9;++i)box(-6+(i%3)*5,16,-6+(i/3)*5,2,8+i%3,2,0,0);
+			} else if(blaze) {
+				box(-4,-8,-4,8,8,8,0,0);
+				for(int i=0;i<12;++i) {const float a=(i%4)*1.5707963f+remoteStride;box(std::cos(a)*7-1,(i/4)*6,std::sin(a)*7-1,2,8,2,0,16);}
+			} else if(magma) {
+				for(int i=0;i<8;++i)box(-4,16+i,-4,8,1,8,0,0);
 			} else if (squid) {
 				box(-6,-10,-6,12,16,12,0,0);
 				for (int i=0;i<8;++i) {
@@ -1887,7 +1912,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
-			                  chicken ? "mob/chicken.png" : zombie ? "mob/zombie.png" : squid ? "mob/squid.png" : skeleton ? "mob/skeleton.png" :
+			                  ghast?"mob/ghast.png":blaze?"mob/blaze.tga":magma?"mob/magmacube.tga":chicken ? "mob/chicken.png" : zombie ? (type==SpawnedAnimal::PigZombieType?"mob/pigzombie.png":"mob/zombie.png") : squid ? "mob/squid.png" : skeleton ? (type==SpawnedAnimal::WitherSkeletonType?"mob/wither_skeleton.png":"mob/skeleton.png") :
 			                  creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 			if (!cargoMesh.empty()) context.drawWorld("terrain-atlas.tga",cargoMesh);
@@ -2155,6 +2180,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				}
 				break;
 			}
+			continue;
+		}
+		if(const auto* fireball=dynamic_cast<const Fireball*>(entity);fireball && !fireball->removed && !fireball->isRemoved) {
+			const auto uv=Item::getTextureUVCoordinateSet("fireball",0);
+			const auto view=viewAt(fireball->posX,fireball->posY,fireball->posZ);
+			const float r=std::max(.15f,fireball->bbWidth*.5f);
+			for(int i:{0,1,2,0,2,3}) {const bool east=i==1||i==2,top=i>=2;drops[1].push_back({view[3]+(east?r:-r),view[7]+(top?r:-r),view[11],east?uv.u1:uv.u0,top?uv.v0:uv.v1,1,1,1});}
 			continue;
 		}
 		if (const auto* thrown=dynamic_cast<const ThrownItem*>(entity); thrown && !thrown->removed && !thrown->isRemoved) {

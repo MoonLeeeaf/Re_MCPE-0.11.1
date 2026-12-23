@@ -157,7 +157,7 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -217,6 +217,21 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			continue;
 		}
 		if(extended && !hut && p.kind!=0) {
+			if(library && p.kind==2) {
+				// BookHouse::postProcess @ 0x171868: masonry floor, stepped
+				// gable roof and cobblestone base with timber walls.
+				for(int x=0;x<9;++x)for(int z=0;z<6;++z) {
+					const bool edge=x==0||x==8||z==0||z==5;
+					set(x,0,z,stone);support(x,z,stone);set(x,1,z,edge?stone:0);
+					for(int y=2;y<=4;++y)set(x,y,z,edge?wood:0);
+					set(x,5,z,stone);if(z>0 && z<5)set(x,6,z,stone);if(z==2||z==3)set(x,7,z,stone);
+				}
+				for(int x=0;x<9;++x)for(int z=0;z<3;++z) {set(x,5+z,z,53,3);set(x,5+z,5-z,53,2);}
+				set(1,1,0,64,1);set(1,2,0,64,8);
+				for(int x:{3,4,5,6}){set(x,2,0,102);set(x,2,5,102);}
+				for(int x=1;x<8;++x){set(x,2,4,47);set(x,3,4,47);}
+				set(7,1,1,58);set(4,1,2,85);set(4,2,2,171,3);villager(3,2);continue;
+			}
 			if(smithy && p.kind==7) {
 				// Smithy::postProcess @ 0x189508, local inclusive cuboids.
 				const auto fill=[&](int x0,int y0,int z0,int x1,int y1,int z1,int id) {

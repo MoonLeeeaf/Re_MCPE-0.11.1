@@ -123,7 +123,7 @@ public:
 	Item* item;        // 4
 	Tile* tile;        // 8
 	bool valid;        // 12
-	enum class Enchantment : uint8_t { None, Sharpness, Efficiency, Protection, Unbreaking };
+	enum class Enchantment : uint8_t { None, Sharpness, Efficiency, Protection, Unbreaking, Smite, BaneOfArthropods, FireAspect, FeatherFalling, FireProtection, ProjectileProtection, BlastProtection };
 	Enchantment enchantment = Enchantment::None;
 	uint8_t enchantmentLevel = 0;
 	std::string customName;

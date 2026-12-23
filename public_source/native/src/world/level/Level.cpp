@@ -62,6 +62,7 @@ Level::Level(bool isClientSide_, const std::string& worldPath, const LevelData* 
 		levelData.setSpawnMobs(true);
 		levelData.setSpawn(TilePos(128, 64, 128));
 	}
+	levelData.setDimension(isNether()?1:0);
 
 	initializeSources(worldPath,remoteTerrain);
 }
@@ -403,7 +404,6 @@ void Level::tick()
 
 void Level::tickNaturalSpawning()
 {
-	if(isNether()) return; // Nether-specific population is independent of Overworld biomes.
 	if (isClientSide || !levelData.getSpawnMobs() || players.empty() || !tileSource || !chunkSource || ++spawnTick%20) return;
 	// MobFactory::tick samples a ring 24–54 blocks out and tries five
 	// nearby positions per cluster. Keep the work bounded to loaded terrain.
@@ -411,6 +411,19 @@ void Level::tickNaturalSpawning()
 	for (auto* p:players) if (p && p->isAlive() && !p->removed && !p->isRemoved) active.push_back(p);
 	if (active.empty()) return;
 	const auto& center=*active[nextSpawnPlayer++%active.size()];
+	if(isNether()) {
+		if(levelData.getDifficulty()==0) return;
+		int count=0;for(auto* e:entities) if(auto* mob=dynamic_cast<SpawnedAnimal*>(e);mob && mob->isAlive() && SpawnedAnimal::isNetherMob(mob->getEntityTypeId()))++count;
+		for(int attempt=0;attempt<12 && count<20;++attempt) {
+			const float angle=random.nextFloat()*Mth::TWO_PI,radius=24.f+random.nextFloat()*30.f;
+			const int x=int(std::floor(center.posX+radius*std::cos(angle))),z=int(std::floor(center.posZ+radius*std::sin(angle))),y=5+random.nextInt(118);
+			if(!chunkSource->getExistingChunk(ChunkPos(x>>4,z>>4))) continue;
+			const int roll=random.nextInt(20),type=roll<15?SpawnedAnimal::PigZombieType:roll<18?SpawnedAnimal::MagmaCubeType:SpawnedAnimal::GhastType;
+			if(tileSource->isSolidBlockingTile(x,y-1,z)&&tileSource->isEmptyTile(x,y,z)&&tileSource->isEmptyTile(x,y+1,z) &&
+			   SpawnedAnimal::spawn(*tileSource,type,x+.5f,y,z+.5f,true))++count;
+		}
+		return;
+	}
 	int passive=0, hostile=0, aquatic=0;
 	for (auto* entity:entities) if (auto* mob=dynamic_cast<SpawnedAnimal*>(entity); mob && mob->isAlive() && !mob->removed && !mob->isRemoved) {
 		if (mob->getEntityTypeId()>=32) ++hostile;

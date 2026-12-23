@@ -8,7 +8,7 @@ using Enchant=ItemInstance::Enchantment;
 EnchantedBookItem::EnchantedBookItem() : Item(Id-256) {
 	setIcon("book_enchanted",0)->setMaxStackSize(1)->setStackedByData(true)->setCategory(3)->setDescriptionId("enchantedBook");
 }
-Enchant EnchantedBookItem::kind(int aux) { return aux>=1 && aux<=12 ? Enchant((aux-1)/3+1) : Enchant::None; }
+Enchant EnchantedBookItem::kind(int aux) { return aux>=1 && aux<=33 ? Enchant((aux-1)/3+1) : Enchant::None; }
 int EnchantedBookItem::level(int aux) { return kind(aux)==Enchant::None ? 0 : (aux-1)%3+1; }
 int EnchantedBookItem::data(Enchant k,int lvl) { return k==Enchant::None || lvl<1 || lvl>3 ? 0 : (int(k)-1)*3+lvl; }
 bool EnchantedBookItem::apply(const ItemInstance& book,ItemInstance& target) {
@@ -20,9 +20,9 @@ bool EnchantedBookItem::apply(const ItemInstance& book,ItemInstance& target) {
 		if(combined<=target.unbreakingLevel) return false;
 		target.unbreakingLevel=combined;return true;
 	}
-	if ((k==Enchant::Sharpness && dynamic_cast<WeaponItem*>(target.item)) ||
+	if (((k==Enchant::Sharpness || k==Enchant::Smite || k==Enchant::BaneOfArthropods || k==Enchant::FireAspect) && dynamic_cast<WeaponItem*>(target.item)) ||
 	    (k==Enchant::Efficiency && dynamic_cast<DiggerItem*>(target.item)) ||
-	    (k==Enchant::Protection && dynamic_cast<ArmorItem*>(target.item))) {
+	    ((k==Enchant::Protection || k==Enchant::FireProtection || k==Enchant::ProjectileProtection || k==Enchant::BlastProtection || k==Enchant::FeatherFalling) && dynamic_cast<ArmorItem*>(target.item))) {
 		if(target.enchantmentLevel && target.enchantment!=k) return false;
 		const auto bookLevel=level(book.getAuxValue());
 		const auto combined=std::min(3,std::max<int>(target.enchantmentLevel,bookLevel)+(target.enchantmentLevel==bookLevel));

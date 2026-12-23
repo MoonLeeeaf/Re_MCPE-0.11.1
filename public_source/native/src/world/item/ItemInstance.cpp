@@ -4,6 +4,7 @@
 #include "TileItem.h"
 #include "../level/tile/Tile.h"
 #include "../entity/player/Player.h"
+#include "../entity/SpawnedAnimal.h"
 #include "../level/TileSource.h"
 #include "../level/Level.h"
 #include "../../nbt/CompoundTag.h"
@@ -324,7 +325,13 @@ int ItemInstance::mineBlock(int tile_, int x, int y, int z, Mob* miner)
 
 int ItemInstance::getAttackDamage(Entity* entity)
 {
-	return item->getAttackDamage(entity)+(enchantment==Enchantment::Sharpness ? enchantmentLevel : 0);
+	int damage=item->getAttackDamage(entity)+(enchantment==Enchantment::Sharpness ? enchantmentLevel : 0);
+	if(auto* mob=dynamic_cast<SpawnedAnimal*>(entity)) {
+		const int type=mob->getEntityTypeId();
+		if(enchantment==Enchantment::Smite && (type==32 || type==SpawnedAnimal::SkeletonType || type==SpawnedAnimal::PigZombieType || type==SpawnedAnimal::WitherSkeletonType))damage+=int(enchantmentLevel*2.5f);
+		if(enchantment==Enchantment::BaneOfArthropods && type==SpawnedAnimal::CaveSpiderType)damage+=int(enchantmentLevel*2.5f);
+	}
+	return damage;
 }
 
 bool ItemInstance::canDestroySpecial(Tile* tile_)
@@ -425,7 +432,7 @@ void ItemInstance::load(const CompoundTag& tag)
 	customName=tag.getString("ReCustomName").substr(0,128);
 	unbreakingLevel=std::clamp(int(tag.getByte("ReUnbreaking")),0,3);
 	const int type=tag.getByte("ReEnchantment");
-	enchantment=type>=1 && type<=3 ? Enchantment(type) : Enchantment::None;
+	enchantment=type>=1 && type<=int(Enchantment::BlastProtection) && type!=int(Enchantment::Unbreaking) ? Enchantment(type) : Enchantment::None;
 	enchantmentLevel=enchantment==Enchantment::None ? 0 : std::clamp(int(tag.getByte("ReEnchantmentLevel")),0,3);
 }
 

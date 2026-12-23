@@ -32,6 +32,11 @@ void SpawnedAnimal::dropDeathLoot()
 	case 13: if (!sheared) drop(ItemInstance(Tile::cloth,1,woolColor)); break;
 	case 17: roll(Item::dye_powder,1,0); break;
 	case 32: roll(Item::rotten_flesh); break;
+	case PigZombieType: roll(Item::rotten_flesh);roll(Item::items[371]);break;
+	case GhastType: roll(Item::sulphur);roll(Item::items[370]);break;
+	case BlazeType: roll(Item::items[369]);break;
+	case MagmaCubeType: roll(Item::items[378]);break;
+	case WitherSkeletonType: roll(Item::bone);roll(Item::coal);break;
 	case SkeletonType: roll(Item::arrow); roll(Item::bone); break;
 	case CaveSpiderType: roll(Item::string); break;
 	case CreeperType: roll(Item::sulphur); break;

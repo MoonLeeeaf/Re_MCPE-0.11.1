@@ -53,6 +53,9 @@ inline std::string name(const ItemInstance& item) {
 	else if(item.item==Item::bucket) {
 		if(n==1) key="item.milk"; else if(n==8 || n==9) key="item.bucketWater"; else if(n==10 || n==11) key="item.bucketLava";
 	} else if(item.item==Item::mobPlacer) {
+		if(n==43)return translate("item.monsterPlacer")+" "+translate("entity.Ghast");
+		if(n==44)return translate("item.monsterPlacer")+" "+translate("entity.Blaze");
+		if(n==48)return translate("item.monsterPlacer")+" "+translate("entity.WitherSkeleton");
 		const char* mob=nullptr;
 		switch(n) { case 10:mob="Chicken";break;case 11:mob="Cow";break;case 12:mob="Pig";break;case 13:mob="Sheep";break;case 14:mob="Wolf";break;case 15:mob="Villager";break;case 16:mob="MushroomCow";break;case 17:mob="Squid";break;case 19:mob="Bat";break;case 32:mob="Zombie";break;case 33:mob="Creeper";break;case 34:mob="Skeleton";break;case 35:mob="Spider";break;case 36:mob="PigZombie";break;case 37:mob="Slime";break;case 38:mob="Enderman";break;case 39:mob="Silverfish";break;case 40:mob="CaveSpider";break;case 42:mob="MagmaCube";break; }
 		if(mob) return translate("item.monsterPlacer")+" "+translate(std::string("entity.")+mob);
@@ -72,7 +75,8 @@ inline std::string enchantment(const ItemInstance& item) {
 	const int level=book ? EnchantedBookItem::level(item.getAuxValue()) : item.enchantmentLevel;
 	const auto roman=[](int n){return n==1?"I":n==2?"II":"III";};
 	std::string text;
-	if(level && kind!=E::None) text=Language::instance().get(kind==E::Sharpness?"enchantment.damage.all":kind==E::Efficiency?"enchantment.digging":kind==E::Unbreaking?"enchantment.durability":"enchantment.protect.all")+" "+roman(level);
+	const char* keys[]={"","enchantment.damage.all","enchantment.digging","enchantment.protect.all","enchantment.durability","enchantment.damage.undead","enchantment.damage.arthropods","enchantment.fire","enchantment.protect.fall","enchantment.protect.fire","enchantment.protect.projectile","enchantment.protect.explosion"};
+	if(level && kind!=E::None && int(kind)<int(sizeof(keys)/sizeof(keys[0]))) text=Language::instance().get(keys[int(kind)])+" "+roman(level);
 	if(!book && item.unbreakingLevel) text+=(text.empty()?"":" / ")+Language::instance().get("enchantment.durability")+" "+roman(item.unbreakingLevel);
 	return text;
 }

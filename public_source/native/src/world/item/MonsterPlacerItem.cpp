@@ -25,7 +25,9 @@ const TextureUVCoordinateSet& MonsterPlacerItem::getIconForData(int data) const
 	} else if (data >= 32 && data <= 42) {
 		constexpr int hostile[] = {12,6,9,11,13,10,7,8,22,19,20};
 		frame = hostile[data - 32];
-	}
+	} else if(data==43)frame=16;
+	else if(data==44)frame=17;
+	else if(data==48)frame=9;
 	return frame < textures.uvCount() ? textures[frame] : icon;
 }
 

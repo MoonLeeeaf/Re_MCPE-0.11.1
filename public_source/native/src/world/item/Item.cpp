@@ -674,7 +674,7 @@ void Item::initCreativeItems()
 	for (int color : colors) addCreativeItem(Tile::cloth, color);
 	for (int color : colors) addCreativeItem(Tile::woolCarpet, color);
 	for (int color : colors) addCreativeItem(Item::dye_powder, color);
-	for(int data=1;data<=12;++data) addCreativeItem(items[EnchantedBookItem::Id],data);
+	for(int data=1;data<=33;++data) addCreativeItem(items[EnchantedBookItem::Id],data);
 	for(int data:{PotionItem::Water,PotionItem::Mundane,PotionItem::Thick,PotionItem::Awkward,PotionItem::Healing,PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::FireResistance,PotionItem::NightVision,PotionItem::Invisibility,PotionItem::Leaping,PotionItem::Slowness,PotionItem::WaterBreathing,PotionItem::Harming,PotionItem::Poison,PotionItem::Strength,PotionItem::Weakness}) addCreativeItem(items[PotionItem::PotionId],data);
 	for(int data:{PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::FireResistance,PotionItem::NightVision,PotionItem::Invisibility,PotionItem::Leaping,PotionItem::Slowness,PotionItem::WaterBreathing,PotionItem::Poison,PotionItem::Strength,PotionItem::Weakness}) addCreativeItem(items[PotionItem::PotionId],data|PotionItem::Extended);
 	for(int data:{PotionItem::Healing,PotionItem::Harming,PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::Leaping,PotionItem::Poison,PotionItem::Strength}) addCreativeItem(items[PotionItem::PotionId],data|PotionItem::Strong);
@@ -935,7 +935,7 @@ void Item::initItems()
 	(new Item(PotionItem::RodId-256))->setIcon("blaze_rod",0)->setCategory(4)->setDescriptionId("blazeRod");
 	(new Item(PotionItem::TearId-256))->setIcon("ghast_tear",0)->setCategory(4)->setDescriptionId("ghastTear");
 	(new Item(PotionItem::GoldNuggetId-256))->setIcon("gold_nugget",0)->setCategory(4)->setDescriptionId("goldNugget");
-	(new Item(PotionItem::WartId-256))->setIcon("nether_wart",0)->setCategory(4)->setDescriptionId("netherStalkSeeds");
+	(new SeedItem(PotionItem::WartId-256,115,88))->setIcon("nether_wart",0)->setCategory(4)->setDescriptionId("netherStalkSeeds");
 	(new Item(PotionItem::PowderId-256))->setIcon("blaze_powder",0)->setCategory(4)->setDescriptionId("blazePowder");
 	(new Item(PotionItem::MelonId-256))->setIcon("melon_speckled",0)->setCategory(4)->setDescriptionId("speckledMelon");
 	Item::emerald = (new Item(132))

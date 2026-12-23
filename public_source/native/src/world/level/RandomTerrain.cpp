@@ -28,7 +28,7 @@ enum Block { Air=0, Stone=1, Grass=2, Dirt=3, Bedrock=7, Water=9, Sand=12,
 
 // LargeCaveFeature::addTunnel @ 0x21c3f8. Each branch has its own MT stream.
 void caveTunnel(LevelChunk& chunk,Random& parent,float x,float y,float z,
-                float width,float yaw,float pitch,int start,int end,float stretch)
+                 float width,float yaw,float pitch,int start,int end,float stretch,bool hell=false)
 {
 	Random rng(int32_t(parent.genrand_int32()>>1));
 	if (end<=0) end=112-rng.nextInt(28);
@@ -51,8 +51,8 @@ void caveTunnel(LevelChunk& chunk,Random& parent,float x,float y,float z,
 		pitchVelocity=pitchVelocity*.9f+(p1-p2)*(p3*2.f);
 		yawVelocity=yawVelocity*.75f+(turnA-turnB)*(turnScale*4.f);
 		if (!room && step==branch && width>1.f) {
-			caveTunnel(chunk,rng,x,y,z,.5f+rng.nextFloat()*.5f,yaw-1.5708f,pitch*.33333f,step,end,1.f);
-			caveTunnel(chunk,rng,x,y,z,.5f+rng.nextFloat()*.5f,yaw+1.5708f,pitch*.33333f,step,end,1.f);
+			caveTunnel(chunk,rng,x,y,z,.5f+rng.nextFloat()*.5f,yaw-1.5708f,pitch*.33333f,step,end,hell?.5f:1.f,hell);
+			caveTunnel(chunk,rng,x,y,z,.5f+rng.nextFloat()*.5f,yaw+1.5708f,pitch*.33333f,step,end,hell?.5f:1.f,hell);
 			return;
 		}
 		// A branch point too narrow to fork takes the complementary gate.
@@ -68,7 +68,7 @@ void caveTunnel(LevelChunk& chunk,Random& parent,float x,float y,float z,
 		for (int bx=x0;bx<x1 && !wet;++bx) for (int bz=z0;bz<z1 && !wet;++bz) {
 			const bool edge=bx==x0 || bx==x1-1 || bz==z0 || bz==z1-1;
 			for (int by=y1+1;by>=y0-1;--by) {
-				if (const int id=block(bx,by,bz); id==8 || id==Water) { wet=true; break; }
+				if (const int id=block(bx,by,bz); hell?(id==10 || id==11):(id==8 || id==Water)) { wet=true; break; }
 				if (!edge && by==y1+1) by=y0;
 			}
 		}
@@ -82,6 +82,7 @@ void caveTunnel(LevelChunk& chunk,Random& parent,float x,float y,float z,
 				const float w=(by+.5f-y)/vertical;
 				if (w<=-.7f || horizontalDist+w*w>=1.f) continue;
 				auto& id=block(bx,by,bz);
+				if(hell) {if(id==87 || id==88 || id==13) id=Air;continue;}
 				const auto above=block(bx,by+1,bz);
 				cutGrass|=id==Grass;
 				if (id!=Stone && id!=Dirt && id!=Grass && id!=172 && id!=159 && id!=Sandstone && id!=110 && id!=243 && (id!=Sand || above==Water)) continue;
@@ -123,6 +124,32 @@ void carveOriginalCaves(LevelChunk& chunk,uint32_t seed)
 }
 }
 
+void carveNetherCaves(LevelChunk& chunk,uint32_t seed) {
+	// 0.15.10 LargeHellCaveFeature::addFeature @ 0xd76ae8:
+	// triple nested range 10, one-in-five source chunks, full-height centres,
+	// twice the Overworld tunnel width and half-height ellipsoids.
+	Random world{int32_t(seed)};
+	const auto mx=(world.genrand_int32()>>2)*2u+1u,mz=(world.genrand_int32()>>2)*2u+1u;
+	for(int x=chunk.chunkX-8;x<=chunk.chunkX+8;++x)for(int z=chunk.chunkZ-8;z<=chunk.chunkZ+8;++z) {
+		Random rng{int32_t((uint32_t(x)*mx+uint32_t(z)*mz)^seed)};
+		const int a=rng.nextInt(10)+1,b=rng.nextInt(a)+1,count=rng.nextInt(b);
+		if(rng.nextInt(5)!=0) continue;
+		for(int i=0;i<count;++i) {
+			const float px=x*16+rng.nextInt(16),py=rng.nextInt(128),pz=z*16+rng.nextInt(16);
+			int tunnels=1;
+			if(rng.nextInt(4)==0) {
+				caveTunnel(chunk,rng,px,py,pz,1.f+rng.nextFloat()*6.f,0,0,-1,-1,.5f,true);
+				tunnels+=rng.nextInt(4);
+			}
+			for(int j=0;j<tunnels;++j) {
+				const float yaw=rng.nextFloat()*6.283185f,pitch=(rng.nextFloat()-.5f)*.25f;
+				const float a=rng.nextFloat(),b=rng.nextFloat();
+				caveTunnel(chunk,rng,px,py,pz,(a*2.f+b)*2.f,yaw,pitch,0,-1,.5f,true);
+			}
+		}
+	}
+}
+
 std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int version)
 {
 	switch (version) {
@@ -145,6 +172,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::VillageBuildings011TerrainVersion: return Version::VillageBuildings011;
 	case LevelData::VillageExtended011TerrainVersion: return Version::VillageExtended011;
 	case LevelData::VillageSmithy011TerrainVersion: return Version::VillageSmithy011;
+	case LevelData::VillageLibrary011TerrainVersion: return Version::VillageLibrary011;
 	default: return std::nullopt;
 	}
 }
@@ -193,7 +221,7 @@ void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 		}
 		if (start) start->place(chunk,layout ? &*layout : nullptr);
 		if (layout && version>=Version::VillageBuildings011)
-			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;},version>=Version::VillageExtended011,version>=Version::VillageSmithy011);
+			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;},version>=Version::VillageExtended011,version>=Version::VillageSmithy011,version>=Version::VillageLibrary011);
 	}
 }
 

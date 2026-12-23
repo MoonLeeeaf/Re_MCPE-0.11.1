@@ -162,13 +162,17 @@ void DiodeTile::tick(TileSource* source,int x,int y,int z,Random*)
 	const TilePos p(x,y,z);
 	if (s.getLevel()->isClientSide || s.getTile(p)!=id || locked(s,p)) return;
 	const int strength=desired(s,p);
-	const auto* next=comparator ? (strength ? Tile::comparatorOn : Tile::comparatorOff) : (strength ? Tile::repeaterOn : Tile::repeaterOff);
+	// A scheduled rising transition survives a short input pulse. If the
+	// input has already fallen, emit the pulse then schedule its falling edge.
+	const bool pulse=!comparator && !powered && !strength;
+	const auto* next=comparator ? (strength ? Tile::comparatorOn : Tile::comparatorOff) : (strength || pulse ? Tile::repeaterOn : Tile::repeaterOff);
 	const int old=comparator ? s.getComparatorOutput(p) : powered ? 15 : 0;
 	if (next != this && !s.setTileAndData(x,y,z,static_cast<TileID>(next->id),s.getData(p),3)) return;
 	if (comparator) {
 		s.setComparatorOutput(p,strength);
 		static_cast<const DiodeTile*>(next)->schedule(s,p); // Also observes inventory-only edits.
 	}
+	if(pulse) static_cast<const DiodeTile*>(next)->schedule(s,p);
 	if (strength!=old || next!=this) s.queueRedstoneUpdate(p);
 }
 
