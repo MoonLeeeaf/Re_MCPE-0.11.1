@@ -42,19 +42,25 @@ int main(int argc,char** argv) {
 		const auto path=storage.getFullPath(id);
 		Level world(false,path,&data);
 		if(!world.getChunkSource()->canOpenTerrain() || !world.loadLocalAnimals(path))return 1;
+		world.setTime(data.getTime());
 		LanDiscovery server(false,LanProtocol::NativeProtocol);
 		std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
 		std::cout<<"ReEleven server: "<<id<<"\n";
 		using Clock=std::chrono::steady_clock;
 		auto next=Clock::now(),save=next+std::chrono::seconds(20);
+		const auto saveWorld=[&] {
+			server.savePlayers();
+			world.getLevelData()->setTime(int(world.getTime()%24000));
+			return world.saveDirtyChunks() && world.saveLocalAnimals(path) && storage.saveLevelData(id,*world.getLevelData());
+		};
 		while(running) {
 			server.poll(id,&world,"",path);
 			const auto now=Clock::now();
 			if(now>=next){world.tick();next=now+std::chrono::milliseconds(50);}
-			if(now>=save){server.savePlayers();world.saveDirtyChunks();world.saveLocalAnimals(path);save=now+std::chrono::seconds(20);}
+			if(now>=save){if(!saveWorld())std::cerr<<"Could not save world\n";save=now+std::chrono::seconds(20);}
 			std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		}
-		server.savePlayers();server.detachWorld(world);
-		return world.saveDirtyChunks() && world.saveLocalAnimals(path)?0:1;
+		const bool saved=saveWorld();server.detachWorld(world);
+		return saved?0:1;
 	} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
