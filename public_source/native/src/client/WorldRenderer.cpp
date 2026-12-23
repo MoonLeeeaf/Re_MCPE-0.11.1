@@ -409,7 +409,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	if (hostileId) for (const auto& mob:lanHostiles) {
 		const bool cart=Minecart::isCartType(mob.type);
 		if (!cart && source.getLevel()->getLevelData()->getGameType()==GameType::Creative) continue;
-		const float scale=!cart && (mob.flags&128) ? .5f : 1.f;
+		const float scale=mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:!cart && (mob.flags&128) ? .5f : 1.f;
 		const auto [width,height]=cart ? std::pair<float,float>{.98f,.7f} : SpawnedAnimal::adultSize(mob.type);
 		const float half=width*scale*.5f;
 		const AABB bounds(mob.x-half,mob.y,mob.z-half,mob.x+half,mob.y+height*scale,mob.z+half);
@@ -2041,7 +2041,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float phase=float(std::fmod((ticks+double(mob.id%43))*SquidSwimAnimation::PhaseStep,SquidSwimAnimation::Cycle));
 			tentacleAngle=SquidSwimAnimation::angleAt(phase,action);
 		}
-		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
+		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
 		             (mob.flags&1)!=0,mob.type==SpawnedAnimal::SkeletonType && action,0.f,0.f,nullptr,PlayerSkin::Steve,
 		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle);
 	}
@@ -2146,7 +2146,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			drawMobModel(animal->getEntityTypeId(),lerp(animal->prevPosX,animal->posX),
 			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
-			             animal->isBaby() ? .5f : 1.f,animal->getWoolColor(),animal->getProfession(),
+			             animal->renderScale(),animal->getWoolColor(),animal->getProfession(),
 			             animal->hurtTime>0,animal->isAimingBow(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
 			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks(),

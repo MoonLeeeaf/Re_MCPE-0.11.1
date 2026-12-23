@@ -55,6 +55,9 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 	    (isHostileType(type) && level->getLevelData()->getDifficulty()==0) ||
 	    !source.getWritableChunk(ChunkPos(int(std::floor(x)) >> 4, int(std::floor(z)) >> 4))) return false;
 	auto animal = std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source, type));
+	if(type==MagmaCubeType) {
+		animal->cubeSize=1<<level->getRandom().nextInt(3);animal->updateAgeSize();animal->health=animal->getMaxHealth();
+	}
 	animal->naturallySpawned=natural;
 	animal->setPos(x, y, z);
 	if (!solidBoxes(source, animal->bb).empty()) return false;
@@ -270,7 +273,7 @@ void SpawnedAnimal::tick(TileSource& source)
 				else breakDoor.stop();
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
 					EntityDamageSource cause(this);
-					if (target->hurt(cause,potionAttackDamage(3))) attackCooldown=20;
+					if (target->hurt(cause,potionAttackDamage(type==MagmaCubeType?cubeSize+2:3))) attackCooldown=20;
 				}
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
@@ -318,7 +321,9 @@ void SpawnedAnimal::tick(TileSource& source)
 	} else motionX=motionZ=0.f;
 	// Chicken::aiStep damps the downward velocity before the land movement step.
 	if (type==10 && !onGround && motionY<0.f && !LiquidTile::getWaterContact(source,bb)) motionY*=.6f;
-	if(type==MagmaCubeType && onGround && !level.isClientSide && level.getRandom().nextInt(12)==0) motionY=.52f;
+	if(type==MagmaCubeType && onGround && !level.isClientSide && --cubeJumpDelay<=0) {
+		motionY=.42f+.1f*cubeSize+potionJumpBonus();cubeJumpDelay=(10+level.getRandom().nextInt(20))*(pursuing?1:4);
+	}
 	motionY = std::max(-1.2f, (motionY - .08f) * .98f);
 	float dx=0.f, dz=0.f, wantedY=motionY;
 	applyWebDrag(dx,wantedY,dz);
@@ -387,6 +392,19 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	if (health <= 0) {
 		dropDeathLoot();
 		remove();
+		if(type==MagmaCubeType && cubeSize>1 && region && !region->getLevel()->isClientSide) {
+			auto& level=*region->getLevel();const int count=2+level.getRandom().nextInt(3);
+			for(int i=0;i<count;++i) {
+				auto child=std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(*region,type));
+				child->cubeSize=cubeSize/2;child->updateAgeSize();child->health=child->getMaxHealth();
+				const float spacing=cubeSize*.25f;
+				child->setPos(posX+(i%2-.5f)*spacing,bb.y0+.5f,posZ+(i/2-.5f)*spacing);
+				if(!solidBoxes(*region,child->bb).empty())child->setPos(posX,bb.y0,posZ);
+				if(!solidBoxes(*region,child->bb).empty())continue;
+				child->setRot(level.getRandom().nextFloat()*360.f,0);child->naturallySpawned=naturallySpawned;
+				level.addOwnedEntity(std::move(child));
+			}
+		}
 	} else if ((type>=10 && type<=13) || type==16) {
 		const auto* attacker=cause.source;
 		panic.trigger(attacker && attacker!=this ? std::optional<Vec3>(Vec3(attacker->posX,attacker->bb.y0,attacker->posZ)) : std::nullopt);
@@ -457,6 +475,7 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
 	if(type==PigZombieType)tag.putInt("Anger",angerTicks);
+	if(type==MagmaCubeType){tag.putInt("CubeSize",cubeSize);tag.putInt("CubeJumpDelay",cubeJumpDelay);}
 	tag.putInt("PotionRegen",potionRegen);tag.putInt("PotionPoison",potionPoison);tag.putInt("PotionFire",potionFire);
 	tag.putInt("PotionRegenAmplifier",potionRegenAmplifier);tag.putInt("PotionPoisonAmplifier",potionPoisonAmplifier);
 	tag.putInt("PotionSpeed",potionSpeed);tag.putInt("PotionSlow",potionSlow);tag.putInt("PotionStrength",potionStrength);tag.putInt("PotionWeakness",potionWeakness);
@@ -483,6 +502,10 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	// An animal can land at Y=128 on top of the highest terrain block.
 	if (std::abs(x) > 30000000.f || std::abs(z) > 30000000.f || y < -40.f || y > 128.f) return nullptr;
 	auto animal = std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source, type));
+	if(type==MagmaCubeType) {
+		const int size=tag.getInt("CubeSize");animal->cubeSize=size==1||size==2||size==4?size:4;
+		animal->cubeJumpDelay=std::clamp(tag.getInt("CubeJumpDelay"),0,120);animal->updateAgeSize();
+	}
 	const int health = tag.getInt("Health"), color = tag.getInt("Color"), profession = tag.getInt("Profession");
 	if (health <= 0 || health > animal->getMaxHealth() || color < 0 || color >= 16 || profession < 0 || profession >= 5)
 		return nullptr;

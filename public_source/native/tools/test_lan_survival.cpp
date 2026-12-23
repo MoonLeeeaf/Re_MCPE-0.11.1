@@ -3764,6 +3764,18 @@ int main(int argc,char** argv) {
 			EntityDamageSource explosion;explosion.explosion=true;
 			assert(protectedPlayer.hurt(explosion,10) && plainPlayer.hurt(explosion,10));
 			assert(protectedPlayer.health>plainPlayer.health);
+			// Explicit large cube fixture independent of the random spawn size.
+			assert(SpawnedAnimal::spawn(source,SpawnedAnimal::MagmaCubeType,14.5f,4.f,14.5f));
+			auto* cube=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
+			CompoundTag cubeTag;cube->saveLocal(cubeTag);cubeTag.putInt("CubeSize",4);cubeTag.putInt("Health",16);cube->remove();
+			auto large=SpawnedAnimal::loadLocal(source,cubeTag);assert(large && large->getCubeSize()==4 && large->getMaxHealth()==16);
+			auto* parentCube=large.get();world.addOwnedEntity(std::move(large));
+			EntityDamageSource hit;assert(parentCube->hurt(hit,100));
+			int children=0;
+			for(auto* entity:world.getEntities())if(auto* child=dynamic_cast<SpawnedAnimal*>(entity);child && child->isAlive() && !child->removed && child->getEntityTypeId()==SpawnedAnimal::MagmaCubeType) {
+				assert(child->getCubeSize()==2 && child->getMaxHealth()==4);++children;
+			}
+			assert(children>=2 && children<=4);
 		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));

@@ -35,7 +35,9 @@ public:
 	static bool isBreedingFood(int type,const ItemInstance&);
 	static std::pair<float,float> adultSize(int type);
 	int getEntityTypeId() const override { return type; }
-	int getMaxHealth() override { return type==GhastType?10:type==MagmaCubeType?16:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
+	int getMaxHealth() override { return type==GhastType?10:type==MagmaCubeType?cubeSize*cubeSize:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
+	int getCubeSize() const {return cubeSize;}
+	float renderScale() const {return type==MagmaCubeType?cubeSize*.5f:isBaby()?.5f:1.f;}
 	float walkPhase=0.f, walkAmount=0.f;
 	float chickenWingAngle(float partialTick) const { return chickenFlight.wingAngle(partialTick); }
 	float squidTentacleAngle(float partialTick) const { return squidAnimation.sample(partialTick); }
@@ -91,6 +93,7 @@ private:
 	int profession = 0;
 	int eggTimer = 0, attackCooldown = 0;
 	int fireballStep=0;
+	int cubeSize=2,cubeJumpDelay=0;
 	int visibleTargetTicks = 0;
 	EntityUniqueID rangedTarget{0};
 	int growthTicks = 0;

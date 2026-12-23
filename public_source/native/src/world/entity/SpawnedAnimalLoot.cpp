@@ -35,7 +35,7 @@ void SpawnedAnimal::dropDeathLoot()
 	case PigZombieType: roll(Item::rotten_flesh);roll(Item::items[371]);break;
 	case GhastType: roll(Item::sulphur);roll(Item::items[370]);break;
 	case BlazeType: roll(Item::items[369]);break;
-	case MagmaCubeType: roll(Item::items[378]);break;
+	case MagmaCubeType: if(cubeSize>1 && rng.nextInt(2)==0)drop(ItemInstance(Item::items[378]));break;
 	case WitherSkeletonType: roll(Item::bone);roll(Item::coal);break;
 	case SkeletonType: roll(Item::arrow); roll(Item::bone); break;
 	case CaveSpiderType: roll(Item::string); break;

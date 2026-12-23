@@ -38,7 +38,7 @@ std::pair<float,float> SpawnedAnimal::adultSize(int type)
 void SpawnedAnimal::updateAgeSize()
 {
 	const auto [width,height]=adultSize(type);
-	const float scale=isBaby() ? .5f : 1.f;
+	const float scale=renderScale();
 	setSize(scale*width,scale*height);
 }
 
