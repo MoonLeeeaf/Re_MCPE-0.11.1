@@ -109,6 +109,8 @@ public:
 	int strengthTicks=0,weaknessTicks=0,slowTicks=0,waterBreathingTicks=0,jumpPotionTicks=0;
 	int speedPotionAmplifier=0,regenerationAmplifier=0,strengthAmplifier=0,jumpPotionAmplifier=0;
 	void tickPotionEffects();
+	void savePotionEffects(CompoundTag&) const;
+	void loadPotionEffects(const CompoundTag&);
 	void attack(Entity* entity);
 	void interact(Entity* entity);
 	bool canUseCarriedItemWhileMoving() const { return true; }

@@ -2689,6 +2689,7 @@ int main(int argc,char** argv) {
 			uint8_t closedChest=0;
 			int furnaceBurn=-1, furnaceProgress=-1;
 			int brewProgress=-1,brewData=-1,brewCount=0;
+			int syncedSpeed=0;
 			std::array<int,3> furnaceCounts{};
 			{
 				LanClient client;
@@ -2696,6 +2697,7 @@ int main(int argc,char** argv) {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
+						if(p.size()==30 && p[0]==LanProtocol::PotionEffects)syncedSpeed=p[3]*256+p[4];
 						if (p.size()==5 && p[0]==0xb0 && !p[1] && !p[2] && !p[3]) guestDifficulty=p[4];
 						if (p.size()>5 && p[0]==0x92) {
 							LanClient::Packet plain(131072); uLongf len=plain.size();
@@ -3283,6 +3285,15 @@ int main(int argc,char** argv) {
 					assert(client.sendGame({LanProtocol::ThrowSplashPotion,8,uint8_t(splashData>>8),uint8_t(splashData)}));
 					wait([&]{return !remotePlayer->inventory->getItem(8);});
 					assert(std::any_of(level.getEntities().begin(),level.getEntities().end(),[](Entity* e){return dynamic_cast<ThrownItem*>(e)!=nullptr;}));
+					ItemInstance speed(Item::items[PotionItem::PotionId],1,PotionItem::Swiftness);
+					remotePlayer->inventory->setItem(8,&speed);
+					assert(client.sendGame({LanProtocol::DrinkPotion,8,0,uint8_t(PotionItem::Healing)}));pump();
+					assert(!remotePlayer->isUsingItem());
+					assert(client.sendGame({LanProtocol::DrinkPotion,8,0,uint8_t(PotionItem::Swiftness)}));
+					wait([&]{return remotePlayer->isUsingItem();});
+					assert(remotePlayer->inventory->getItem(8)->getId()==PotionItem::PotionId);
+					wait([&]{return syncedSpeed>0 && remotePlayer->inventory->getItem(8)->getId()==PotionItem::BottleId;});
+					assert(remotePlayer->speedPotionTicks>0);
 					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,.5f,4.3f,.5f,ItemInstance(chestplate,1,7)));
 					wait([&]{return countItem(chestplate)==1;});
 					const int armorSlot=int(std::find(ids.begin(),ids.end(),chestplate)-ids.begin());

@@ -395,6 +395,7 @@ void LanDiscovery::savePlayer(const Session& peer) const
 	if (peer.player) {
 		tag.putInt("Health",peer.player->health);
 		tag.putInt("Experience",peer.player->experiencePoints);
+		peer.player->savePotionEffects(tag);
 		auto inventory=std::make_unique<CompoundTag>();
 		ContainerNbt::save(*peer.player->inventory,*inventory);
 		tag.putCompound("Inventory",std::move(inventory));
@@ -472,6 +473,7 @@ void LanDiscovery::loadPlayer(Session& peer) const
 	}
 	if (peer.player) if (const auto* inventory=tag->getCompound("Inventory")) ContainerNbt::load(*peer.player->inventory,*inventory);
 	if(peer.player) peer.player->experiencePoints=std::clamp(tag->getInt("Experience"),0,1000000);
+	if(peer.player && peer.player->isAlive())peer.player->loadPotionEffects(*tag);
 	if (peer.player) for (int i=0;i<4;++i) if (const auto* entry=tag->getCompound("Armor"+std::to_string(i))) {
 		ItemInstance stack;
 		stack.load(*entry);
@@ -1531,6 +1533,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			return;
 		}
 		if (peer.player && !peer.player->isAlive()) return;
+		if(payload[0]==LanProtocol::DrinkPotion) {
+			if(size!=4 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || !peer.player || peer.chest.token || payload[1]!=peer.selectedSlot || !acceptInventoryAction(peer,sequence))return;
+			auto& p=*peer.player;auto* item=p.inventory->getSelectedItem();
+			if(!item || item->isNull() || item->getId()!=PotionItem::PotionId || item->getAuxValue()!=getBE(payload+2,2) || (item->getAuxValue()&PotionItem::Splash) || p.isUsingItem())return;
+			peer.mining={};peer.bowSlot=-1;item->use(p);return;
+		}
 		if(payload[0]==LanProtocol::ThrowSplashPotion) {
 			if(size!=4 || !peer.nativeClient || peer.mayFly || !peer.playerAttached || !peer.player ||
 			   !peer.player->isAlive() || peer.chest.token || now<peer.nextPotionThrow ||
@@ -2013,13 +2021,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (p.isAlive() && now>=peer.nextEnvironmentTick) {
 					peer.nextEnvironmentTick=now+milliseconds(50);
 					positionPlayer(peer);
+					p.tickUsingItem();p.tickPotionEffects();
 					if (p.hurtTime>0) --p.hurtTime;
 					auto& source=level->getTileSource();
 					const auto damage=[&](int kind,int amount) { auto cause=EntityDamageSource::ofCause(kind); p.hurt(cause,amount); };
 					if (LiquidTile::getWaterContact(source,p.bb)) p.fire=0;
 					if (p.isInLava()) { p.fire=600; if (!p.hurtTime) damage(8,4); }
 					else if (p.fire>0 && --p.fire%20==0 && !p.hurtTime) damage(7,1);
-					if (LiquidTile::isWaterAt(source,peer.x,peer.y,peer.z)) {
+					if (!p.waterBreathingTicks && LiquidTile::isWaterAt(source,peer.x,peer.y,peer.z)) {
 						if (--p.air<=-20) { p.air=0; damage(9,2); }
 					} else p.air=p.airCapacity;
 					if (peer.y<0 && !p.hurtTime) damage(12,4);
@@ -2035,6 +2044,17 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				}
 				if (peer.outgoing.size()<16) {
 					syncHealth(peer);
+					if(peer.nativeClient && now>=peer.nextPotionSync) {
+						peer.nextPotionSync=now+milliseconds(250);
+						std::vector<uint8_t> effects{LanProtocol::PotionEffects};
+						for(int ticks:{p.regenerationTicks,p.speedPotionTicks,p.fireResistanceTicks,p.strengthTicks,p.weaknessTicks,p.slowTicks,p.waterBreathingTicks,p.jumpPotionTicks})putBE(effects,std::clamp(ticks,0,9600),2);
+						for(int amp:{p.regenerationAmplifier,p.speedPotionAmplifier,p.strengthAmplifier,p.jumpPotionAmplifier})effects.push_back(uint8_t(std::clamp(amp,0,1)));
+						for(int id:{14,16,19}) {
+							int duration=0,amp=0;for(const auto& effect:p.foodEffects)if(effect.id==id){duration=effect.duration;amp=effect.amplifier;break;}
+							putBE(effects,std::clamp(duration,0,9600),2);effects.push_back(uint8_t(std::clamp(amp,0,4)));
+						}
+						if(effects!=peer.lastPotionEffects){queuePacket(peer,effects);peer.lastPotionEffects=std::move(effects);}
+					}
 					if (!p.isAlive() && peer.wire==&LanProtocol::legacy) {
 						if (!peer.vanillaRespawnOffered) {
 							const auto spawn=safeRespawnPosition(*level);

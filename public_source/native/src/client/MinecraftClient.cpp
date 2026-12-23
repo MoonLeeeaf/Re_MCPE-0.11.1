@@ -601,18 +601,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	if (inventoryTag) {
 		ContainerNbt::load(*player->inventory, *inventoryTag);
 		player->experiencePoints=std::clamp(inventoryTag->getInt("ExperiencePoints"),0,1000000);
-		player->regenerationTicks=std::clamp(inventoryTag->getInt("RegenerationTicks"),0,2400);
-		player->speedPotionTicks=std::clamp(inventoryTag->getInt("SpeedTicks"),0,9600);
-		player->fireResistanceTicks=std::clamp(inventoryTag->getInt("FireResistanceTicks"),0,9600);
-		player->strengthTicks=std::clamp(inventoryTag->getInt("StrengthTicks"),0,9600);
-		player->weaknessTicks=std::clamp(inventoryTag->getInt("WeaknessTicks"),0,4800);
-		player->slowTicks=std::clamp(inventoryTag->getInt("SlowTicks"),0,4800);
-		player->waterBreathingTicks=std::clamp(inventoryTag->getInt("WaterBreathingTicks"),0,9600);
-		player->jumpPotionTicks=std::clamp(inventoryTag->getInt("JumpPotionTicks"),0,9600);
-		player->speedPotionAmplifier=std::clamp(inventoryTag->getInt("SpeedAmplifier"),0,1);
-		player->regenerationAmplifier=std::clamp(inventoryTag->getInt("RegenerationAmplifier"),0,1);
-		player->strengthAmplifier=std::clamp(inventoryTag->getInt("StrengthAmplifier"),0,1);
-		player->jumpPotionAmplifier=std::clamp(inventoryTag->getInt("JumpAmplifier"),0,1);
+		player->loadPotionEffects(*inventoryTag);
 		if (const auto* bed=inventoryTag->getCompound("BedSpawn")) {
 			const int x=bed->getInt("x"), y=bed->getInt("y"), z=bed->getInt("z");
 			if (bed->contains("x",Tag::TAG_Int) && bed->contains("y",Tag::TAG_Int) && bed->contains("z",Tag::TAG_Int) &&
@@ -730,13 +719,7 @@ bool MinecraftClient::saveLocalGame()
 	ContainerNbt::save(*player->inventory, tag);
 	tag.putInt("Dimension",level->isNether()?1:0);
 	tag.putInt("ExperiencePoints",player->experiencePoints);
-	tag.putInt("RegenerationTicks",player->regenerationTicks);
-	tag.putInt("SpeedTicks",player->speedPotionTicks);
-	tag.putInt("FireResistanceTicks",player->fireResistanceTicks);
-	tag.putInt("StrengthTicks",player->strengthTicks); tag.putInt("WeaknessTicks",player->weaknessTicks);
-	tag.putInt("SlowTicks",player->slowTicks); tag.putInt("WaterBreathingTicks",player->waterBreathingTicks); tag.putInt("JumpPotionTicks",player->jumpPotionTicks);
-	tag.putInt("SpeedAmplifier",player->speedPotionAmplifier); tag.putInt("RegenerationAmplifier",player->regenerationAmplifier);
-	tag.putInt("StrengthAmplifier",player->strengthAmplifier); tag.putInt("JumpAmplifier",player->jumpPotionAmplifier);
+	player->savePotionEffects(tag);
 	tag.putInt64("WorldTime",level->getTime());
 	tag.putInt("SelectedSlot", player->inventory->selectedSlot);
 	if (player->hasBedSpawn) {
@@ -1010,6 +993,16 @@ void MinecraftClient::pollLan()
 			}
 			worldRenderer->lanHostiles=std::move(mobs);
 			worldRenderer->lanArrows=std::move(arrows);
+		} else if(p[0]==LanProtocol::PotionEffects && n==30 && player) {
+			int offset=1;
+			for(auto* ticks:{&player->regenerationTicks,&player->speedPotionTicks,&player->fireResistanceTicks,&player->strengthTicks,&player->weaknessTicks,&player->slowTicks,&player->waterBreathingTicks,&player->jumpPotionTicks}) {
+				*ticks=std::min(9600,int(p[offset])*256+p[offset+1]);offset+=2;
+			}
+			for(auto* amp:{&player->regenerationAmplifier,&player->speedPotionAmplifier,&player->strengthAmplifier,&player->jumpPotionAmplifier})*amp=std::min(1,int(p[offset++]));
+			for(int id:{14,16,19}) {
+				auto& effects=player->foodEffects;effects.erase(std::remove_if(effects.begin(),effects.end(),[&](const auto& effect){return effect.id==id;}),effects.end());
+				player->addFoodEffect(id,std::min(9600,int(p[offset])*256+p[offset+1]),std::min(4,int(p[offset+2])));offset+=3;
+			}
 		} else if (p[0]==LanProtocol::SurvivalHealth && n==4 && player && !isCreativeGame()) {
 			const int hp=std::min(int(p[1]),player->getMaxHealth());
 			if (hp<player->health) player->hurtTime=10;
@@ -1994,6 +1987,13 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		LanClient::Packet packet{LanProtocol::ThrowSplashPotion,uint8_t(slot)};
 		lanPut(packet,item->getAuxValue(),2);
 		if(lanClient->sendGame(packet)) handRenderer.swing();
+		return;
+	}
+	if(!destroy && !repeatThrow && isRemoteSurvival() && item && !item->isNull() && item->getId()==PotionItem::PotionId) {
+		const int slot=player->inventory->getSelectedSlot();
+		if(slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)}))remoteSelectedSlot=slot;
+		LanClient::Packet packet{LanProtocol::DrinkPotion,uint8_t(slot)};lanPut(packet,item->getAuxValue(),2);
+		if(!player->isUsingItem() && lanClient->sendGame(packet))player->startUsingItem(*item,32);
 		return;
 	}
 #endif
