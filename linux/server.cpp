@@ -4,6 +4,7 @@
 #include "platform/AppPlatform.h"
 #include "world/level/Level.h"
 #include "world/level/ChunkSource.h"
+#include "world/level/TileSource.h"
 #include "world/level/storage/LevelStorageSource.h"
 #include <filesystem>
 #include <fstream>
@@ -44,6 +45,10 @@ int main(int argc,char** argv) {
 		if(!world.getChunkSource()->canOpenTerrain() || !world.loadLocalAnimals(path))return 1;
 		world.setTime(data.getTime());
 		LanDiscovery server(false,LanProtocol::NativeProtocol);
+		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch);});
+		world.setBlockDebrisListener([&](const TilePos& pos,int tile,int data){server.blockDebris(pos.x,pos.y,pos.z,tile,data);});
+		world.setSquidInkListener([&](const Entity& squid){server.squidInk(squid);});
+		world.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity){server.drowningBubbles(origin,velocity);});
 		std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
 		std::cout<<"ReEleven server: "<<id<<"\n";
 		using Clock=std::chrono::steady_clock;
@@ -51,7 +56,10 @@ int main(int argc,char** argv) {
 		const auto saveWorld=[&] {
 			server.savePlayers();
 			world.getLevelData()->setTime(int(world.getTime()%24000));
-			return world.saveDirtyChunks() && world.saveLocalAnimals(path) && storage.saveLevelData(id,*world.getLevelData());
+			const bool chunks=world.saveDirtyChunks();
+			const bool animals=world.saveLocalAnimals(path);
+			const bool metadata=storage.saveLevelData(id,*world.getLevelData());
+			return chunks && animals && metadata;
 		};
 		while(running) {
 			server.poll(id,&world,"",path);
