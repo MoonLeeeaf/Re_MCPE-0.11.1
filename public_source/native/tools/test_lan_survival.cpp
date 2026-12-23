@@ -3859,7 +3859,7 @@ int main(int argc,char** argv) {
 			std::vector<TilePos> cages,loot;
 			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(one,0);placeBranchingNetherFortress(two,0);
+				placeBranchingNetherFortress(one,0,true);placeBranchingNetherFortress(two,0,true);
 				assert(std::equal(std::begin(one.tileData),std::end(one.tileData),std::begin(two.tileData)));
 				assert(std::equal(std::begin(one.dataArray),std::end(one.dataArray),std::begin(two.dataArray)));
 				bricks+=std::count(std::begin(one.tileData),std::end(one.tileData),112);

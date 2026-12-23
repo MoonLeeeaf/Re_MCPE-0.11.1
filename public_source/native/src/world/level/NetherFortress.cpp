@@ -126,7 +126,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz) {
 }
 }
 
-void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed) {
+void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,bool detailed) {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
 		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
@@ -134,6 +134,24 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed) {
 		for(const auto& p:layout(seed,cx,cz)) {
 			if(p.minX>ox+15 || p.maxX<ox || p.minZ>oz+15 || p.maxZ<oz)continue;
 			const auto set=[&](int u,int v,int w,int id,int data=0){const auto pos=p.at(u,v,w);if(unsigned(pos.x-ox)>=16 || unsigned(pos.z-oz)>=16 || pos.y<1 || pos.y>=127)return;const int i=LevelChunk::index(pos.x-ox,pos.y,pos.z-oz);if(chunk.tileData[i]==7)return;chunk.tileData[i]=id;const int shift=(i&1)*4;chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(data<<shift);};
+			if(detailed && p.kind==Kind::Straight) {
+				// NBBridgeStraight::postProcess @ 0xd4349c, coordinate ranges
+				// recovered using the corresponding Java Straight piece.
+				const auto fill=[&](int u0,int v0,int w0,int u1,int v1,int w1,int id){for(int u=u0;u<=u1;++u)for(int v=v0;v<=v1;++v)for(int w=w0;w<=w1;++w)set(u,v-5,w,id);};
+				fill(0,3,0,4,4,18,112);fill(1,5,0,3,7,18,0);
+				fill(0,5,0,0,5,18,112);fill(4,5,0,4,5,18,112);
+				fill(0,2,0,4,2,5,112);fill(0,2,13,4,2,18,112);
+				fill(0,0,0,4,1,3,112);fill(0,0,15,4,1,18,112);
+				for(int u:{0,4})for(int w:{1,4,14,17})fill(u,w==1||w==17?1:3,w,u,4,w,113);
+				for(int u=0;u<5;++u)for(int w:{0,1,2,16,17,18}) {
+					const auto pos=p.at(u,0,w);if(!chunk.isAt(pos.x,pos.z))continue;
+					for(int v=-6;p.y+v>0;--v) {
+						const auto id=chunk.getTile(pos.x&15,p.y+v,pos.z&15);if(id!=0 && id!=10 && id!=11)break;set(u,v,w,112);
+					}
+				}
+				for(int side:{0,2})if(!(p.exits&(1u<<((p.dir+side)&3))))for(int u=1;u<=3;++u)for(int v=0;v<3;++v)set(u,v,side==0?18:0,112);
+				continue;
+			}
 			const bool open=p.kind==Kind::Straight || (p.kind==Kind::Crossing && p.width==19);
 			for(int u=0;u<p.width;++u)for(int w=0;w<p.length;++w) {
 				const bool wall=u==0||u==p.width-1||w==0||w==p.length-1;const int floor=p.kind==Kind::Stairs?std::min(3,w/2):0;
