@@ -220,6 +220,7 @@ MinecraftClient::~MinecraftClient()
 	setScreen(0);
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	if (lanHost && level) lanHost->detachWorld(*level);
+	if (lanHost && inactiveDimension) lanHost->detachWorld(*inactiveDimension);
 #endif
 	if (playerOwned && player) {
 		if (level) level->removeEntity(player);
@@ -277,7 +278,7 @@ void MinecraftClient::tick(int, int)
 	bool multiplayer=false;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	pollLan();
-	const int protocol=player && level && !level->isNether() && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
+	const int protocol=player && level && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
 		? (LanProtocol::CrossVersionEnabled ? lanProtocol : LanProtocol::NativeProtocol) : 0;
 	if (protocol!=activeLanProtocol) {
 		activeLanProtocol=protocol;
@@ -292,8 +293,21 @@ void MinecraftClient::tick(int, int)
 		catch (const std::exception& error) { std::cerr << "LAN: " << error.what() << '\n'; }
 	}
 	if (lanHost) {
-		lanHost->poll(level->getLevelData()->getLevelName(),level.get(),lanAnnouncement,localWorldPath,player,handRenderer.swingSerial(),playerSkin,customSkinPixels);
-		if (worldRenderer) worldRenderer->lanPlayers=lanHost->playerViews();
+		if(!inactiveDimension && level->getLevelData()->getGenerator()!=GeneratorType::OLD) {
+			const bool nether=!level->isNether();const auto path=localWorldPath+(nether?"/DIM-1":"");
+			if(!nether || ::mkdir(path.c_str(),0755)==0 || errno==EEXIST) {
+				auto other=std::make_unique<Level>(false,path,level->getLevelData(),false,nether?Level::Dimension::Nether:Level::Dimension::Overworld);
+				if(other->getChunkSource()->canOpenTerrain() && other->loadLocalAnimals(path)) {
+					other->setTime(level->getTime());inactiveDimension=std::move(other);bindWorldAudio(inactiveDimension.get());
+				}
+			}
+		}
+		Level* primary=level->isNether() && inactiveDimension?inactiveDimension.get():level.get();
+		Level* secondary=primary==level.get()?inactiveDimension.get():level.get();
+		lanHost->setSecondaryWorld(secondary);
+		const auto& name=primary->getLevelData()->getLevelName();
+		lanHost->poll(name.empty()?"ReEleven":name,primary,lanAnnouncement,localWorldPath,player,handRenderer.swingSerial(),playerSkin,customSkinPixels);
+		if (worldRenderer) worldRenderer->lanPlayers=lanHost->playerViews(level.get());
 	} else if (!lanClient && worldRenderer) worldRenderer->lanPlayers.clear();
 	multiplayer=bool(lanHost) || remoteReady;
 	if(lanClient && level && level->isClientSide && !remoteReady)return;
@@ -305,7 +319,8 @@ void MinecraftClient::tick(int, int)
 	if (level && (multiplayer || !screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
-		if(!screen && !level->isClientSide && getLanGuestNames().empty()) tickLocalPortal();
+		if(inactiveDimension)inactiveDimension->tick();
+		if(!screen && !level->isClientSide) tickLocalPortal();
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);
 		if (player) updateLocalPlayer();
@@ -661,6 +676,7 @@ bool MinecraftClient::stopLocalGame()
 	if (!saveLocalGame()) return false;
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 	if (lanHost && level) lanHost->detachWorld(*level);
+	if (lanHost && inactiveDimension) lanHost->detachWorld(*inactiveDimension);
 	lanHost.reset(); activeLanProtocol=0;
 	lanClient.reset(); remoteReady=remoteFlying=false;
 	remoteRoster.clear();
@@ -696,6 +712,7 @@ bool MinecraftClient::stopLocalGame()
 	setMinecraftPlayer(0);
 	setMinecraftLevel(nullptr);
 	level.reset();
+	inactiveDimension.reset();
 	return true;
 }
 
@@ -706,6 +723,7 @@ bool MinecraftClient::saveLocalGame()
 #endif
 	if (!level) return true;
 	if (!level->saveDirtyChunks()) return false;
+	if(inactiveDimension && (!inactiveDimension->saveDirtyChunks() || !inactiveDimension->saveLocalAnimals(localWorldPath+(inactiveDimension->isNether()?"/DIM-1":""))))return false;
 	if (!localWorldPath.empty() && !level->saveLocalAnimals(localWorldPath+(level->isNether()?"/DIM-1":""),player && player->isAlive() ? player : nullptr)) return false;
 	if (localInventoryPath.empty() || !player || !player->inventory) return true;
 	CompoundTag tag;
@@ -753,23 +771,26 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	const auto path=localWorldPath+(nether?"/DIM-1":"");
 	if(nether && ::mkdir(path.c_str(),0755)!=0 && errno!=EEXIST) return false;
 	const auto data=*level->getLevelData();
-	auto next=std::make_unique<Level>(false,path,&data,false,nether?Level::Dimension::Nether:Level::Dimension::Overworld);
-	if(!next->getChunkSource()->canOpenTerrain() || !next->loadLocalAnimals(path)) return false;
-	auto& source=next->getTileSource();
+	std::unique_ptr<Level> next;
+	Level* target=inactiveDimension.get();
+	if(!target) {
+		next=std::make_unique<Level>(false,path,&data,false,nether?Level::Dimension::Nether:Level::Dimension::Overworld);
+		if(!next->getChunkSource()->canOpenTerrain() || !next->loadLocalAnimals(path)) return false;
+		target=next.get();
+	}
+	auto& source=target->getTileSource();
 	TilePos arrival;
 	if(saved)arrival=*saved;
 	else if(!NetherPortal::findArrival(source,nether,player->posX,player->posZ,arrival))return false;
 	const int destX=arrival.x,y=arrival.y,destZ=arrival.z;
-	if(auto* chunk=next->getChunkAt(destX,destZ);!chunk || chunk->terrainReadFailed) return false;
-	if(!saved && !next->saveDirtyChunks()) return false;
+	if(auto* chunk=target->getChunkAt(destX,destZ);!chunk || chunk->terrainReadFailed) return false;
+	if(!saved && !target->saveDirtyChunks()) return false;
 	const auto time=level->getTime();
-	#if defined(__linux__) && !defined(__EMSCRIPTEN__)
-	if(lanHost) {lanHost->savePlayers();lanHost->detachWorld(*level);lanHost.reset();activeLanProtocol=0;}
-	#endif
 	player->stopUsingItem();
 	level->removeEntity(player);
 	if(worldRenderer && renderer) worldRenderer->clearMeshes(*renderer);
-	level=std::move(next);
+	if(next)inactiveDimension=std::move(next);
+	level.swap(inactiveDimension);
 	level->setTime(time);
 	level->setDefaultSpawn(data.getSpawn());
 	player->region=&source;
@@ -781,6 +802,10 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	level->addEntity(player);
 	setMinecraftLevel(level.get());
 	bindWorldAudio();
+	bindWorldAudio(inactiveDimension.get());
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+	if(lanHost)lanHost->setSecondaryWorld(level->isNether()?level.get():inactiveDimension.get());
+#endif
 	worldRenderer=std::make_unique<WorldRenderer>();
 	worldRenderer->loadCloudMask(platform);
 	worldRenderer->loadResourceModels(platform,resourcePack);
@@ -1852,13 +1877,14 @@ void MinecraftClient::saveGameOptions()
 	else std::remove(temp.c_str());
 }
 
-void MinecraftClient::bindWorldAudio()
+void MinecraftClient::bindWorldAudio(Level* source)
 {
-	level->setSoundListener([this](float x,float y,float z,const std::string& name,float volume,float pitch) {
+	if(!source)source=level.get();
+	source->setSoundListener([this,source](float x,float y,float z,const std::string& name,float volume,float pitch) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-		if (lanHost && !level->isClientSide) lanHost->worldSound(x,y,z,name,volume,pitch);
+		if (lanHost && !source->isClientSide) lanHost->worldSound(x,y,z,name,volume,pitch,source);
 #endif
-		if (!player) return;
+		if (!player || level.get()!=source) return;
 		const float dx=x-player->posX,dy=y-player->posY,dz=z-player->posZ;
 		const float distance=std::sqrt(dx*dx+dy*dy+dz*dz), range=16.f*std::max(1.f,volume);
 		if (distance>=range) return;
@@ -1867,14 +1893,14 @@ void MinecraftClient::bindWorldAudio()
 		playSound(name,volume*(1.f-distance/range),pitch,pan);
 	});
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-	if (!level->isClientSide) level->setBlockDebrisListener([this](const TilePos& pos,int id,int data) {
-		if (lanHost) lanHost->blockDebris(pos.x,pos.y,pos.z,id,data);
+	if (!source->isClientSide) source->setBlockDebrisListener([this,source](const TilePos& pos,int id,int data) {
+		if (lanHost) lanHost->blockDebris(pos.x,pos.y,pos.z,id,data,source);
 	});
-	if (!level->isClientSide) level->setSquidInkListener([this](const Entity& squid) {
+	if (!source->isClientSide) source->setSquidInkListener([this](const Entity& squid) {
 		if (lanHost) lanHost->squidInk(squid);
 	});
-	if (!level->isClientSide) level->setDrowningBubblesListener([this](const Vec3& origin,const Vec3& velocity) {
-		if (lanHost) lanHost->drowningBubbles(origin,velocity);
+	if (!source->isClientSide) source->setDrowningBubblesListener([this,source](const Vec3& origin,const Vec3& velocity) {
+		if (lanHost) lanHost->drowningBubbles(origin,velocity,source);
 	});
 #endif
 }

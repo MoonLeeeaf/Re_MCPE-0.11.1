@@ -195,6 +195,7 @@ public:
 	Screen* screen;
 	GuiRenderContext* renderer;
 	std::unique_ptr<Level> level;
+	std::unique_ptr<Level> inactiveDimension;
 	Player* player;
 	bool playerOwned;
 	std::vector<Screen*> screenTrash;
@@ -221,7 +222,7 @@ private:
 	std::vector<std::string> remoteRoster;
 #endif
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
-	void bindWorldAudio();
+	void bindWorldAudio(Level* source=nullptr);
 	unsigned soundVariant = 0;
 	unsigned fallBigVariant = 0;
 	ItemInHandRenderer handRenderer;

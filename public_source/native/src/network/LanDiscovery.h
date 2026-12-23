@@ -27,7 +27,7 @@ public:
 	LanDiscovery(const LanDiscovery&) = delete;
 	LanDiscovery& operator=(const LanDiscovery&) = delete;
 	void poll(std::string_view worldName, Level* level=nullptr, std::string_view customAnnouncement={}, std::string_view saveDirectory={}, Player* host=nullptr, uint32_t hostSwing=0, PlayerSkin hostSkin=PlayerSkin::Steve, std::string_view hostPixels={});
-	std::vector<LanPlayerView> playerViews() const;
+	std::vector<LanPlayerView> playerViews(const Level* viewed=nullptr) const;
 	std::vector<std::string> guestNames() const;
 	void savePlayers() const;
 	void detachWorld(Level& level);

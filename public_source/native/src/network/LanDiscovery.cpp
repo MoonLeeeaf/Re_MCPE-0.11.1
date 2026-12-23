@@ -487,10 +487,10 @@ static std::array<uint16_t,2> heldStack(const Player* player,int slot)
 	return {uint16_t(stack->getId()),uint16_t(stack->getAuxValue())};
 }
 
-std::vector<LanPlayerView> LanDiscovery::playerViews() const
+std::vector<LanPlayerView> LanDiscovery::playerViews(const Level* viewed) const
 {
 	std::vector<LanPlayerView> views;
-	for (const auto& peer : sessions) if (peer.level==activeLevel && peer.initialReady && (!peer.player || peer.player->isAlive())) {
+	for (const auto& peer : sessions) if (peer.level==(viewed?viewed:activeLevel) && peer.initialReady && (!peer.player || peer.player->isAlive())) {
 		const auto held=heldStack(peer.player.get(),peer.selectedSlot);
 		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin,peer.nativeClient ? peer.skinPixels : std::string{}});
 		if (peer.player) for (int i=0;i<4;++i) if (const auto* stack=peer.player->getArmor(i)) views.back().armor[i]=stack->getId();
@@ -764,7 +764,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			} else if (old->second.movement!=move) queueLevelPacket(peer,move);
 			visible.emplace(id,Session::VanillaPlayer{playerGuid,std::move(move)});
 		};
-		if (host && host->isAlive() && level==activeLevel)
+		if (host && host->isAlive() && host->getLevel()==level)
 			append(vanillaHostEntity,guid,host->getName(),host->posX,host->bb.y0,host->posZ,host->yRot,host->xRot,hostPixels,slimSkin(hostSkin));
 		for (const auto& other:sessions) {
 			if (&other==&peer || other.level!=level || !other.initialReady || (other.player && !other.player->isAlive())) continue;
@@ -2314,7 +2314,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						putBE(armor,stack ? stack->getId() : 0,2);
 					}
 				};
-				if (host && host->isAlive() && level==activeLevel) {
+				if (host && host->isAlive() && host->getLevel()==level) {
 					const auto* held=host->inventory ? host->inventory->getSelectedItem() : nullptr;
 					append({host->posX,host->bb.y0,host->posZ,host->yRot,host->xRot,0,hostSwing,{},
 					        uint16_t(held && !held->isNull() ? held->getId() : 0),uint16_t(held ? held->getAuxValue() : 0),hostSkin},host);
@@ -2352,7 +2352,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					})) it=peer.sentSkinPixels.erase(it);
 					else ++it;
 				}
-				if (host && host->isAlive() && level==activeLevel && customSkin(hostSkin)) sendSkin(0,hostPixels);
+				if (host && host->isAlive() && host->getLevel()==level && customSkin(hostSkin)) sendSkin(0,hostPixels);
 				else peer.sentSkinPixels.erase(0);
 				for (const auto& other:sessions) if (&peer!=&other && other.level==level && other.initialReady && other.nativeClient && other.player && other.player->isAlive() && customSkin(other.skin)) sendSkin(other.viewId,other.skinPixels);
 			}
@@ -2587,6 +2587,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (std::any_of(sessions.begin(),sessions.end(),[&](const Session& other){return other.loggedIn && other.identity==peer->identity;})) {
 						queuePacket(*peer,{format.status,0,0,0,2}); continue;
 					}
+					if(vanilla && level->isNether()) {queuePacket(*peer,{format.status,0,0,0,2});continue;}
 					peer->wire=&format;
 					peer->level=level;
 					peer->loggedIn=true;

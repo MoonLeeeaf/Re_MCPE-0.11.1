@@ -3733,11 +3733,33 @@ int main(int argc,char** argv) {
 		assert(source.removeTile(12,5,7));
 		assert(source.getTilePtr(12,7,10)!=Tile::netherPortal);
 		ItemInstance diamond(Item::diamond,3);player->inventory->setItem(0,&diamond);
-		player->setPos(8.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
+		player->setPos(4.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
+		host.getLevel()->setDefaultSpawn(TilePos(4,4,8));
 		host.configureLanHosting(true,false);host.setLocalServerMultiplayer(true);
+		host.update();
+		LanClient visitor;
+		assert(visitor.join({htonl(INADDR_LOOPBACK),port,"dimension-test",LanProtocol::NativeProtocol},{73},"Visitor"));
+		bool visitorReady=false,visitorSawHost=false,visitorLostHost=false;
+		const auto pumpVisitor=[&] {
+			host.update();visitor.poll();
+			for(const auto& p:visitor.inbox) {
+				if(p==LanClient::Packet{0x90,0,0,0,3})visitorReady=true;
+				if(p.size()>=2 && p[0]==LanProtocol::PlayerSnapshot) {
+					if(p[1]==1)visitorSawHost=true;
+					if(visitorSawHost && p[1]==0)visitorLostHost=true;
+				}
+				assert(p.empty() || p[0]!=LanProtocol::ChangeDimension);
+			}
+			visitor.inbox.clear();
+		};
+		for(int i=0;i<6000 && !(visitorReady && visitorSawHost) && !visitor.failed;++i){pumpVisitor();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		assert(visitorReady && visitorSawHost);
+		player->setPos(8.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
 		host.update();
 		assert(host.getLevel()->isNether());
 		assert(host.getPlayer()->isAlive());
+		for(int i=0;i<6000 && !visitorLostHost && !visitor.failed;++i){pumpVisitor();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		assert(visitorLostHost && !visitor.failed && host.getLanGuestNames().size()==1);
 		{
 			Level first(false,"",&data,false,Level::Dimension::Nether),second(false,"",&data,false,Level::Dimension::Nether);
 			const auto* a=first.getChunkAt(48,-32);
