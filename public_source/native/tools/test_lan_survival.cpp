@@ -3675,6 +3675,7 @@ int main(int argc,char** argv) {
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),87)>0);
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;
+			std::vector<TilePos> cages,loot;
 			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false);
 				placeBranchingNetherFortress(one,0);placeBranchingNetherFortress(two,0);
@@ -3682,8 +3683,29 @@ int main(int argc,char** argv) {
 				assert(std::equal(std::begin(one.dataArray),std::end(one.dataArray),std::begin(two.dataArray)));
 				bricks+=std::count(std::begin(one.tileData),std::end(one.tileData),112);
 				spawners+=one.generatedNetherSpawners.size();chests+=one.generatedNetherChests.size();
+				cages.insert(cages.end(),one.generatedNetherSpawners.begin(),one.generatedNetherSpawners.end());
+				loot.insert(loot.end(),one.generatedNetherChests.begin(),one.generatedNetherChests.end());
 			}
 			assert(bricks>1000 && spawners>0 && chests>0);
+			// Publish terrain through the real chunk source, then reload its NBT.
+			const auto path=std::filesystem::path(folder)/"fortress-save";
+			std::filesystem::create_directory(path);
+			LevelData fortressData;fortressData.setSeed(0);
+			std::vector<std::pair<int,int>> stacks;
+			for(int pass=0;pass<2;++pass) {
+				Level world(false,path.string(),&fortressData,false,Level::Dimension::Nether);
+				world.getChunkAt(cages.front().x,cages.front().z);
+				auto* cage=dynamic_cast<MobSpawnerTileEntity*>(world.getTileSource().getTileEntity(cages.front()));
+				assert(cage && cage->getEntityId()==SpawnedAnimal::BlazeType);
+				world.getChunkAt(loot.front().x,loot.front().z);
+				auto* chest=dynamic_cast<ChestTileEntity*>(world.getTileSource().getTileEntity(loot.front()));
+				assert(chest);
+				std::vector<std::pair<int,int>> current;
+				for(int slot=0;slot<27;++slot)if(auto* item=chest->getItem(slot)) {assert(item->getId()>0 && item->count>0);current.emplace_back(item->getId(),item->count);}
+				assert(current.size()>=2 && current.size()<=4);
+				if(pass==0) {stacks=current;assert(world.saveDirtyChunks());}
+				else assert(stacks==current);
+			}
 		}
 		assert(player->inventory->getItem(0)->count==3);
 		const int x=int(std::floor(player->posX)),z=int(std::floor(player->posZ));
