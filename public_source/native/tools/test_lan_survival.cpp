@@ -41,6 +41,7 @@
 #include "world/level/Level.h"
 #include "world/level/NetherPortal.h"
 #include "world/level/NetherFortress.h"
+#include "world/level/NetherDecoration.h"
 #include "world/entity/item/Fireball.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
@@ -3837,6 +3838,10 @@ int main(int argc,char** argv) {
 		assert(visitorLostHost && !visitor.failed && host.getLanGuestNames().size()==1);
 		{
 			Level first(false,"",&data,false,Level::Dimension::Nether),second(false,"",&data,false,Level::Dimension::Nether);
+			// MT19937 seed zero starts with 2357136044 and 2546248239.
+			assert(netherPostProcessSeed(0,1,0)==1178568023u);
+			assert(netherPostProcessSeed(0,0,1)==1273124119u);
+			assert(netherPostProcessSeed(0,-1,1)==94556096u);
 			const auto* a=first.getChunkAt(48,-32);
 			second.getChunkAt(64,-32);
 			const auto* b=second.getChunkAt(48,-32);

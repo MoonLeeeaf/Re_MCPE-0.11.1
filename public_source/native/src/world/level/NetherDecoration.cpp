@@ -47,12 +47,20 @@ template<class View> void quartz(View& view,Random& r,int x,int y,int z) {
 }
 }
 
-template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false) {
+uint32_t netherPostProcessSeed(uint32_t seed,int cx,int cz) {
+	// 0xd742ba–0xd742f0: two unsigned MT draws, shifted right once,
+	// forced odd, multiplied by signed chunk coordinates modulo 2^32.
+	Random random{int32_t(seed)};
+	const uint32_t a=(random.genrand_int32()>>1)|1u,b=(random.genrand_int32()>>1)|1u;
+	return seed^(uint32_t(cx)*a+uint32_t(cz)*b);
+}
+
+template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false,bool originalSeed=false) {
 	// HellRandomLevelSource::postProcess @ 0xd74174: springs, fire,
 	// two glowstone passes, mushrooms, quartz (14), enclosed springs.
 	// v3/v4 retain their initial clipped replay. The region replay uses the
 	// +8 feature origins observed in the ARM instructions at 0xd74384.
-	Random r(int32_t(seed^uint32_t(cx)*341872712u^uint32_t(cz)*132899541u));
+	Random r(int32_t(originalSeed?netherPostProcessSeed(seed,cx,cz):seed^uint32_t(cx)*341872712u^uint32_t(cz)*132899541u));
 	const auto spring=[&](int n,bool enclosed) {
 		for(int i=0;i<n;++i) {
 			const int offset=originalOffsets && !enclosed?8:0;
@@ -107,7 +115,7 @@ void decorateNether(LevelChunk& chunk,uint32_t seed) {
 	ChunkView view{chunk};decorate(view,seed,chunk.chunkX,chunk.chunkZ);
 }
 
-void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare) {
+void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare,bool originalSeed) {
 	// Replay neighboring source chunks against a private terrain window.
 	// Never mutate loaded neighboring chunks or depend on request order.
 	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> adjacent;
@@ -118,6 +126,6 @@ void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<vo
 	}
 	RegionView view{chunk,adjacent};
 	for(int x=chunk.chunkX-1;x<=chunk.chunkX+1;++x)for(int z=chunk.chunkZ-1;z<=chunk.chunkZ+1;++z) {
-		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true);
+		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true,originalSeed);
 	}
 }
