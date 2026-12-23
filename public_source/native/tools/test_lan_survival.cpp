@@ -3841,6 +3841,13 @@ int main(int argc,char** argv) {
 			second.getChunkAt(64,-32);
 			const auto* b=second.getChunkAt(48,-32);
 			assert(a && b && std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
+			for(int x=0;x<16;++x)for(int z=0;z<16;++z)assert(a->getTile(x,0,z)==7 && a->getTile(x,127,z)==7);
+			const auto oldPath=std::filesystem::path(folder)/"nether-v6-lock";
+			std::filesystem::create_directory(oldPath);
+			{std::ofstream marker(oldPath/"nether-generator");marker<<6<<'\n';}
+			Level old(false,oldPath.string(),&data,false,Level::Dimension::Nether);
+			assert(old.getChunkSource()->canOpenTerrain() && old.getChunkAt(48,-32));
+			int locked=0;std::ifstream marker(oldPath/"nether-generator");marker>>locked;assert(locked==6);
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),87)>0);
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;

@@ -70,7 +70,7 @@ private:
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
 	bool generatorSupported = false;
-	int netherVersion=6;
+	int netherVersion=7;
 	std::unique_ptr<RandomTerrain> terrain;
 };
 

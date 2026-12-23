@@ -53,7 +53,7 @@ void generateNether(LevelChunk& chunk,uint32_t seed) {
 	}
 }
 
-void generateNether015(LevelChunk& chunk,uint32_t seed,bool features,bool decorate=true) {
+void generateNether015(LevelChunk& chunk,uint32_t seed,bool features,bool decorate=true,bool surfaceOrder=false) {
 	TerrainNoise noise(seed,false,true);
 	std::array<float,17> grid[5][5];
 	for(int x=0;x<5;++x)for(int z=0;z<5;++z)grid[x][z]=noise.netherDensityColumn(chunk.chunkX*4+x,chunk.chunkZ*4+z);
@@ -67,22 +67,26 @@ void generateNether015(LevelChunk& chunk,uint32_t seed,bool features,bool decora
 	// buildSurfaces @ 0xd73b50: bedrock is applied separately on both
 	// ends and surface replacement is limited to the 60..65 band.
 	Random rng(int32_t(uint32_t(chunk.chunkX)*341872712u+uint32_t(chunk.chunkZ)*132899541u));
-	for(int x=0;x<16;++x)for(int z=0;z<16;++z) {
+	for(int outer=0;outer<16;++outer)for(int inner=0;inner<16;++inner) {
+		// buildSurfaces advances raw blocks by 2048 in the inner loop and
+		// by 128 in the outer loop (0xd73b50, LABEL_48).
+		const int x=surfaceOrder?inner:outer,z=surfaceOrder?outer:inner;
 		const int wx=chunk.pos.x+x,wz=chunk.pos.z+z;
 		const auto surface=noise.netherSurface(wx,wz);
 		const bool soul=surface[0]+rng.nextFloat()*.2f>0;
 		const bool gravel=surface[1]+rng.nextFloat()*.2f>0;
 		const int depth=int(3.f+surface[2]/3.f+rng.nextFloat()*.25f);
-		int remaining=-1,filler=87;
+		int remaining=-1,filler=87,top=87;
 		for(int y=127;y>=0;--y) {
 			auto& id=chunk.tileData[LevelChunk::index(x,y,z)];
 			if(y>=127-rng.nextInt(5) || y<=rng.nextInt(5)) {id=7;continue;}
 			if(!id) {remaining=-1;continue;}
 			if(id!=87)continue;
 			if(remaining==-1) {
-				int top=87;filler=87;
-				if(depth<=0) top=y<=63?11:0;
-				if(y>=60 && y<=65) {if(gravel)top=13;if(soul)top=filler=88;}
+				if(!surfaceOrder){top=87;filler=87;}
+				if(depth<=0) {top=y<=63?11:0;if(surfaceOrder)filler=87;}
+				if((!surfaceOrder || depth>0) && y>=60 && y<=65) {top=filler=87;if(gravel)top=13;if(soul)top=filler=88;}
+				if(surfaceOrder && y<=63 && !top)top=11;
 				id=y>=63?top:filler;remaining=depth;
 			} else if(remaining>0) {id=filler;--remaining;}
 		}
@@ -111,9 +115,9 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 		if(!worldPath.empty()) {
 			const auto marker=worldPath+"/nether-generator";
 			std::ifstream in(marker); int version=0;
-			if(in>>version) {netherVersion=version;if(version<1 || version>6)generatorSupported=false;}
+			if(in>>version) {netherVersion=version;if(version<1 || version>7)generatorSupported=false;}
 			else {
-				struct stat st{};netherVersion=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0?1:6;
+				struct stat st{};netherVersion=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0?1:7;
 				std::ofstream out(marker);out<<netherVersion<<'\n';
 				if(!out) generatorSupported=false;
 			}
@@ -364,8 +368,8 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 		if(netherVersion==1) generateNether(*chunk,level->getLevelData()->getSeed());
 		else {
 			const auto seed=uint32_t(level->getLevelData()->getSeed());
-			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5);
-			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false);});
+			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5,netherVersion>=7);
+			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed,this](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false,netherVersion>=7);});
 			if(netherVersion>=6)placeBranchingNetherFortress(*chunk,seed);
 			else if(netherVersion>=4)placeNetherFortress(*chunk,seed);
 		}
