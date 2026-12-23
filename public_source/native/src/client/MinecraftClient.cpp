@@ -877,11 +877,12 @@ void MinecraftClient::pollLan()
 			else if (status==3 && player && !remoteReady) { remoteReady=true; setScreen(nullptr); }
 		} else if (p[0]==0x95 && n==47 && !player) {
 			const float x=lanFloat(p+34),y=lanFloat(p+38),z=lanFloat(p+42);
-			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-66 && y<=256)) return;
+			if (p[5]>1 || !(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-66 && y<=256)) return;
 			LevelData data;
+			data.setSeed(int32_t(lanInt(p+1)));
 			const bool creative=lanInt(p+10)==GameType::Creative;
 			data.setGameType(creative ? GameType::Creative : GameType::Survival);
-			level=std::make_unique<Level>(true,"",&data,true);
+			level=std::make_unique<Level>(true,"",&data,true,p[5]==1?Level::Dimension::Nether:Level::Dimension::Overworld);
 			bindWorldAudio();
 			level->setDefaultSpawn(TilePos(int32_t(lanInt(p+22)),int32_t(lanInt(p+26)),int32_t(lanInt(p+30))));
 			setMinecraftLevel(level.get());
