@@ -1,0 +1,202 @@
+[
+  {
+    "target": "sounds/mob/blaze/breathe1.ogg",
+    "source": "mob/blaze/breathe1.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/breathe2.ogg",
+    "source": "mob/blaze/breathe2.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/breathe3.ogg",
+    "source": "mob/blaze/breathe3.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/breathe4.ogg",
+    "source": "mob/blaze/breathe4.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/death.ogg",
+    "source": "mob/blaze/death.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/hit1.ogg",
+    "source": "mob/blaze/hit1.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/hit2.ogg",
+    "source": "mob/blaze/hit2.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/hit3.ogg",
+    "source": "mob/blaze/hit3.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/hit4.ogg",
+    "source": "mob/blaze/hit4.ogg"
+  },
+  {
+    "target": "sounds/mob/blaze/shoot.ogg",
+    "source": "mob/ghast/fireball4.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/charge.ogg",
+    "source": "mob/ghast/charge.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/death.ogg",
+    "source": "mob/ghast/death.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/fireball.ogg",
+    "source": "mob/ghast/fireball4.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan1.ogg",
+    "source": "mob/ghast/moan1.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan2.ogg",
+    "source": "mob/ghast/moan2.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan3.ogg",
+    "source": "mob/ghast/moan3.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan4.ogg",
+    "source": "mob/ghast/moan4.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan5.ogg",
+    "source": "mob/ghast/moan5.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan6.ogg",
+    "source": "mob/ghast/moan6.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/moan7.ogg",
+    "source": "mob/ghast/moan7.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/scream1.ogg",
+    "source": "mob/ghast/scream1.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/scream2.ogg",
+    "source": "mob/ghast/scream2.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/scream3.ogg",
+    "source": "mob/ghast/scream3.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/scream4.ogg",
+    "source": "mob/ghast/scream4.ogg"
+  },
+  {
+    "target": "sounds/mob/ghast/scream5.ogg",
+    "source": "mob/ghast/scream5.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/big1.ogg",
+    "source": "mob/magmacube/big1.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/big2.ogg",
+    "source": "mob/magmacube/big2.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/big3.ogg",
+    "source": "mob/magmacube/big3.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/big4.ogg",
+    "source": "mob/magmacube/big4.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/jump1.ogg",
+    "source": "mob/magmacube/jump1.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/jump2.ogg",
+    "source": "mob/magmacube/jump2.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/jump3.ogg",
+    "source": "mob/magmacube/jump3.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/jump4.ogg",
+    "source": "mob/magmacube/jump4.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/small1.ogg",
+    "source": "mob/magmacube/small1.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/small2.ogg",
+    "source": "mob/magmacube/small2.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/small3.ogg",
+    "source": "mob/magmacube/small3.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/small4.ogg",
+    "source": "mob/magmacube/small4.ogg"
+  },
+  {
+    "target": "sounds/mob/magmacube/small5.ogg",
+    "source": "mob/magmacube/small5.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpig1.ogg",
+    "source": "mob/zombiepig/zpig1.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpig2.ogg",
+    "source": "mob/zombiepig/zpig2.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpig3.ogg",
+    "source": "mob/zombiepig/zpig3.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpig4.ogg",
+    "source": "mob/zombiepig/zpig4.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpigangry1.ogg",
+    "source": "mob/zombiepig/zpigangry1.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpigangry2.ogg",
+    "source": "mob/zombiepig/zpigangry2.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpigangry3.ogg",
+    "source": "mob/zombiepig/zpigangry3.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpigangry4.ogg",
+    "source": "mob/zombiepig/zpigangry4.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpigdeath.ogg",
+    "source": "mob/zombiepig/zpigdeath.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpighurt1.ogg",
+    "source": "mob/zombiepig/zpighurt1.ogg"
+  },
+  {
+    "target": "sounds/mob/zombiepig/zpighurt2.ogg",
+    "source": "mob/zombiepig/zpighurt2.ogg"
+  },
+  {
+    "target": "sounds/random/drink.ogg",
+    "source": "random/drink.ogg"
+  }
+]
