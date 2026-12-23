@@ -3641,6 +3641,13 @@ int main(int argc,char** argv) {
 			auto* zombie=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
 			zombie->applyPotion(PotionItem::Healing,1.f);assert(zombie->health==14);
 			zombie->applyPotion(PotionItem::Harming,1.f);assert(zombie->health==18);
+			Player protectedPlayer(world,false),plainPlayer(world,false);
+			ItemInstance helmet(Item::helmet_iron),enchanted(helmet);
+			enchanted.enchantment=ItemInstance::Enchantment::BlastProtection;enchanted.enchantmentLevel=4;
+			protectedPlayer.setArmor(0,&enchanted);plainPlayer.setArmor(0,&helmet);
+			EntityDamageSource explosion;explosion.explosion=true;
+			assert(protectedPlayer.hurt(explosion,10) && plainPlayer.hurt(explosion,10));
+			assert(protectedPlayer.health>plainPlayer.health);
 		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));

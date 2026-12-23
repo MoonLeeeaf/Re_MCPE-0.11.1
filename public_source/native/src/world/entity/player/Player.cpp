@@ -183,7 +183,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 	for (const auto& piece:armor) if(!piece.isNull()) {
 		using E=ItemInstance::Enchantment;
 		if(piece.enchantment==E::Protection)protection+=piece.enchantmentLevel;
-		else if((piece.enchantment==E::FireProtection && (source.cause==7||source.cause==8)) || (piece.enchantment==E::ProjectileProtection && source.cause==3))protection+=2*piece.enchantmentLevel;
+		else if((piece.enchantment==E::FireProtection && (source.cause==7||source.cause==8)) || (piece.enchantment==E::ProjectileProtection && source.cause==3) || (piece.enchantment==E::BlastProtection && source.explosion))protection+=2*piece.enchantmentLevel;
 		else if(piece.enchantment==E::FeatherFalling && source.cause==5)protection+=3*piece.enchantmentLevel;
 	}
 	protection=std::min(20,protection);

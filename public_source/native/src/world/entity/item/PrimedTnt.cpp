@@ -89,6 +89,7 @@ void PrimedTnt::explode(TileSource& source,Entity& origin,float power)
 		const float impact=1.f-distance/(2.f*power);
 		auto damage=EntityDamageSource(&origin);
 		damage.difficultyScaled=true;
+		damage.explosion=true;
 		entity->hurt(damage,int((impact*impact+impact)*7.f*power+1.f));
 		if (distance>.001f) {
 			entity->motionX+=delta.x*impact/distance;
