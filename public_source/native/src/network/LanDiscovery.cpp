@@ -1,4 +1,5 @@
 #include "LanDiscovery.h"
+#include "world/level/NetherPortal.h"
 #include "LanCartRidersPacket.h"
 #include "LanCartControlPacket.h"
 #include "LanDrowningBubblesPacket.h"
@@ -359,16 +360,16 @@ LanDiscovery::LanDiscovery(bool allowVersionMismatch,int advertisedProtocol)
 
 LanDiscovery::~LanDiscovery()
 {
-	if (activeLevel) detachWorld(*activeLevel);
 	for (auto& peer : sessions) if (peer.connected) {
 		sockaddr_in to{};
-		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=htons(peer.port);
+		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
 		std::vector<uint8_t> frame{0x84};
 		put24(frame,peer.sequence++);
 		frame.insert(frame.end(),{0,0,8,21}); // Unordered RakNet disconnect notification.
 		::sendto(socketFd,frame.data(),frame.size(),0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
 	}
-	savePlayers();
+	if (activeLevel) detachWorld(*activeLevel);
+	if (secondaryLevel) detachWorld(*secondaryLevel);
 	::close(socketFd);
 }
 
@@ -380,6 +381,7 @@ void LanDiscovery::savePlayer(const Session& peer) const
 		return;
 	}
 	CompoundTag tag;
+	tag.putInt("Dimension",peer.level && peer.level->isNether()?1:0);
 	tag.putFloat("X",peer.x); tag.putFloat("FeetY",peer.y-1.62f); tag.putFloat("Z",peer.z);
 	// Original-client archives already store yaw in the original wire convention.
 	tag.putFloat("Yaw",peer.wire==&LanProtocol::legacy ? -peer.yaw : peer.yaw); tag.putFloat("Pitch",peer.pitch);
@@ -427,9 +429,9 @@ void LanDiscovery::detachPlayer(Session& peer,Level& level)
 
 void LanDiscovery::detachWorld(Level& level)
 {
-	if (activeLevel!=&level) return;
-	for (auto& peer:sessions) detachPlayer(peer,level);
-	activeLevel=nullptr;
+	for (auto& peer:sessions) if(peer.level==&level) {detachPlayer(peer,level);savePlayer(peer);peer={};}
+	if(activeLevel==&level)activeLevel=nullptr;
+	if(secondaryLevel==&level)secondaryLevel=nullptr;
 }
 
 void LanDiscovery::loadPlayer(Session& peer) const
@@ -440,9 +442,16 @@ void LanDiscovery::loadPlayer(Session& peer) const
 	std::string_view bytes=storage;
 	const auto tag=StorageNbt::read(bytes);
 	if (!tag || !bytes.empty()) return;
+	if(peer.nativeClient && secondaryLevel && tag->getInt("Dimension")==int(secondaryLevel->isNether())) {
+		peer.level=secondaryLevel;
+		peer.player=std::make_unique<Player>(*peer.level,false);
+		const auto spawn=peer.level->getSharedSpawnPos();
+		peer.x=spawn.x+.5f;peer.y=spawn.y+1.62f;peer.z=spawn.z+.5f;
+	}
 	const float x=tag->getFloat("X"), y=tag->getFloat("FeetY"), z=tag->getFloat("Z");
-	if (tag->contains("FeetY",Tag::TAG_Float) && std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-66 && y<=256) {
+	if (peer.level && tag->getInt("Dimension")==int(peer.level->isNether()) && tag->contains("FeetY",Tag::TAG_Float) && std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-66 && y<=256) {
 		peer.x=x; peer.y=y+1.62f; peer.z=z;
+		peer.portalLatched=true;
 		const float yaw=tag->getFloat("Yaw"), pitch=tag->getFloat("Pitch");
 		if (std::isfinite(yaw) && std::isfinite(pitch)) {
 			peer.yaw=peer.wire==&LanProtocol::legacy ? -yaw : yaw;
@@ -481,7 +490,7 @@ static std::array<uint16_t,2> heldStack(const Player* player,int slot)
 std::vector<LanPlayerView> LanDiscovery::playerViews() const
 {
 	std::vector<LanPlayerView> views;
-	for (const auto& peer : sessions) if (peer.initialReady && (!peer.player || peer.player->isAlive())) {
+	for (const auto& peer : sessions) if (peer.level==activeLevel && peer.initialReady && (!peer.player || peer.player->isAlive())) {
 		const auto held=heldStack(peer.player.get(),peer.selectedSlot);
 		views.push_back({peer.x,peer.y-1.62f,peer.z,peer.yaw,peer.pitch,peer.viewId,peer.swing,peer.swungAt,held[0],held[1],peer.skin,peer.nativeClient ? peer.skinPixels : std::string{}});
 		if (peer.player) for (int i=0;i<4;++i) if (const auto* stack=peer.player->getArmor(i)) views.back().armor[i]=stack->getId();
@@ -496,37 +505,37 @@ std::vector<std::string> LanDiscovery::guestNames() const
 	return names;
 }
 
-void LanDiscovery::worldSound(float x,float y,float z,std::string_view name,float volume,float pitch)
+void LanDiscovery::worldSound(float x,float y,float z,std::string_view name,float volume,float pitch,Level* source)
 {
 	if (worldEffects.size()>=64 || name.empty() || name.size()>64 || !(volume>0.f && volume<=16.f && pitch>0.f && pitch<=8.f) ||
 	    !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
 	std::vector<uint8_t> packet{LanProtocol::WorldSound};
 	for (float v:{x,y,z,volume,pitch}) putFloat(packet,v);
 	packet.insert(packet.end(),name.begin(),name.end());
-	worldEffects.push_back({x,y,z,16.f*std::max(1.f,volume),std::move(packet)});
+	worldEffects.push_back({x,y,z,16.f*std::max(1.f,volume),std::move(packet),source?source:activeLevel});
 }
 
-void LanDiscovery::blockDebris(int x,int y,int z,int id,int data)
+void LanDiscovery::blockDebris(int x,int y,int z,int id,int data,Level* source)
 {
 	if (worldEffects.size()>=64 || id<=0 || id>=BlockIdCapacity || data<0 || data>15) return;
 	std::vector<uint8_t> packet{LanProtocol::BlockBreakEffect};
 	for (int v:{x,y,z}) putBE(packet,uint32_t(v),4);
 	putBE(packet,id,2); packet.push_back(uint8_t(data));
-	worldEffects.push_back({x+.5f,y+.5f,z+.5f,24.f,std::move(packet)});
+	worldEffects.push_back({x+.5f,y+.5f,z+.5f,24.f,std::move(packet),source?source:activeLevel});
 }
 
 void LanDiscovery::squidInk(const Entity& squid)
 {
 	const LanSquidInkPacket effect{Vec3(squid.posX,squid.posY,squid.posZ),squid.yRot};
 	if (squidInkEvents.size()<64 && effect.valid() && squid.uniqueID>=0 && uint64_t(squid.uniqueID)<vanillaNonPlayerNamespace)
-		squidInkEvents.push_back({vanillaNonPlayerNamespace|uint64_t(squid.uniqueID),effect});
+		squidInkEvents.push_back({vanillaNonPlayerNamespace|uint64_t(squid.uniqueID),effect,squid.region?squid.region->getLevel():activeLevel});
 }
 
-void LanDiscovery::drowningBubbles(const Vec3& origin,const Vec3& velocity)
+void LanDiscovery::drowningBubbles(const Vec3& origin,const Vec3& velocity,Level* source)
 {
 	const LanDrowningBubblesPacket effect{origin,velocity};
 	if (worldEffects.size()<64 && effect.valid())
-		worldEffects.push_back({origin.x,origin.y,origin.z,24.f,effect.write()});
+		worldEffects.push_back({origin.x,origin.y,origin.z,24.f,effect.write(),source?source:activeLevel});
 }
 
 void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view customAnnouncement,std::string_view saveDirectory,Player* host,uint32_t hostSwing,PlayerSkin hostSkin,std::string_view hostPixels)
@@ -539,6 +548,9 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	const auto folder=saveDirectory.empty() ? std::string{} : std::string(saveDirectory)+"/lan-players";
 	if (world != worldName || activeLevel!=level || playerDirectory!=folder) {
 		if (activeLevel) detachWorld(*activeLevel);
+		auto* secondary=secondaryLevel;
+		if (secondary) detachWorld(*secondary);
+		secondaryLevel=secondary;
 		savePlayers(); world=worldName; activeLevel=level; playerDirectory=folder; sessions={};
 	}
 	const auto now=steady_clock::now();
@@ -752,10 +764,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			} else if (old->second.movement!=move) queueLevelPacket(peer,move);
 			visible.emplace(id,Session::VanillaPlayer{playerGuid,std::move(move)});
 		};
-		if (host && host->isAlive())
+		if (host && host->isAlive() && level==activeLevel)
 			append(vanillaHostEntity,guid,host->getName(),host->posX,host->bb.y0,host->posZ,host->yRot,host->xRot,hostPixels,slimSkin(hostSkin));
 		for (const auto& other:sessions) {
-			if (&other==&peer || !other.initialReady || (other.player && !other.player->isAlive())) continue;
+			if (&other==&peer || other.level!=level || !other.initialReady || (other.player && !other.player->isAlive())) continue;
 			append(vanillaHostEntity+other.viewId,other.clientGuid,other.username,other.x,other.y-1.62f,other.z,
 			       other.yaw,other.pitch,other.skinPixels,slimSkin(other.skin));
 		}
@@ -1476,6 +1488,15 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		if (!peer.wire || !peer.wire->batch || !level || !peer.initialReady || !size) return;
 		if (payload[0]==LanProtocol::SurvivalRespawn && size==1 && peer.nativeClient && !peer.mayFly && peer.player && !peer.player->isAlive()) {
 			if (!acceptInventoryAction(peer,sequence)) return;
+			if(level->isNether() && activeLevel && !activeLevel->isNether()) {
+				detachPlayer(peer,*level);
+				peer.level=level=activeLevel;
+				peer.player->region=&level->getTileSource();peer.player->uniqueID=0;
+				peer.player->removed=peer.player->isRemoved=false;
+				peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
+				peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
+				peer.portalLatched=true;peer.portalTicks=0;
+			}
 			auto& p=*peer.player;
 			peer.bowSlot=-1;
 			auto& source=level->getTileSource();
@@ -1496,6 +1517,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			peer.x=safe.x+.5f; peer.y=safe.y+1.64f; peer.z=safe.z+.5f;
 			peer.falling=0.f; peer.grounded=false;
 			positionPlayer(peer);
+			if(!peer.initialReady) {
+				std::vector<uint8_t> change{LanProtocol::ChangeDimension,uint8_t(level->isNether())};
+				for(float v:{peer.x,peer.y-1.62f,peer.z})putFloat(change,v);
+				queuePacket(peer,change);queueTime(peer);syncDifficulty(peer);
+			}
 			syncInventory(peer);
 			std::vector<uint8_t> response{LanProtocol::SurvivalRespawn};
 			putBE(response,++peer.respawnGeneration,4);
@@ -1907,7 +1933,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	};
 	// Send before the entity snapshot can remove a squid killed by the hit.
 	for (const auto& ink:squidInkEvents) for (auto& peer:sessions) {
-		if (!peer.initialReady || peer.outgoing.size()>=32) continue;
+		if (!peer.initialReady || peer.level!=ink.level || peer.outgoing.size()>=32) continue;
 		if (peer.wire==&LanProtocol::legacy && peer.vanillaEntities.count(ink.vanillaId)) {
 			std::vector<uint8_t> event;
 			Vanilla011::EntityEventPacket{ink.vanillaId,Vanilla011::EntityEventPacket::SquidInk}.write(event);
@@ -1923,6 +1949,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	squidInkEvents.clear();
 	for (auto& peer : sessions) {
 		if (!peer.port) continue;
+		level=peer.level?peer.level:activeLevel;
 		if (now>=peer.deadline) {
 			std::clog << "LAN session: timeout (" << stage(peer) << ")\n";
 			if (level) detachPlayer(peer,*level);
@@ -1931,6 +1958,37 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		sockaddr_in to{};
 		to.sin_family=AF_INET; to.sin_addr.s_addr=peer.address; to.sin_port=peer.port;
 		if (peer.connected) {
+			if(peer.nativeClient && secondaryLevel && peer.initialReady && peer.player && peer.player->isAlive() && now>=peer.nextEnvironmentTick && !peer.player->riding) {
+				positionPlayer(peer);
+				bool touching=false;
+				const auto& box=peer.player->bb;
+				for(int y=int(std::floor(box.y0));y<=int(std::floor(box.y1));++y)
+					for(int z=int(std::floor(box.z0));z<=int(std::floor(box.z1));++z)
+						for(int x=int(std::floor(box.x0));x<=int(std::floor(box.x1));++x)
+							if(level->getTileSource().getTilePtr(x,y,z)==Tile::netherPortal)touching=true;
+				if(!touching){peer.portalTicks=0;peer.portalLatched=false;}
+				else if(!peer.portalLatched && ++peer.portalTicks>=(peer.mayFly?1:80) && peer.outgoing.empty()) {
+					Level* target=level==activeLevel?secondaryLevel:activeLevel;
+					TilePos arrival;
+					if(target && NetherPortal::findArrival(target->getTileSource(),target->isNether(),peer.x,peer.z,arrival)) {
+						detachPlayer(peer,*level);
+						peer.level=level=target;
+						peer.player->region=&target->getTileSource();peer.player->uniqueID=0;
+						peer.player->removed=peer.player->isRemoved=false;peer.player->stopUsingItem();
+						peer.x=arrival.x+.5f;peer.y=arrival.y+1.621f;peer.z=arrival.z+.5f;
+						peer.falling=0;peer.grounded=false;peer.mining={};peer.bowSlot=-1;
+						peer.player->motionX=peer.player->motionY=peer.player->motionZ=peer.player->fallDistance=0;
+						peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
+						peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
+						positionPlayer(peer);
+						std::vector<uint8_t> change{LanProtocol::ChangeDimension,uint8_t(target->isNether())};
+						for(float v:{peer.x,peer.y-1.62f,peer.z})putFloat(change,v);
+						queuePacket(peer,change);queueTime(peer);syncDifficulty(peer);savePlayer(peer);
+					}
+					peer.portalLatched=true;peer.portalTicks=0;
+				}
+				if(peer.mayFly)peer.nextEnvironmentTick=now+milliseconds(50);
+			}
 			if (peer.wire==&LanProtocol::legacy && peer.sentCartRide && peer.player) {
 				peer.x=peer.player->posX; peer.y=peer.player->bb.y0+1.62f; peer.z=peer.player->posZ;
 			}
@@ -2256,12 +2314,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						putBE(armor,stack ? stack->getId() : 0,2);
 					}
 				};
-				if (host && host->isAlive()) {
+				if (host && host->isAlive() && level==activeLevel) {
 					const auto* held=host->inventory ? host->inventory->getSelectedItem() : nullptr;
 					append({host->posX,host->bb.y0,host->posZ,host->yRot,host->xRot,0,hostSwing,{},
 					        uint16_t(held && !held->isNull() ? held->getId() : 0),uint16_t(held ? held->getAuxValue() : 0),hostSkin},host);
 				}
-				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && (!other.player || other.player->isAlive())) {
+				for (const auto& other:sessions) if (&peer!=&other && other.level==level && other.initialReady && (!other.player || other.player->isAlive())) {
 					const auto held=heldStack(other.player.get(),other.selectedSlot);
 					append({other.x,other.y-1.62f,other.z,other.yaw,other.pitch,other.viewId,other.swing,{},held[0],held[1],other.skin},other.player.get());
 				}
@@ -2290,13 +2348,13 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				};
 				for (auto it=peer.sentSkinPixels.begin();it!=peer.sentSkinPixels.end();) {
 					if (it->first && std::none_of(sessions.begin(),sessions.end(),[&](const Session& s) {
-						return s.initialReady && s.player && s.player->isAlive() && s.viewId==it->first;
+						return s.level==level && s.initialReady && s.player && s.player->isAlive() && s.viewId==it->first;
 					})) it=peer.sentSkinPixels.erase(it);
 					else ++it;
 				}
-				if (host && host->isAlive() && customSkin(hostSkin)) sendSkin(0,hostPixels);
+				if (host && host->isAlive() && level==activeLevel && customSkin(hostSkin)) sendSkin(0,hostPixels);
 				else peer.sentSkinPixels.erase(0);
-				for (const auto& other:sessions) if (&peer!=&other && other.initialReady && other.nativeClient && other.player && other.player->isAlive() && customSkin(other.skin)) sendSkin(other.viewId,other.skinPixels);
+				for (const auto& other:sessions) if (&peer!=&other && other.level==level && other.initialReady && other.nativeClient && other.player && other.player->isAlive() && customSkin(other.skin)) sendSkin(other.viewId,other.skinPixels);
 			}
 			continue;
 		}
@@ -2312,10 +2370,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		sendFrame(peer,to,reply,true);
 		peer.nextReply=now+milliseconds(500);
 	}
+	level=activeLevel;
 	// ProcessOfflineNetworkPacket @ 0x32ac78: ID, echoed 64-bit time,
 	// 64-bit GUID, offline magic, and the RakString announcement.
 	for (const auto& effect:worldEffects) for (auto& peer:sessions) {
-		if (!peer.initialReady || !peer.nativeClient) continue;
+		if (!peer.initialReady || !peer.nativeClient || peer.level!=effect.level) continue;
 		const float dx=peer.x-effect.x,dy=peer.y-effect.y,dz=peer.z-effect.z;
 		if (dx*dx+dy*dy+dz*dz>=effect.range*effect.range) continue;
 		sockaddr_in to{};
@@ -2354,6 +2413,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		auto peer=std::find_if(sessions.begin(),sessions.end(),[&](const Session& p) {
 			return p.port==from.sin_port && p.address==from.sin_addr.s_addr;
 		});
+		level=peer!=sessions.end() && peer->level?peer->level:activeLevel;
 		if ((ping[0]&0xc0)==0xc0 && peer!=sessions.end() && peer->connected) {
 			// ACK headers can include a four-byte bandwidth estimate.
 			int cursor=(ping[0]&0x20) ? 5 : 1;
@@ -2528,13 +2588,14 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						queuePacket(*peer,{format.status,0,0,0,2}); continue;
 					}
 					peer->wire=&format;
+					peer->level=level;
 					peer->loggedIn=true;
 					peer->viewId=nextViewId++;
 					peer->username.assign(reinterpret_cast<const char*>(payload+3),nameSize);
 					queuePacket(*peer,{format.status,0,0,0,0});
 					std::clog << "LAN login: " << (vanilla ? "vanilla " : "") << "protocol " << profile.number << " accepted\n";
 					peer->deadline=now+seconds(20);
-					const auto spawn=level->getSharedSpawnPos();
+					auto spawn=level->getSharedSpawnPos();
 					peer->x=spawn.x+.5f; peer->y=spawn.y+1.62f; peer->z=spawn.z+.5f;
 					peer->mayFly=level->getLevelData()->getGameType()==GameType::Creative;
 					if (!vanilla) {
@@ -2548,6 +2609,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						peer->player->abilities.instabuild=peer->mayFly;
 						loadPlayer(*peer);
 					}
+					level=peer->level;spawn=level->getSharedSpawnPos();
 					const uint64_t entityId=vanilla ? vanillaHostEntity+peer->viewId : format.zeroSelfId ? 0 : 0x10000+uint64_t(peer-sessions.begin());
 					if (vanilla) peer->vanillaEntityId=entityId;
 					queueLevelPacket(*peer,startGame(*level,entityId,format,peer->x,peer->y-1.62f,peer->z));

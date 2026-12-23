@@ -3631,6 +3631,71 @@ int main(int argc,char** argv) {
 	}
 	{
 		LevelData data;data.setGameType(GameType::Creative);
+		Level overworld(false,"",&data),nether(false,"",&data,false,Level::Dimension::Nether);
+		overworld.setDefaultSpawn(TilePos(0,4,0));
+		LanDiscovery server(false,LanProtocol::NativeProtocol);server.setSecondaryWorld(&nether);
+		const auto savePath=(std::filesystem::path(folder)/"dimension-lan").string();std::filesystem::create_directory(savePath);
+		LanClient guest,observer;
+		assert(guest.join({htonl(INADDR_LOOPBACK),port,"dimensions",LanProtocol::NativeProtocol},{71},"Traveller"));
+		assert(observer.join({htonl(INADDR_LOOPBACK),port,"dimensions",LanProtocol::NativeProtocol},{72},"Observer"));
+		int guestReady=0,observerReady=0,changes=0;bool observerSawTraveller=false,observerRemovedTraveller=false;Vec3 arrival;
+		const auto pump=[&] {
+			server.poll("dimensions",&overworld,{},savePath);guest.poll();observer.poll();
+			for(const auto& p:guest.inbox) {
+				if(p==LanClient::Packet{0x90,0,0,0,3})++guestReady;
+				if(p.size()==14 && p[0]==LanProtocol::ChangeDimension){assert(p[1]==(changes%2==0?1:0));++changes;const auto number=[&](int off){uint32_t bits=0;for(int i=0;i<4;++i)bits=bits<<8|p[off+i];float value;std::memcpy(&value,&bits,4);return value;};arrival=Vec3(number(2),number(6),number(10));}
+			}
+			for(const auto& p:observer.inbox) {
+				if(p==LanClient::Packet{0x90,0,0,0,3})++observerReady;
+				if(p.size()>=2 && p[0]==LanProtocol::PlayerSnapshot) {
+					if(p[1]==1)observerSawTraveller=true;
+					if(observerSawTraveller && p[1]==0)observerRemovedTraveller=true;
+				}
+				assert(p.empty() || p[0]!=LanProtocol::ChangeDimension);
+			}
+			guest.inbox.clear();observer.inbox.clear();
+		};
+		const auto wait=[&](auto condition){for(int i=0;i<6000 && !condition() && !guest.failed && !observer.failed;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(2));}assert(condition());};
+		wait([&]{return guestReady==1 && observerReady==1 && observerSawTraveller;});
+		// Move observer away before the portal is lit under the traveller.
+		LanClient::Packet move(9,0);move[0]=0x9d;
+		for(float v:{8.5f,5.62f,.5f,0.f,0.f,0.f}) {uint32_t bits;std::memcpy(&bits,&v,4);for(int shift:{24,16,8,0})move.push_back(uint8_t(bits>>shift));}
+		move.insert(move.end(),{0,0});assert(observer.sendGame(move));
+		wait([&]{for(const auto& view:server.playerViews())if(view.x>8.f)return true;return false;});
+		auto& blocks=overworld.getTileSource();
+		for(int u=-1;u<=2;++u)for(int v=-1;v<=3;++v)if(u==-1||u==2||v==-1||v==3)blocks.setTile(u,4+v,0,TileID(Tile::obsidian->id),2);
+		assert(NetherPortal::ignite(blocks,TilePos(0,4,0)));
+		wait([&]{return guestReady==2 && changes==1 && observerRemovedTraveller;});
+		assert(server.playerViews().size()==1 && server.guestNames().size()==2);
+		const auto sendPose=[&](float x,float y,float z) {
+			LanClient::Packet pose(9,0);pose[0]=0x9d;
+			for(float v:{x,y,z,0.f,0.f,0.f}) {uint32_t bits;std::memcpy(&bits,&v,4);for(int shift:{24,16,8,0})pose.push_back(uint8_t(bits>>shift));}
+			pose.insert(pose.end(),{0,0});assert(guest.sendGame(pose));
+		};
+		const auto exit=arrival;
+		sendPose(exit.x,exit.y+1.62f,exit.z+2.f);
+		for(int i=0;i<100;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		sendPose(exit.x,exit.y+1.62f,exit.z);
+		wait([&]{return guestReady==3 && changes==2 && server.playerViews().size()==2;});
+		// Enter once more, disconnect in the Nether, then reconnect by UUID.
+		sendPose(arrival.x,arrival.y+1.62f,arrival.z+2.f);
+		for(int i=0;i<100;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		sendPose(arrival.x,arrival.y+1.62f,arrival.z);
+		wait([&]{return guestReady==4 && changes==3;});
+		assert(guest.sendGame({21}));
+		wait([&]{return server.guestNames().size()==1;});
+		LanClient returning;
+		assert(returning.join({htonl(INADDR_LOOPBACK),port,"dimensions",LanProtocol::NativeProtocol},{71},"Traveller"));
+		bool joinedNether=false,rejoined=false;
+		for(int i=0;i<6000 && !rejoined && !returning.failed;++i) {
+			server.poll("dimensions",&overworld,{},savePath);returning.poll();observer.poll();
+			for(const auto& p:returning.inbox) {if(p.size()==47 && p[0]==0x95)joinedNether=p[5]==1;if(p==LanClient::Packet{0x90,0,0,0,3})rejoined=true;}
+			returning.inbox.clear();observer.inbox.clear();std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
+		assert(joinedNether && rejoined && server.playerViews().size()==1);
+	}
+	{
+		LevelData data;data.setGameType(GameType::Creative);
 		{
 			Level world(false);auto& source=world.getTileSource();
 			assert(SpawnedAnimal::spawn(source,11,8.5f,4.f,8.5f));

@@ -31,10 +31,11 @@ public:
 	std::vector<std::string> guestNames() const;
 	void savePlayers() const;
 	void detachWorld(Level& level);
-	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch);
-	void blockDebris(int x,int y,int z,int id,int data);
+	void setSecondaryWorld(Level* level) { secondaryLevel=level; }
+	void worldSound(float x,float y,float z,std::string_view name,float volume,float pitch,Level* source=nullptr);
+	void blockDebris(int x,int y,int z,int id,int data,Level* source=nullptr);
 	void squidInk(const Entity& squid);
-	void drowningBubbles(const Vec3& origin,const Vec3& velocity);
+	void drowningBubbles(const Vec3& origin,const Vec3& velocity,Level* source=nullptr);
 	void setVanillaDefaultSkin(std::string pixels) { vanillaDefaultSkin=std::move(pixels); }
 	void setBiomeColors(const BiomeTint::Palette& colors) { biomeColors=colors; }
 private:
@@ -106,6 +107,9 @@ private:
 		std::set<uint64_t> vanillaHurtMobs;
 		std::map<uint64_t,uint64_t> vanillaCartRiders;
 		std::unique_ptr<Player> player;
+		Level* level=nullptr;
+		int portalTicks=0;
+		bool portalLatched=false;
 		bool playerAttached=false;
 		std::vector<uint8_t> lastHostiles;
 		std::vector<uint8_t> lastInventory, lastDrops;
@@ -149,9 +153,9 @@ private:
 		std::map<uint32_t,std::string> sentSkinPixels;
 	};
 	std::array<Session,8> sessions{};
-	struct WorldEffect { float x,y,z,range; std::vector<uint8_t> packet; };
+	struct WorldEffect { float x,y,z,range; std::vector<uint8_t> packet; Level* level; };
 	std::vector<WorldEffect> worldEffects;
-	struct SquidInkEvent { uint64_t vanillaId; LanSquidInkPacket effect; };
+	struct SquidInkEvent { uint64_t vanillaId; LanSquidInkPacket effect; const Level* level; };
 	std::vector<SquidInkEvent> squidInkEvents;
 	std::string world;
 	std::string playerDirectory;
@@ -164,6 +168,7 @@ private:
 	void releaseChest(Session&,Level&);
 	void detachPlayer(Session&,Level&);
 	Level* activeLevel=nullptr;
+	Level* secondaryLevel=nullptr;
 	const bool allowVersionMismatch;
 	const int advertisedProtocol;
 	int socketFd = -1;

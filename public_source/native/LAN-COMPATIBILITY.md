@@ -51,3 +51,6 @@ cmake -S linux -B linux/build -DMCPE_LINUX_LAN_TESTS=ON
 cmake --build linux/build
 ctest --test-dir linux/build --output-on-failure
 ```
+# 原生跨维度会话
+
+独立服务端同时加载主世界与 `DIM-1`。原生会话按玩家所在 Level 路由区块、交互、实体和世界效果；`0xdd` 含目标维度及落点，随后重新发送初始区块与生成完成状态。玩家存档记录 `Dimension`，回环覆盖双客户端隔离、往返和下界重连。原版 0.11.1 会话继续使用主世界。本地客户端作为房主时的跨维度生命周期仍待接入。

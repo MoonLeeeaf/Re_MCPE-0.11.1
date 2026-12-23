@@ -44,11 +44,21 @@ int main(int argc,char** argv) {
 		Level world(false,path,&data);
 		if(!world.getChunkSource()->canOpenTerrain() || !world.loadLocalAnimals(path))return 1;
 		world.setTime(data.getTime());
+		const auto netherPath=path+"/DIM-1";
+		std::filesystem::create_directories(netherPath);
+		Level nether(false,netherPath,&data,false,Level::Dimension::Nether);
+		if(!nether.getChunkSource()->canOpenTerrain() || !nether.loadLocalAnimals(netherPath))return 1;
+		nether.setTime(data.getTime());
 		LanDiscovery server(false,LanProtocol::NativeProtocol);
+		server.setSecondaryWorld(&nether);
 		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch);});
 		world.setBlockDebrisListener([&](const TilePos& pos,int tile,int data){server.blockDebris(pos.x,pos.y,pos.z,tile,data);});
 		world.setSquidInkListener([&](const Entity& squid){server.squidInk(squid);});
 		world.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity){server.drowningBubbles(origin,velocity);});
+		nether.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch,&nether);});
+		nether.setBlockDebrisListener([&](const TilePos& pos,int tile,int data){server.blockDebris(pos.x,pos.y,pos.z,tile,data,&nether);});
+		nether.setSquidInkListener([&](const Entity& squid){server.squidInk(squid);});
+		nether.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity){server.drowningBubbles(origin,velocity,&nether);});
 		std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
 		std::cout<<"ReEleven server: "<<id<<"\n";
 		using Clock=std::chrono::steady_clock;
@@ -59,16 +69,17 @@ int main(int argc,char** argv) {
 			const bool chunks=world.saveDirtyChunks();
 			const bool animals=world.saveLocalAnimals(path);
 			const bool metadata=storage.saveLevelData(id,*world.getLevelData());
-			return chunks && animals && metadata;
+			const bool netherChunks=nether.saveDirtyChunks(),netherAnimals=nether.saveLocalAnimals(netherPath);
+			return chunks && animals && metadata && netherChunks && netherAnimals;
 		};
 		while(running) {
 			server.poll(id,&world,"",path);
 			const auto now=Clock::now();
-			if(now>=next){world.tick();next=now+std::chrono::milliseconds(50);}
+			if(now>=next){world.tick();nether.tick();next=now+std::chrono::milliseconds(50);}
 			if(now>=save){if(!saveWorld())std::cerr<<"Could not save world\n";save=now+std::chrono::seconds(20);}
 			std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		}
-		const bool saved=saveWorld();server.detachWorld(world);
+		const bool saved=saveWorld();server.detachWorld(world);server.detachWorld(nether);
 		return saved?0:1;
 	} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

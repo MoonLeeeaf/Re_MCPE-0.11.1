@@ -296,6 +296,7 @@ void MinecraftClient::tick(int, int)
 		if (worldRenderer) worldRenderer->lanPlayers=lanHost->playerViews();
 	} else if (!lanClient && worldRenderer) worldRenderer->lanPlayers.clear();
 	multiplayer=bool(lanHost) || remoteReady;
+	if(lanClient && level && level->isClientSide && !remoteReady)return;
 #endif
 	++tickCounter;
 	if (screen) screen->tick();
@@ -895,6 +896,24 @@ void MinecraftClient::pollLan()
 			worldRenderer=std::make_unique<WorldRenderer>(); worldRenderer->loadCloudMask(platform);worldRenderer->loadResourceModels(platform,resourcePack);
 			inGame=std::make_unique<InGameScreen>(); inGame->init(*this,width,height);
 			captureCameraPosition(); updateLocalPlayer();
+		} else if(p[0]==LanProtocol::ChangeDimension && n==14 && player && level && remoteReady) {
+			const float x=lanFloat(p+2),y=lanFloat(p+6),z=lanFloat(p+10);
+			if(p[1]>1 || bool(p[1])==level->isNether() || !(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=0 && y<=128))return;
+			remoteReady=false;remoteCartId=0;
+			cancelMining();setScreen(nullptr);
+			if(auto* local=dynamic_cast<LocalPlayer*>(player))local->remoteCartRide=false;
+			player->stopUsingItem();
+			const auto data=*level->getLevelData();
+			auto next=std::make_unique<Level>(true,"",&data,true,p[1]?Level::Dimension::Nether:Level::Dimension::Overworld);
+			level->removeEntity(player);
+			if(worldRenderer && renderer)worldRenderer->clearMeshes(*renderer);
+			level=std::move(next);setMinecraftLevel(level.get());bindWorldAudio();
+			player->region=&level->getTileSource();player->uniqueID=0;player->removed=player->isRemoved=false;
+			player->setPos(x,y+player->yOffset-player->stepHeight,z);
+			player->motionX=player->motionY=player->motionZ=player->fallDistance=0;
+			level->addEntity(player);
+			worldRenderer=std::make_unique<WorldRenderer>();worldRenderer->loadCloudMask(platform);worldRenderer->loadResourceModels(platform,resourcePack);
+			captureCameraPosition();updateLocalPlayer();
 		} else if (p[0]==LanProtocol::PlayerRoster && n>=2 && p[1]<=8) {
 			std::vector<std::string> names;
 			size_t offset=2;
@@ -972,7 +991,7 @@ void MinecraftClient::pollLan()
 			player->health=hp;
 			player->isDead=hp==0;
 			player->air=std::clamp(int(int16_t(p[2]*256+p[3])),-19,player->airCapacity);
-		} else if (p[0]==LanProtocol::SurvivalRespawn && n==17 && remoteReady && player && !isCreativeGame()) {
+		} else if (p[0]==LanProtocol::SurvivalRespawn && n==17 && player && !isCreativeGame()) {
 			const auto generation=lanInt(p+1);
 			const float x=lanFloat(p+5),y=lanFloat(p+9),z=lanFloat(p+13);
 			if (generation!=remoteRespawnGeneration+1 || !(std::abs(x)<30000000 && y>=0 && y<=256 && std::abs(z)<30000000)) return;
