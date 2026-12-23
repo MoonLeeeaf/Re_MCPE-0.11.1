@@ -148,7 +148,7 @@ public:
 		const auto it=chestShapes.find({x,y,z});
 		return it==chestShapes.end() ? nullptr : &it->second;
 	}
-	const std::vector<AABB>* model(int id)const {auto it=models.find(id);return it==models.end()?nullptr:&it->second;}
+	const std::vector<AABB>* model(int id,int data)const {auto it=models.find(id*16+data);return it==models.end()?nullptr:&it->second;}
 	int getTile(int x,int y,int z) const override { return at(x,y,z).id; }
 	int getData(int x,int y,int z) const override { return at(x,y,z).data; }
 	int getComparatorOutput(const TilePos& p) const override { return at(p.x,p.y,p.z).comparator; }
@@ -936,8 +936,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				} else if (renderShape == Tile::SHAPE_STAIRS) {
 					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
 					block->addAABBs(&source, bx, by, bz, &bounds, pieces);
-				} else if(snapshot && snapshot->model(tile)) {
-					for(const auto& part:*snapshot->model(tile))pieces.push_back(part.translated(bx,by,bz));
+				} else if(snapshot && snapshot->model(tile,data)) {
+					for(const auto& part:*snapshot->model(tile,data))pieces.push_back(part.translated(bx,by,bz));
 				} else pieces.push_back(shape->translated(bx, by, bz));
 				// The stair tessellator uses the same base/step/corner pieces as
 				// addAABBs. Subdivide on their half-block boundaries so a covered
@@ -1130,8 +1130,12 @@ void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& 
 	const std::pair<int,const char*> mapping[]={{1,"stone"},{4,"cobblestone"},{20,"glass"},{41,"gold_block"},{42,"iron_block"},{45,"brick_block"},{49,"obsidian"},{57,"diamond_block"},{87,"netherrack"},{89,"glowstone"},{112,"nether_brick"},{133,"emerald_block"}};
 	for(const auto& [id,name]:mapping) {
 		std::vector<AABB> models;
-		if(JavaBlockModel::load(platform,pack,name,"normal",models))resourceModels.emplace(id,std::move(models));
+		if(JavaBlockModel::load(platform,pack,name,"normal",models))for(int data=0;data<16;++data)resourceModels.emplace(id*16+data,models);
 	}
+	const char* woods[]={"oak","spruce","birch","jungle","acacia","dark_oak"};
+	const char* stones[]={"stone","granite","smooth_granite","diorite","smooth_diorite","andesite","smooth_andesite"};
+	for(int i=0;i<6;++i) {std::vector<AABB> boxes;if(JavaBlockModel::load(platform,pack,"planks",std::string("variant=")+woods[i],boxes))resourceModels[5*16+i]=std::move(boxes);}
+	for(int i=0;i<7;++i) {std::vector<AABB> boxes;if(JavaBlockModel::load(platform,pack,"stone",std::string("variant=")+stones[i],boxes))resourceModels[16+i]=std::move(boxes);}
 }
 
 void WorldRenderer::loadCloudMask(AppPlatform* platform)
