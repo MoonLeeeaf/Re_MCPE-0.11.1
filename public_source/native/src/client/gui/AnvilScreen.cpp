@@ -37,18 +37,17 @@ bool AnvilScreen::result(const ItemInstance& target,const ItemInstance& material
 	out.setNull(); cost=0;
 	if(target.isNull() || material.isNull() || target.count!=1 || !target.isDamageableItem()) return false;
 	ItemInstance proposed=target;
-	if(EnchantedBookItem::apply(material,proposed)) cost=proposed.enchantmentLevel;
+	if(EnchantedBookItem::apply(material,proposed)) cost=proposed.getEnchantment(EnchantedBookItem::kind(material.getAuxValue()));
 	else if(target.getId()==material.getId() && material.count==1) {
 		const int max=target.getMaxDamage();
 		proposed.setAuxValue(std::max(0,target.getAuxValue()+material.getAuxValue()-max-max*12/100));
-		if(material.enchantment==target.enchantment && material.enchantmentLevel) {
-			proposed.enchantmentLevel=std::min(3,std::max<int>(target.enchantmentLevel,material.enchantmentLevel)+(target.enchantmentLevel==material.enchantmentLevel));
-		} else if(!target.enchantmentLevel && material.enchantmentLevel) {
-			proposed.enchantment=material.enchantment; proposed.enchantmentLevel=material.enchantmentLevel;
+		int added=0;
+		for(int i=1;i<=int(ItemInstance::Enchantment::BlastProtection);++i) {
+			const auto kind=ItemInstance::Enchantment(i);
+			if(proposed.combineEnchantment(kind,material.getEnchantment(kind)))added+=proposed.getEnchantment(kind);
 		}
-		if(material.unbreakingLevel) proposed.unbreakingLevel=std::min(3,std::max<int>(target.unbreakingLevel,material.unbreakingLevel)+(target.unbreakingLevel==material.unbreakingLevel));
-		if(proposed.getAuxValue()==target.getAuxValue() && proposed.enchantmentLevel==target.enchantmentLevel && proposed.unbreakingLevel==target.unbreakingLevel) return false;
-		cost=2+proposed.enchantmentLevel;
+		if(proposed.getAuxValue()==target.getAuxValue() && !added) return false;
+		cost=2+added;
 	} else {
 		const auto* armor=dynamic_cast<ArmorItem*>(target.item);
 		const auto* tool=dynamic_cast<DiggerItem*>(target.item);

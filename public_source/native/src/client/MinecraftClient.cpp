@@ -1176,9 +1176,23 @@ void MinecraftClient::pollLan()
 			player->experiencePoints=std::min<uint32_t>(1000000,lanInt(p+1));
 			for(size_t i=0;i<(n-5)/2;++i) if(auto* item=player->inventory->getItem(i)) {
 				item->enchantment=p[5+i*2]<=uint8_t(ItemInstance::Enchantment::BlastProtection) && p[5+i*2]!=4?ItemInstance::Enchantment(p[5+i*2]):ItemInstance::Enchantment::None;
-				item->enchantmentLevel=item->enchantment==ItemInstance::Enchantment::None?0:std::min<int>(3,p[6+i*2]&15);
+				item->enchantmentLevel=std::min(ItemInstance::maxEnchantmentLevel(item->enchantment),int(p[6+i*2]&15));
 				item->unbreakingLevel=std::min<int>(3,p[6+i*2]>>4);
 			}
+		} else if(p[0]==LanProtocol::EnchantmentDetails && n>=2 && player && p[1]<=player->inventory->getContainerSize()) {
+			const int slots=p[1];size_t offset=2;
+			std::vector<ItemInstance> updated;
+			for(int i=0;i<slots+4;++i) {
+				if(n-offset<12)return;
+				const auto* old=i<slots?player->inventory->getItem(i):player->getArmor(i-slots);
+				ItemInstance item=old?*old:ItemInstance{};
+				item.enchantment=ItemInstance::Enchantment::None;item.enchantmentLevel=item.unbreakingLevel=0;item.additionalEnchantments.fill(0);
+				for(int k=1;k<=11;++k) {const auto kind=ItemInstance::Enchantment(k);const int lvl=p[offset++];if(!item.isNull() && lvl>0 && lvl<=ItemInstance::maxEnchantmentLevel(kind))item.combineEnchantment(kind,lvl);}
+				const size_t len=p[offset++];if(len>128 || len>n-offset)return;
+				item.customName.assign(reinterpret_cast<const char*>(p+offset),len);offset+=len;updated.push_back(std::move(item));
+			}
+			if(offset!=n)return;
+			for(int i=0;i<slots+4;++i)if(i<slots)player->inventory->setItem(i,updated[i].isNull()?nullptr:&updated[i]);else player->setArmor(i-slots,updated[i].isNull()?nullptr:&updated[i]);
 		} else if (p[0]==0xb9 && n>=4 && p[1]==0 && player) {
 			size_t offset=4;
 			const unsigned slots=unsigned(p[2])<<8 | p[3];

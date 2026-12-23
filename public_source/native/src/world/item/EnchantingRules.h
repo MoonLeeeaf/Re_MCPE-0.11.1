@@ -14,7 +14,7 @@ namespace EnchantingRules {
 using Kind=ItemInstance::Enchantment;
 struct Offer { Kind type=Kind::None;int level=0,requirement=0,unbreaking=0; };
 inline Kind applicable(const ItemInstance* stack) {
-	if(!stack || stack->isNull() || stack->count!=1 || stack->enchantmentLevel) return Kind::None;
+	if(!stack || stack->isNull() || stack->count!=1 || stack->hasEnchantments()) return Kind::None;
 	if(stack->item==Item::book || dynamic_cast<WeaponItem*>(stack->item)) return Kind::Sharpness;
 	if(dynamic_cast<ArmorItem*>(stack->item)) return Kind::Protection;
 	return dynamic_cast<DiggerItem*>(stack->item)?Kind::Efficiency:Kind::None;

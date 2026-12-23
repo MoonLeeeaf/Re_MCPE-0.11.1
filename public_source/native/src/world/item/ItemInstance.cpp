@@ -143,7 +143,7 @@ ItemInstance::ItemInstance(const ItemInstance& rhs)
 	  auxValue(rhs.auxValue),
 	  item(rhs.item),
 	  tile(rhs.tile),
-	  valid(rhs.valid), enchantment(rhs.enchantment), enchantmentLevel(rhs.enchantmentLevel), customName(rhs.customName), unbreakingLevel(rhs.unbreakingLevel)
+	  valid(rhs.valid), enchantment(rhs.enchantment), enchantmentLevel(rhs.enchantmentLevel), customName(rhs.customName), unbreakingLevel(rhs.unbreakingLevel), additionalEnchantments(rhs.additionalEnchantments)
 {
 }
 
@@ -158,6 +158,7 @@ ItemInstance& ItemInstance::operator=(const ItemInstance& rhs)
 	enchantmentLevel = rhs.enchantmentLevel;
 	customName=rhs.customName;
 	unbreakingLevel=rhs.unbreakingLevel;
+	additionalEnchantments=rhs.additionalEnchantments;
 	return *this;
 }
 
@@ -184,6 +185,7 @@ ItemInstance* ItemInstance::setNull()
 	enchantmentLevel=0;
 	customName.clear();
 	unbreakingLevel=0;
+	additionalEnchantments.fill(0);
 	count = 0;
 	auxValue = 0;
 	item = 0;
@@ -250,8 +252,8 @@ bool ItemInstance::isStackable(const ItemInstance* a, const ItemInstance* b)
 {
 	if (!a || !b) return false;
 	if (a->item != b->item) return false;
-	if (a->enchantment!=b->enchantment || a->enchantmentLevel!=b->enchantmentLevel) return false;
-	if (a->customName!=b->customName || a->unbreakingLevel!=b->unbreakingLevel) return false;
+	for(int i=1;i<=int(Enchantment::BlastProtection);++i)if(a->getEnchantment(Enchantment(i))!=b->getEnchantment(Enchantment(i)))return false;
+	if (a->customName!=b->customName) return false;
 	if (!b->isStackable()) return false;
 	if (!b->isStackedByData()) return true;
 	return a->auxValue == b->auxValue;
@@ -272,7 +274,8 @@ int ItemInstance::useOn(Player* player, int x, int y, int z, int face,
 float ItemInstance::getDestroySpeed(Tile* tile_)
 {
 	const float speed=item->getDestroySpeed(this,tile_);
-	return speed>1.f && enchantment==Enchantment::Efficiency ? speed+enchantmentLevel*enchantmentLevel+1.f : speed;
+	const int efficiency=getEnchantment(Enchantment::Efficiency);
+	return speed>1.f && efficiency ? speed+efficiency*efficiency+1.f : speed;
 }
 
 // _ZN12ItemInstance3useER6Player @ 0x26c858
@@ -325,11 +328,11 @@ int ItemInstance::mineBlock(int tile_, int x, int y, int z, Mob* miner)
 
 int ItemInstance::getAttackDamage(Entity* entity)
 {
-	int damage=item->getAttackDamage(entity)+(enchantment==Enchantment::Sharpness ? enchantmentLevel : 0);
+	int damage=item->getAttackDamage(entity)+getEnchantment(Enchantment::Sharpness);
 	if(auto* mob=dynamic_cast<SpawnedAnimal*>(entity)) {
 		const int type=mob->getEntityTypeId();
-		if(enchantment==Enchantment::Smite && (type==32 || type==SpawnedAnimal::SkeletonType || type==SpawnedAnimal::PigZombieType || type==SpawnedAnimal::WitherSkeletonType))damage+=int(enchantmentLevel*2.5f);
-		if(enchantment==Enchantment::BaneOfArthropods && type==SpawnedAnimal::CaveSpiderType)damage+=int(enchantmentLevel*2.5f);
+		if(type==32 || type==SpawnedAnimal::SkeletonType || type==SpawnedAnimal::PigZombieType || type==SpawnedAnimal::WitherSkeletonType)damage+=int(getEnchantment(Enchantment::Smite)*2.5f);
+		if(type==SpawnedAnimal::CaveSpiderType)damage+=int(getEnchantment(Enchantment::BaneOfArthropods)*2.5f);
 	}
 	return damage;
 }
@@ -387,8 +390,8 @@ bool ItemInstance::matches(const ItemInstance* a, const ItemInstance* b)
 {
 	if (!a || !b) return false;
 	if (a->getId() != b->getId()) return false;
-	if (a->enchantment!=b->enchantment || a->enchantmentLevel!=b->enchantmentLevel) return false;
-	if (a->customName!=b->customName || a->unbreakingLevel!=b->unbreakingLevel) return false;
+	for(int i=1;i<=int(Enchantment::BlastProtection);++i)if(a->getEnchantment(Enchantment(i))!=b->getEnchantment(Enchantment(i)))return false;
+	if (a->customName!=b->customName) return false;
 	if (b->isStackedByData() && a->auxValue != b->auxValue) return false;
 	return true;
 }
@@ -420,6 +423,7 @@ CompoundTag ItemInstance::save() const
 		tag.putByte("ReEnchantment",char(enchantment));
 		tag.putByte("ReEnchantmentLevel",char(enchantmentLevel));
 	}
+	for(size_t i=1;i<additionalEnchantments.size();++i)if(additionalEnchantments[i])tag.putByte("ReEnchant"+std::to_string(i),additionalEnchantments[i]);
 	return tag;
 }
 
@@ -433,7 +437,46 @@ void ItemInstance::load(const CompoundTag& tag)
 	unbreakingLevel=std::clamp(int(tag.getByte("ReUnbreaking")),0,3);
 	const int type=tag.getByte("ReEnchantment");
 	enchantment=type>=1 && type<=int(Enchantment::BlastProtection) && type!=int(Enchantment::Unbreaking) ? Enchantment(type) : Enchantment::None;
-	enchantmentLevel=enchantment==Enchantment::None ? 0 : std::clamp(int(tag.getByte("ReEnchantmentLevel")),0,3);
+	enchantmentLevel=enchantment==Enchantment::None ? 0 : std::clamp(int(tag.getByte("ReEnchantmentLevel")),0,maxEnchantmentLevel(enchantment));
+	additionalEnchantments.fill(0);
+	for(size_t i=1;i<additionalEnchantments.size();++i)if(i!=size_t(enchantment) && i!=size_t(Enchantment::Unbreaking))additionalEnchantments[i]=std::clamp(int(tag.getByte("ReEnchant"+std::to_string(i))),0,maxEnchantmentLevel(Enchantment(i)));
+}
+
+int ItemInstance::maxEnchantmentLevel(Enchantment kind)
+{
+	switch(kind) {
+	case Enchantment::Sharpness:case Enchantment::Efficiency:case Enchantment::Smite:case Enchantment::BaneOfArthropods:return 5;
+	case Enchantment::Protection:case Enchantment::FeatherFalling:case Enchantment::FireProtection:case Enchantment::ProjectileProtection:case Enchantment::BlastProtection:return 4;
+	case Enchantment::FireAspect:return 2;
+	case Enchantment::Unbreaking:return 3;
+	default:return 0;
+	}
+}
+int ItemInstance::getEnchantment(Enchantment kind) const
+{
+	if(kind==Enchantment::Unbreaking)return unbreakingLevel;
+	if(kind==enchantment)return enchantmentLevel;
+	const auto i=size_t(kind);return i<additionalEnchantments.size()?additionalEnchantments[i]:0;
+}
+bool ItemInstance::hasEnchantments() const
+{
+	return enchantmentLevel || unbreakingLevel || std::any_of(additionalEnchantments.begin(),additionalEnchantments.end(),[](auto lvl){return lvl!=0;});
+}
+bool ItemInstance::combineEnchantment(Enchantment kind,int level)
+{
+	const auto limit=maxEnchantmentLevel(kind);if(level<=0 || level>limit)return false;
+	const auto weapon=[](Enchantment e){return e==Enchantment::Sharpness || e==Enchantment::Smite || e==Enchantment::BaneOfArthropods;};
+	const auto protection=[](Enchantment e){return e==Enchantment::Protection || e==Enchantment::FireProtection || e==Enchantment::ProjectileProtection || e==Enchantment::BlastProtection;};
+	for(int i=1;i<int(additionalEnchantments.size());++i) {
+		const auto existing=Enchantment(i);
+		if(existing!=kind && getEnchantment(existing) && ((weapon(kind)&&weapon(existing)) || (protection(kind)&&protection(existing))))return false;
+	}
+	const int old=getEnchantment(kind),combined=std::min(limit,std::max(old,level)+(old==level));
+	if(combined<=old)return false;
+	if(kind==Enchantment::Unbreaking)unbreakingLevel=combined;
+	else if(!enchantmentLevel || enchantment==kind){enchantment=kind;enchantmentLevel=combined;}
+	else additionalEnchantments[size_t(kind)]=combined;
+	return true;
 }
 
 // _ZN12ItemInstance7fromTagERK11CompoundTag @ 0x26db8c

@@ -71,13 +71,13 @@ inline std::string name(const ItemInstance& item) {
 inline std::string enchantment(const ItemInstance& item) {
 	using E=ItemInstance::Enchantment;
 	const bool book=item.getId()==EnchantedBookItem::Id;
-	const auto kind=book ? EnchantedBookItem::kind(item.getAuxValue()) : item.enchantment;
-	const int level=book ? EnchantedBookItem::level(item.getAuxValue()) : item.enchantmentLevel;
-	const auto roman=[](int n){return n==1?"I":n==2?"II":"III";};
+	const auto roman=[](int n){return n==1?"I":n==2?"II":n==3?"III":n==4?"IV":"V";};
 	std::string text;
 	const char* keys[]={"","enchantment.damage.all","enchantment.digging","enchantment.protect.all","enchantment.durability","enchantment.damage.undead","enchantment.damage.arthropods","enchantment.fire","enchantment.protect.fall","enchantment.protect.fire","enchantment.protect.projectile","enchantment.protect.explosion"};
-	if(level && kind!=E::None && int(kind)<int(sizeof(keys)/sizeof(keys[0]))) text=Language::instance().get(keys[int(kind)])+" "+roman(level);
-	if(!book && item.unbreakingLevel) text+=(text.empty()?"":" / ")+Language::instance().get("enchantment.durability")+" "+roman(item.unbreakingLevel);
+	for(int i=1;i<int(sizeof(keys)/sizeof(keys[0]));++i) {
+		const auto kind=E(i);const int level=book?(EnchantedBookItem::kind(item.getAuxValue())==kind?EnchantedBookItem::level(item.getAuxValue()):0):item.getEnchantment(kind);
+		if(level)text+=(text.empty()?"":" / ")+Language::instance().get(keys[i])+" "+roman(level);
+	}
 	return text;
 }
 inline void draw(GuiRenderContext& ctx,const ItemInstance& item,int center,int y,unsigned alpha=255) {

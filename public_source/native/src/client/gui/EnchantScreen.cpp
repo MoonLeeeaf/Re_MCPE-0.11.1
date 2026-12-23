@@ -32,7 +32,7 @@ private:
 bool isLapis(const ItemInstance* s) { return s && !s->isNull() && s->item==Item::dye_powder && s->getAuxValue()==4; }
 bool isBook(const ItemInstance* s) { return s && !s->isNull() && s->getId()==EnchantedBookItem::Id; }
 Enchant applicable(const ItemInstance* stack) {
-	if (!stack || stack->isNull() || stack->count!=1 || stack->enchantmentLevel) return Enchant::None;
+	if (!stack || stack->isNull() || stack->count!=1 || stack->hasEnchantments()) return Enchant::None;
 	if (stack->item==Item::book) return Enchant::Sharpness;
 	if (!stack->isDamageableItem()) return Enchant::None;
 	if (dynamic_cast<ArmorItem*>(stack->item)) return Enchant::Protection;

@@ -115,6 +115,7 @@ private:
 		std::vector<uint8_t> lastInventory, lastDrops;
 		std::vector<uint8_t> lastArmor, lastVisibleArmor;
 		std::vector<uint8_t> lastExperience;
+		std::vector<uint8_t> lastEnchantmentDetails;
 		std::vector<uint8_t> lastPotionEffects;
 		std::chrono::steady_clock::time_point nextPotionSync{};
 		std::vector<uint8_t> lastHealth;

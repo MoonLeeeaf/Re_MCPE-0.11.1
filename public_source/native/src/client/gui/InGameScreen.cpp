@@ -293,7 +293,7 @@ void InGameScreen::renderHotbar(GuiRenderContext& context, unsigned opacity,int 
 		if (!item || item->isNull()) continue;
 		const int x = l.barX + 4 + i * 20, y = l.barY + 3;
 		context.drawItem(item, x - .5f, y);
-		if (item->enchantmentLevel) context.fill(x+1,y+1,3,3,0xffce84ffu);
+		if (item->hasEnchantments()) context.fill(x+1,y+1,3,3,0xffce84ffu);
 		if (item->isDamageableItem() && item->getAuxValue() > 0 && item->getMaxDamage() > 0) {
 			const float remaining = std::clamp(1.f - float(item->getAuxValue()) / item->getMaxDamage(), 0.f, 1.f);
 			context.fill(x + 1, y + 13, 13, 2, 0xFF000000u);

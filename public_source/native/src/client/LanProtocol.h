@@ -56,6 +56,7 @@ inline constexpr unsigned char Experience = 0xe0, EnchantRequest = 0xdf;
 inline constexpr unsigned char ThrowSplashPotion = 0xde;
 inline constexpr unsigned char ChangeDimension = 0xdd; // Host: dimension byte and feet XYZ (BE floats).
 inline constexpr unsigned char DrinkPotion = 0xdc, PotionEffects = 0xdb;
+inline constexpr unsigned char EnchantmentDetails = 0xda;
 // Furnace contents share the container header, then three (id,data,count)
 // records and two display values: flame height and cooking arrow width.
 inline constexpr std::size_t FurnaceContentsSize = 6 + 3*5 + 2;

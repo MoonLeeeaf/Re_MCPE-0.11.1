@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <string>
+#include <array>
 
 class Item;
 class Tile;
@@ -128,6 +129,11 @@ public:
 	uint8_t enchantmentLevel = 0;
 	std::string customName;
 	uint8_t unbreakingLevel=0;
+	std::array<uint8_t,12> additionalEnchantments{};
+	int getEnchantment(Enchantment kind) const;
+	bool combineEnchantment(Enchantment kind,int level);
+	static int maxEnchantmentLevel(Enchantment kind);
+	bool hasEnchantments() const;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ITEM__ITEMINSTANCE_H__*/

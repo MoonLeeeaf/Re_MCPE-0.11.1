@@ -930,6 +930,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			queuePacket(peer,items);
 			peer.lastInventory=std::move(items);
 			peer.lastExperience.clear();
+			peer.lastEnchantmentDetails.clear();
 		}
 		std::vector<uint8_t> armor{LanProtocol::Armor,0};
 		for (int i=0;i<4;++i) {
@@ -937,13 +938,20 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			putBE(armor,stack ? stack->getId() : 0,2);
 			putBE(armor,stack ? stack->getAuxValue() : 0,2);
 		}
-		if (armor!=peer.lastArmor) { queuePacket(peer,armor); peer.lastArmor=std::move(armor); }
+		if (armor!=peer.lastArmor) { queuePacket(peer,armor); peer.lastArmor=std::move(armor);peer.lastEnchantmentDetails.clear(); }
 		std::vector<uint8_t> xp{LanProtocol::Experience}; putBE(xp,peer.player->experiencePoints,4);
 		for(int i=0;i<slots;++i) {
 			const auto* item=inventory.getItem(i);
 			xp.push_back(item?uint8_t(item->enchantment):0);xp.push_back(item?uint8_t(item->enchantmentLevel|(item->unbreakingLevel<<4)):0);
 		}
 		if(xp!=peer.lastExperience) { queuePacket(peer,xp);peer.lastExperience=std::move(xp); }
+		std::vector<uint8_t> details{LanProtocol::EnchantmentDetails,uint8_t(slots)};
+		for(int i=0;i<slots+4;++i) {
+			const auto* item=i<slots?inventory.getItem(i):peer.player->getArmor(i-slots);
+			for(int k=1;k<=int(ItemInstance::Enchantment::BlastProtection);++k)details.push_back(item?uint8_t(item->getEnchantment(ItemInstance::Enchantment(k))):0);
+			const auto name=item?item->customName.substr(0,128):std::string{};details.push_back(uint8_t(name.size()));details.insert(details.end(),name.begin(),name.end());
+		}
+		if(details!=peer.lastEnchantmentDetails){queuePacket(peer,details);peer.lastEnchantmentDetails=std::move(details);}
 	};
 	const auto syncVanillaInventory=[&](Session& peer) {
 		if (!peer.player || peer.mayFly) return;

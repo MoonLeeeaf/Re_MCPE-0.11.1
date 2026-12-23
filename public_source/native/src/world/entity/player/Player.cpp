@@ -182,9 +182,11 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 	int protection=0;
 	for (const auto& piece:armor) if(!piece.isNull()) {
 		using E=ItemInstance::Enchantment;
-		if(piece.enchantment==E::Protection)protection+=piece.enchantmentLevel;
-		else if((piece.enchantment==E::FireProtection && (source.cause==7||source.cause==8)) || (piece.enchantment==E::ProjectileProtection && source.cause==3) || (piece.enchantment==E::BlastProtection && source.explosion))protection+=2*piece.enchantmentLevel;
-		else if(piece.enchantment==E::FeatherFalling && source.cause==5)protection+=3*piece.enchantmentLevel;
+		protection+=piece.getEnchantment(E::Protection);
+		if(source.cause==7||source.cause==8)protection+=2*piece.getEnchantment(E::FireProtection);
+		if(source.cause==3)protection+=2*piece.getEnchantment(E::ProjectileProtection);
+		if(source.explosion)protection+=2*piece.getEnchantment(E::BlastProtection);
+		if(source.cause==5)protection+=3*piece.getEnchantment(E::FeatherFalling);
 	}
 	protection=std::min(20,protection);
 	if (protection) damage=std::max(1,damage*(25-protection)/25);
@@ -594,7 +596,7 @@ void Player::attack(Entity* entity)
 	if(weaknessTicks) damage=std::max(0,damage-4);
 	EntityDamageSource source(this);
 	const bool hit=entity->hurt(source, damage);
-	if(hit && inventory) if(const auto* item=inventory->getSelectedItem();item && item->enchantment==ItemInstance::Enchantment::FireAspect) entity->fire=std::max(entity->fire,80*int(item->enchantmentLevel));
+	if(hit && inventory) if(const auto* item=inventory->getSelectedItem();item && item->getEnchantment(ItemInstance::Enchantment::FireAspect)) entity->fire=std::max(entity->fire,80*item->getEnchantment(ItemInstance::Enchantment::FireAspect));
 	if (inventory) {
 		ItemInstance* item = inventory->getSelectedItem();
 		if (item && !item->isNull() && item->item && entity->isMob()) item->hurtEnemy(static_cast<Mob*>(entity), this);
