@@ -41,6 +41,7 @@
 #include "renderer/TextureAtlas.h"
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
+#include "../world/level/NetherPortal.h"
 #include "../world/level/BreakBlock.h"
 #include "../world/level/tile/RedStoneOreTile.h"
 #include "../world/level/LevelChunk.h"
@@ -753,48 +754,10 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	auto next=std::make_unique<Level>(false,path,&data,false,nether?Level::Dimension::Nether:Level::Dimension::Overworld);
 	if(!next->getChunkSource()->canOpenTerrain() || !next->loadLocalAnimals(path)) return false;
 	auto& source=next->getTileSource();
-	const float factor=nether?.125f:8.f;
-	const int x=saved?saved->x:int(std::floor(std::clamp(player->posX*factor,-29999900.f,29999900.f)));
-	const int z=saved?saved->z:int(std::floor(std::clamp(player->posZ*factor,-29999900.f,29999900.f)));
-	int y=saved?saved->y:0, destX=x,destZ=z;
-	if(!saved) {
-		// Reuse a nearby existing portal before looking for a safe arrival column.
-		int best=1000000;
-		for(int dz=-8;dz<=8;++dz) for(int dx=-8;dx<=8;++dx) for(int yy=1;yy<124;++yy) {
-			const int score=dx*dx+dz*dz+std::abs(yy-64);
-			if(score<best && source.getTilePtr(x+dx,yy,z+dz)==Tile::netherPortal && source.isSolidBlockingTile(x+dx,yy-1,z+dz)) {
-				best=score;destX=x+dx;destZ=z+dz;y=yy;
-			}
-		}
-		if(!y) {
-			for(int radius=0;radius<=8 && !y;++radius) for(int dz=-radius;dz<=radius && !y;++dz) for(int dx=-radius;dx<=radius && !y;++dx) {
-				if(std::max(std::abs(dx),std::abs(dz))!=radius) continue;
-				for(int yy=nether?116:122;yy>=(nether?33:2);--yy) {
-					bool fits=true;
-					for(int u=-1;u<=2 && fits;++u) {
-						fits=source.isSolidBlockingTile(x+dx+u,yy-1,z+dz);
-						for(int v=0;v<4 && fits;++v) fits=source.isEmptyTile(x+dx+u,yy+v,z+dz);
-					}
-					if(fits) {y=yy;destX=x+dx;destZ=z+dz;break;}
-				}
-			}
-			if(!y && nether) {
-				y=64;destX=x;destZ=z;
-				for(int dx=-2;dx<=3;++dx) for(int dz=-2;dz<=2;++dz) if(!source.getWritableChunk(ChunkPos((x+dx)>>4,(z+dz)>>4))) return false;
-				for(int dx=-2;dx<=3;++dx) for(int dz=-2;dz<=2;++dz) {
-					source.setTile(x+dx,y-1,z+dz,TileID(Tile::netherrack->id),2);
-					for(int v=0;v<4;++v) source.removeTile(x+dx,y+v,z+dz);
-				}
-			}
-			if(!y) return false;
-			for(int u=-1;u<=2;++u) if(!source.getWritableChunk(ChunkPos((destX+u)>>4,destZ>>4))) return false;
-			for(int u=-1;u<=2;++u) for(int v=-1;v<=3;++v) {
-				const bool edge=u==-1 || u==2 || v==-1 || v==3;
-				if(edge) source.setTile(destX+u,y+v,destZ,TileID(Tile::obsidian->id),4);
-				else source.setTileAndData(destX+u,y+v,destZ,TileID(Tile::netherPortal->id),1,4);
-			}
-		}
-	}
+	TilePos arrival;
+	if(saved)arrival=*saved;
+	else if(!NetherPortal::findArrival(source,nether,player->posX,player->posZ,arrival))return false;
+	const int destX=arrival.x,y=arrival.y,destZ=arrival.z;
 	if(auto* chunk=next->getChunkAt(destX,destZ);!chunk || chunk->terrainReadFailed) return false;
 	if(!saved && !next->saveDirtyChunks()) return false;
 	const auto time=level->getTime();
