@@ -40,6 +40,7 @@
 #include "world/inventory/CraftingRecipes.h"
 #include "world/level/Level.h"
 #include "world/level/NetherPortal.h"
+#include "world/level/NetherFortress.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
 #include "world/level/Original011Mineshaft.h"
@@ -3673,6 +3674,16 @@ int main(int argc,char** argv) {
 			assert(a && b && std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),87)>0);
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
+			int bricks=0,spawners=0,chests=0;
+			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
+				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false);
+				placeBranchingNetherFortress(one,0);placeBranchingNetherFortress(two,0);
+				assert(std::equal(std::begin(one.tileData),std::end(one.tileData),std::begin(two.tileData)));
+				assert(std::equal(std::begin(one.dataArray),std::end(one.dataArray),std::begin(two.dataArray)));
+				bricks+=std::count(std::begin(one.tileData),std::end(one.tileData),112);
+				spawners+=one.generatedNetherSpawners.size();chests+=one.generatedNetherChests.size();
+			}
+			assert(bricks>1000 && spawners>0 && chests>0);
 		}
 		assert(player->inventory->getItem(0)->count==3);
 		const int x=int(std::floor(player->posX)),z=int(std::floor(player->posZ));

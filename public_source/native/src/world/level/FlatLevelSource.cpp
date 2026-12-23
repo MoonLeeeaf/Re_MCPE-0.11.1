@@ -111,9 +111,9 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 		if(!worldPath.empty()) {
 			const auto marker=worldPath+"/nether-generator";
 			std::ifstream in(marker); int version=0;
-			if(in>>version) {netherVersion=version;if(version<1 || version>5)generatorSupported=false;}
+			if(in>>version) {netherVersion=version;if(version<1 || version>6)generatorSupported=false;}
 			else {
-				struct stat st{};netherVersion=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0?1:5;
+				struct stat st{};netherVersion=stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0?1:6;
 				std::ofstream out(marker);out<<netherVersion<<'\n';
 				if(!out) generatorSupported=false;
 			}
@@ -347,7 +347,8 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 			const auto seed=uint32_t(level->getLevelData()->getSeed());
 			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5);
 			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false);});
-			if(netherVersion>=4)placeNetherFortress(*chunk,level->getLevelData()->getSeed());
+			if(netherVersion>=6)placeBranchingNetherFortress(*chunk,seed);
+			else if(netherVersion>=4)placeNetherFortress(*chunk,seed);
 		}
 	} else if (generator && result==LocalChunkStorage::LoadResult::Missing) {
 		generator->generate(*chunk);

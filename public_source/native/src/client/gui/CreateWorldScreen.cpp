@@ -340,8 +340,8 @@ void CreateWorldScreen::updateControls()
 	show(NetherVersion,editing && loaded && generator!=GeneratorType::OLD);
 	if(editing && loaded && storage) {
 		const auto path=storage->getFullPath(world.id)+"/DIM-1";
-		int n=5;std::ifstream input(path+"/nether-generator");
-		if(!(input>>n)) {struct stat info{};n=stat((path+"/reconstructed-chunks").c_str(),&info)==0?1:5;}
+		int n=6;std::ifstream input(path+"/nether-generator");
+		if(!(input>>n)) {struct stat info{};n=stat((path+"/reconstructed-chunks").c_str(),&info)==0?1:6;}
 		buttons[NetherVersion]->msg=tr("reconstruction.netherGenerator")+": v"+std::to_string(n);
 	}
 	buttons[GeneratorVersion]->msg = editing ? tr("reconstruction.generatorVersion") + ": " + versionLabel(generatorVersion) : versionLabel(generatorVersion);
@@ -487,8 +487,8 @@ void CreateWorldScreen::buttonClicked(Button* button)
 		if(!editing || !storage || !loaded)return;
 		const auto path=storage->getFullPath(world.id)+"/DIM-1";
 		if(::mkdir(path.c_str(),0755)!=0 && errno!=EEXIST)return;
-		int n=5;{std::ifstream input(path+"/nether-generator");if(!(input>>n)){struct stat info{};n=stat((path+"/reconstructed-chunks").c_str(),&info)==0?1:5;}}
-		std::ofstream output(path+"/nether-generator",std::ios::trunc);output<<(n>=1 && n<5?n+1:1)<<'\n';output.close();
+		int n=6;{std::ifstream input(path+"/nether-generator");if(!(input>>n)){struct stat info{};n=stat((path+"/reconstructed-chunks").c_str(),&info)==0?1:6;}}
+		std::ofstream output(path+"/nether-generator",std::ios::trunc);output<<(n>=1 && n<6?n+1:1)<<'\n';output.close();
 		if(output)updateControls();return;
 	}
 	case GeneratorVersion:

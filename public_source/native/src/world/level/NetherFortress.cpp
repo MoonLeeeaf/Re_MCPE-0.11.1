@@ -2,6 +2,8 @@
 #include "LevelChunk.h"
 #include "../../util/Random.h"
 #include <algorithm>
+#include <array>
+#include <vector>
 
 namespace {
 // NetherBridgeFeature::isFeatureChunk @ 0xd3e97c: one candidate per
@@ -51,6 +53,108 @@ void placeNetherFortress(LevelChunk& chunk,uint32_t seed) {
 			}
 			set(a+3,y,b+4,54);
 			if(unsigned(a+3-ox)<16 && unsigned(b+4-oz)<16)chunk.generatedNetherChests.emplace_back(a+3,y,b+4);
+		}
+	}
+}
+
+namespace {
+enum class Kind { Crossing, Straight, Room, Stairs, Throne, Entrance, Corridor, TurnLeft, TurnRight, Balcony, StalkRoom, End };
+constexpr int dx[]={0,1,0,-1},dz[]={1,0,-1,0};
+struct Piece {
+	Kind kind;
+	int x,y,z,dir,width,length,height;
+	int minX,maxX,minZ,maxZ;
+	bool chest=false;
+	unsigned exits=0;
+	TilePos at(int u,int v,int w) const {return TilePos(x+dx[(dir+1)&3]*(u-width/2)+dx[dir]*w,y+v,z+dz[(dir+1)&3]*(u-width/2)+dz[dir]*w);}
+};
+Piece piece(Kind kind,int x,int y,int z,int dir,int w,int l,int h) {
+	Piece p{kind,x,y,z,dir,w,l,h,0,0,0,0};auto a=p.at(0,0,0),b=p.at(w-1,0,l-1);
+	p.minX=std::min(a.x,b.x);p.maxX=std::max(a.x,b.x);p.minZ=std::min(a.z,b.z);p.maxZ=std::max(a.z,b.z);return p;
+}
+bool overlaps(const Piece& a,const Piece& b) {
+	return a.minX<=b.maxX && a.maxX>=b.minX && a.minZ<=b.maxZ && a.maxZ>=b.minZ && a.y-1<=b.y+b.height && a.y+a.height>=b.y-1;
+}
+struct Weight {Kind kind;int weight,limit,width,length,height;bool repeat;};
+std::vector<Piece> layout(uint32_t seed,int cx,int cz) {
+	const int x=cx*16+2,z=cz*16+2;
+	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
+	const int y=48+rng.nextInt(23);
+	// Original piece selection uses primary and secondary weighted pools.
+	// The weight/limit table follows StructureNetherBridgePieces (Java 1.12.2)
+	// where the corresponding 0.15.10 factory bodies are not decompiled.
+	std::vector<Weight> primary={{Kind::Straight,30,0,5,19,5,true},{Kind::Crossing,10,4,19,19,5,false},{Kind::Room,10,4,7,7,7,false},{Kind::Stairs,10,3,7,7,10,false},{Kind::Throne,5,2,7,9,8,false},{Kind::Entrance,5,1,13,13,12,false}};
+	std::vector<Weight> secondary={{Kind::Corridor,25,0,5,5,6,true},{Kind::Crossing,15,5,5,5,6,false},{Kind::TurnLeft,5,10,5,5,6,false},{Kind::TurnRight,5,10,5,5,6,false},{Kind::Stairs,10,3,5,10,10,true},{Kind::Balcony,7,2,9,7,7,false},{Kind::StalkRoom,5,2,13,13,12,false}};
+	struct Exit {int x,y,z,dir,depth;bool inside;size_t parent;};std::vector<Exit> pending;
+	std::vector<Piece> pieces{piece(Kind::Crossing,x,y,z-9,0,19,19,5)};
+	for(int d=0;d<4;++d)pending.push_back({x+dx[d]*10,y,z+dz[d]*10,d,1,false,0});
+	Kind last=Kind::End;
+	const auto append=[&](const Piece& p,int d,int depth,bool inside) {
+		const int side=(d-p.dir+4)&3;TilePos at;
+		if(side==0)at=p.at(p.width/2,0,p.length-1);
+		else if(side==1)at=p.at(p.width-1,0,p.length/2);
+		else if(side==3)at=p.at(0,0,p.length/2);
+		else return;
+		pending.push_back({at.x+dx[d],at.y+(p.kind==Kind::Stairs?3:0),at.z+dz[d],d,depth,inside,pieces.size()-1});
+	};
+	while(!pending.empty() && pieces.size()<96) {
+		const auto it=pending.begin()+rng.nextInt(int(pending.size()));const Exit e=*it;pending.erase(it);
+		if(e.depth>20 || std::abs(e.x-x)>96 || std::abs(e.z-z)>96)continue;
+		auto& pool=e.inside?secondary:primary;
+		const auto fits=[&](const Piece& p){return p.y>12 && p.y+p.height<119 && std::abs(p.minX-x)<120 && std::abs(p.maxX-x)<120 && std::abs(p.minZ-z)<120 && std::abs(p.maxZ-z)<120 && std::none_of(pieces.begin(),pieces.end(),[&](const Piece& q){return overlaps(p,q);});};
+		bool added=false;
+		for(int attempt=0;attempt<5 && !added;++attempt) {
+			int total=0;for(const auto& w:pool)total+=w.weight;if(!total)break;
+			int roll=rng.nextInt(total);
+			for(auto w=pool.begin();w!=pool.end();++w)if((roll-=w->weight)<0) {
+				if(w->kind==last && !w->repeat)break;
+				auto p=piece(w->kind,e.x,e.y,e.z,e.dir,w->width,w->length,w->height);if(!fits(p))break;
+				p.chest=(p.kind==Kind::TurnLeft||p.kind==Kind::TurnRight)&&rng.nextInt(3)==0;
+				pieces[e.parent].exits|=1u<<e.dir;
+				p.exits|=1u<<((e.dir+2)&3);
+				pieces.push_back(p);last=p.kind;if(w->limit && !--w->limit)pool.erase(w);
+				const bool inside=e.inside||p.kind==Kind::Entrance;
+				if(p.kind!=Kind::Throne && p.kind!=Kind::TurnLeft && p.kind!=Kind::TurnRight)append(p,p.dir,e.depth+1,inside);
+				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnLeft)append(p,(p.dir+3)&3,e.depth+1,inside);
+				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnRight)append(p,(p.dir+1)&3,e.depth+1,inside);
+				added=true;break;
+			}
+		}
+		if(!added) {auto p=piece(Kind::End,e.x,e.y,e.z,e.dir,5,4,5);if(fits(p)){pieces[e.parent].exits|=1u<<e.dir;p.exits|=1u<<((e.dir+2)&3);pieces.push_back(p);}}
+	}
+	return pieces;
+}
+}
+
+void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed) {
+	const int ox=chunk.pos.x,oz=chunk.pos.z;
+	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
+		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
+		if(std::abs(cx-chunk.chunkX)>9 || std::abs(cz-chunk.chunkZ)>9)continue;
+		for(const auto& p:layout(seed,cx,cz)) {
+			if(p.minX>ox+15 || p.maxX<ox || p.minZ>oz+15 || p.maxZ<oz)continue;
+			const auto set=[&](int u,int v,int w,int id,int data=0){const auto pos=p.at(u,v,w);if(unsigned(pos.x-ox)>=16 || unsigned(pos.z-oz)>=16 || pos.y<1 || pos.y>=127)return;const int i=LevelChunk::index(pos.x-ox,pos.y,pos.z-oz);if(chunk.tileData[i]==7)return;chunk.tileData[i]=id;const int shift=(i&1)*4;chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(data<<shift);};
+			const bool open=p.kind==Kind::Straight || (p.kind==Kind::Crossing && p.width==19);
+			for(int u=0;u<p.width;++u)for(int w=0;w<p.length;++w) {
+				const bool wall=u==0||u==p.width-1||w==0||w==p.length-1;const int floor=p.kind==Kind::Stairs?std::min(3,w/2):0;
+				for(int v=-2;v<floor;++v)set(u,v,w,112);
+				for(int v=floor;v<p.height;++v)set(u,v,w,wall && (!open||v==floor)?112:0);
+				if(!open)set(u,p.height,w,112);
+				if(wall && w%3==0 && !open)set(u,floor+2,w,113);
+			}
+			// Only open an exterior wall when an attached piece was accepted.
+			// End fillers and unsuccessful branches remain closed.
+			for(int side=0;side<4;++side) if(p.exits&(1u<<((p.dir+side)&3))) {
+				const int floor=p.kind==Kind::Stairs&&side==0?3:0;
+				for(int t=-1;t<=1;++t)for(int v=floor;v<floor+3;++v) {
+					if(side%2==0)set(p.width/2+t,v,side==0?p.length-1:0,0);
+					else set(side==1?p.width-1:0,v,p.length/2+t,0);
+				}
+			}
+			if(p.kind==Kind::Stairs)for(int w=1;w<p.length && w<7;w+=2)for(int u=1;u<p.width-1;++u)set(u,w/2,w,114,p.dir==0?2:p.dir==1?0:p.dir==2?3:1);
+			if(p.kind==Kind::StalkRoom)for(int u=2;u<p.width-2;++u)for(int w=3;w<p.length-2;++w)if(u!=p.width/2){set(u,-1,w,88);set(u,0,w,115,3);}
+			if(p.kind==Kind::Throne) {const auto pos=p.at(p.width/2,0,p.length-3);set(p.width/2,0,p.length-3,52);if(chunk.isAt(pos.x,pos.z))chunk.generatedNetherSpawners.push_back(pos);}
+			if(p.chest) {const auto pos=p.at(1,0,p.length-2);set(1,0,p.length-2,54,2);if(chunk.isAt(pos.x,pos.z))chunk.generatedNetherChests.push_back(pos);}
 		}
 	}
 }
