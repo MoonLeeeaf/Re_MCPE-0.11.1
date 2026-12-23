@@ -161,6 +161,7 @@ bool Level::loadLocalAnimals(const std::string& worldPath)
 			animals.push_back(std::move(drop));
 		}
 	}
+	if(root->contains("tickList") && (!tickingQueue || !tickingQueue->load(*root)))return false;
 	for (auto& animal : animals) addOwnedEntity(std::move(animal));
 	savedLocalMinecart=localRide && !multipleLocalRides ? localRide->uniqueID : EntityUniqueID(0);
 	return true;
@@ -217,7 +218,7 @@ bool Level::saveLocalAnimals(const std::string& worldPath,const Player* localPla
 		animal->saveLocal(*tag);
 		list->add(std::move(tag));
 	}
-	if (list->size() == 0 && paintings->size()==0 && boats->size()==0 && carts->size()==0 && items->size()==0 && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
+	if (list->size() == 0 && paintings->size()==0 && boats->size()==0 && carts->size()==0 && items->size()==0 && (!tickingQueue || tickingQueue->ticks.empty()) && ::access(path.c_str(), F_OK) != 0 && errno == ENOENT) return true;
 	CompoundTag root;
 	root.putInt("Version", 1);
 	root.putList("Animals", std::move(list));
@@ -225,6 +226,7 @@ bool Level::saveLocalAnimals(const std::string& worldPath,const Player* localPla
 	if (boats->size()) root.putList("Boats",std::move(boats));
 	if (carts->size()) root.putList("Minecarts",std::move(carts));
 	if (items->size()) root.putList("Items",std::move(items));
+	if(tickingQueue && !tickingQueue->ticks.empty())tickingQueue->save(root);
 	const auto bytes = StorageNbt::write(root);
 	std::string previous;
 	if (StorageNbt::readFile(path, previous) && previous == bytes) return true;

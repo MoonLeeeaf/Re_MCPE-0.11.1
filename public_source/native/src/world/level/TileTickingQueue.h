@@ -41,6 +41,7 @@ public:
 
 	// _ZN16TileTickingQueue4loadERK11CompoundTag @ 0x310f84
 	bool load(const CompoundTag& tag);
+	void save(CompoundTag& tag) const;
 
 	// _ZN16TileTickingQueue16tickPendingTicksER10TileSourceRK4Tickib @ 0x316ec8
 	int tickPendingTicks(TileSource& source, const Tick& upTo, int maxTicks,
@@ -54,6 +55,7 @@ public:
 	Tick currentTick;                    // 0
 	std::vector<TickNextTickData> ticks; // 8
 	bool ticking;                        // 20
+	uint64_t nextSequence=0;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILETICKINGQUEUE_H__*/

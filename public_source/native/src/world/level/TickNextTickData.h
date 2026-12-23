@@ -42,13 +42,14 @@ public:
 		for (auto& byte:pad) byte=0;
 	}
 
-	bool operator<(const TickNextTickData& rhs) const { return tick < rhs.tick; }
-	bool operator>(const TickNextTickData& rhs) const { return tick > rhs.tick; }
+	bool operator<(const TickNextTickData& rhs) const { return tick!=rhs.tick ? tick<rhs.tick : sequence<rhs.sequence; }
+	bool operator>(const TickNextTickData& rhs) const { return rhs<*this; }
 
 	TilePos pos;        // 0
 	uint16_t tileId;
 	uint8_t pad[2];
 	int64_t tick;       // 16
+	uint64_t sequence=0; // Stable order for equal deadlines in the reconstructed queue.
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TICKNEXTTICKDATA_H__*/

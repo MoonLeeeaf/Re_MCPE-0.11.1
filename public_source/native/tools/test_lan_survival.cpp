@@ -3630,6 +3630,28 @@ int main(int argc,char** argv) {
 		assert(host.stopLocalGame());
 	}
 	{
+		const auto path=(std::filesystem::path(folder)/"repeater-pulse").string();std::filesystem::create_directory(path);
+		LevelData data;data.setGenerator(GeneratorType::FLAT);
+		for(int pass=0;pass<2;++pass) {
+			Level world(false,path,&data);auto& source=world.getTileSource();
+			if(!pass) {
+				assert(source.setTileAndData(5,4,5,TileID(Tile::repeaterOff->id),5,3));
+				assert(source.setTile(4,4,5,TileID(Tile::redstoneBlock->id),3));
+				world.tick();assert(source.removeTile(4,4,5));
+				assert(world.getTickingQueue()->contains(TilePos(5,4,5),TileID(Tile::repeaterOff->id)));
+				assert(world.saveDirtyChunks() && world.saveLocalAnimals(path));
+			} else {
+				assert(world.loadLocalAnimals(path));
+				for(int i=0;i<2;++i)world.tick();
+				assert(source.getTilePtr(5,4,5)==Tile::repeaterOff);
+				world.tick();assert(source.getTilePtr(5,4,5)==Tile::repeaterOn);
+				for(int i=0;i<3;++i)world.tick();
+				assert(source.getTilePtr(5,4,5)==Tile::repeaterOn);
+				world.tick();assert(source.getTilePtr(5,4,5)==Tile::repeaterOff);
+			}
+		}
+	}
+	{
 		LevelData data;data.setGameType(GameType::Creative);
 		Level overworld(false,"",&data),nether(false,"",&data,false,Level::Dimension::Nether);
 		overworld.setDefaultSpawn(TilePos(0,4,0));

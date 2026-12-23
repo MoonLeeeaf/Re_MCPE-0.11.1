@@ -6,6 +6,7 @@
 #include "tile/Tile.h"
 #include "Tick.h"
 #include "../../nbt/CompoundTag.h"
+#include "../../nbt/ListTag.h"
 
 #include <algorithm>
 
@@ -22,6 +23,7 @@ bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId
 	}
 
 	TickNextTickData data(pos, tileId, currentTick.value + delay);
+	data.sequence=nextSequence++;
 	ticks.push_back(data);
 	std::push_heap(ticks.begin(), ticks.end(), std::greater<TickNextTickData>());
 	(void)source;
@@ -44,11 +46,37 @@ void TileTickingQueue::remove(const TilePos& pos, TileID tileId)
 // _ZN16TileTickingQueue4loadERK11CompoundTag @ 0x310f84
 bool TileTickingQueue::load(const CompoundTag& tag)
 {
-	// TODO(reconstruction): parse the "tickList" list of {x,y,z,tileID,time}
-	// CompoundTags. The element layout is TickNextTickData (24 bytes); the
-	// NBT path is fully visible in class_TileTickingQueue_part1.c.
-	(void)tag;
+	const auto* list=tag.getList("tickList");
+	if(!list || list->size()>1000000)return false;
+	std::vector<TickNextTickData> restored;
+	const auto clock=tag.getInt64("currentTick");
+	if(clock<0 || clock>Tick::MAX.value-1000000000)return false;
+	for(int i=0;i<list->size();++i) {
+		const auto* entry=dynamic_cast<const CompoundTag*>(list->get(i));if(!entry)return false;
+		for(const char* key:{"x","y","z"})if(!entry->contains(key,Tag::TAG_Int))return false;
+		const TilePos pos(entry->getInt("x"),entry->getInt("y"),entry->getInt("z"));
+		const int id=entry->contains("tileID",Tag::TAG_Byte)?uint8_t(entry->getByte("tileID")):entry->getInt("tileID");
+		const auto time=entry->getInt64("time");
+		if(pos.x<-30000000 || pos.x>30000000 || pos.z<-30000000 || pos.z>30000000 || pos.y<0 || pos.y>=128 || id<=0 || id>=BlockIdCapacity || !Tile::tiles[id] || !entry->contains("time",Tag::TAG_Long) || time<0 || time>Tick::MAX.value-1000000000)return false;
+		restored.emplace_back(pos,uint16_t(id),int64_t(time));restored.back().sequence=uint64_t(i);
+	}
+	ticks=std::move(restored);currentTick=Tick(clock);nextSequence=ticks.size();
+	std::make_heap(ticks.begin(),ticks.end(),std::greater<TickNextTickData>());
 	return true;
+}
+
+void TileTickingQueue::save(CompoundTag& tag) const
+{
+	tag.putInt64("currentTick",currentTick.value);
+	auto list=std::make_unique<ListTag>();
+	auto ordered=ticks;std::sort(ordered.begin(),ordered.end());
+	for(const auto& tick:ordered) {
+		auto entry=std::make_unique<CompoundTag>();
+		entry->putInt("x",tick.pos.x);entry->putInt("y",tick.pos.y);entry->putInt("z",tick.pos.z);
+		if(tick.tileId<256)entry->putByte("tileID",char(tick.tileId));else entry->putInt("tileID",tick.tileId);
+		entry->putInt64("time",tick.tick);list->add(std::move(entry));
+	}
+	tag.putList("tickList",std::move(list));
 }
 
 // _ZN16TileTickingQueue16tickPendingTicksER10TileSourceRK4Tickib @ 0x316ec8
