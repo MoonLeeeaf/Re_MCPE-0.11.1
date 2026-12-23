@@ -303,6 +303,16 @@ bool AppPlatform_android::pickSkin()
 	return true;
 }
 
+bool AppPlatform_android::importResourcePack() {
+	if(!activity || !activity->clazz || !activity->vm)return false;
+	JNIEnv* env=nullptr;const bool attach=activity->vm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)!=JNI_OK;
+	if(attach && activity->vm->AttachCurrentThread(&env,nullptr)!=JNI_OK)return false;
+	auto cls=env->GetObjectClass(activity->clazz);auto method=cls?env->GetMethodID(cls,"pickResourcePackZip","()V"):nullptr;
+	if(method)env->CallVoidMethod(activity->clazz,method);
+	if(env->ExceptionCheck()){env->ExceptionClear();method=nullptr;}
+	if(cls)env->DeleteLocalRef(cls);if(attach)activity->vm->DetachCurrentThread();return method!=nullptr;
+}
+
 int AppPlatform_android::pollSkin(std::string& bytes)
 {
 	std::lock_guard<std::mutex> lock(skinMutex);

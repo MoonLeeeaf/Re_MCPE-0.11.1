@@ -29,6 +29,8 @@ public:
 	virtual std::string getDataPath() const { return std::string(); }
 	virtual bool canPickSkin() const { return false; }
 	virtual bool pickSkin() { return false; }
+	virtual bool canImportResourcePack() const {return false;}
+	virtual bool importResourcePack() {return false;}
 	// 0 pending, 1 selected, 2 cancelled, 3 read failure.
 	virtual int pollSkin(std::string&) { return 0; }
 	virtual void showKeyboard(const std::string& text, int maxLength) {

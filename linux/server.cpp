@@ -1,0 +1,60 @@
+#include "client/MinecraftClient.h"
+#include "client/LanProtocol.h"
+#include "network/LanDiscovery.h"
+#include "platform/AppPlatform.h"
+#include "world/level/Level.h"
+#include "world/level/ChunkSource.h"
+#include "world/level/storage/LevelStorageSource.h"
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <thread>
+#include <chrono>
+#include <csignal>
+
+namespace {
+volatile std::sig_atomic_t running=1;
+void stop(int) {running=0;}
+class ServerPlatform final:public AppPlatform {
+public:
+	std::filesystem::path root,assets;
+	std::string getDataPath() const override{return root.string();}
+	std::string readAssetFile(const std::string& name) override {
+		std::ifstream file(assets/name,std::ios::binary);
+		return {std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
+	}
+};
+}
+
+int main(int argc,char** argv) {
+	if(argc!=4) {std::cout<<"Usage: reeleven-server <data-dir> <world-id> <assets-dir>\n";return argc==2 && std::string(argv[1])=="--help"?0:1;}
+	try {
+		ServerPlatform platform;platform.root=argv[1];platform.assets=argv[3];
+		const std::string id=argv[2];
+		if(id.empty() || id=="." || id==".." || id.find_first_of("/\\")!=std::string::npos)return 1;
+		std::filesystem::create_directories(platform.root);
+		MinecraftClient registries;registries.setPlatform(&platform);registries.init();
+		LevelStorageSource storage(platform.getDataPath());LevelData data;
+		if(!storage.getLevelData(id,data)) {
+			data.setGameType(GameType::Survival);
+			if(!storage.createLevel(id,data) || !storage.getLevelData(id,data))return 1;
+		}
+		const auto path=storage.getFullPath(id);
+		Level world(false,path,&data);
+		if(!world.getChunkSource()->canOpenTerrain() || !world.loadLocalAnimals(path))return 1;
+		LanDiscovery server(false,LanProtocol::NativeProtocol);
+		std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
+		std::cout<<"ReEleven server: "<<id<<"\n";
+		using Clock=std::chrono::steady_clock;
+		auto next=Clock::now(),save=next+std::chrono::seconds(20);
+		while(running) {
+			server.poll(id,&world,"",path);
+			const auto now=Clock::now();
+			if(now>=next){world.tick();next=now+std::chrono::milliseconds(50);}
+			if(now>=save){server.savePlayers();world.saveDirtyChunks();world.saveLocalAnimals(path);save=now+std::chrono::seconds(20);}
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
+		server.savePlayers();server.detachWorld(world);
+		return world.saveDirtyChunks() && world.saveLocalAnimals(path)?0:1;
+	} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

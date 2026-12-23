@@ -182,6 +182,11 @@ bool JavaResourcePack::valid(AppPlatform* p,const std::string& id) {
 	return id.empty() || Pack(p,id).valid();
 }
 
+std::string JavaResourcePack::readResource(AppPlatform* p,const std::string& id,const std::string& path) {
+	if(path.empty() || path.front()=='/' || path.find("..")!=std::string::npos || path.find('\\')!=std::string::npos || path.find('\0')!=std::string::npos)return {};
+	const Pack pack(p,id);return pack.valid()?pack.get(path):std::string();
+}
+
 std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const std::string& asset) {
 	if(id.empty() || asset.size()<11 || asset.substr(asset.size()-4)!=".ogg" || asset.compare(0,7,"sounds/") || asset.find("..")!=std::string::npos ||
 	   asset.find('\\')!=std::string::npos || asset.find('\0')!=std::string::npos) return {};
@@ -216,8 +221,15 @@ std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const s
 			if(depth>8)return {};
 			const auto* entry=sounds.get(ev);const auto* list=entry?entry->get("sounds"):nullptr;
 			if(!list || list->array.empty())return {};
+			std::vector<size_t> weighted;
+			for(size_t i=0;i<list->array.size() && weighted.size()<4096;++i) {
+				const auto* w=list->array[i].get("weight");
+				unsigned weight=w?std::clamp(animationNumber(w->text,1,128),1u,128u):1;
+				while(weight-- && weighted.size()<4096)weighted.push_back(i);
+			}
+			const size_t first=weighted.empty()?0:weighted[variant%weighted.size()];
 			for(size_t i=0;i<list->array.size();++i) {
-				const auto& candidate=list->array[(variant+i)%list->array.size()];
+				const auto& candidate=list->array[(first+i)%list->array.size()];
 				const auto* n=candidate.type==SmallJson::Value::String?&candidate:candidate.get("name");
 				if(!n || n->type!=SmallJson::Value::String)continue;
 				auto name=n->text;
@@ -328,6 +340,25 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		bool privateFrame=false;
 		if(!fromPack && external && fallback!=java)
 			fromPack=privateFrame=image(pack.get(fallback),tile);
+		if(!fromPack && external && items && fallback.find("/spawn_egg_")!=std::string::npos) {
+			PNGImage base,overlay;
+			if(image(pack.get("assets/minecraft/textures/items/spawn_egg.png"),base) && image(pack.get("assets/minecraft/textures/items/spawn_egg_overlay.png"),overlay) && base.width==overlay.width && base.height==overlay.height) {
+				const int index=int(animationNumber(fallback.substr(fallback.find("/spawn_egg_")+11),23,23));
+				constexpr unsigned colors[][2]={{0xa1a1a1,0xff0000},{0x443626,0xa1a1a1},{0xf0a5a2,0xdb635f},{0xe7e7e7,0xffb5b5},{0xd7d3d3,0xceaf96},{0xa00f10,0xb7a4a4},{0x0da70b,0},{0x161616,0},{0x5a6c6c,0x0e0e0e},{0xc1c1c1,0x494949},{0x51a03e,0x7c1232},{0x000000,0x993333},{0x00afaf,0x799c65},{0xea9393,0x4c7129},{0x563c33,0xbd8b72},{0x223b4d,0x708899},{0x777777,0x333333},{0,0},{0x4c3e30,0x0f0f0f},{0x0b3937,0xa62c31},{0x340000,0xfcfc00},{0xeeeeee,0x999999},{0x6e6e6e,0x303030}};
+				if(index>=0 && index<23) {
+					for(size_t i=0;i<base.pixels.size();i+=4) {
+						const float a=overlay.pixels[i+3]/255.f;
+						for(int c=0;c<3;++c) {
+							const int shift=16-c*8;
+							const float p=base.pixels[i+c]*((colors[index][0]>>shift)&255)/255.f,q=overlay.pixels[i+c]*((colors[index][1]>>shift)&255)/255.f;
+							base.pixels[i+c]=uint8_t(p*(1-a)+q*a);
+						}
+						base.pixels[i+3]=std::max(base.pixels[i+3],overlay.pixels[i+3]);
+					}
+					tile=std::move(base);fromPack=privateFrame=true;
+				}
+			}
+		}
 		if(fromPack && java=="assets/minecraft/textures/blocks/grass_side.png") {
 			PNGImage overlay;
 			if(image(pack.get("assets/minecraft/textures/blocks/grass_side_overlay.png"),overlay) && overlay.width==tile.width && overlay.height==tile.height) {

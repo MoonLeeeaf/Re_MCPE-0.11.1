@@ -5,6 +5,7 @@
 #include "client/gui/GLGuiRenderContext.h"
 #include "client/gui/Screen.h"
 #include "client/player/LocalPlayer.h"
+#include "client/renderer/JavaResourcePack.h"
 #include "platform/AppPlatform.h"
 #include "platform/SdlTextInput.h"
 
@@ -16,6 +17,30 @@
 #include <memory>
 
 EM_JS(void, flushBrowserStorage, (int ok), { Module.flushWorldStorage(!!ok); });
+EM_JS(int, playBrowserOgg, (const char* id,const unsigned char* data,int size,float left,float right,float pitch), {
+    const key=UTF8ToString(id);
+    if(!Module.reelevenAudio) {
+        const Audio=window.AudioContext||window.webkitAudioContext;
+        if(!Audio)return 0;
+        Module.reelevenAudio={context:new Audio(),sounds:new Map()};
+    }
+    const audio=Module.reelevenAudio, ctx=audio.context;
+    if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+    if(!audio.sounds.has(key)) {
+        if(!data)return 0;
+        if(audio.sounds.size>=256)return 2;
+        const entry={};audio.sounds.set(key,entry);
+        ctx.decodeAudioData(HEAPU8.slice(data,data+size).buffer).then(buffer=>{entry.buffer=buffer;}).catch(()=>{entry.failed=true;});
+    }
+    const entry=audio.sounds.get(key);
+    if(entry.failed || !entry.buffer)return 2;
+    const source=ctx.createBufferSource(), gain=ctx.createGain();
+    source.buffer=entry.buffer;source.playbackRate.value=pitch;gain.gain.value=Math.max(left,right);
+    source.connect(gain);
+    if(ctx.createStereoPanner){const pan=ctx.createStereoPanner();pan.pan.value=(right-left)/Math.max(.001,left,right);gain.connect(pan);pan.connect(ctx.destination);}
+    else gain.connect(ctx.destination);
+    source.start();return 1;
+});
 
 namespace {
 class BrowserPlatform final : public AppPlatform {
@@ -34,6 +59,22 @@ public:
 	int getScreenHeight() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return h; }
 	std::string getDataPath() const override { return "/worlds"; }
 	void finish() override { closing=true; }
+	void playSoundAsset(const std::string& name,float left,float right,float pitch) override {
+		if(playBrowserOgg(name.c_str(),nullptr,0,left,right,pitch)==0) {
+			const auto bytes=readAssetFile(name);
+			if(!bytes.empty())playBrowserOgg(name.c_str(),reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),left,right,pitch);
+		}
+	}
+	bool playPackSound(const std::string& pack,const std::string& name,float left,float right,float pitch) override {
+		const auto key="@pack/"+pack+"/"+name;
+		const int state=playBrowserOgg(key.c_str(),nullptr,0,left,right,pitch);
+		if(state==1)return true;
+		if(!state) {
+			const auto bytes=JavaResourcePack::sound(this,pack,name);
+			if(!bytes.empty())playBrowserOgg(key.c_str(),reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),left,right,pitch);
+		}
+		return false;
+	}
 	std::string readAssetFile(const std::string& name) override {
 		const std::filesystem::path path(name);
 		if (path.is_absolute()) return {};

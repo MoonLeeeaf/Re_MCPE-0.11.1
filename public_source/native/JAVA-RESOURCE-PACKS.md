@@ -2,6 +2,8 @@
 
 ## 当前实现
 
+- Web 新增 ZIP 文件导入和浏览器 Ogg 播放，Android 设置支持系统 ZIP 选择器；声音事件读取权重。刷怪蛋尝试由 Java 底图／叠加图按 PE 帧颜色组合生成。Java 模型初步支持部分方块的 `variants`、父模型和未旋转 cuboid `elements`，用于世界网格的几何覆盖；纹理仍沿用既有图集映射，multipart、旋转、UV 和独立面材质未实现。
+
 - 支持放在 `resourcepacks` 下的 `.zip`，直接读取中央目录及 Store/Deflate 条目，校验 CRC、尺寸和边界；不需要解压。ZIP 内的 `pack.mcmeta` 和 `assets/` 必须位于根目录。
 - Java 1.12.2 样本当前覆盖 299 个地形帧、202 个物品帧。高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条支持 `.png.mcmeta` 的 `frametime`、整数帧序、带 `index/time` 的帧对象及颜色插值。水、熔岩、火焰支持 Java 动画覆盖，缺失时保留原 PE 动画；透明和不透明树叶帧分别转换。
 - Linux OpenAL 与 Android SoundPool 支持从目录或 ZIP 读取 `assets/minecraft/sounds/...ogg`，缓存解码结果，缺失或解码失败则使用 PE。Android 首次异步加载时也使用原声音。已接入常见 PE→Java 事件名映射及 `sounds.json` 文件／事件引用，缺失时继续尝试旧路径；权重、音量、音高等元数据及 Web 声音覆盖仍待实现。

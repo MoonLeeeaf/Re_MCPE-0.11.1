@@ -10,6 +10,7 @@ namespace JavaResourcePack {
 std::vector<std::string> list(AppPlatform*);
 bool valid(AppPlatform*,const std::string& id);
 std::string sound(AppPlatform*,const std::string& id,const std::string& asset);
+std::string readResource(AppPlatform*,const std::string& id,const std::string& path);
 // Replace mapped atlas cells from the selected Java pack, falling back to
 // the exported PE tiles. Returns the number of external frames applied.
 struct Animation {

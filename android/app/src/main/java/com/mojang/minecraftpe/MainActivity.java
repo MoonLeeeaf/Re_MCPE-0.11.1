@@ -1017,6 +1017,16 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     }
 
     private static final int RESULT_PICK_SKIN = 6712;
+    private static final int RESULT_PICK_RESOURCE_PACK = 6713;
+    public void pickResourcePackZip() {
+        runOnUiThread(() -> {
+            try {
+                Intent intent=new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("application/zip");intent.addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(intent,RESULT_PICK_RESOURCE_PACK);
+            } catch(ActivityNotFoundException ignored) {}
+        });
+    }
     private native void nativeSkinPicked(int status, byte[] bytes);
 
     public void pickSkinPng() {
@@ -1044,6 +1054,27 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     @Override // android.app.Activity
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if(requestCode==RESULT_PICK_RESOURCE_PACK) {
+            if(resultCode!=RESULT_OK || data==null || data.getData()==null)return;
+            final Uri uri=data.getData();
+            new Thread(()->{
+                java.io.File temp=null;
+                try {
+                    java.io.File dir=new java.io.File(getExternalFilesDir(null),"resourcepacks");
+                    if(!dir.isDirectory() && !dir.mkdirs())return;
+                    temp=java.io.File.createTempFile("import-", ".tmp",dir);
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.FileOutputStream out=new java.io.FileOutputStream(temp)) {
+                        if(in==null)return;
+                        byte[] bytes=new byte[8192];long size=0;int n;
+                        while((n=in.read(bytes))!=-1){size+=n;if(size>128L*1024*1024)return;out.write(bytes,0,n);}
+                    }
+                    try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(temp)) {if(zip.getEntry("pack.mcmeta")==null)return;}
+                    java.io.File target=new java.io.File(dir,"Imported-"+System.currentTimeMillis()+".zip");
+                    if(!temp.renameTo(target))return;
+                    runOnUiThread(()->android.widget.Toast.makeText(this,"Resource pack imported",android.widget.Toast.LENGTH_SHORT).show());
+                } catch(Exception ignored) {} finally {if(temp!=null)temp.delete();}
+            }).start();return;
+        }
         if (requestCode == RESULT_PICK_SKIN) {
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
                 nativeSkinPicked(2, null);

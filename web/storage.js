@@ -1,6 +1,7 @@
 Module.preRun = (Module.preRun || []).concat(function () {
     const status = document.getElementById('status');
     const save = document.getElementById('save');
+    const pack = document.getElementById('pack');
     const dependency = 'world-storage';
     let ready = false;
     let saving = false;
@@ -35,6 +36,22 @@ Module.preRun = (Module.preRun || []).concat(function () {
         status.textContent = 'Saving…';
         saveWorld();
     });
+    pack.addEventListener('change', async function () {
+        const file=pack.files[0];
+        if(!ready || !file)return;
+        const name=file.name;
+        if(!name.endsWith('.zip') || name.length>128 || /[\\/\r\n]/.test(name) || file.size>128*1024*1024) {
+            status.textContent='Invalid or oversized ZIP resource pack.';return;
+        }
+        try {
+            const bytes=new Uint8Array(await file.arrayBuffer());
+            try {FS.mkdir('/worlds/resourcepacks');} catch(e){}
+            FS.writeFile('/worlds/resourcepacks/'+name,bytes);
+            Module.flushWorldStorage();
+            status.textContent='Resource pack imported. Select it in Settings → Graphics.';
+        } catch(e) {status.textContent='Could not import resource pack.';}
+        pack.value='';
+    });
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) saveWorld();
     });
@@ -52,6 +69,7 @@ Module.preRun = (Module.preRun || []).concat(function () {
             status.textContent = 'Click the game to capture the mouse. Esc releases it.';
         }
         ready = true;
+        pack.disabled=false;
         removeRunDependency(dependency);
     }
     try { FS.mount(IDBFS, {}, '/worlds'); }

@@ -43,6 +43,9 @@ using namespace std::chrono_literals;
 namespace {
 fs::path dataDirectory()
 {
+#ifdef _WIN32
+	if(const char* appdata=std::getenv("LOCALAPPDATA"))return fs::path(appdata)/"re_mcpe_eleven";
+#endif
 	if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && fs::path(xdg).is_absolute())
 		return fs::path(xdg) / "re_mcpe_eleven";
 	if (const char* home = std::getenv("HOME"); home && *home)
@@ -57,7 +60,13 @@ public:
 
 	bool usesDesktopInput() const override { return true; }
 	bool supportsHybridInput() const override { return true; }
-	bool supportsLocalServer() const override { return true; }
+	bool supportsLocalServer() const override {
+#ifdef _WIN32
+		return false;
+#else
+		return true;
+#endif
+	}
 	bool canPickSkin() const override { return true; }
 	bool pickSkin() override {
 		int idle=0;
@@ -363,7 +372,7 @@ int main(int argc,char** argv)
 				dataOverride=arg.substr(dataOption.size());
 			else { std::cerr << "Invalid argument: " << arg << '\n' << usage; return 1; }
 		}
-		const auto assets=assetsOverride.empty() ? fs::read_symlink("/proc/self/exe").parent_path()/"assets" : fs::absolute(assetsOverride);
+		const auto assets=assetsOverride.empty() ? fs::path(SDL_GetBasePath())/"assets" : fs::absolute(assetsOverride);
 		const auto data=fs::absolute(dataOverride.empty() ? dataDirectory() : dataOverride);
 		if (!fs::is_regular_file(assets/"images/terrain-atlas.tga"))
 			throw std::runtime_error("Game assets not found in " + assets.string());

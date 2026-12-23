@@ -38,6 +38,8 @@ public:
 	void showKeyboard(const std::string& text, int maxLength) override;
 	bool canPickSkin() const override { return true; }
 	bool pickSkin() override;
+	bool canImportResourcePack() const override{return true;}
+	bool importResourcePack() override;
 	int pollSkin(std::string&) override;
 	void finishSkinPick(int status,std::string bytes);
 	void hideKeyboard() override;
