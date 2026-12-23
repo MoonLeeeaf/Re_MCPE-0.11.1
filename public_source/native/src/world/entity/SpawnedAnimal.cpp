@@ -98,19 +98,31 @@ void SpawnedAnimal::applyPotion(int data,float strength) {
 	const bool undead=type==32 || type==SkeletonType || type==PigZombieType || type==WitherSkeletonType;
 	const int effect=data&63, amp=(data&P::Strong)?1:0;
 	const auto duration=[&](int base,int extended,int strong){return int(strength*(amp?strong:data&P::Extended?extended:base)+.5f);};
+	const auto merge=[&](int& ticks,int& amplifier,int time){if(!ticks || amp>amplifier || (amp==amplifier && time>ticks)){ticks=time;amplifier=amp;}};
 	if(effect==P::Healing || effect==P::Harming) {
 		const bool healEffect=(effect==P::Healing)!=undead;
 		const int amount=int(strength*((healEffect?4:6)<<amp)+.5f);
 		if(healEffect) health=std::min(getMaxHealth(),health+amount);
 		else {auto cause=EntityDamageSource::ofCause(13);hurt(cause,amount);}
 	} else if(effect==P::Regeneration && !undead) {
-		potionRegen=duration(900,2400,440);potionRegenAmplifier=amp;
+		merge(potionRegen,potionRegenAmplifier,duration(900,2400,440));
 	} else if(effect==P::Poison && !undead && type!=CaveSpiderType) {
-		potionPoison=duration(900,2400,440);potionPoisonAmplifier=amp;
+		merge(potionPoison,potionPoisonAmplifier,duration(900,2400,440));
 	} else if(effect==P::FireResistance) {
-		potionFire=duration(3600,9600,3600);fire=0;
-	}
+		potionFire=std::max(potionFire,duration(3600,9600,3600));fire=0;
+	} else if(effect==P::Swiftness)merge(potionSpeed,potionSpeedAmplifier,duration(3600,9600,1800));
+	else if(effect==P::Strength)merge(potionStrength,potionStrengthAmplifier,duration(3600,9600,1800));
+	else if(effect==P::Leaping)merge(potionJump,potionJumpAmplifier,duration(3600,9600,1800));
+	else if(effect==P::Weakness)potionWeakness=std::max(potionWeakness,duration(1800,4800,1800));
+	else if(effect==P::Slowness)potionSlow=std::max(potionSlow,duration(1800,4800,1800));
+	else if(effect==P::WaterBreathing)potionBreathing=std::max(potionBreathing,duration(3600,9600,3600));
+	else if(effect==P::Invisibility)potionInvisible=std::max(potionInvisible,duration(3600,9600,3600));
+	else if(effect==P::NightVision)potionNightVision=std::max(potionNightVision,duration(3600,9600,3600));
 }
+
+float SpawnedAnimal::potionMovementScale() const {return (potionSpeed?1.f+.2f*(potionSpeedAmplifier+1):1.f)*(potionSlow?.85f:1.f);}
+int SpawnedAnimal::potionAttackDamage(int base) const {return std::max(0,base+(potionStrength?3*(potionStrengthAmplifier+1):0)-(potionWeakness?4:0));}
+float SpawnedAnimal::potionJumpBonus() const {return potionJump?.1f*(potionJumpAmplifier+1):0.f;}
 
 void SpawnedAnimal::tick(TileSource& source)
 {
@@ -118,6 +130,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		if(potionFire>0) {--potionFire;fire=0;}
 		if(potionRegen>0 && potionRegen--%(50>>potionRegenAmplifier)==0) health=std::min(getMaxHealth(),health+1);
 		if(potionPoison>0 && potionPoison--%(25>>potionPoisonAmplifier)==0 && health>1) {auto cause=EntityDamageSource::ofCause(13);hurt(cause,1);}
+		for(auto* ticks:{&potionSpeed,&potionSlow,&potionStrength,&potionWeakness,&potionJump,&potionBreathing,&potionInvisible,&potionNightVision})if(*ticks>0)--*ticks;
 	}
 	prevPosX=posX; prevPosY=posY; prevPosZ=posZ; yRotO=yRot;
 	if (hurtTime > 0) --hurtTime;
@@ -163,7 +176,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 	}
 	if (type!=17 && !level.isClientSide) {
-		tickLandBreathing(source);
+		if(potionBreathing)air=airCapacity;else tickLandBreathing(source);
 		if (removed) return;
 	}
 	if (!level.isClientSide) tickAge();
@@ -204,7 +217,7 @@ void SpawnedAnimal::tick(TileSource& source)
 				const Vec3 origin(posX,bb.y0+bbHeight*.5f,posZ),aim(target->posX,target->bb.y0+1.2f,target->posZ);
 				if(clearSight(source,origin,aim) && !attackCooldown) {
 					if(type==BlazeType && origin.distanceToSqr(aim)<4.f) {
-						EntityDamageSource cause(this);target->hurt(cause,6);attackCooldown=20;fireballStep=0;
+						EntityDamageSource cause(this);target->hurt(cause,potionAttackDamage(6));attackCooldown=20;fireballStep=0;
 					} else if(type==BlazeType) {
 						// Java 1.12.2 Blaze attack goal: charge, three shots, recovery.
 						if(++fireballStep==1)attackCooldown=60;
@@ -257,7 +270,7 @@ void SpawnedAnimal::tick(TileSource& source)
 				else breakDoor.stop();
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
 					EntityDamageSource cause(this);
-					if (target->hurt(cause,3)) attackCooldown=20;
+					if (target->hurt(cause,potionAttackDamage(3))) attackCooldown=20;
 				}
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
@@ -446,6 +459,9 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	if(type==PigZombieType)tag.putInt("Anger",angerTicks);
 	tag.putInt("PotionRegen",potionRegen);tag.putInt("PotionPoison",potionPoison);tag.putInt("PotionFire",potionFire);
 	tag.putInt("PotionRegenAmplifier",potionRegenAmplifier);tag.putInt("PotionPoisonAmplifier",potionPoisonAmplifier);
+	tag.putInt("PotionSpeed",potionSpeed);tag.putInt("PotionSlow",potionSlow);tag.putInt("PotionStrength",potionStrength);tag.putInt("PotionWeakness",potionWeakness);
+	tag.putInt("PotionJump",potionJump);tag.putInt("PotionBreathing",potionBreathing);tag.putInt("PotionInvisible",potionInvisible);tag.putInt("PotionNightVision",potionNightVision);
+	tag.putInt("PotionSpeedAmplifier",potionSpeedAmplifier);tag.putInt("PotionStrengthAmplifier",potionStrengthAmplifier);tag.putInt("PotionJumpAmplifier",potionJumpAmplifier);
 	if (naturallySpawned) tag.putBoolean("NaturalSpawn",true);
 	if (type==10) tag.putInt("EggTimer",eggTimer);
 	if (growthTicks) tag.putInt("GrowthTicks",growthTicks);
@@ -481,6 +497,11 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->potionFire=std::clamp(tag.getInt("PotionFire"),0,9600);
 	animal->potionRegenAmplifier=std::clamp(tag.getInt("PotionRegenAmplifier"),0,1);
 	animal->potionPoisonAmplifier=std::clamp(tag.getInt("PotionPoisonAmplifier"),0,1);
+	animal->potionSpeed=std::clamp(tag.getInt("PotionSpeed"),0,9600);animal->potionSlow=std::clamp(tag.getInt("PotionSlow"),0,9600);
+	animal->potionStrength=std::clamp(tag.getInt("PotionStrength"),0,9600);animal->potionWeakness=std::clamp(tag.getInt("PotionWeakness"),0,9600);
+	animal->potionJump=std::clamp(tag.getInt("PotionJump"),0,9600);animal->potionBreathing=std::clamp(tag.getInt("PotionBreathing"),0,9600);
+	animal->potionInvisible=std::clamp(tag.getInt("PotionInvisible"),0,9600);animal->potionNightVision=std::clamp(tag.getInt("PotionNightVision"),0,9600);
+	animal->potionSpeedAmplifier=std::clamp(tag.getInt("PotionSpeedAmplifier"),0,1);animal->potionStrengthAmplifier=std::clamp(tag.getInt("PotionStrengthAmplifier"),0,1);animal->potionJumpAmplifier=std::clamp(tag.getInt("PotionJumpAmplifier"),0,1);
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
 	if (type==10 || type==11 || type==12 || type==13 || type==16) {

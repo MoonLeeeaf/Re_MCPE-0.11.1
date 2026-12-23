@@ -42,6 +42,10 @@ public:
 	bool isAimingBow() const { return type==SkeletonType && visibleTargetTicks>0; }
 	void tick(TileSource& source) override;
 	void applyPotion(int data,float strength);
+	float potionMovementScale() const;
+	int potionAttackDamage(int base) const;
+	float potionJumpBonus() const;
+	bool isPotionInvisible() const {return potionInvisible>0;}
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
 	bool isSheared() const { return sheared; }
@@ -80,6 +84,8 @@ private:
 	int type;
 	int angerTicks=0;
 	int potionRegen=0,potionPoison=0,potionFire=0,potionRegenAmplifier=0,potionPoisonAmplifier=0;
+	int potionSpeed=0,potionSlow=0,potionStrength=0,potionWeakness=0,potionJump=0,potionBreathing=0,potionInvisible=0,potionNightVision=0;
+	int potionSpeedAmplifier=0,potionStrengthAmplifier=0,potionJumpAmplifier=0;
 	int woolColor = 0;
 	bool sheared = false;
 	int profession = 0;

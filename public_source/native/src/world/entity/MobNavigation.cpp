@@ -2,6 +2,7 @@
 #include "BreakDoorGoal.h"
 #include "MobPathFinder.h"
 #include "Entity.h"
+#include "SpawnedAnimal.h"
 #include "../level/TileSource.h"
 #include "../level/material/Material.h"
 #include "../level/tile/DoorTile.h"
@@ -10,6 +11,8 @@
 void MobNavigation::moveTo(TileSource& source,Entity& e,const TilePos& goal,float speed,bool doors,bool wade,BreakDoorGoal* breakDoor)
 {
 	using namespace MobPathFinder;
+	const auto* animal=dynamic_cast<const SpawnedAnimal*>(&e);
+	if(animal)speed*=animal->potionMovementScale();
 	if (!cooldown && (route.empty() || goal!=destination)) {
 		route=findRoute(source,e,goal,doors || breakDoor,wade);
 		destination=goal;
@@ -33,7 +36,7 @@ void MobNavigation::moveTo(TileSource& source,Entity& e,const TilePos& goal,floa
 			if (doors && distance<1.25f) static_cast<DoorTile*>(Tile::door_wood)->setOpen(source,next,true);
 		} else if (breakDoor) breakDoor->stop();
 		const float lift=next.y-e.bb.y0;
-		if (lift>.1f && lift<=1.02f && e.onGround && openBody(source,e.bb.translated(0,1,0),false,wade)) e.motionY=.48f;
+		if (lift>.1f && lift<=1.02f && e.onGround && openBody(source,e.bb.translated(0,1,0),false,wade)) e.motionY=.48f+(animal?animal->potionJumpBonus():0.f);
 		e.yRot=std::atan2(dx,dz)*57.29578f;
 		const float oldX=e.posX,oldZ=e.posZ;
 		MobMovement::moveToward(source,e,dx,dz,source.getMaterial(next.x,next.y,next.z)==Material::water ? speed*.6f : speed,0.f);

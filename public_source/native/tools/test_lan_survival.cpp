@@ -3745,6 +3745,14 @@ int main(int argc,char** argv) {
 			auto* cow=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
 			cow->health=2;cow->applyPotion(PotionItem::Healing,1.f);assert(cow->health==6);
 			cow->applyPotion(PotionItem::Poison,1.f);cow->tick(source);assert(cow->health==5);
+			cow->applyPotion(PotionItem::Swiftness|PotionItem::Strong,1.f);
+			cow->applyPotion(PotionItem::Swiftness,1.f);
+			cow->applyPotion(PotionItem::Strength,1.f);
+			cow->applyPotion(PotionItem::Leaping,1.f);
+			cow->applyPotion(PotionItem::Invisibility,1.f);
+			assert(cow->potionMovementScale()>1.39f && cow->potionAttackDamage(3)==6 && cow->potionJumpBonus()>.09f && cow->isPotionInvisible());
+			CompoundTag effects;cow->saveLocal(effects);auto loaded=SpawnedAnimal::loadLocal(source,effects);
+			assert(loaded && loaded->potionMovementScale()==cow->potionMovementScale() && loaded->potionAttackDamage(3)==6 && loaded->isPotionInvisible());
 			assert(SpawnedAnimal::spawn(source,32,10.5f,4.f,8.5f));
 			auto* zombie=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
 			zombie->applyPotion(PotionItem::Healing,1.f);assert(zombie->health==14);

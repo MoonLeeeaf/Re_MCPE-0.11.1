@@ -2140,6 +2140,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			continue;
 		}
 		if (auto* animal = dynamic_cast<SpawnedAnimal*>(entity); animal && !animal->removed && animal->isAlive()) {
+			if(animal->isPotionInvisible())continue;
 			const float t=entityPartialTick;
 			const auto lerp=[&](float a,float b) { return a+(b-a)*t; };
 			drawMobModel(animal->getEntityTypeId(),lerp(animal->prevPosX,animal->posX),

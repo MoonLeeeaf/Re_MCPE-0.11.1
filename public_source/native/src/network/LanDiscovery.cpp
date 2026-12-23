@@ -2296,6 +2296,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					for (auto* entity:level->getEntities()) {
 						if (hostiles[1]>=LanProtocol::MaxHostiles) break;
 						auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
+						if(mob && mob->isPotionInvisible())continue;
 						const bool cart=dynamic_cast<Minecart*>(entity)!=nullptr;
 						if ((!mob && !cart) || entity->removed || entity->isRemoved || !entity->isAlive() ||
 						    !std::isfinite(entity->posX) || !std::isfinite(entity->posZ) ||
