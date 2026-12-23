@@ -201,7 +201,10 @@ std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const s
 		{"random/pop","entity.item.pickup"},{"random/pop2","entity.item.pickup"},{"random/burp","entity.player.burp"},
 		{"random/drink","entity.generic.drink"},{"random/door_open","block.wooden_door.open"},{"random/door_close","block.wooden_door.close"},
 		{"random/chestopen","block.chest.open"},{"random/chestclosed","block.chest.close"},{"random/explode","entity.generic.explode"},
-		{"random/fallsmall","entity.player.small_fall"},{"random/fallbig","entity.player.big_fall"},{"tile/piston/in","block.piston.contract"},{"tile/piston/out","block.piston.extend"}
+		{"random/fallsmall","entity.player.small_fall"},{"random/fallbig","entity.player.big_fall"},{"tile/piston/in","block.piston.contract"},{"tile/piston/out","block.piston.extend"},
+		{"mob/blaze/shoot","entity.blaze.shoot"},{"mob/blaze/hit","entity.blaze.hurt"},
+		{"mob/ghast/charge","entity.ghast.warn"},{"mob/ghast/fireball","entity.ghast.shoot"},{"mob/ghast/scream","entity.ghast.hurt"},
+		{"mob/zombiepig/zpighurt","entity.zombie_pig.hurt"},{"mob/slime/big","entity.magmacube.hurt"}
 	};
 	std::string unnumbered=stem;
 	while(!unnumbered.empty() && unnumbered.back()>='0' && unnumbered.back()<='9')unnumbered.pop_back();

@@ -84,6 +84,7 @@ private:
 	bool sheared = false;
 	int profession = 0;
 	int eggTimer = 0, attackCooldown = 0;
+	int fireballStep=0;
 	int visibleTargetTicks = 0;
 	EntityUniqueID rangedTarget{0};
 	int growthTicks = 0;

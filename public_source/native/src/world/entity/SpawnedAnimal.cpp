@@ -195,7 +195,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			hurt(cause,1);
 			if (removed) return;
 		}
-		if (auto* target=level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14) && (type!=PigZombieType || angerTicks>0)) {
+		if (auto* target=level.getNearestPlayer(this,type==GhastType?64.f:type==BlazeType?48.f:16.f); target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14) && (type!=PigZombieType || angerTicks>0)) {
 			pursuing=true;
 			if (strolling) { strolling=false; navigation.stop(); }
 			const float dx=target->posX-posX,dz=target->posZ-posZ,d=std::hypot(dx,dz);
@@ -203,8 +203,21 @@ void SpawnedAnimal::tick(TileSource& source)
 			if(type==GhastType || type==BlazeType) {
 				const Vec3 origin(posX,bb.y0+bbHeight*.5f,posZ),aim(target->posX,target->bb.y0+1.2f,target->posZ);
 				if(clearSight(source,origin,aim) && !attackCooldown) {
-					level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,type==GhastType));
-					attackCooldown=type==GhastType?60:30;
+					if(type==BlazeType && origin.distanceToSqr(aim)<4.f) {
+						EntityDamageSource cause(this);target->hurt(cause,6);attackCooldown=20;fireballStep=0;
+					} else if(type==BlazeType) {
+						// Java 1.12.2 Blaze attack goal: charge, three shots, recovery.
+						if(++fireballStep==1)attackCooldown=60;
+						else if(fireballStep<=4) {
+							level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,false));
+							level.playSound(this,"mob.blaze.shoot",1.f,1.f);attackCooldown=6;
+						} else {fireballStep=0;attackCooldown=100;}
+					} else if(!fireballStep) {
+						level.playSound(this,"mob.ghast.charge",1.f,1.f);fireballStep=1;attackCooldown=10;
+					} else {
+						level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,true));
+						level.playSound(this,"mob.ghast.fireball",1.f,1.f);fireballStep=0;attackCooldown=40;
+					}
 				}
 				const float dy=aim.y+2.f-origin.y;
 				const Vec3 step(d>.01f?dx/d*.035f:0,std::clamp(dy*.05f,-.08f,.08f),d>.01f?dz/d*.035f:0);
@@ -248,6 +261,7 @@ void SpawnedAnimal::tick(TileSource& source)
 				}
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
+		else if(type==GhastType || type==BlazeType)fireballStep=0;
 	}
 	if (!pursuing && swellTicks) --swellTicks;
 	if(type==GhastType || type==BlazeType) {motionY=0;return;}
@@ -311,7 +325,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		if (auto* tile = source.getTilePtr(support)) tile->fallOn(&source,support.x,support.y,support.z,this,landed);
 		// Mob::causeFallDamage charges one point per block past three, rounded up.
 		// Chicken::causeFallDamage is a no-op.
-		if (const int damage=fallDamagePoints(landed); type!=10 && !level.isClientSide && damage>0) {
+		if (const int damage=fallDamagePoints(landed); type!=10 && type!=MagmaCubeType && !level.isClientSide && damage>0) {
 			auto cause=EntityDamageSource::ofCause(5);
 			hurt(cause,damage);
 			if (removed) return;
@@ -348,7 +362,11 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	case 13: hurtSound="mob.sheep"; break;
 	case 15: hurtSound="mob.villager.hit"; break;
 	case 32: hurtSound="mob.zombiehurt"; break;
-	case PigZombieType: hurtSound="mob.zombiehurt"; break;
+	case PigZombieType: hurtSound="mob.zombiepig.zpighurt"; break;
+	case GhastType: hurtSound="mob.ghast.scream"; break;
+	case BlazeType: hurtSound="mob.blaze.hit"; break;
+	case MagmaCubeType: hurtSound="mob.slime.big"; break;
+	case WitherSkeletonType: hurtSound="mob.skeletonhurt"; break;
 	case SkeletonType: hurtSound="mob.skeletonhurt"; break;
 	case CreeperType: hurtSound="mob.creeper"; break;
 	}
