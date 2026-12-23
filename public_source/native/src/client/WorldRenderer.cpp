@@ -421,6 +421,11 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 		*hostileId=mob.id;
 		result=HitResult(); result.type=ENTITY; result.pos=hit.pos;
 	}
+	if(hostileId)for(const auto& ball:lanFireballs)if(ball.explosive) {
+		const auto& p=ball.position;const auto hit=AABB(p.x-.5f,p.y,p.z-.5f,p.x+.5f,p.y+1.f,p.z+.5f).clip(start,end);
+		if(!hit.isHit() || start.distanceToSqr(hit.pos)>=closest)continue;
+		closest=start.distanceToSqr(hit.pos);*hostileId=ball.id;result=HitResult();result.type=ENTITY;result.pos=hit.pos;
+	}
 	const auto now=std::chrono::steady_clock::now();
 	for (const auto& player:lanPlayers) {
 		std::array<float,5> pose{player.x,player.y,player.z,player.yaw,player.pitch};
@@ -2069,6 +2074,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		for (auto i=first;i<arrows.size();++i) { arrows[i].blockLight=block; arrows[i].skyLight=sky; }
 	};
 	for (const auto& arrow:lanArrows) drawArrow(arrow.position,arrow.direction,0.f);
+	for(const auto& ball:lanFireballs) {
+		const auto uv=Item::getTextureUVCoordinateSet("fireball",0);const auto view=viewAt(ball.position.x,ball.position.y,ball.position.z);const float r=ball.explosive?.5f:.15625f;
+		for(int i:{0,1,2,0,2,3}) {const bool east=i==1||i==2,top=i>=2;drops[1].push_back({view[3]+(east?r:-r),view[7]+(top?r:-r),view[11],east?uv.u1:uv.u0,top?uv.v0:uv.v1,1,1,1});}
+	}
 	std::vector<const ItemEntity*> localDrops;
 	std::vector<WorldVertex> paintings;
 	if (const auto* level = source.getLevel()) for (auto* entity : level->getEntities()) {

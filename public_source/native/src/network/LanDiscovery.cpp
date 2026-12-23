@@ -1,5 +1,6 @@
 #include "LanDiscovery.h"
 #include "world/level/NetherPortal.h"
+#include "world/entity/item/Fireball.h"
 #include "LanCartRidersPacket.h"
 #include "LanCartControlPacket.h"
 #include "LanDrowningBubblesPacket.h"
@@ -1504,7 +1505,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				peer.player->region=&level->getTileSource();peer.player->uniqueID=0;
 				peer.player->removed=peer.player->isRemoved=false;
 				peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
-				peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
+				peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
 				peer.portalLatched=true;peer.portalTicks=0;
 			}
 			auto& p=*peer.player;
@@ -1599,9 +1600,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			auto* mob=dynamic_cast<SpawnedAnimal*>(entity);
 			auto* cart=dynamic_cast<Minecart*>(entity);
 			const auto mode=level->getLevelData()->getGameType();
+			auto* fireball=dynamic_cast<Fireball*>(entity);
 			const bool survival=peer.playerAttached && !peer.mayFly && mode==GameType::Survival;
 			const bool creative=peer.mayFly && mode==GameType::Creative;
-			if (peer.player->riding || (cart ? (!survival && (!creative || use)) || cart->riddenBy :
+			if (peer.player->riding || (fireball ? use || !fireball->isExplosive() || (!survival && !creative) : cart ? (!survival && (!creative || use)) || cart->riddenBy :
 			    !survival || !mob || (!use && mob->hurtTime) || !SpawnedAnimal::supportsType(mob->getEntityTypeId()))) return;
 			if (entity->removed || entity->isRemoved || !entity->isAlive()) return;
 			const Vec3 eye(peer.x,peer.y,peer.z), direction(getFloat(payload+10),getFloat(payload+14),getFloat(payload+18));
@@ -1620,7 +1622,8 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			positionPlayer(peer);
 			peer.player->inventory->selectSlot(peer.selectedSlot);
 			peer.mining={};
-			if (cart && use) {
+			if(fireball) {EntityDamageSource cause(peer.player.get());fireball->hurt(cause,1);}
+			else if (cart && use) {
 				if (cart->mount(*peer.player)) { peer.falling=0.f; peer.grounded=false; }
 			} else if (cart) cart->breakCart(survival);
 			else if (use) {
@@ -1995,7 +1998,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						peer.falling=0;peer.grounded=false;peer.mining={};peer.bowSlot=-1;
 						peer.player->motionX=peer.player->motionY=peer.player->motionZ=peer.player->fallDistance=0;
 						peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
-						peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
+						peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
 						positionPlayer(peer);
 						std::vector<uint8_t> change{LanProtocol::ChangeDimension,uint8_t(target->isNether())};
 						for(float v:{peer.x,peer.y-1.62f,peer.z})putFloat(change,v);
@@ -2325,6 +2328,15 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queuePacket(peer,hostiles);
 					peer.lastHostiles=std::move(hostiles);
 				}
+				std::vector<uint8_t> fireballs{LanProtocol::Fireballs,0};
+				if(level)for(const auto* entity:level->getEntities()) {
+					const auto* ball=dynamic_cast<const Fireball*>(entity);
+					if(!ball || ball->removed || ball->isRemoved || !visible(ball->posX,ball->posY,ball->posZ))continue;
+					if(fireballs[1]>=LanProtocol::MaxHostiles)break;
+					++fireballs[1];for(float v:{ball->posX,ball->posY,ball->posZ})putFloat(fireballs,v);
+					fireballs.push_back(uint8_t(ball->isExplosive()));putBE(fireballs,ball->uniqueID,8);
+				}
+				if(fireballs!=peer.lastFireballs){queuePacket(peer,fireballs);peer.lastFireballs=std::move(fireballs);}
 				std::vector<uint8_t> snapshot{LanProtocol::PlayerSnapshot,0};
 				LanCartRidersPacket cartRiders;
 				std::vector<uint8_t> skins{LanProtocol::PlayerSkinUpdate};

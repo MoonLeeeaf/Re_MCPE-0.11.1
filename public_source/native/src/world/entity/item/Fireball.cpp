@@ -1,6 +1,8 @@
 #include "Fireball.h"
 #include "PrimedTnt.h"
 #include "../Mob.h"
+#include "../SpawnedAnimal.h"
+#include "../player/Player.h"
 #include "../EntityDamageSource.h"
 #include "../../level/Level.h"
 #include "../../level/TileSource.h"
@@ -37,7 +39,12 @@ void Fireball::tick(TileSource& source) {
 	for(auto* e:level.getEntities())if(e && e!=this && e->isAlive() && e->isMob() && !(age<25 && e->uniqueID==owner))consider(e->bb.grow(.3f,.3f,.3f).clip(start,end),e);
 	if(impact.isHit()) {
 		setPos(impact.pos);
-		if(target){EntityDamageSource damage(level.getEntity(owner,false));damage.cause=3;damage.difficultyScaled=true;if(target->hurt(damage,explosive?6:5))target->fire=100;}
+		if(target){
+			auto* attacker=level.getEntity(owner,false);EntityDamageSource damage(attacker);damage.cause=3;damage.difficultyScaled=!dynamic_cast<Player*>(attacker);
+			const auto* mob=dynamic_cast<const SpawnedAnimal*>(target);
+			const int amount=explosive && dynamic_cast<Player*>(attacker) && mob && mob->getEntityTypeId()==SpawnedAnimal::GhastType?1000:explosive?6:5;
+			if(target->hurt(damage,amount) && !explosive)target->fire=100;
+		}
 		if(explosive)PrimedTnt::explode(source,*this,1.f);
 		else if(!target && impact.f>=0 && impact.f<6) {
 			const int x=impact.x+Facing::STEP_X[impact.f],y=impact.y+Facing::STEP_Y[impact.f],z=impact.z+Facing::STEP_Z[impact.f];

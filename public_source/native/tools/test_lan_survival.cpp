@@ -41,6 +41,7 @@
 #include "world/level/Level.h"
 #include "world/level/NetherPortal.h"
 #include "world/level/NetherFortress.h"
+#include "world/entity/item/Fireball.h"
 #include "world/level/BreakBlock.h"
 #include "world/level/ChunkSource.h"
 #include "world/level/Original011Mineshaft.h"
@@ -2690,6 +2691,7 @@ int main(int argc,char** argv) {
 			int furnaceBurn=-1, furnaceProgress=-1;
 			int brewProgress=-1,brewData=-1,brewCount=0;
 			int syncedSpeed=0;
+			bool sawFireball=false;
 			std::array<int,3> furnaceCounts{};
 			{
 				LanClient client;
@@ -2698,6 +2700,7 @@ int main(int argc,char** argv) {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
 						if(p.size()==30 && p[0]==LanProtocol::PotionEffects)syncedSpeed=p[3]*256+p[4];
+						if(p.size()==23 && p[0]==LanProtocol::Fireballs && p[1]==1 && p[14]==1)sawFireball=true;
 						if (p.size()==5 && p[0]==0xb0 && !p[1] && !p[2] && !p[3]) guestDifficulty=p[4];
 						if (p.size()>5 && p[0]==0x92) {
 							LanClient::Packet plain(131072); uLongf len=plain.size();
@@ -3259,6 +3262,12 @@ int main(int argc,char** argv) {
 					assert(source.removeTile(3,4,0));wait([&]{return closedChest==6;});
 					assert(source.setTile(3,4,0,TileID(Tile::enchantmentTable->id),3));
 					auto* remotePlayer=level.players.front();
+					{
+						auto ball=std::make_unique<Fireball>(source,rosterHost,*remotePlayer,true);
+						ball->setPos(remotePlayer->posX+2.f,remotePlayer->bb.y0+1.f,remotePlayer->posZ);
+						auto* projectile=ball.get();level.addOwnedEntity(std::move(ball));
+						wait([&]{return sawFireball;});projectile->remove();
+					}
 					assert(remotePlayer && remotePlayer->inventory);
 					ItemInstance enchantSword(Item::sword_diamond),lapis(Item::dye_powder,3,4);
 					remotePlayer->inventory->setItem(25,&enchantSword);remotePlayer->inventory->setItem(26,&lapis);

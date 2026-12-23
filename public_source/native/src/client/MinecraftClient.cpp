@@ -993,6 +993,13 @@ void MinecraftClient::pollLan()
 			}
 			worldRenderer->lanHostiles=std::move(mobs);
 			worldRenderer->lanArrows=std::move(arrows);
+		} else if(p[0]==LanProtocol::Fireballs && n>=2 && worldRenderer && p[1]<=LanProtocol::MaxHostiles && n==2+size_t(p[1])*21) {
+			std::vector<WorldRenderer::LanFireball> balls;
+			for(size_t i=2;i<n;i+=21) {
+				const Vec3 pos(lanFloat(p+i),lanFloat(p+i+4),lanFloat(p+i+8));const auto id=(uint64_t(lanInt(p+i+13))<<32)|lanInt(p+i+17);
+				if(p[i+12]<=1 && id && std::abs(pos.x)<30000000 && std::abs(pos.z)<30000000 && pos.y>=-16 && pos.y<=144)balls.push_back({pos,bool(p[i+12]),id});
+			}
+			worldRenderer->lanFireballs=std::move(balls);
 		} else if(p[0]==LanProtocol::PotionEffects && n==30 && player) {
 			int offset=1;
 			for(auto* ticks:{&player->regenerationTicks,&player->speedPotionTicks,&player->fireResistanceTicks,&player->strengthTicks,&player->weaknessTicks,&player->slowTicks,&player->waterBreathingTicks,&player->jumpPotionTicks}) {

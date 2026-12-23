@@ -62,6 +62,8 @@ public:
 	struct LanArrow { Vec3 position,direction; };
 	std::vector<LanHostile> lanHostiles;
 	std::vector<LanArrow> lanArrows;
+	struct LanFireball {Vec3 position;bool explosive;uint64_t id;};
+	std::vector<LanFireball> lanFireballs;
 	Vec3 playerEye;
 	float aimYaw=0.f, aimPitch=0.f;
 	float playerSwing=0.f;

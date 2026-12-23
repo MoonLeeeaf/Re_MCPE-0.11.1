@@ -112,6 +112,7 @@ private:
 		bool portalLatched=false;
 		bool playerAttached=false;
 		std::vector<uint8_t> lastHostiles;
+		std::vector<uint8_t> lastFireballs;
 		std::vector<uint8_t> lastInventory, lastDrops;
 		std::vector<uint8_t> lastArmor, lastVisibleArmor;
 		std::vector<uint8_t> lastExperience;
