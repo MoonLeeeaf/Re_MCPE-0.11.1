@@ -468,6 +468,7 @@ void Player::tickUsingItem()
 			auto cause=EntityDamageSource::ofCause(13);
 			hurt(cause,1);
 		}
+		if(effect.id==20 && effect.duration%(40>>std::clamp(effect.amplifier,0,4))==0) {auto cause=EntityDamageSource::ofCause(13);hurt(cause,1);}
 		--effect.duration;
 	}
 	foodEffects.erase(std::remove_if(foodEffects.begin(),foodEffects.end(),[](const auto& e) { return e.duration<=0; }),foodEffects.end());
@@ -565,7 +566,7 @@ void Player::savePotionEffects(CompoundTag& tag) const
 	for(int i=0;i<8;++i)tag.putInt(keys[i],durations[i]);
 	tag.putInt("RegenerationAmplifier",regenerationAmplifier);tag.putInt("SpeedAmplifier",speedPotionAmplifier);
 	tag.putInt("StrengthAmplifier",strengthAmplifier);tag.putInt("JumpAmplifier",jumpPotionAmplifier);
-	for(const auto& effect:foodEffects)if(effect.id==14 || effect.id==16 || effect.id==19) {
+	for(const auto& effect:foodEffects)if(effect.id==14 || effect.id==16 || effect.id==19 || effect.id==20) {
 		tag.putInt("EffectDuration"+std::to_string(effect.id),effect.duration);
 		tag.putInt("EffectAmplifier"+std::to_string(effect.id),effect.amplifier);
 	}
@@ -579,7 +580,7 @@ void Player::loadPotionEffects(const CompoundTag& tag)
 	for(int i=0;i<8;++i)*durations[i]=std::clamp(tag.getInt(keys[i]),0,9600);
 	regenerationAmplifier=std::clamp(tag.getInt("RegenerationAmplifier"),0,1);speedPotionAmplifier=std::clamp(tag.getInt("SpeedAmplifier"),0,1);
 	strengthAmplifier=std::clamp(tag.getInt("StrengthAmplifier"),0,1);jumpPotionAmplifier=std::clamp(tag.getInt("JumpAmplifier"),0,1);
-	for(int id:{14,16,19})addFoodEffect(id,std::clamp(tag.getInt("EffectDuration"+std::to_string(id)),0,9600),std::clamp(tag.getInt("EffectAmplifier"+std::to_string(id)),0,4));
+	for(int id:{14,16,19,20})addFoodEffect(id,std::clamp(tag.getInt("EffectDuration"+std::to_string(id)),0,9600),std::clamp(tag.getInt("EffectAmplifier"+std::to_string(id)),0,4));
 }
 
 float Player::getDestroySpeed(const Tile* tile) const

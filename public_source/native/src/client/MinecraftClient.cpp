@@ -1000,13 +1000,14 @@ void MinecraftClient::pollLan()
 				if(p[i+12]<=1 && id && std::abs(pos.x)<30000000 && std::abs(pos.z)<30000000 && pos.y>=-16 && pos.y<=144)balls.push_back({pos,bool(p[i+12]),id});
 			}
 			worldRenderer->lanFireballs=std::move(balls);
-		} else if(p[0]==LanProtocol::PotionEffects && n==30 && player) {
+		} else if(p[0]==LanProtocol::PotionEffects && (n==30 || n==33) && player) {
 			int offset=1;
 			for(auto* ticks:{&player->regenerationTicks,&player->speedPotionTicks,&player->fireResistanceTicks,&player->strengthTicks,&player->weaknessTicks,&player->slowTicks,&player->waterBreathingTicks,&player->jumpPotionTicks}) {
 				*ticks=std::min(9600,int(p[offset])*256+p[offset+1]);offset+=2;
 			}
 			for(auto* amp:{&player->regenerationAmplifier,&player->speedPotionAmplifier,&player->strengthAmplifier,&player->jumpPotionAmplifier})*amp=std::min(1,int(p[offset++]));
-			for(int id:{14,16,19}) {
+			for(int id:{14,16,19,20}) {
+				if(size_t(offset+3)>n)break;
 				auto& effects=player->foodEffects;effects.erase(std::remove_if(effects.begin(),effects.end(),[&](const auto& effect){return effect.id==id;}),effects.end());
 				player->addFoodEffect(id,std::min(9600,int(p[offset])*256+p[offset+1]),std::min(4,int(p[offset+2])));offset+=3;
 			}
@@ -1940,6 +1941,10 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	else if (name == "mob.skeletonhurt" || name == "mob.creeper" || name == "mob.villager.hit") variants = 4;
 	else if (name == "mob.cowhurt" || name == "mob.pig" || name == "mob.sheep") variants = 3;
 	else if (name == "mob.chickenhurt" || name == "mob.zombiehurt") variants = 2;
+	else if(name=="mob.blaze.breathe" || name=="mob.blaze.hit" || name=="mob.zombiepig.zpig" || name=="mob.zombiepig.zpigangry" || name=="mob.magmacube.big" || name=="mob.magmacube.jump")variants=4;
+	else if(name=="mob.zombiepig.zpighurt")variants=2;
+	else if(name=="mob.ghast.moan")variants=7;
+	else if(name=="mob.ghast.scream" || name=="mob.magmacube.small")variants=5;
 	else if (name == "liquid.swim") variants = 4;
 	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&
 	         name != "random.door_open" && name != "random.door_close" &&
@@ -1947,7 +1952,7 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	         name != "random.hurt" && name != "random.break" && name != "random.splash" &&
 	         name != "random.fallsmall" && name != "tile.piston.in" && name != "tile.piston.out" && name != "fire.ignite" && name != "fire.fire" &&
 	         name != "random.fizz" && name != "random.fuse" && name != "random.explode" && name != "random.burp" && name != "random.bow" &&
-	         name != "liquid.water") return;
+	         name != "liquid.water" && name!="random.drink" && name!="mob.blaze.shoot" && name!="mob.blaze.death" && name!="mob.ghast.charge" && name!="mob.ghast.fireball" && name!="mob.ghast.death" && name!="mob.zombiepig.zpigdeath") return;
 	const auto separator = name.find('.');
 	auto path = "sounds/" + name.substr(0, separator) + "/" + name.substr(separator + 1);
 	std::replace(path.begin(),path.end(),'.','/');

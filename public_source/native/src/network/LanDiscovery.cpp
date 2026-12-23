@@ -2060,7 +2060,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						std::vector<uint8_t> effects{LanProtocol::PotionEffects};
 						for(int ticks:{p.regenerationTicks,p.speedPotionTicks,p.fireResistanceTicks,p.strengthTicks,p.weaknessTicks,p.slowTicks,p.waterBreathingTicks,p.jumpPotionTicks})putBE(effects,std::clamp(ticks,0,9600),2);
 						for(int amp:{p.regenerationAmplifier,p.speedPotionAmplifier,p.strengthAmplifier,p.jumpPotionAmplifier})effects.push_back(uint8_t(std::clamp(amp,0,1)));
-						for(int id:{14,16,19}) {
+						for(int id:{14,16,19,20}) {
 							int duration=0,amp=0;for(const auto& effect:p.foodEffects)if(effect.id==id){duration=effect.duration;amp=effect.amplifier;break;}
 							putBE(effects,std::clamp(duration,0,9600),2);effects.push_back(uint8_t(std::clamp(amp,0,4)));
 						}

@@ -2699,7 +2699,7 @@ int main(int argc,char** argv) {
 				const auto pump=[&] {
 					server.poll("survival",&level,{},folder,&rosterHost); client.poll();
 					for (const auto& p:client.inbox) {
-						if(p.size()==30 && p[0]==LanProtocol::PotionEffects)syncedSpeed=p[3]*256+p[4];
+						if((p.size()==30 || p.size()==33) && p[0]==LanProtocol::PotionEffects)syncedSpeed=p[3]*256+p[4];
 						if(p.size()==23 && p[0]==LanProtocol::Fireballs && p[1]==1 && p[14]==1)sawFireball=true;
 						if (p.size()==5 && p[0]==0xb0 && !p[1] && !p[2] && !p[3]) guestDifficulty=p[4];
 						if (p.size()>5 && p[0]==0x92) {
@@ -3773,6 +3773,9 @@ int main(int argc,char** argv) {
 			EntityDamageSource explosion;explosion.explosion=true;
 			assert(protectedPlayer.hurt(explosion,10) && plainPlayer.hurt(explosion,10));
 			assert(protectedPlayer.health>plainPlayer.health);
+			Player withered(world,false);withered.health=1;withered.addFoodEffect(20,40,0);
+			CompoundTag witherTag;withered.savePotionEffects(witherTag);withered.clearFoodEffects();withered.loadPotionEffects(witherTag);
+			assert(withered.hasFoodEffect(20));withered.tickUsingItem();assert(!withered.isAlive());
 			// Explicit large cube fixture independent of the random spawn size.
 			assert(SpawnedAnimal::spawn(source,SpawnedAnimal::MagmaCubeType,14.5f,4.f,14.5f));
 			auto* cube=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());

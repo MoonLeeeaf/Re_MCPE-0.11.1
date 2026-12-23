@@ -201,6 +201,11 @@ void SpawnedAnimal::tick(TileSource& source)
 	bool pursuing=false;
 	checkWebContact(source);
 	if (type>=32 && !level.isClientSide) {
+		if(isNetherMob(type) && --ambientDelay<=0) {
+			ambientDelay=80+level.getRandom().nextInt(120);
+			const char* sound=type==GhastType?"mob.ghast.moan":type==BlazeType?"mob.blaze.breathe":type==PigZombieType?(angerTicks?"mob.zombiepig.zpigangry":"mob.zombiepig.zpig"):nullptr;
+			if(sound)level.playSound(this,sound,1.f,1.f);
+		}
 		if(angerTicks>0)--angerTicks;
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
@@ -273,7 +278,8 @@ void SpawnedAnimal::tick(TileSource& source)
 				else breakDoor.stop();
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
 					EntityDamageSource cause(this);
-					if (target->hurt(cause,potionAttackDamage(type==MagmaCubeType?cubeSize+2:3))) attackCooldown=20;
+					const int base=type==MagmaCubeType?cubeSize+2:type==WitherSkeletonType?8:type==PigZombieType?5:3;
+					if (target->hurt(cause,potionAttackDamage(base))) {attackCooldown=20;if(type==WitherSkeletonType)target->addFoodEffect(20,200,0);}
 				}
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
@@ -323,6 +329,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	if (type==10 && !onGround && motionY<0.f && !LiquidTile::getWaterContact(source,bb)) motionY*=.6f;
 	if(type==MagmaCubeType && onGround && !level.isClientSide && --cubeJumpDelay<=0) {
 		motionY=.42f+.1f*cubeSize+potionJumpBonus();cubeJumpDelay=(10+level.getRandom().nextInt(20))*(pursuing?1:4);
+		level.playSound(this,"mob.magmacube.jump",.5f,cubeSize==1?1.4f:1.f);
 	}
 	motionY = std::max(-1.2f, (motionY - .08f) * .98f);
 	float dx=0.f, dz=0.f, wantedY=motionY;
@@ -383,13 +390,15 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	case PigZombieType: hurtSound="mob.zombiepig.zpighurt"; break;
 	case GhastType: hurtSound="mob.ghast.scream"; break;
 	case BlazeType: hurtSound="mob.blaze.hit"; break;
-	case MagmaCubeType: hurtSound="mob.slime.big"; break;
+	case MagmaCubeType: hurtSound=cubeSize==1?"mob.magmacube.small":"mob.magmacube.big"; break;
 	case WitherSkeletonType: hurtSound="mob.skeletonhurt"; break;
 	case SkeletonType: hurtSound="mob.skeletonhurt"; break;
 	case CreeperType: hurtSound="mob.creeper"; break;
 	}
 	if (hurtSound) playSound(hurtSound,1.f,1.f);
 	if (health <= 0) {
+		const char* deathSound=type==GhastType?"mob.ghast.death":type==BlazeType?"mob.blaze.death":type==PigZombieType?"mob.zombiepig.zpigdeath":nullptr;
+		if(deathSound)playSound(deathSound,1.f,1.f);
 		dropDeathLoot();
 		remove();
 		if(type==MagmaCubeType && cubeSize>1 && region && !region->getLevel()->isClientSide) {
