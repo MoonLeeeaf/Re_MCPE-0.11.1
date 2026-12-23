@@ -1,4 +1,5 @@
 #include "LevelStorageSource.h"
+#include "../../../util/AtomicFile.h"
 #include "StorageNbt.h"
 
 #include <algorithm>
@@ -344,7 +345,7 @@ bool StorageNbt::replaceFile(const std::string& path, const std::string& bytes)
 	const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size() &&
 	                     std::fflush(file) == 0 && ::fsync(::fileno(file)) == 0;
 	const bool closed = std::fclose(file) == 0;
-	if (written && closed && std::rename(tmp.c_str(), path.c_str()) == 0) return true;
+	if (written && closed && AtomicFile::replace(tmp.c_str(), path.c_str())) return true;
 	std::remove(tmp.c_str());
 	return false;
 }
@@ -461,7 +462,7 @@ bool LevelStorageSource::saveLevelData(const std::string& id,
 	if (data.getGeneratorVersionLock() != before.getGeneratorVersionLock())
 		tag->putInt(LevelData::GeneratorVersionKey, data.getGeneratorVersionLock());
 	const std::string staging = path + ".reconstruction.tmp";
-	if (!writeLevelTag(staging, *tag, version) || std::rename(staging.c_str(), path.c_str()) != 0) {
+	if (!writeLevelTag(staging, *tag, version) || !AtomicFile::replace(staging.c_str(), path.c_str())) {
 		std::remove(staging.c_str());
 		return false;
 	}

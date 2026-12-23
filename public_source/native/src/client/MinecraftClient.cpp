@@ -42,6 +42,7 @@
 #include "../platform/AppPlatform.h"
 #include "../world/level/Level.h"
 #include "../world/level/NetherPortal.h"
+#include "../util/AtomicFile.h"
 #include "../world/level/BreakBlock.h"
 #include "../world/level/tile/RedStoneOreTile.h"
 #include "../world/level/LevelChunk.h"
@@ -1828,7 +1829,7 @@ void MinecraftClient::saveGameOptions()
 	     << "hide_gui:" << hideGui.load() << '\n'
 	     << "language:" << Language::instance().getLanguage() << '\n';
 	file.close();
-	if (file && std::rename(temp.c_str(), path.c_str()) == 0) gameOptionsDirty = false;
+	if (file && AtomicFile::replace(temp.c_str(), path.c_str())) gameOptionsDirty = false;
 	else std::remove(temp.c_str());
 }
 

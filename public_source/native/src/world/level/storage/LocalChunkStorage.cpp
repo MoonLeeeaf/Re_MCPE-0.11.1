@@ -1,4 +1,5 @@
 #include "LocalChunkStorage.h"
+#include "../../../util/AtomicFile.h"
 
 #include "../LevelChunk.h"
 #include "../TileID.h"
@@ -128,7 +129,7 @@ bool LocalChunkStorage::save(LevelChunk& chunk) const
 	                      std::fwrite(compressed.data(), 1, packedSize, file) == packedSize &&
 	                      std::fflush(file) == 0 && ::fsync(::fileno(file)) == 0;
 	const bool closed = std::fclose(file) == 0;
-	if (!complete || !closed || std::rename(temp.c_str(), name.c_str()) != 0) {
+	if (!complete || !closed || !AtomicFile::replace(temp.c_str(), name.c_str())) {
 		std::remove(temp.c_str());
 		return false;
 	}
