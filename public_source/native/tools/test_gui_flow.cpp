@@ -2131,8 +2131,8 @@ void verifyTnt()
 		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
 			if (name=="particles.png" && !vertices.empty()) smoke=true;
 			if (name=="terrain-atlas.tga" && vertices.size()==36) {
-				white |= vertices.front().whiteOverlay>0.f;
-				normal |= vertices.front().whiteOverlay==0.f && vertices.front().r>=.5f;
+				white |= vertices.front().overlay>0.f;
+				normal |= vertices.front().overlay==0.f && vertices.front().r>=.5f;
 			}
 			Recorder::drawWorld(name,vertices,lines,translucent);
 		}
@@ -2255,6 +2255,18 @@ void verifyDiodes()
 	assert(source.getTilePtr(5,4,5)==Tile::repeaterOn);
 	assert(source.removeTile(5,4,3));
 	for (int t=0;t<8;++t) world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOff && source.getData(6,4,5)==0);
+	// A one-tick input must still produce a full four-tick output pulse.
+	put(4,4,5,Tile::redstoneBlock);
+	world.tick();
+	assert(source.removeTile(4,4,5));
+	for (int t=0;t<2;++t) world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOff);
+	world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOn && source.getData(6,4,5)==15);
+	for (int t=0;t<3;++t) world.tick();
+	assert(source.getTilePtr(5,4,5)==Tile::repeaterOn);
+	world.tick();
 	assert(source.getTilePtr(5,4,5)==Tile::repeaterOff && source.getData(6,4,5)==0);
 
 	put(8,4,9,Tile::chest,2);
