@@ -1,5 +1,8 @@
 #pragma once
 #include "TileSource.h"
+#include "ChunkSource.h"
+#include "Level.h"
+#include "LevelChunk.h"
 #include "tile/Tile.h"
 #include <algorithm>
 #include <cmath>
@@ -35,13 +38,17 @@ inline Shape find(TileSource& source,const TilePos& hit,int axis) {
 }
 
 inline bool ignite(TileSource& source,const TilePos& hit) {
+	// A failed ignition (including ordinary fire) must not generate a
+	// neighboring chunk just to check for an obsidian frame.
+	TileSource::LoadedChunksOnly loaded(source);
 	for(int axis:{1,2}) {
 		const auto s=find(source,hit,axis);
 		if(!s.valid() || s.portals) continue;
-		for(int x=0;x<s.width;++x) for(int y=0;y<s.height;++y) {
-			const auto p=s.at(x,y);
-			if(!source.getWritableChunk(ChunkPos(p.x>>4,p.z>>4))) return false;
+		for(int x=0;x<s.width;++x) {
+			const auto p=s.at(x,0);
+			if(!source.getWritableChunk(ChunkPos(p.x>>4,p.z>>4)))return false;
 		}
+		TileSource::LightBatch lighting(source);
 		for(int x=0;x<s.width;++x) for(int y=0;y<s.height;++y) {
 			const auto p=s.at(x,y);
 			source.setTileAndData(p.x,p.y,p.z,TileID(Tile::netherPortal->id),axis,4);
@@ -57,13 +64,32 @@ inline bool findArrival(TileSource& source,bool nether,float fromX,float fromZ,T
 	const int x=int(std::floor(std::clamp(fromX*factor,-29999900.f,29999900.f)));
 	const int z=int(std::floor(std::clamp(fromZ*factor,-29999900.f,29999900.f)));
 	int y=0,destX=x,destZ=z,best=1000000;
-	for(int dz=-8;dz<=8;++dz)for(int dx=-8;dx<=8;++dx)for(int yy=1;yy<124;++yy) {
-		const int score=dx*dx+dz*dz+std::abs(yy-64);
-		if(score<best && source.getTilePtr(x+dx,yy,z+dz)==Tile::netherPortal && source.isSolidBlockingTile(x+dx,yy-1,z+dz)) {
-			best=score;destX=x+dx;destZ=z+dz;y=yy;
+	// A fresh generated chunk cannot contain a lit portal. Probe the four
+	// possible chunks once, including portals saved before a restart. Keep
+	// the original Z/X/Y tie order and generate terrain only for the fit pass.
+	auto* chunks=source.getLevel()?source.getLevel()->getChunkSource():nullptr;
+	if(!chunks)return false;
+	const int cx0=(x-8)>>4,cz0=(z-8)>>4;
+	LevelChunk* window[2][2]{};
+	for(int cz=cz0;cz<=((z+8)>>4);++cz)for(int cx=cx0;cx<=((x+8)>>4);++cx) {
+		const ChunkPos pos(cx,cz);
+		auto* chunk=chunks->getExistingChunk(pos);
+		if(!chunk && chunks->mayHaveSavedChunk(pos))chunk=source.getChunk(pos);
+		window[cx-cx0][cz-cz0]=chunk;
+	}
+	for(int dz=-8;dz<=8;++dz)for(int dx=-8;dx<=8;++dx) {
+		const auto* chunk=window[((x+dx)>>4)-cx0][((z+dz)>>4)-cz0];
+		const int horizontal=dx*dx+dz*dz;
+		if(!chunk || chunk->terrainReadFailed || horizontal>=best)continue;
+		for(int yy=1;yy<124;++yy) {
+			const int score=horizontal+std::abs(yy-64);
+			if(score<best && chunk->getTile((x+dx)&15,yy,(z+dz)&15)==Tile::netherPortal->id && source.isSolidBlockingTile(x+dx,yy-1,z+dz)) {
+				best=score;destX=x+dx;destZ=z+dz;y=yy;
+			}
 		}
 	}
 	if(!y) {
+		TileSource::LightBatch lighting(source);
 		for(int radius=0;radius<=8 && !y;++radius)for(int dz=-radius;dz<=radius && !y;++dz)for(int dx=-radius;dx<=radius && !y;++dx) {
 			if(std::max(std::abs(dx),std::abs(dz))!=radius)continue;
 			for(int yy=nether?116:122;yy>=(nether?33:2);--yy) {

@@ -36,7 +36,19 @@ LocalChunkStorage::LocalChunkStorage(const std::string& worldPath)
 
 std::string LocalChunkStorage::path(const LevelChunk& chunk) const
 {
-	return directory + "/" + std::to_string(chunk.chunkX) + "." + std::to_string(chunk.chunkZ) + ".bin";
+	return path(chunk.chunkX,chunk.chunkZ);
+}
+
+std::string LocalChunkStorage::path(int cx,int cz) const
+{
+	return directory + "/" + std::to_string(cx) + "." + std::to_string(cz) + ".bin";
+}
+
+bool LocalChunkStorage::mayExist(int cx,int cz) const
+{
+	if(!enabled())return false;
+	struct stat info{};
+	return ::stat(path(cx,cz).c_str(),&info)==0 || errno!=ENOENT;
 }
 
 LocalChunkStorage::LoadResult LocalChunkStorage::load(LevelChunk& chunk) const

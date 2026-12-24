@@ -44,6 +44,9 @@ public:
 	bool saveDirtyChunks() override;
 	bool canOpenTerrain() const override { return generatorSupported && original.usable(); }
 	bool hasOriginalTerrain() const override { return original.hasOriginalTerrain(); }
+	bool mayHaveSavedChunk(const ChunkPos& pos) const override {
+		return original.hasOriginalTerrain() || storage.mayExist(pos.x,pos.z);
+	}
 
 	void setLayers(const unsigned char* layers, int count);
 	const unsigned char* getLayers() const { return layers; }

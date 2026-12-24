@@ -4144,6 +4144,8 @@ int main(int argc,char** argv) {
 		}
 		assert(source.setTile(8,4,8,TileID(Tile::fire->id),3));
 		assert(source.getTilePtr(8,4,8)==Tile::netherPortal && source.getData(8,4,8)==1);
+		assert(source.getBrightness(LightLayer::Block,8,5,8).value==Tile::lightEmission[Tile::netherPortal->id]);
+		assert(source.getBrightness(LightLayer::Block,8,5,9).value>0);
 		// Larger, perpendicular frames with missing corners are also valid.
 		for(int u=-1;u<=3;++u) for(int v=-1;v<=4;++v) {
 			const bool edge=u==-1||u==3,cap=v==-1||v==4;
@@ -4199,6 +4201,20 @@ int main(int argc,char** argv) {
 			assert(view->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
 			assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
 			second.getChunkAt(64,-32);
+			// One known portal near a negative chunk boundary: searching the
+			// other three candidate chunks should not generate them.
+			{
+				auto& source=first.getTileSource();
+				const ChunkPos missing(2,-3);
+				assert(!first.getChunkSource()->getExistingChunk(missing));
+				assert(source.setTileAndDataNoUpdate(52,63,-28,TileID(Tile::obsidian->id),0) || source.getTilePtr(52,63,-28)==Tile::obsidian);
+				assert(source.setTileAndDataNoUpdate(52,64,-28,TileID(Tile::netherPortal->id),1));
+				TilePos dest;
+				assert(NetherPortal::findArrival(source,true,416.f,-224.f,dest));
+				assert(dest==TilePos(52,64,-28) && !first.getChunkSource()->getExistingChunk(missing));
+				assert(!NetherPortal::ignite(source,TilePos(48,125,-32)));
+				assert(!first.getChunkSource()->getExistingChunk(missing));
+			}
 			// Scheduled fire and lava at the far edge must not expand the
 			// loaded area during the first ticks after portal travel.
 			{

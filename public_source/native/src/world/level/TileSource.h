@@ -71,6 +71,22 @@ public:
 		bool previous;
 	};
 	LevelChunk* getChunk(int x, int z) { return getChunk(ChunkPos(x, z)); }
+	// Coalesce the light work of a small, contiguous edit (e.g. a portal).
+	// A nested scope merges into the outer one. Other block callbacks are immediate.
+	class LightBatch {
+	public:
+		explicit LightBatch(TileSource& source);
+		~LightBatch();
+		LightBatch(const LightBatch&)=delete;
+		LightBatch& operator=(const LightBatch&)=delete;
+	private:
+		friend class TileSource;
+		void include(const TilePos& pos,bool opacityChanged);
+		TileSource& source;
+		LightBatch* previous;
+		TilePos lo{},hi{};
+		bool block=false,sky=false;
+	};
 	// _ZN10TileSource16getWritableChunkERK8ChunkPos @ 0x1e7658
 	LevelChunk* getWritableChunk(const ChunkPos& pos);
 	// _ZN10TileSource10getChunkAtERK7TilePos @ 0x1e93f4
@@ -199,6 +215,7 @@ protected:
 	std::set<std::tuple<int,int,int>> poweredOpenables;
 	std::map<std::tuple<int,int,int>,int> comparatorOutputs;
 	bool loadedChunksOnly=false;
+	LightBatch* lightBatch=nullptr;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILESOURCE_H__*/

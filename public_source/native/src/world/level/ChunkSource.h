@@ -39,6 +39,8 @@ public:
 	virtual bool saveDirtyChunks() { return true; }
 	virtual bool canOpenTerrain() const { return true; }
 	virtual bool hasOriginalTerrain() const { return false; }
+	// Conservative: a portal lookup must still inspect unloaded persisted chunks.
+	virtual bool mayHaveSavedChunk(const ChunkPos&) const { return true; }
 	virtual void discard(LevelChunk* chunk);
 	virtual void compact() {}
 	virtual void postProcessMobsAt(class TileSource* source, int x, int z,

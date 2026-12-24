@@ -249,6 +249,33 @@ void TileSource::updateLightIfOtherThan(const LightLayer& layer,
 	}
 }
 
+TileSource::LightBatch::LightBatch(TileSource& source) : source(source),previous(source.lightBatch)
+{
+	source.lightBatch=this;
+}
+
+TileSource::LightBatch::~LightBatch()
+{
+	source.lightBatch=previous;
+	if(!block)return;
+	if(previous) {
+		previous->include(lo,sky);previous->include(hi,sky);
+		return;
+	}
+	if(sky)source.runLightUpdates(LightLayer::Sky,TilePos(lo.x,0,lo.z),TilePos(hi.x,127,hi.z));
+	source.runLightUpdates(LightLayer::Block,lo,hi);
+}
+
+void TileSource::LightBatch::include(const TilePos& p,bool opacityChanged)
+{
+	if(!block)lo=hi=p;
+	else {
+		lo=TilePos(std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z));
+		hi=TilePos(std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z));
+	}
+	block=true;sky|=opacityChanged;
+}
+
 // _ZN10TileSource15runLightUpdatesERK10LightLayerRK7TilePosS5_ @ 0x1e8b74
 void TileSource::runLightUpdates(const LightLayer& layer, const TilePos& min,
                                  const TilePos& max)
@@ -577,10 +604,13 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 	}
 	const int finalTile=chunk->getTile(x&15,y,z&15);
 	const bool opacityChanged=Tile::lightBlock[oldTile]!=Tile::lightBlock[finalTile];
-	if (opacityChanged) runLightUpdates(LightLayer::Sky,TilePos(x,0,z),TilePos(x,127,z));
 	if (opacityChanged || Tile::lightEmission[oldTile]!=Tile::lightEmission[finalTile]) {
 		const TilePos at(x,y,z);
-		runLightUpdates(LightLayer::Block,at,at);
+		if(lightBatch)lightBatch->include(at,opacityChanged);
+		else {
+			if (opacityChanged) runLightUpdates(LightLayer::Sky,TilePos(x,0,z),TilePos(x,127,z));
+			runLightUpdates(LightLayer::Block,at,at);
+		}
 	}
 
 	return true;

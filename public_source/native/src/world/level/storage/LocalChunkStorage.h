@@ -13,8 +13,10 @@ public:
 	LoadResult load(LevelChunk& chunk) const;
 	bool save(LevelChunk& chunk) const;
 	bool enabled() const { return !directory.empty(); }
+	bool mayExist(int cx,int cz) const;
 
 private:
 	std::string path(const LevelChunk& chunk) const;
+	std::string path(int cx,int cz) const;
 	std::string directory;
 };
