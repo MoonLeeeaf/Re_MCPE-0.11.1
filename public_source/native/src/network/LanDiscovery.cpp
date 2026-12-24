@@ -1813,6 +1813,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 		if (payload[0]==0xf0 && size==2 && peer.nativeClient) {
 			peer.flying=peer.mayFly && payload[1]==1;
+			if(peer.player)peer.player->abilities.flying=peer.flying;
 			return;
 		}
 		if (payload[0]==0xf3 && size==2 && peer.nativeClient && payload[1]<9) {
@@ -2661,17 +2662,18 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					auto spawn=level->getSharedSpawnPos();
 					peer->x=spawn.x+.5f; peer->y=spawn.y+1.62f; peer->z=spawn.z+.5f;
 					peer->mayFly=level->getLevelData()->getGameType()==GameType::Creative;
-					if (!vanilla) {
-						peer->player=std::make_unique<Player>(*level,false);
-						loadPlayer(*peer);
-					} else {
+					if (vanilla) {
 						const auto* fields=payload+3+nameSize;
 						peer->skin=fields[12] ? PlayerSkin::Alex : PlayerSkin::Steve;
 						peer->skinPixels.assign(reinterpret_cast<const char*>(fields+15),size-(3+nameSize+15));
-						peer->player=std::make_unique<Player>(*level,false);
-						peer->player->abilities.instabuild=peer->mayFly;
-						loadPlayer(*peer);
 					}
+					peer->player=std::make_unique<Player>(*level,false);
+					loadPlayer(*peer);
+					// Loading a saved Nether session can replace the Player object.
+					// Derive permissions from the host, not from saved abilities.
+					auto& abilities=peer->player->abilities;
+					abilities.instabuild=abilities.invulnerable=abilities.mayfly=peer->mayFly;
+					abilities.flying=peer->flying;
 					level=peer->level;spawn=level->getSharedSpawnPos();
 					const uint64_t entityId=vanilla ? vanillaHostEntity+peer->viewId : format.zeroSelfId ? 0 : 0x10000+uint64_t(peer-sessions.begin());
 					if (vanilla) peer->vanillaEntityId=entityId;

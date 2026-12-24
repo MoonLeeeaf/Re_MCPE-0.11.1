@@ -3839,17 +3839,23 @@ int main(int argc,char** argv) {
 		for(int i=0;i<100;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
 		sendPose(arrival.x,arrival.y+1.62f,arrival.z);
 		wait([&]{return guestReady==4 && changes==3;});
+		assert(guest.sendGame({0xf0,1}));
 		assert(guest.sendGame({21}));
 		wait([&]{return server.guestNames().size()==1;});
 		LanClient returning;
 		assert(returning.join({htonl(INADDR_LOOPBACK),port,"dimensions",LanProtocol::NativeProtocol},{71},"Traveller"));
-		bool joinedNether=false,rejoined=false;
+		bool joinedNether=false,rejoined=false,restoredFlight=false;
 		for(int i=0;i<6000 && !rejoined && !returning.failed;++i) {
 			server.poll("dimensions",&overworld,{},savePath);returning.poll();observer.poll();
-			for(const auto& p:returning.inbox) {if(p.size()==47 && p[0]==0x95)joinedNether=p[5]==1;if(p==LanClient::Packet{0x90,0,0,0,3})rejoined=true;}
+			for(const auto& p:returning.inbox) {
+				if(p.size()==47 && p[0]==0x95)joinedNether=p[5]==1;
+				if(p==LanClient::Packet{0xf0,1})restoredFlight=true;
+				if(p==LanClient::Packet{0x90,0,0,0,3})rejoined=true;
+			}
 			returning.inbox.clear();observer.inbox.clear();std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		}
 		assert(joinedNether && rejoined && server.playerViews().size()==1);
+		assert(restoredFlight);
 		assert(returning.sendGame({21}));
 		for(int i=0;i<6000 && server.guestNames().size()>1;++i) {
 			server.poll("dimensions",&overworld,{},savePath);observer.poll();observer.inbox.clear();
@@ -3874,6 +3880,11 @@ int main(int argc,char** argv) {
 		};
 		for(int i=0;i<6000 && !readyCount && !survivor.failed;++i)pollSurvival();
 		assert(readyCount==1 && nether.players.size()==1);
+		const auto& abilities=nether.players.front()->abilities;
+		assert(!abilities.invulnerable && !abilities.instabuild && !abilities.mayfly && !abilities.flying);
+		assert(survivor.sendGame({0xf0,1}));
+		for(int i=0;i<20;++i)pollSurvival();
+		assert(!abilities.flying && !abilities.mayfly);
 		auto* traveller=nether.players.front();traveller->health=0;traveller->isDead=true;
 		assert(survivor.sendGame({LanProtocol::SurvivalRespawn}));
 		assert(survivor.sendGame({LanProtocol::SurvivalRespawn}));
