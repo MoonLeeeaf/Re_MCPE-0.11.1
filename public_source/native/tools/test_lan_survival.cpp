@@ -1087,6 +1087,24 @@ int main(int argc,char** argv) {
 		assert(events.choose(&platform,"sound-options","sounds/random/hurt.ogg",0).asset=="sounds/fallback.ogg");
 		assert(events.choose(&platform,"sound-options","sounds/../outside.ogg",0).asset.empty());
 		assert(events.choose(&platform,"missing",click,1).asset==click);
+		const auto assets=pack/"assets/minecraft";
+		std::filesystem::create_directories(assets/"blockstates");
+		std::filesystem::create_directories(assets/"models/block");
+		std::ofstream(assets/"blockstates/stone.json")<<R"({"variants":{"normal":[{"model":"block/low","weight":1},{"model":"block/high","weight":3},{"model":"block/ignored","weight":0}]}})";
+		std::ofstream(assets/"models/block/low.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,4,16]}]})";
+		std::ofstream(assets/"models/block/high.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,12,16]}]})";
+		JavaBlockModel::State state;
+		assert(JavaBlockModel::loadState(&platform,"sound-options","stone","normal",state));
+		assert(state.parts.size()==1 && state.parts.front().size()==2);
+		std::vector<AABB> chosen;
+		state.select(0,0,0,chosen);assert(chosen.size()==1 && chosen.front().y1==.25f);
+		bool different=false;
+		for(int x=-32;x<32;++x) {
+			state.select(x,70,-3,chosen);assert(chosen.size()==1);
+			const float height=chosen.front().y1;different|=height==.75f;
+			state.select(x,70,-3,chosen);assert(chosen.size()==1 && chosen.front().y1==height);
+		}
+		assert(different);
 	}
 	MinecraftClient host;
 	host.setPlatform(&platform);

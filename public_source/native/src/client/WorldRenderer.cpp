@@ -77,7 +77,7 @@ class MeshSnapshot final : public TileSource {
 	std::array<Cell,Width*Width*Width> cells{};
 	std::array<std::array<unsigned,2>,Width*Width> colors{};
 	std::map<std::array<int,3>,AABB> chestShapes;
-	std::map<int,std::vector<AABB>> models;
+	std::map<int,std::shared_ptr<const JavaBlockModel::State>> models;
 	int x0,y0,z0;
 	const Cell& at(int x,int y,int z) const {
 		static const Cell empty;
@@ -87,7 +87,7 @@ class MeshSnapshot final : public TileSource {
 	}
 public:
 	MeshSnapshot(TileSource& source,ChunkSource& chunks,int sx,int sy,int sz,
-	             const std::array<std::array<unsigned,2>,256>& palette,const std::map<int,std::vector<AABB>>& modelOverrides={}) : models(modelOverrides),x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
+	             const std::array<std::array<unsigned,2>,256>& palette,const std::map<int,std::shared_ptr<const JavaBlockModel::State>>& modelOverrides={}) : models(modelOverrides),x0(sx*16-2),y0(sy*16-2),z0(sz*16-2) {
 		const LevelChunk* neighbors[3][3];
 		for (int dx=0;dx<3;++dx) for (int dz=0;dz<3;++dz)
 			neighbors[dx][dz]=chunks.getExistingChunk(ChunkPos(sx+dx-1,sz+dz-1));
@@ -148,7 +148,7 @@ public:
 		const auto it=chestShapes.find({x,y,z});
 		return it==chestShapes.end() ? nullptr : &it->second;
 	}
-	const std::vector<AABB>* model(int id,int data)const {auto it=models.find(id*16+data);return it==models.end()?nullptr:&it->second;}
+	const JavaBlockModel::State* model(int id,int data)const {auto it=models.find(id*16+data);return it==models.end()?nullptr:it->second.get();}
 	int getTile(int x,int y,int z) const override { return at(x,y,z).id; }
 	int getData(int x,int y,int z) const override { return at(x,y,z).data; }
 	int getComparatorOutput(const TilePos& p) const override { return at(p.x,p.y,p.z).comparator; }
@@ -941,8 +941,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 				} else if (renderShape == Tile::SHAPE_STAIRS) {
 					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
 					block->addAABBs(&source, bx, by, bz, &bounds, pieces);
-				} else if(snapshot && snapshot->model(tile,data)) {
-					for(const auto& part:*snapshot->model(tile,data))pieces.push_back(part.translated(bx,by,bz));
+				} else if(const auto* model=snapshot?snapshot->model(tile,data):nullptr) {
+					model->select(bx,by,bz,pieces);
+					for(auto& part:pieces)part=part.translated(bx,by,bz);
 				} else pieces.push_back(shape->translated(bx, by, bz));
 				// The stair tessellator uses the same base/step/corner pieces as
 				// addAABBs. Subdivide on their half-block boundaries so a covered
@@ -1134,13 +1135,17 @@ void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& 
 	if(!platform || pack.empty())return;
 	const std::pair<int,const char*> mapping[]={{1,"stone"},{4,"cobblestone"},{20,"glass"},{41,"gold_block"},{42,"iron_block"},{45,"brick_block"},{49,"obsidian"},{57,"diamond_block"},{87,"netherrack"},{89,"glowstone"},{112,"nether_brick"},{133,"emerald_block"}};
 	for(const auto& [id,name]:mapping) {
-		std::vector<AABB> models;
-		if(JavaBlockModel::load(platform,pack,name,"normal",models))for(int data=0;data<16;++data)resourceModels.emplace(id*16+data,models);
+		auto model=std::make_shared<JavaBlockModel::State>();
+		if(JavaBlockModel::loadState(platform,pack,name,"normal",*model))for(int data=0;data<16;++data)resourceModels.emplace(id*16+data,model);
 	}
 	const char* woods[]={"oak","spruce","birch","jungle","acacia","dark_oak"};
 	const char* stones[]={"stone","granite","smooth_granite","diorite","smooth_diorite","andesite","smooth_andesite"};
-	for(int i=0;i<6;++i) {std::vector<AABB> boxes;if(JavaBlockModel::load(platform,pack,"planks",std::string("variant=")+woods[i],boxes))resourceModels[5*16+i]=std::move(boxes);}
-	for(int i=0;i<7;++i) {std::vector<AABB> boxes;if(JavaBlockModel::load(platform,pack,"stone",std::string("variant=")+stones[i],boxes))resourceModels[16+i]=std::move(boxes);}
+	const auto variant=[&](int key,const char* block,const char* name) {
+		auto model=std::make_shared<JavaBlockModel::State>();
+		if(JavaBlockModel::loadState(platform,pack,block,std::string("variant=")+name,*model))resourceModels[key]=std::move(model);
+	};
+	for(int i=0;i<6;++i)variant(5*16+i,"planks",woods[i]);
+	for(int i=0;i<7;++i)variant(16+i,"stone",stones[i]);
 }
 
 void WorldRenderer::loadCloudMask(AppPlatform* platform)

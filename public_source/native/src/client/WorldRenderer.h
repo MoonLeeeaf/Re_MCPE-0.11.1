@@ -5,6 +5,7 @@
 
 #include "../world/phys/HitResult.h"
 #include "../world/phys/AABB.h"
+#include "renderer/JavaBlockModel.h"
 #include "gui/GuiRenderContext.h"
 #include "LanPlayerView.h"
 #include "../world/level/BiomeTint.h"
@@ -81,7 +82,7 @@ public:
 	               uint64_t* hostileId=nullptr, bool* hitPlayer=nullptr) const;
 
 private:
-	std::map<int,std::vector<AABB>> resourceModels;
+	std::map<int,std::shared_ptr<const JavaBlockModel::State>> resourceModels;
 	struct RemoteMotion {
 		std::array<float,5> from{}, target{};
 		std::chrono::steady_clock::time_point start{};

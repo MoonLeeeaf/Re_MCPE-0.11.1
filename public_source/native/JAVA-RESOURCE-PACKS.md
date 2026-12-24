@@ -2,6 +2,8 @@
 
 ## 当前实现
 
+- `variants` 和 `multipart.apply` 数组可按正整数 `weight` 选择不同几何。方块世界坐标决定选择，区块重建不重新抽取；每个状态最多读取 256 个候选，最终最多 64 个长方体。模型仅改变显示，不改变碰撞体积。
+
 - Java 模型几何覆盖支持部分方块的 `variants`、父模型、cuboid `elements`、blockstate 的 90° 整体 X/Y 旋转及木板、石材附加值。解析器支持 multipart 的属性、AND 和 OR 条件；动态连接状态尚未接入世界网格。纹理仍沿用既有图集映射，独立面 UV、材质和 element rotation 尚未实现。
 
 - Web 新增 ZIP 文件导入和浏览器 Ogg 播放，Android 设置支持系统 ZIP 选择器；声音事件读取权重。刷怪蛋尝试由 Java 底图／叠加图按 PE 帧颜色组合生成。

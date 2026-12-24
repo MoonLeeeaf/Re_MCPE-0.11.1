@@ -38,7 +38,6 @@ void rotate(AABB& box,int x,int y) {
 }
 bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* entry,std::vector<AABB>& result) {
 	if(!entry)return false;
-	if(!entry->array.empty())entry=&entry->array.front();
 	int xTurn=0,yTurn=0;if(!angle(entry->get("x"),xTurn)||!angle(entry->get("y"),yTurn))return false;
 	const auto* name=entry->get("model");if(!name)return false;
 	auto path=modelPath(name->text);
@@ -81,13 +80,36 @@ bool matches(const SmallJson::Value& condition,const std::map<std::string,std::s
 	return true;
 }
 }
-bool JavaBlockModel::load(AppPlatform* p,const std::string& pack,const std::string& block,const std::string& variant,std::vector<AABB>& boxes) {
+bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std::string& block,const std::string& variant,State& state) {
 	SmallJson::Value states;
 	if(!parse(p,pack,"blockstates/"+block,states))return false;
-	std::vector<AABB> result;
+	State result;
+	size_t budget=256,maxBoxes=0;
+	const auto append=[&](const SmallJson::Value* value) {
+		if(!value)return false;
+		std::vector<Option> options;
+		size_t largest=0;
+		const auto add=[&](const SmallJson::Value& candidate) {
+			if(!budget)return false;
+			--budget;
+			Option option;
+			if(const auto* weight=candidate.get("weight")) {
+				if(weight->type!=SmallJson::Value::Scalar || weight->text.empty() || weight->text.size()>5 || weight->text.find_first_not_of("0123456789")!=std::string::npos)return true;
+				option.weight=uint32_t(std::strtoul(weight->text.c_str(),nullptr,10));
+				if(!option.weight || option.weight>65535)return true;
+			}
+			if(!appendModel(p,pack,&candidate,option.boxes))return true;
+			largest=std::max(largest,option.boxes.size());options.push_back(std::move(option));return true;
+		};
+		if(value->type==SmallJson::Value::Array) {
+			for(const auto& candidate:value->array)if(!add(candidate))return false;
+		} else if(!add(*value))return false;
+		maxBoxes+=largest;if(options.empty() || maxBoxes>64)return false;
+		result.parts.push_back(std::move(options));return true;
+	};
 	if(const auto* variants=states.get("variants")) {
 		const auto* entry=variants->get(variant);if(!entry)entry=variants->get("normal");
-		if(!appendModel(p,pack,entry,result))return false;
+		if(!append(entry))return false;
 	} else if(const auto* multipart=states.get("multipart")) {
 		std::map<std::string,std::string> properties;
 		for(size_t i=0;i<variant.size();) {
@@ -98,8 +120,34 @@ bool JavaBlockModel::load(AppPlatform* p,const std::string& pack,const std::stri
 		}
 		for(const auto& part:multipart->array) {
 			const auto* condition=part.get("when");
-			if((!condition || matches(*condition,properties)) && !appendModel(p,pack,part.get("apply"),result))return false;
+			if((!condition || matches(*condition,properties)) && !append(part.get("apply")))return false;
 		}
 	}
-	if(result.empty())return false;boxes=std::move(result);return true;
+	if(result.parts.empty())return false;
+	state=std::move(result);return true;
+}
+
+void JavaBlockModel::State::select(int x,int y,int z,std::vector<AABB>& boxes) const {
+	// Java MathHelper.getPositionRandom: x multiplication wraps as an int,
+	// then the quadratic mix wraps at 64 bits. Use unsigned arithmetic here.
+	const auto extend=[](uint32_t v){return v&0x80000000u?uint64_t(v)|0xffffffff00000000ULL:uint64_t(v);};
+	uint64_t seed=extend(uint32_t(x)*3129871u)^(extend(uint32_t(z))*116129781ull)^extend(uint32_t(y));
+	seed=seed*seed*42317861ull+seed*11ull;
+	uint32_t draw=uint32_t(seed)>>16;
+	if(seed&0x80000000u)draw=65536u-draw;
+	boxes.clear();
+	for(const auto& options:parts) {
+		uint32_t total=0;for(const auto& option:options)total+=option.weight;
+		if(!total)continue;
+		uint32_t roll=draw%total;
+		for(const auto& option:options) {
+			if(roll<option.weight){boxes.insert(boxes.end(),option.boxes.begin(),option.boxes.end());break;}
+			roll-=option.weight;
+		}
+	}
+}
+
+bool JavaBlockModel::load(AppPlatform* p,const std::string& pack,const std::string& block,const std::string& variant,std::vector<AABB>& boxes) {
+	State state;if(!loadState(p,pack,block,variant,state))return false;
+	state.select(0,0,0,boxes);return !boxes.empty();
 }
