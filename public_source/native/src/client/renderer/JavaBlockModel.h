@@ -26,10 +26,10 @@ inline std::string logProperties(int id,int data) {
 	if(data<0 || data>15 || (id!=17 && id!=162) || (id==162 && (data&3)>1))return {};
 	return std::string("axis=")+axes[data>>2]+",variant="+woods[(id==162?4:0)+(data&3)];
 }
-struct Option { std::vector<AABB> boxes; uint32_t weight=1; };
+struct Option { std::vector<AABB> boxes; std::vector<uint8_t> faces; uint32_t weight=1; };
 struct State {
 	std::vector<std::vector<Option>> parts;
-	void select(int x,int y,int z,std::vector<AABB>& boxes) const;
+	void select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<uint8_t>* faces=nullptr) const;
 };
 bool loadState(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,State& state);
 bool load(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,std::vector<AABB>& boxes);

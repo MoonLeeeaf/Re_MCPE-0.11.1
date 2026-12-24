@@ -454,6 +454,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	const auto* biomeSnapshot=dynamic_cast<const MeshSnapshot*>(&source);
 	const TerrainAtlas& atlas = TerrainAtlas::instance();
 	std::vector<AABB> pieces;
+	std::vector<uint8_t> modelFaces;
 	const int x0 = sx * SECTION_SIZE, y0 = sy * SECTION_SIZE, z0 = sz * SECTION_SIZE;
 	constexpr int corners[6][4] = {{2,3,1,0},{4,5,7,6},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 	constexpr float shades[] = {0.50f,1.0f,0.58f,0.58f,0.74f,0.74f};
@@ -906,6 +907,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					continue;
 				}
 				pieces.clear();
+				modelFaces.clear();
 				if (block == Tile::pistonHead) {
 					PistonTile::headBoxes(data,pieces);
 					for (auto& piece : pieces) piece.move(bx,by,bz);
@@ -933,7 +935,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						return snapshot->fenceModel(tile,mask);
 					}();
 					if(model) {
-						model->select(bx,by,bz,pieces);
+						model->select(bx,by,bz,pieces,&modelFaces);
 						for(auto& part:pieces)part=part.translated(bx,by,bz);
 					} else pane->appendModelBoxes(&source,bx,by,bz,pieces);
 				} else if (auto* fence = dynamic_cast<FenceTile*>(block); fence && renderShape == Tile::SHAPE_FENCE) {
@@ -945,7 +947,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const bool south = fence->connectsTo(&source, self, TilePos(bx,by,bz+1));
 					const int mask=int(west)|(int(east)<<1)|(int(north)<<2)|(int(south)<<3);
 					if(const auto* model=snapshot?snapshot->fenceModel(tile,mask):nullptr) {
-						model->select(bx,by,bz,pieces);
+						model->select(bx,by,bz,pieces,&modelFaces);
 						for(auto& part:pieces)part=part.translated(bx,by,bz);
 					} else {
 					const auto part = [&](float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -965,7 +967,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const AABB bounds(bx-1.f, by-1.f, bz-1.f, bx+2.f, by+2.f, bz+2.f);
 					block->addAABBs(&source, bx, by, bz, &bounds, pieces);
 				} else if(const auto* model=snapshot?snapshot->model(tile,data):nullptr) {
-					model->select(bx,by,bz,pieces);
+					model->select(bx,by,bz,pieces,&modelFaces);
 					for(auto& part:pieces)part=part.translated(bx,by,bz);
 				} else pieces.push_back(shape->translated(bx, by, bz));
 				// The stair tessellator uses the same base/step/corner pieces as
@@ -976,10 +978,11 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && z > b.z0 && z < b.z1) return true;
 					return false;
 				};
-				const auto emitBox = [&](const AABB& box, bool stairCell) {
+				const auto emitBox = [&](const AABB& box, bool stairCell, uint8_t faces=63) {
 					const float low[] = {box.x0,box.y0,box.z0}, high[] = {box.x1,box.y1,box.z1};
 					const float origin[] = {float(bx),float(by),float(bz)};
 					for (int side = 0; side < 6; ++side) {
+						if(!(faces&(1u<<side)))continue;
 						const int dx = Facing::STEP_X[side], dy = Facing::STEP_Y[side], dz = Facing::STEP_Z[side];
 						const int axis = dx ? 0 : dy ? 1 : 2;
 						const bool positive = dx+dy+dz > 0;
@@ -1145,7 +1148,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (occupied(x+0.25f, y+0.25f, z+0.25f)) emitBox(AABB(x,y,z,x+0.5f,y+0.5f,z+0.5f), true);
 					}
 				} else {
-					for (const auto& box : pieces) emitBox(box, false);
+					for(size_t i=0;i<pieces.size();++i)emitBox(pieces[i],false,i<modelFaces.size()?modelFaces[i]:63);
 				}
 			}
 		}

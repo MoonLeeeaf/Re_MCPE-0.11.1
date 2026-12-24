@@ -36,7 +36,27 @@ void rotate(AABB& box,int x,int y) {
 	}
 	box=AABB(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
 }
-bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* entry,std::vector<AABB>& result) {
+bool faceMask(const SmallJson::Value& element,int xTurn,int yTurn,uint8_t& mask) {
+	const auto* faces=element.get("faces");
+	if(!faces){mask=63;return true;}
+	if(faces->type!=SmallJson::Value::Object || faces->object.empty())return false;
+	// Facing order: down, up, north, south, west, east. Apply the same
+	// quarter turns as rotate(), but to the outward normals only.
+	constexpr const char* names[]={"down","up","north","south","west","east"};
+	constexpr int aroundX[]={3,2,0,1,4,5},aroundY[]={0,1,5,4,2,3};
+	mask=0;
+	for(const auto& [name,face]:faces->object) {
+		if(face.type!=SmallJson::Value::Object)return false;
+		int side=0;while(side<6 && name!=names[side])++side;
+		if(side==6)return false;
+		for(int i=0;i<xTurn;++i)side=aroundX[side];
+		for(int i=0;i<yTurn;++i)side=aroundY[side];
+		mask|=uint8_t(1u<<side);
+	}
+	return true;
+}
+bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* entry,JavaBlockModel::Option& option) {
+	auto& result=option.boxes;
 	if(!entry)return false;
 	int xTurn=0,yTurn=0;if(!angle(entry->get("x"),xTurn)||!angle(entry->get("y"),yTurn))return false;
 	const auto* name=entry->get("model");if(!name)return false;
@@ -49,6 +69,8 @@ bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* 
 			for(const auto& element:elements->array) {
 				float a[3],b[3];if(element.get("rotation")||!vector(element.get("from"),a)||!vector(element.get("to"),b))return false;
 				if(a[0]>=b[0]||a[1]>=b[1]||a[2]>=b[2])return false;
+				uint8_t mask=0;if(!faceMask(element,xTurn,yTurn,mask))return false;
+				option.faces.push_back(mask);
 				result.emplace_back(a[0],a[1],a[2],b[0],b[1],b[2]);
 				rotate(result.back(),xTurn,yTurn);
 				if(result.size()>64)return false;
@@ -125,7 +147,7 @@ bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std:
 				option.weight=uint32_t(std::strtoul(weight->text.c_str(),nullptr,10));
 				if(!option.weight || option.weight>65535)return true;
 			}
-			if(!appendModel(p,pack,&candidate,option.boxes))return true;
+			if(!appendModel(p,pack,&candidate,option))return true;
 			largest=std::max(largest,option.boxes.size());options.push_back(std::move(option));return true;
 		};
 		if(value->type==SmallJson::Value::Array) {
@@ -148,7 +170,7 @@ bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std:
 	state=std::move(result);return true;
 }
 
-void JavaBlockModel::State::select(int x,int y,int z,std::vector<AABB>& boxes) const {
+void JavaBlockModel::State::select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<uint8_t>* faces) const {
 	// Java MathHelper.getPositionRandom: x multiplication wraps as an int,
 	// then the quadratic mix wraps at 64 bits. Use unsigned arithmetic here.
 	const auto extend=[](uint32_t v){return v&0x80000000u?uint64_t(v)|0xffffffff00000000ULL:uint64_t(v);};
@@ -157,12 +179,17 @@ void JavaBlockModel::State::select(int x,int y,int z,std::vector<AABB>& boxes) c
 	uint32_t draw=uint32_t(seed)>>16;
 	if(seed&0x80000000u)draw=65536u-draw;
 	boxes.clear();
+	if(faces)faces->clear();
 	for(const auto& options:parts) {
 		uint32_t total=0;for(const auto& option:options)total+=option.weight;
 		if(!total)continue;
 		uint32_t roll=draw%total;
 		for(const auto& option:options) {
-			if(roll<option.weight){boxes.insert(boxes.end(),option.boxes.begin(),option.boxes.end());break;}
+			if(roll<option.weight) {
+				boxes.insert(boxes.end(),option.boxes.begin(),option.boxes.end());
+				if(faces)faces->insert(faces->end(),option.faces.begin(),option.faces.end());
+				break;
+			}
 			roll-=option.weight;
 		}
 	}

@@ -1106,6 +1106,26 @@ int main(int argc,char** argv) {
 			state.select(x,70,-3,chosen);assert(chosen.size()==1 && chosen.front().y1==height);
 		}
 		assert(different);
+		std::ofstream(assets/"models/block/partial.json")<<R"({"elements":[
+			{"from":[0,0,0],"to":[4,8,16],"faces":{"north":{"texture":"#side"},"up":{"texture":"#top"}}},
+			{"from":[4,0,0],"to":[8,8,16],"faces":{"west":{}}}
+		]})";
+		std::ofstream(assets/"blockstates/iron_bars.json")<<R"({"multipart":[
+			{"apply":{"model":"block/low"}},
+			{"when":{"west":true},"apply":{"model":"block/partial","x":90,"y":90}}
+		]})";
+		std::vector<uint8_t> faces;
+		assert(JavaBlockModel::loadState(&platform,"sound-options","iron_bars",JavaBlockModel::fenceProperties(1),state));
+		state.select(-17,63,16,chosen,&faces);
+		// X then Y: north -> down, up -> east, west -> north.
+		assert(chosen.size()==3 && faces==std::vector<uint8_t>({63,33,4}));
+		assert(JavaBlockModel::loadState(&platform,"sound-options","iron_bars",JavaBlockModel::fenceProperties(0),state));
+		state.select(-17,63,16,chosen,&faces);
+		assert(chosen.size()==1 && faces.size()==1 && faces.front()==63);
+		std::ofstream(assets/"models/block/bad_face.json")<<R"({"elements":[{"from":[0,0,0],"to":[4,8,16],"faces":{"diagonal":{}}}]})";
+		std::ofstream(assets/"blockstates/bad_face.json")<<R"({"variants":{"normal":{"model":"block/bad_face"}}})";
+		assert(!JavaBlockModel::loadState(&platform,"sound-options","bad_face","normal",state));
+		state.select(0,0,0,chosen,&faces);assert(faces.size()==1 && faces.front()==63);
 		std::ofstream(assets/"blockstates/log.json")<<R"({"variants":{
 			"variant=oak,axis=x":{"model":"block/high","x":90},
 			"axis=y,variant=oak":{"model":"block/low"},
