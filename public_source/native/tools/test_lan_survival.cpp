@@ -4329,6 +4329,24 @@ int main(int argc,char** argv) {
 				solid(prior);solid(current);
 				decorateNetherRegion(prior,0,solid,true,true,true,false);
 				decorateNetherRegion(current,0,solid,true,true,true,true);
+				// Only undecorated terrain can be reused. The decorated output
+				// and player edits must never leak into later windows.
+				NetherTerrainCache cache;
+				int calls=0;
+				const auto cached=[&](LevelChunk& part) {
+					cache.prepare(part,0,22,[&](LevelChunk& c){++calls;solid(c);});
+				};
+				auto replay=std::make_unique<LevelChunk>(first,ChunkPos(-1,0),false);
+				cached(*replay);decorateNetherRegion(*replay,0,cached,true,true,true,true);
+				assert(calls>1 && calls<=25);
+				const int cold=calls;
+				assert(std::equal(std::begin(current.tileData),std::end(current.tileData),std::begin(replay->tileData)));
+				replay->tileData[0]=7;
+				cached(*replay);assert(replay->tileData[0]==87);
+				decorateNetherRegion(*replay,0,cached,true,true,true,true);
+				assert(calls==cold && std::equal(std::begin(current.tileData),std::end(current.tileData),std::begin(replay->tileData)));
+				cache.prepare(*replay,1,22,[&](LevelChunk& c){++calls;solid(c);});assert(calls==cold+1);
+				cache.prepare(*replay,1,21,[&](LevelChunk& c){++calls;solid(c);});assert(calls==cold+2);
 				int oreChanges=0,springChanges=0;
 				for(int i=0;i<LevelChunk::BLOCK_COUNT;++i) {
 					const auto a=prior.tileData[i],b=current.tileData[i];

@@ -53,8 +53,7 @@ void generateNether(LevelChunk& chunk,uint32_t seed) {
 	}
 }
 
-void generateNether015(LevelChunk& chunk,uint32_t seed,bool features,bool decorate=true,bool surfaceOrder=false) {
-	TerrainNoise noise(seed,false,true);
+void generateNether015(LevelChunk& chunk,uint32_t seed,const TerrainNoise& noise,bool features,bool decorate,bool surfaceOrder) {
 	std::array<float,17> grid[5][5];
 	for(int x=0;x<5;++x)for(int z=0;z<5;++z)grid[x][z]=noise.netherDensityColumn(chunk.chunkX*4+x,chunk.chunkZ*4+z);
 	const auto mix=[](float a,float b,float t){return a+(b-a)*t;};
@@ -111,6 +110,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 {
 	for (int i = 0; i < LEVEL_HEIGHT; ++i) layers[i] = 0;
 	if(level && level->isNether()) {
+		netherCache=std::make_unique<NetherTerrainCache>();
 		generatorSupported=true;
 		if(!worldPath.empty()) {
 			const auto marker=worldPath+"/nether-generator";
@@ -382,8 +382,18 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 		if(netherVersion==1) generateNether(*chunk,level->getLevelData()->getSeed());
 		else {
 			const auto seed=uint32_t(level->getLevelData()->getSeed());
-			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5,netherVersion>=7);
-			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed,this](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false,netherVersion>=7);},netherVersion>=8,netherVersion>=15,netherVersion>=16,netherVersion>=17);
+			// One noise bank per job, regardless of the number of neighbors.
+			// Do not share mutable generator state with the view worker.
+			std::unique_ptr<TerrainNoise> noise;
+			const auto generate=[&](LevelChunk& part) {
+				if(!noise)noise=std::make_unique<TerrainNoise>(seed,false,true);
+				generateNether015(part,seed,*noise,netherVersion>=3,netherVersion<5,netherVersion>=7);
+			};
+			if(netherVersion>=5) {
+				const auto prepare=[&](LevelChunk& part){netherCache->prepare(part,seed,netherVersion,generate);};
+				prepare(*chunk);
+				decorateNetherRegion(*chunk,seed,prepare,netherVersion>=8,netherVersion>=15,netherVersion>=16,netherVersion>=17);
+			} else generate(*chunk);
 			if(netherVersion>=6)placeBranchingNetherFortress(*chunk,seed,netherBridgeGeometry(netherVersion));
 			else if(netherVersion>=4)placeNetherFortress(*chunk,seed);
 		}

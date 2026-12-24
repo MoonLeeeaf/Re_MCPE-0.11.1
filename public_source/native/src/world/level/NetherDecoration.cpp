@@ -3,7 +3,7 @@
 #include "../../util/Random.h"
 #include <cmath>
 #include <algorithm>
-#include <map>
+#include <array>
 #include <memory>
 
 namespace {
@@ -14,14 +14,22 @@ struct ChunkView {
 };
 struct RegionView {
 	LevelChunk& center;
-	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>>& chunks;
+	const std::function<void(LevelChunk&)>& prepare;
+	std::array<std::unique_ptr<LevelChunk>,25> chunks{};
 	int originX=0,originZ=0;
-	LevelChunk* find(int x,int z) const {
-		const auto key=std::make_pair((x+originX)>>4,(z+originZ)>>4);
-		if(key.first==center.chunkX && key.second==center.chunkZ)return &center;
-		auto it=chunks.find(key);return it==chunks.end()?nullptr:it->second.get();
+	LevelChunk* find(int x,int z) {
+		const int cx=(x+originX)>>4,cz=(z+originZ)>>4;
+		const int dx=cx-center.chunkX,dz=cz-center.chunkZ;
+		if(!dx && !dz)return &center;
+		if(unsigned(dx+2)>=5 || unsigned(dz+2)>=5)return nullptr;
+		auto& c=chunks[(dx+2)*5+dz+2];
+		if(!c) {
+			c=std::make_unique<LevelChunk>(*center.level,ChunkPos(cx,cz),false);
+			prepare(*c);
+		}
+		return c.get();
 	}
-	int get(int x,int y,int z) const {
+	int get(int x,int y,int z) {
 		if(unsigned(y)>=128)return -1;
 		const auto* c=find(x,z);return c?c->getTile((x+originX)&15,y,(z+originZ)&15):-1;
 	}
@@ -129,16 +137,35 @@ void decorateNether(LevelChunk& chunk,uint32_t seed) {
 	ChunkView view{chunk};decorate(view,seed,chunk.chunkX,chunk.chunkZ);
 }
 
+void NetherTerrainCache::prepare(LevelChunk& chunk,uint32_t seed,int version,const std::function<void(LevelChunk&)>& generate) {
+	const auto key=std::make_pair(chunk.chunkX,chunk.chunkZ);
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(seed!=cachedSeed || version!=cachedVersion) {
+			entries.clear();cachedSeed=seed;cachedVersion=version;
+		}
+		if(auto it=entries.find(key);it!=entries.end()) {
+			it->second.use=++clock;
+			std::copy_n(it->second.blocks.get(),LevelChunk::BLOCK_COUNT,chunk.tileData);
+			return;
+		}
+	}
+	// Never hold the lock during noise generation or cave carving. Two cold
+	// requests may race, but each decorates a separate, deterministic copy.
+	generate(chunk);
+	auto blocks=std::make_unique<uint16_t[]>(LevelChunk::BLOCK_COUNT);
+	std::copy_n(chunk.tileData,LevelChunk::BLOCK_COUNT,blocks.get());
+	std::lock_guard<std::mutex> lock(mutex);
+	if(seed!=cachedSeed || version!=cachedVersion || entries.count(key))return;
+	// One 5x5 window plus a one-chunk margin, at most 49 x 64 KiB.
+	if(entries.size()>=49)entries.erase(std::min_element(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.second.use<b.second.use;}));
+	entries.emplace(key,Entry{std::move(blocks),++clock});
+}
+
 void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare,bool originalSeed,bool sealedSprings,bool centeredOre,bool peOre) {
 	// Replay neighboring source chunks against a private terrain window.
 	// Never mutate loaded neighboring chunks or depend on request order.
-	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> adjacent;
-	for(int x=chunk.chunkX-2;x<=chunk.chunkX+2;++x)for(int z=chunk.chunkZ-2;z<=chunk.chunkZ+2;++z) {
-		if(x==chunk.chunkX && z==chunk.chunkZ)continue;
-		auto c=std::make_unique<LevelChunk>(*chunk.level,ChunkPos(x,z),false);
-		prepare(*c);adjacent.emplace(std::make_pair(x,z),std::move(c));
-	}
-	RegionView view{chunk,adjacent};
+	RegionView view{chunk,prepare};
 	for(int x=chunk.chunkX-1;x<=chunk.chunkX+1;++x)for(int z=chunk.chunkZ-1;z<=chunk.chunkZ+1;++z) {
 		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true,originalSeed,sealedSprings,centeredOre,peOre);
 	}
