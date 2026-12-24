@@ -4053,12 +4053,13 @@ int main(int argc,char** argv) {
 			// Locate the current version's block entities independently of v12.
 			cages.clear();loot.clear();
 			uint32_t fortressSeed=0;
-			for(;fortressSeed<64;++fortressSeed) {
-			cages.clear();loot.clear();int wartCount=0,springs=0;
-			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
+			int wartCount=0,springs=0;
+			for(uint32_t seed=0;seed<64 && (cages.empty() || loot.empty() || !wartCount || !springs);++seed) {
+				std::vector<TilePos> seedCages,seedLoot;
+				for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(current,fortressSeed,NetherBridgeGeometry::Castle);
-				placeBranchingNetherFortress(replay,fortressSeed,NetherBridgeGeometry::Castle);
+				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::Castle);
+				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::Castle);
 				for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=1;y<127;++y) {
 					if(current.getTile(x,y,z)==115) {
 						++wartCount;
@@ -4073,12 +4074,15 @@ int main(int argc,char** argv) {
 				}
 				assert(std::equal(std::begin(current.tileData),std::end(current.tileData),std::begin(replay.tileData)));
 				assert(std::equal(std::begin(current.dataArray),std::end(current.dataArray),std::begin(replay.dataArray)));
-				cages.insert(cages.end(),current.generatedNetherSpawners.begin(),current.generatedNetherSpawners.end());
-				loot.insert(loot.end(),current.generatedNetherChests.begin(),current.generatedNetherChests.end());
+				seedCages.insert(seedCages.end(),current.generatedNetherSpawners.begin(),current.generatedNetherSpawners.end());
+				seedLoot.insert(seedLoot.end(),current.generatedNetherChests.begin(),current.generatedNetherChests.end());
+				}
+				if(cages.empty() && !seedCages.empty() && !seedLoot.empty()) {
+					fortressSeed=seed;cages=std::move(seedCages);loot=std::move(seedLoot);
+				}
 			}
-			if(!cages.empty() && !loot.empty() && wartCount && springs)break;
-			}
-			assert(fortressSeed<64);
+			assert(!cages.empty() && !loot.empty());
+			assert(wartCount>0 && springs>0);
 			// Publish terrain through the real chunk source, then reload its NBT.
 			const auto path=std::filesystem::path(folder)/"fortress-save";
 			std::filesystem::create_directory(path);
