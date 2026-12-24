@@ -165,6 +165,68 @@ Player* SpawnedAnimal::netherTarget(Level& level)
 	return nearest;
 }
 
+namespace {
+// EnderMan::mayTake @ 0x23b688. The order below is part of the native LAN
+// encoding; append new ranges, never reorder existing entries.
+struct CarriedRange {int id,maxData;};
+constexpr CarriedRange carryable[]={{2,0},{3,2},{12,1},{13,0},{37,0},{38,8},{39,0},{40,0},
+                                    {46,1},{81,15},{82,0},{86,3},{103,0},{110,0}};
+struct CarriedTile {int id,data;};
+CarriedTile decodeCarried(int code) {
+	if(code>0)for(const auto& range:carryable) {
+		if(code<=range.maxData+1)return {range.id,code-1};
+		code-=range.maxData+1;
+	}
+	return {0,0};
+}
+}
+
+int SpawnedAnimal::endermanBlockCode(int id,int data) {
+	int code=1;
+	for(const auto& range:carryable) {
+		if(id==range.id)return unsigned(data)<=unsigned(range.maxData)?code+data:0;
+		code+=range.maxData+1;
+	}
+	return 0;
+}
+int SpawnedAnimal::endermanBlockId(int code) {return decodeCarried(code).id;}
+int SpawnedAnimal::endermanBlockData(int code) {return decodeCarried(code).data;}
+
+void SpawnedAnimal::tickEndermanBlocks(TileSource& source)
+{
+	// PE 0.11.1 EndermanTakeBlockGoal::canUse/tick @ 0x2359f4/0x235c30
+	// and EndermanLeaveBlockGoal @ 0x2359b0/0x235aa0. Draw X,Y,Z in order.
+	auto& random=source.getLevel()->getRandom();
+	if(random.nextInt(carriedBlock?2000:20))return;
+	const float radius=carriedBlock?1.f:2.f;
+	const int x=int(std::floor(posX-radius+random.nextFloat()*(2*radius)));
+	const int y=int(std::floor(posY+random.nextFloat()*(carriedBlock?2.f:3.f)));
+	const int z=int(std::floor(posZ-radius+random.nextFloat()*(2*radius)));
+	TileSource::LoadedChunksOnly loaded(source);
+	if(y<0 || y>=LevelChunk::HEIGHT || !source.getWritableChunk(ChunkPos(x>>4,z>>4)))return;
+	if(!carriedBlock) {
+		const int code=endermanBlockCode(source.getTile(x,y,z),source.getData(x,y,z));
+		if(!code || source.getTileEntity(x,y,z))return;
+		if(source.removeTile(x,y,z))carriedBlock=code;
+		return;
+	}
+	if(!y || !source.isEmptyTile(x,y,z))return;
+	const int below=source.getTile(x,y-1,z);
+	if(below<=0 || below>=Tile::NUM_BLOCK_TYPES || !Tile::solid[below])return;
+	const AABB box{float(x),float(y),float(z),float(x+1),float(y+1),float(z+1)};
+	if(box.intersects(bb))return;
+	for(auto* e:source.getLevel()->getEntities())if(e && !e->removed && !e->isRemoved &&
+		(e->isMob() || e->isPlayer()) && box.intersects(e->bb))return;
+	const auto id=endermanBlockId(carriedBlock);
+	if(!id || !Tile::tiles[id])return;
+	if(id==81) {
+		constexpr int dx[]={-1,1,0,0},dz[]={0,0,-1,1};
+		for(int i=0;i<4;++i)if(!source.getWritableChunk(ChunkPos((x+dx[i])>>4,(z+dz[i])>>4)))return;
+	}
+	if(!Tile::tiles[id]->canSurvive(&source,x,y,z))return;
+	if(source.setTileAndData(x,y,z,TileID(id),endermanBlockData(carriedBlock),3))carriedBlock=0;
+}
+
 bool SpawnedAnimal::blink(TileSource& source,Player* toward)
 {
 	TileSource::LoadedChunksOnly loaded(source);
@@ -400,6 +462,7 @@ void SpawnedAnimal::tick(TileSource& source)
 	bool pursuing=false;
 	checkWebContact(source);
 	if (type>=32 && !level.isClientSide) {
+		if(type==EndermanType && isAlive())tickEndermanBlocks(source);
 		if((isNetherMob(type) || type==EndermanType) && --ambientDelay<=0) {
 			ambientDelay=80+level.getRandom().nextInt(120);
 			const char* sound=type==GhastType?"mob.ghast.moan":type==BlazeType?"mob.blaze.breathe":type==PigZombieType?(angerTicks?"mob.zombiepig.zpigangry":"mob.zombiepig.zpig"):nullptr;
@@ -735,6 +798,10 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("Pitch", xRot);
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
+	if(type==EndermanType) {
+		tag.putShort("carried",endermanBlockId(carriedBlock));
+		tag.putShort("carriedData",endermanBlockData(carriedBlock));
+	}
 	if(type==PigZombieType){tag.putInt("Anger",angerTicks);tag.putInt("AngerSoundDelay",angerSoundDelay);}
 	if(playerHitTicks)tag.putInt("RecentPlayerHit",playerHitTicks);
 	if(type==MagmaCubeType){tag.putInt("CubeSize",cubeSize);tag.putInt("CubeJumpDelay",cubeJumpDelay);}
@@ -776,6 +843,8 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->prevPosX=x; animal->prevPosY=y; animal->prevPosZ=z; animal->yRotO=animal->yRot;
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
+	if(type==EndermanType && tag.contains("carried",Tag::TAG_Short) && tag.contains("carriedData",Tag::TAG_Short))
+		animal->carriedBlock=endermanBlockCode(tag.getShort("carried"),tag.getShort("carriedData"));
 	animal->angerTicks=std::clamp(tag.getInt("Anger"),0,800);
 	if(type==PigZombieType && animal->angerTicks && tag.contains("AngerSoundDelay",Tag::TAG_Int))animal->angerSoundDelay=std::clamp(tag.getInt("AngerSoundDelay"),-1,39);
 	animal->playerHitTicks=std::clamp(tag.getInt("RecentPlayerHit"),0,100);

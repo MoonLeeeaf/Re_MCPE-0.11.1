@@ -39,6 +39,12 @@ public:
 	int getMaxHealth() override { return type==EndermanType?40:type==GhastType?10:type==MagmaCubeType?cubeSize*cubeSize:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
 	int getCubeSize() const {return cubeSize;}
 	bool isAngryEnderman() const {return type==EndermanType && angerTicks>0;}
+	// The native LAN frame has six type-specific bits. Zero means empty.
+	// Decode through the same allowlist used for block edits and local NBT.
+	static int endermanBlockCode(int id,int data);
+	static int endermanBlockId(int code);
+	static int endermanBlockData(int code);
+	int getCarriedBlockCode() const {return type==EndermanType ? carriedBlock : 0;}
 	float renderScale() const {return type==MagmaCubeType?cubeSize*.5f:isBaby()?.5f:1.f;}
 	float walkPhase=0.f, walkAmount=0.f;
 	float chickenWingAngle(float partialTick) const { return chickenFlight.wingAngle(partialTick); }
@@ -73,6 +79,8 @@ private:
 	Player* netherTarget(Level& level);
 	Player* endermanTarget(TileSource& source);
 	bool blink(TileSource& source,Player* toward=nullptr);
+	void tickEndermanBlocks(TileSource&);
+	int carriedBlock=0;
 	void tickGhastFlight(TileSource& source);
 	void tickBlazeFlight(TileSource& source,Player* target);
 	void checkNaturalDespawn(Level&);

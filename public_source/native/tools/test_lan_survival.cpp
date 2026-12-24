@@ -4114,6 +4114,70 @@ int main(int argc,char** argv) {
 			EntityDamageSource melee(&viewer);assert(enderman->hurt(melee,3) && enderman->isAngryEnderman());
 			CompoundTag savedEnderman;enderman->saveLocal(savedEnderman);
 			auto restoredEnderman=SpawnedAnimal::loadLocal(source,savedEnderman);
+			assert(restoredEnderman && !restoredEnderman->getCarriedBlockCode());
+			// PE NBT stores block ID and metadata separately. LAN reuses bits
+			// 2..7, including the high bit that denotes age on other mobs.
+			for(int id=0;id<256;++id)for(int data=0;data<16;++data) {
+				const int code=SpawnedAnimal::endermanBlockCode(id,data);
+				if(!code)continue;
+				assert(code<=63 && SpawnedAnimal::endermanBlockId(code)==id && SpawnedAnimal::endermanBlockData(code)==data);
+			}
+			assert(!SpawnedAnimal::endermanBlockId(63) && !SpawnedAnimal::endermanBlockId(-1));
+			assert(!SpawnedAnimal::endermanBlockCode(54,0) && !SpawnedAnimal::endermanBlockCode(12,16));
+			savedEnderman.putShort("carried",81);savedEnderman.putShort("carriedData",15);
+			auto withCactus=SpawnedAnimal::loadLocal(source,savedEnderman);
+			assert(withCactus && withCactus->getCarriedBlockCode()>=32);
+			CompoundTag carried;withCactus->saveLocal(carried);
+			assert(carried.getShort("carried")==81 && carried.getShort("carriedData")==15);
+			carried.putShort("carried",54);
+			auto rejected=SpawnedAnimal::loadLocal(source,carried);
+			assert(rejected && !rejected->getCarriedBlockCode());
+			{
+				// Keep a single eligible red-sand cell in range. The loaded
+				// chunk and the NBT snapshot must never both own that cell.
+				const int redSand=SpawnedAnimal::endermanBlockCode(12,1);
+				assert(redSand && source.setTileAndData(9,5,8,TileID(12),1,2));
+				auto& random=world.getRandom();
+				int takeSeed=-1;
+				for(int seed=0;seed<50000 && takeSeed<0;++seed) {
+					Random sample(seed);if(sample.nextInt(20))continue;
+					const int x=int(std::floor(5.5f+sample.nextFloat()*4.f));
+					const int y=int(std::floor(5.f+sample.nextFloat()*3.f));
+					const int z=int(std::floor(6.5f+sample.nextFloat()*4.f));
+					if(x==9 && y==5 && z==8)takeSeed=seed;
+				}
+				assert(takeSeed>=0);random.setSeed(takeSeed);
+				restoredEnderman->setPos(7.5f,5.f,8.5f);restoredEnderman->tick(source);
+				assert(restoredEnderman->getCarriedBlockCode()==redSand && source.isEmptyTile(9,5,8));
+				CompoundTag afterTake;restoredEnderman->saveLocal(afterTake);
+				assert(afterTake.getShort("carried")==12 && afterTake.getShort("carriedData")==1);
+				// Find a valid placement roll at an adjacent, unobstructed cell.
+				// Replaying the roll with an occupied cell must keep both owners intact.
+				int placeSeed=-1;
+				for(int seed=0;seed<150000 && placeSeed<0;++seed) {
+					Random sample(seed);if(sample.nextInt(2000))continue;
+					const int x=int(std::floor(6.5f+sample.nextFloat()*2.f));
+					const int y=int(std::floor(5.f+sample.nextFloat()*2.f));
+					const int z=int(std::floor(7.5f+sample.nextFloat()*2.f));
+					if(x==8 && y==5 && z==8)placeSeed=seed;
+				}
+				assert(placeSeed>=0);
+				source.setTile(8,4,8,TileID(Tile::rock->id),2);
+				assert(source.setTile(8,5,8,TileID(Tile::rock->id),2));
+				for(int attempt=0;attempt<2;++attempt) {
+					auto worker=SpawnedAnimal::loadLocal(source,afterTake);assert(worker);
+					worker->setPos(7.5f,5.f,8.5f);random.setSeed(placeSeed);worker->tick(source);
+					if(!attempt) {
+						assert(worker->getCarriedBlockCode()==redSand && source.getTile(8,5,8)==Tile::rock->id);
+						assert(source.removeTile(8,5,8));
+					} else {
+						assert(!worker->getCarriedBlockCode() && source.getTile(8,5,8)==12 && source.getData(8,5,8)==1);
+						assert(source.removeTile(8,5,8));
+					}
+				}
+				restoredEnderman=SpawnedAnimal::loadLocal(source,savedEnderman);
+				assert(restoredEnderman);
+			}
 			assert(restoredEnderman && restoredEnderman->getEntityTypeId()==38 && restoredEnderman->health==37 && !restoredEnderman->isAngryEnderman());
 			world.removeEntity(&viewer);enderman->tick(source);assert(!enderman->isAngryEnderman());
 			// A projectile may move the mob, but never hurts it or generates a landing chunk.
@@ -4529,7 +4593,14 @@ int main(int argc,char** argv) {
 							const int nx=u+(1-axis),nz=v+axis;
 							LevelChunk adjacent(second,ChunkPos(nx>>4,nz>>4),false);
 							restoreFortressBounds(adjacent,seed,netherBridgeGeometry(23));
-							assert(inFortressSpawnArea(adjacent,nx,y,nz));
+							// The general spawn check also accepts player-placed brick
+							// inside the union. Require the actual child on its first row.
+							const auto child=std::find_if(adjacent.fortressBounds.begin(),adjacent.fortressBounds.end(),[&](const auto& next) {
+								return !next.whole && next.x0<=nx && next.x1>=nx && next.z0<=nz && next.z1>=nz &&
+								       next.y0<=y && next.y1>=y && (axis?next.z0==nz:next.x0==nx);
+							});
+							assert(child!=adjacent.fortressBounds.end() && inFortressSpawnArea(adjacent,nx,y,nz));
+							assert(child->y0==y-5 || child->y0==y-2);
 							stairAxes|=1u<<axis;
 						}
 					}

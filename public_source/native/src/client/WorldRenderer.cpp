@@ -416,7 +416,7 @@ HitResult WorldRenderer::pick(TileSource& source, int width, int height, int x, 
 	if (hostileId) for (const auto& mob:lanHostiles) {
 		const bool cart=Minecart::isCartType(mob.type);
 		if (!cart && source.getLevel()->getLevelData()->getGameType()==GameType::Creative) continue;
-		const float scale=mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:!cart && (mob.flags&128) ? .5f : 1.f;
+		const float scale=mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:!cart && mob.type!=SpawnedAnimal::EndermanType && (mob.flags&128) ? .5f : 1.f;
 		const auto [width,height]=cart ? std::pair<float,float>{.98f,.7f} : SpawnedAnimal::adultSize(mob.type);
 		const float half=width*scale*.5f;
 		const AABB bounds(mob.x-half,mob.y,mob.z-half,mob.x+half,mob.y+height*scale,mob.z+half);
@@ -1669,7 +1669,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
 	                              const std::array<uint16_t,4>* remoteArmor=nullptr, float remoteStride=0.f, bool sheared=false, float wingAngle=0.f,
-	                              int grazingTicks=0, float tentacleAngle=0.f, bool remoteRiding=false) {
+	                              int grazingTicks=0, float tentacleAngle=0.f, bool remoteRiding=false,int carriedCode=0) {
 			std::vector<WorldVertex> mesh;
 			std::vector<WorldVertex> cargoMesh;
 			bool cargoLayer=false;
@@ -1922,7 +1922,21 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				// Keep the feet at model Y=24; arms and legs are 30 pixels long.
 				box(-4,aiming?-31:-26,-4,8,8,8,0,0);
 				box(-4,-18,-2,8,12,4,16,16);
-				for(int px:{-7,5})box(px,-18,-1,2,30,2,56,0,0xffffff,0.f,false,false,false,px<0?-remoteStride*.4f:remoteStride*.4f,-18);
+				const int carriedId=SpawnedAnimal::endermanBlockId(carriedCode);
+				for(int px:{-7,5})box(px,-18,-1,2,30,2,56,0,0xffffff,0.f,false,false,false,carriedId?-.5f:px<0?-remoteStride*.4f:remoteStride*.4f,-18);
+				if(carriedId && Tile::tiles[carriedId]) {
+					const int data=SpawnedAnimal::endermanBlockData(carriedCode);
+					const AABB block(-5,-2,-15,5,8,-5);
+					for(int side=0;side<6;++side)if(const auto* uv=Tile::tiles[carriedId]->getCarriedTexture(side,data)) {
+						Vec3 points[4];
+						for(int i=0;i<4;++i) {
+							const auto p=BlockItemGeometry::vertex(block,BlockItemGeometry::corners[side][i]);
+							points[i]=Vec3(c*p.x-s*p.z,24.f-p.y,-s*p.x-c*p.z)*(scale/16.f);
+						}
+						quad(cargoMesh,view,points,uv->u0,uv->v0,uv->u1,uv->v1);
+					}
+					for(auto& vertex:cargoMesh){vertex.blockLight=blockLight;vertex.skyLight=skyLight;}
+				}
 				for(int px:{-3,1})box(px,-6,-1,2,30,2,56,0,0xffffff,0.f,false,false,false,px<0?remoteStride*.4f:-remoteStride*.4f,-6);
 			} else if (skeleton) {
 				box(-4,-8,-4,8,8,8,0,0);
@@ -2128,9 +2142,9 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float phase=float(std::fmod((ticks+double(mob.id%43))*SquidSwimAnimation::PhaseStep,SquidSwimAnimation::Cycle));
 			tentacleAngle=SquidSwimAnimation::angleAt(phase,action);
 		}
-		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
+		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:mob.type!=SpawnedAnimal::EndermanType && (mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
 		             (mob.flags&1)!=0,(mob.type==SpawnedAnimal::SkeletonType || mob.type==SpawnedAnimal::GhastType || mob.type==SpawnedAnimal::BlazeType || mob.type==SpawnedAnimal::EndermanType) && action,0.f,0.f,nullptr,PlayerSkin::Steve,
-		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle);
+		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle,false,mob.type==SpawnedAnimal::EndermanType ? mob.flags>>2 : 0);
 	}
 	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
 		const auto view=viewAt(pos.x,pos.y,pos.z);
@@ -2241,7 +2255,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             animal->hurtTime>0,animal->isAimingBow() || animal->isChargingFireball() || animal->isAngryEnderman(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
 			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks(),
-			             animal->getEntityTypeId()==17 ? animal->squidTentacleAngle(t) : 0.f);
+			             animal->getEntityTypeId()==17 ? animal->squidTentacleAngle(t) : 0.f,false,animal->getCarriedBlockCode());
 			continue;
 		}
 		if (const auto* arrow=dynamic_cast<const Arrow*>(entity); arrow && !arrow->removed && !arrow->isRemoved) {

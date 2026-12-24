@@ -52,6 +52,7 @@ inline constexpr unsigned char PlayerRoster = 0xe6; // Count, then byte-length-p
 inline constexpr std::size_t HostileStride = 26;
 // Bit 1 is type-specific: bow aim for skeletons, grazing for sheep, water contact for squid.
 // Magma cubes use bits 2–4 for size (1, 2, or 4).
+// Endermen use bits 2–7 for the carried block code; they never have baby variants.
 inline constexpr unsigned char MobActionFlag = 2;
 inline constexpr unsigned char MaxHostiles = 24;
 inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;
