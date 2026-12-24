@@ -8,7 +8,7 @@
 //     +12  uint8 tileId
 //     +13  padding
 //     +16  int64 tick
-// sizeof == 24 (the heap element stride in TileTickingQueue is 24).
+// The original stride was 24; the reconstructed queue appends a FIFO sequence.
 
 #include <cstdint>
 
@@ -23,7 +23,6 @@ public:
 		  tileId(0),
 		  tick(0)
 	{
-		for (auto& byte:pad) byte=0;
 	}
 
 	TickNextTickData(const TilePos& pos_, uint16_t tileId_, int64_t tick_)
@@ -31,7 +30,6 @@ public:
 		  tileId(tileId_),
 		  tick(tick_)
 	{
-		for (auto& byte:pad) byte=0;
 	}
 
 	TickNextTickData(const TilePos& pos_, uint16_t tileId_, const Tick& tick_)
@@ -39,17 +37,21 @@ public:
 		  tileId(tileId_),
 		  tick(tick_.value)
 	{
-		for (auto& byte:pad) byte=0;
 	}
 
-	bool operator<(const TickNextTickData& rhs) const { return tick!=rhs.tick ? tick<rhs.tick : sequence<rhs.sequence; }
+	bool operator<(const TickNextTickData& rhs) const {
+		if(tick!=rhs.tick)return tick<rhs.tick;
+		if(priority!=rhs.priority)return priority<rhs.priority;
+		return sequence<rhs.sequence;
+	}
 	bool operator>(const TickNextTickData& rhs) const { return rhs<*this; }
 
 	TilePos pos;        // 0
 	uint16_t tileId;
-	uint8_t pad[2];
+	int8_t priority=0;
+	uint8_t pad=0;
 	int64_t tick;       // 16
-	uint64_t sequence=0; // Stable order for equal deadlines in the reconstructed queue.
+	uint64_t sequence=0; // Stable order for equal deadlines and priorities.
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TICKNEXTTICKDATA_H__*/

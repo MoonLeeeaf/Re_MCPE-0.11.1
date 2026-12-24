@@ -3714,6 +3714,25 @@ int main(int argc,char** argv) {
 		assert(host.stopLocalGame());
 	}
 	{
+		Level timing(false);auto& tiles=timing.getTileSource();
+		TileTickingQueue queue;
+		for(int i=0;i<5;++i) {
+			const int priorities[]={0,-1,-3,-2,-3};
+			assert(queue.add(tiles,TilePos(i,4,2),TileID(Tile::repeaterOff->id),4,priorities[i]));
+		}
+		assert(queue.add(tiles,TilePos(5,4,2),TileID(Tile::repeaterOff->id),2));
+		CompoundTag saved;queue.save(saved);TileTickingQueue restored;assert(restored.load(saved));
+		for(auto* q:{&queue,&restored}) {
+			assert(q->ticks.size()==6);
+			for(int x:{5,2,4,3,1,0}) {
+				const auto next=q->ticks.front();assert(next.pos.x==x);
+				assert(next.priority==(x==2 || x==4?-3:x==3?-2:x==1?-1:0));
+				q->remove(next.pos,TileID(next.tileId));
+			}
+			assert(q->ticks.empty());
+		}
+	}
+	{
 		const auto path=(std::filesystem::path(folder)/"repeater-pulse").string();std::filesystem::create_directory(path);
 		LevelData data;data.setGenerator(GeneratorType::FLAT);
 		for(int pass=0;pass<2;++pass) {

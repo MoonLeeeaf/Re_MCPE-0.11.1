@@ -13,7 +13,7 @@
 const Tick Tick::MAX(0x7FFFFFFFFFFFFFFFLL);
 
 // _ZN16TileTickingQueue3addEP10TileSourceRK7TilePos6TileIDi @ 0x310d10
-bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId, int delay)
+bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId, int delay,int priority)
 {
 	if (tileId>=BlockIdCapacity) return false;
 	if (delay < 0) {
@@ -24,6 +24,7 @@ bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId
 
 	TickNextTickData data(pos, tileId, currentTick.value + delay);
 	data.sequence=nextSequence++;
+	data.priority=int8_t(std::clamp(priority,-3,0));
 	ticks.push_back(data);
 	std::push_heap(ticks.begin(), ticks.end(), std::greater<TickNextTickData>());
 	(void)source;
@@ -59,6 +60,7 @@ bool TileTickingQueue::load(const CompoundTag& tag)
 		const auto time=entry->getInt64("time");
 		if(pos.x<-30000000 || pos.x>30000000 || pos.z<-30000000 || pos.z>30000000 || pos.y<0 || pos.y>=128 || id<=0 || id>=BlockIdCapacity || !Tile::tiles[id] || !entry->contains("time",Tag::TAG_Long) || time<0 || time>Tick::MAX.value-1000000000)return false;
 		restored.emplace_back(pos,uint16_t(id),int64_t(time));restored.back().sequence=uint64_t(i);
+		if(entry->contains("RePriority",Tag::TAG_Int))restored.back().priority=int8_t(std::clamp(entry->getInt("RePriority"),-3,0));
 	}
 	ticks=std::move(restored);currentTick=Tick(clock);nextSequence=ticks.size();
 	std::make_heap(ticks.begin(),ticks.end(),std::greater<TickNextTickData>());
@@ -74,6 +76,7 @@ void TileTickingQueue::save(CompoundTag& tag) const
 		auto entry=std::make_unique<CompoundTag>();
 		entry->putInt("x",tick.pos.x);entry->putInt("y",tick.pos.y);entry->putInt("z",tick.pos.z);
 		if(tick.tileId<256)entry->putByte("tileID",char(tick.tileId));else entry->putInt("tileID",tick.tileId);
+		if(tick.priority)entry->putInt("RePriority",tick.priority);
 		entry->putInt64("time",tick.tick);list->add(std::move(entry));
 	}
 	tag.putList("tickList",std::move(list));

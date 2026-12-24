@@ -35,7 +35,7 @@ public:
 	}
 
 	// _ZN16TileTickingQueue3addEP10TileSourceRK7TilePos6TileIDi @ 0x310d10
-	bool add(TileSource& source, const TilePos& pos, TileID tileId, int delay);
+	bool add(TileSource& source, const TilePos& pos, TileID tileId, int delay,int priority=0);
 	bool contains(const TilePos& pos, TileID tileId) const;
 	void remove(const TilePos& pos, TileID tileId);
 

@@ -121,8 +121,15 @@ void DiodeTile::schedule(TileSource& s,const TilePos& p) const
 {
 	if (s.getLevel()->isClientSide) return;
 	const auto tileId=static_cast<TileID>(id);
-	if (auto* queue=s.getTickQueue(p); queue && !queue->contains(p,tileId))
-		queue->add(s,p,tileId,comparator ? 2 : 2*(1+(s.getData(p)>>2)));
+	auto* queue=s.getTickQueue(p);
+	if(!queue || queue->contains(p,tileId))return;
+	// Java 1.12.2 BlockRedstoneDiode / BlockRedstoneComparator. Here
+	// direction() points toward the output, opposite Java's FACING.
+	const int data=s.getData(p),front=direction(data);
+	const auto next=step(p,front);
+	const bool feedingDiode=dynamic_cast<DiodeTile*>(s.getTilePtr(next)) && direction(s.getData(next))!=Facing::OPPOSITE_FACING[front];
+	const int priority=comparator?(feedingDiode?-1:0):feedingDiode?-3:powered?-2:-1;
+	queue->add(s,p,tileId,comparator?2:2*(1+(data>>2)),priority);
 }
 
 void DiodeTile::onRemove(TileSource* s,int x,int y,int z)
