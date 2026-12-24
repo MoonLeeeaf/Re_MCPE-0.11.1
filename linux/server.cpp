@@ -12,6 +12,7 @@
 #include <thread>
 #include <chrono>
 #include <csignal>
+#include <charconv>
 
 namespace {
 volatile std::sig_atomic_t running=1;
@@ -28,8 +29,14 @@ public:
 }
 
 int main(int argc,char** argv) {
-	if(argc!=4) {std::cout<<"Usage: reeleven-server <data-dir> <world-id> <assets-dir>\n";return argc==2 && std::string(argv[1])=="--help"?0:1;}
+	if(argc!=4 && argc!=5) {std::cout<<"Usage: reeleven-server <data-dir> <world-id> <assets-dir> [udp-port]\n";return argc==2 && std::string(argv[1])=="--help"?0:1;}
 	try {
+		uint16_t port=19132;
+		if(argc==5) {
+			const std::string_view value(argv[4]);
+			const auto result=std::from_chars(value.data(),value.data()+value.size(),port);
+			if(result.ec!=std::errc{} || result.ptr!=value.data()+value.size()){std::cerr<<"Invalid UDP port\n";return 1;}
+		}
 		ServerPlatform platform;platform.root=argv[1];platform.assets=argv[3];
 		const std::string id=argv[2];
 		if(id.empty() || id=="." || id==".." || id.find_first_of("/\\")!=std::string::npos)return 1;
@@ -49,7 +56,7 @@ int main(int argc,char** argv) {
 		Level nether(false,netherPath,&data,false,Level::Dimension::Nether);
 		if(!nether.getChunkSource()->canOpenTerrain() || !nether.loadLocalAnimals(netherPath))return 1;
 		nether.setTime(data.getTime());
-		LanDiscovery server(false,LanProtocol::NativeProtocol);
+		LanDiscovery server(false,LanProtocol::NativeProtocol,port);
 		server.setSecondaryWorld(&nether);
 		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch);});
 		world.setBlockDebrisListener([&](const TilePos& pos,int tile,int data){server.blockDebris(pos.x,pos.y,pos.z,tile,data);});
@@ -60,7 +67,7 @@ int main(int argc,char** argv) {
 		nether.setSquidInkListener([&](const Entity& squid){server.squidInk(squid);});
 		nether.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity){server.drowningBubbles(origin,velocity,&nether);});
 		std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
-		std::cout<<"ReEleven server: "<<id<<"\n";
+		std::cout<<"ReEleven server: "<<id<<" UDP "<<server.boundPort()<<std::endl;
 		using Clock=std::chrono::steady_clock;
 		auto next=Clock::now(),save=next+std::chrono::seconds(20);
 		const auto saveWorld=[&] {

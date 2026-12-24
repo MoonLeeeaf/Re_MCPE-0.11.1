@@ -342,7 +342,7 @@ std::vector<uint8_t> fullChunk(const LevelChunk& chunk,const LanProtocol::Packet
 }
 }
 
-LanDiscovery::LanDiscovery(bool allowVersionMismatch,int advertisedProtocol)
+LanDiscovery::LanDiscovery(bool allowVersionMismatch,int advertisedProtocol,uint16_t port)
 	: allowVersionMismatch(allowVersionMismatch), advertisedProtocol(LanProtocol::byNumber(advertisedProtocol).number)
 {
 	std::random_device random;
@@ -351,12 +351,18 @@ LanDiscovery::LanDiscovery(bool allowVersionMismatch,int advertisedProtocol)
 	if (socketFd<0) throw std::system_error(errno,std::generic_category(),"LAN discovery socket");
 	sockaddr_in local{};
 	local.sin_family=AF_INET;
-	local.sin_port=htons(19132);
+	local.sin_port=htons(port);
 	if (::bind(socketFd,reinterpret_cast<const sockaddr*>(&local),sizeof(local))<0) {
 		const int error=errno;
 		::close(socketFd);
-		throw std::system_error(error,std::generic_category(),"LAN discovery bind UDP 19132");
+		throw std::system_error(error,std::generic_category(),"LAN discovery bind UDP "+std::to_string(port));
 	}
+	socklen_t size=sizeof(local);
+	if(::getsockname(socketFd,reinterpret_cast<sockaddr*>(&local),&size)<0) {
+		const int error=errno;::close(socketFd);
+		throw std::system_error(error,std::generic_category(),"LAN discovery getsockname");
+	}
+	localPort=ntohs(local.sin_port);
 }
 
 LanDiscovery::~LanDiscovery()

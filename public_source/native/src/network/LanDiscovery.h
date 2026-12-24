@@ -22,7 +22,8 @@ class Level;
 // IPv4 RakNet discovery and transport handshake for the local world.
 class LanDiscovery {
 public:
-	explicit LanDiscovery(bool allowVersionMismatch=false, int advertisedProtocol=27);
+	explicit LanDiscovery(bool allowVersionMismatch=false, int advertisedProtocol=27, uint16_t port=19132);
+	uint16_t boundPort() const {return localPort;}
 	~LanDiscovery();
 	LanDiscovery(const LanDiscovery&) = delete;
 	LanDiscovery& operator=(const LanDiscovery&) = delete;
@@ -176,5 +177,6 @@ private:
 	const bool allowVersionMismatch;
 	const int advertisedProtocol;
 	int socketFd = -1;
+	uint16_t localPort=0;
 	uint64_t guid = 0;
 };
