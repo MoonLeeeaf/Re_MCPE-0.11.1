@@ -244,7 +244,7 @@ void MinecraftClient::init()
 		customSkinPixels=CustomSkin::decode(CustomSkin::readFile(platform->getDataPath()+"/custom.png"));
 	if (customSkin(playerSkin) && customSkinPixels.empty()) playerSkin=PlayerSkin::Steve;
 	Language::instance().load(platform);
-	handRenderer.loadAtlases(platform);
+	handRenderer.loadAtlases(platform,resourcePack);
 
 	if (!g_worldRegistriesInitialized) {
 		Tile::setTextureAtlas(std::make_shared<TextureAtlas>(platform, TextureUVCoordinateSet::TERRAIN));
@@ -1715,9 +1715,17 @@ void MinecraftClient::setAsyncChunks(bool value)
 
 bool MinecraftClient::setResourcePack(const std::string& id)
 {
-	if(player || !JavaResourcePack::valid(platform,id)) return false;
-	if(resourcePack!=id) {
-		resourcePack=id; gameOptionsDirty=true;packSounds={};
+	if(!JavaResourcePack::valid(platform,id)) return false;
+	// The user may replace a ZIP or edit the selected directory in place.
+	// Explicitly selecting the current row must reload it as well.
+	if(resourcePack!=id || !id.empty()) {
+		// Mesh jobs retain the previous model set. Join them before replacing
+		// the map and rebuild visible sections with the new face bindings.
+		if(worldRenderer && renderer)worldRenderer->clearMeshes(*renderer);
+		gameOptionsDirty=gameOptionsDirty || resourcePack!=id;
+		resourcePack=id;packSounds={};
+		handRenderer.loadAtlases(platform,id);
+		if(worldRenderer)worldRenderer->loadResourceModels(platform,id);
 		if(renderer) renderer->setResourcePack(id);
 		saveGameOptions();
 	}

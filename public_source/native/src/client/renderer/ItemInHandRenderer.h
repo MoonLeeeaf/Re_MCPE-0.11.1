@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 #include "../../world/item/ItemInstance.h"
 #include "PNG.h"
@@ -11,7 +12,7 @@ struct TextureUVCoordinateSet;
 class ItemInHandRenderer
 {
 public:
-	void loadAtlases(AppPlatform* platform);
+	void loadAtlases(AppPlatform* platform,const std::string& pack={});
 	const PNGImage& spriteAtlas(const TextureUVCoordinateSet& uv) const;
 	void reset(const ItemInstance* selected);
 	void tick(const ItemInstance* selected, bool mining);

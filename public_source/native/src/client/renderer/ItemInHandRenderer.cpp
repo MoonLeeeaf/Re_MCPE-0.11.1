@@ -1,4 +1,5 @@
 #include "ItemInHandRenderer.h"
+#include "JavaResourcePack.h"
 #include "BlockItemGeometry.h"
 #include "ItemSpriteGeometry.h"
 #include "TGA.h"
@@ -77,13 +78,19 @@ void drawEmptyHand(GuiRenderContext& context, float swing, float equipped, float
 }
 }
 
-void ItemInHandRenderer::loadAtlases(AppPlatform* platform)
+void ItemInHandRenderer::loadAtlases(AppPlatform* platform,const std::string& pack)
 {
+	itemAtlas={};terrainAtlas={};
 	if (!platform) return;
 	const auto items = platform->readAssetFile("images/items-opaque.png");
 	const auto terrain = platform->readAssetFile("images/terrain-atlas.tga");
 	decodePNG(reinterpret_cast<const unsigned char*>(items.data()), items.size(), itemAtlas);
 	decodeTGA(reinterpret_cast<const unsigned char*>(terrain.data()), terrain.size(), terrainAtlas);
+	// The CPU silhouette must use the same alpha mask as the rendered sprite.
+	if(!pack.empty()) {
+		JavaResourcePack::compose(platform,pack,true,itemAtlas);
+		JavaResourcePack::compose(platform,pack,false,terrainAtlas);
+	}
 }
 
 void ItemInHandRenderer::reset(const ItemInstance* selected)

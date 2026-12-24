@@ -661,6 +661,7 @@ void verifyResourcePackSelection(const std::filesystem::path& root)
 			}
 			assert(client.getScreen()!=settings);client.renderFrame();
 			assert(render.drew(lang.get("reconstruction.resourcePackDefault")) && !render.clipping);
+			if(client.getScreen()->width>=200)assert(render.drew("terrain-atlas.tga"));
 		};
 		openPacks();
 		assert(client.getResourcePack().empty());
@@ -697,6 +698,11 @@ void verifyResourcePackSelection(const std::filesystem::path& root)
 		add("Test pack");click(client,lang.get("reconstruction.packRefresh"));
 		touch(client,client.width/2,61);
 		assert(dynamic_cast<MenuSettingsScreen*>(client.getScreen()) && client.getResourcePack()=="Test pack" && render.pack=="Test pack");
+		openPacks();
+		// A second selection of the same pack requests a reload, not a no-op.
+		render.pack.clear();
+		touch(client,client.width/2,61);
+		assert(render.pack=="Test pack" && dynamic_cast<MenuSettingsScreen*>(client.getScreen()));
 		openPacks();
 		click(client,lang.get("reconstruction.importResourcePack"));
 		add("Imported");platform.imported="Imported";platform.result=1;
@@ -3473,6 +3479,28 @@ int main()
 		const int inset = std::max(1, 4 / client.guiScale);
 		touch(client, client.width - inset - 1, inset);
 		assert(dynamic_cast<PauseScreen*>(client.getScreen()));
+		{
+			auto* originalLevel=client.getLevel();auto* originalPlayer=client.getPlayer();
+			const auto dir=std::filesystem::path(platform.getDataPath())/"resourcepacks"/"Paused fixture";
+			std::filesystem::create_directories(dir);
+			std::ofstream(dir/"pack.mcmeta")<<R"({"pack":{"pack_format":3,"description":"pause fixture"}})";
+			const auto open=[&] {
+				auto* current=client.getScreen();
+				for(auto* button:current->buttons)if(button->id==43 && button->visible && button->active) {
+					touch(client,button->x+button->width/2,button->y+button->height/2);break;
+				}
+				assert(current!=client.getScreen() && client.getScreen()->renderGameBehind());
+			};
+			for(auto* b:client.getScreen()->buttons)if(b->id==1){touch(client,b->x+3,b->y+3);break;}
+			assert(dynamic_cast<MenuSettingsScreen*>(client.getScreen()));
+			for(auto* b:client.getScreen()->buttons)if(b->id==13){touch(client,b->x+3,b->y+3);break;}
+			open();
+			touch(client,client.width/2,61);
+			assert(client.getResourcePack()=="Paused fixture" && client.getLevel()==originalLevel && client.getPlayer()==originalPlayer);
+			open();touch(client,client.width/2,39);
+			assert(client.getResourcePack().empty() && client.getLevel()==originalLevel && client.getPlayer()==originalPlayer);
+			client.handleBack(false);assert(dynamic_cast<PauseScreen*>(client.getScreen()));
+		}
 		client.handleBack(false);
 		const float dpadScale=3.f+(client.displayHeight/96.f-3.f)*client.getDpadSize();
 		const int actionSize=std::clamp(int(dpadScale*10/client.guiScale),1,18);

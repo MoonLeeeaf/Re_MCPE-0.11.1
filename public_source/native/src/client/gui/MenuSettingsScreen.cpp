@@ -49,6 +49,7 @@ std::string protocolLabel(LanProtocol::Profile profile)
 // Do not cycle silently through list(): on a clean install it contains only
 // the PE fallback. Keep all menu actions visible even when no pack is valid.
 class ResourcePackScreen final : public Screen {
+	const bool inGame;
 	static constexpr int top=30,row=24;
 	ElasticScroll motion;
 	std::vector<std::string> packs;
@@ -96,7 +97,8 @@ class ResourcePackScreen final : public Screen {
 		motion.stop(offset,limit());
 	}
 	void render(GuiRenderContext& c,int x,int y,float partial) override {
-		renderMenuPanorama(c,partial);drawGuiTitleBar(c,width,0);
+		if(inGame)renderBackground(c);else renderMenuPanorama(c,partial);
+		drawGuiTitleBar(c,width,0);
 		auto& lang=Language::instance();
 		const auto center=[&](const std::string& text,int y,unsigned color){c.drawTextScaled(text,(width-c.getTextWidth(text,1))/2,y,color,1,true);};
 		center(lang.get("reconstruction.resourcePack"),9,0xffffffffu);
@@ -111,6 +113,12 @@ class ResourcePackScreen final : public Screen {
 			const auto name=i?packs[i]:lang.get("reconstruction.resourcePackDefault");
 			c.drawTextScaled(selected?"*":"-",13,y0+7,0xffffffffu,1,true);
 			c.drawTextScaled(name,24,y0+7,0xffffffffu,1,true);
+			if(selected && width>=200) {
+				// Preview the actual active atlas, even when the main menu has
+				// no world loaded. Stone is cell 19 of the 32 by 16 terrain atlas.
+				c.fill(width-36,y0,27,row-2,0xff366531u);
+				c.drawTexturePart("terrain-atlas.tga",width-31,y0+3,16,16,19.f/32,0.f,20.f/32,1.f/16);
+			}
 		}
 		c.clearClip();
 		if(const int range=limit()) {
@@ -134,10 +142,10 @@ class ResourcePackScreen final : public Screen {
 		}
 		for(auto* b:buttons)b->render(c,x,y);
 	}
-	bool renderGameBehind() override {return false;}
+	bool renderGameBehind() override {return inGame;}
 	bool isInGameScreen() override {return false;}
 	bool handleBackEvent(bool pressed) override {
-		if(!pressed)minecraft->setScreen(new MenuSettingsScreen(false,false,true));
+		if(!pressed)minecraft->setScreen(new MenuSettingsScreen(false,inGame,true));
 		return true;
 	}
 	void buttonClicked(Button* button) override {
@@ -189,6 +197,8 @@ class ResourcePackScreen final : public Screen {
 		handleBackEvent(false);
 	}
 	void lostFocus() override {down=-1;dragging=false;motion.stop(offset,limit());Screen::lostFocus();}
+public:
+	explicit ResourcePackScreen(bool inGame) : inGame(inGame) {}
 };
 
 class UsernameScreen final : public Screen {
@@ -372,7 +382,7 @@ void MenuSettingsScreen::init()
 				[this] { return minecraft->getAsyncChunks(); }, [this](bool v) { minecraft->setAsyncChunks(v); }));
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
-			if(!inGame) buttons.push_back(new Button(ResourcePackOption,""));
+			buttons.push_back(new Button(ResourcePackOption,strings.get("reconstruction.resourcePack")));
 			buttons.push_back(new OptionSlider(BrightnessOption, "",
 				[this] { return minecraft->getBrightness(); }, [this](float v) { minecraft->setBrightness(v); }));
 			buttons.push_back(new OptionSlider(GuiScale,"",[this] { return (minecraft->getGuiScaleLevel()-1)*.5f; },
@@ -496,7 +506,7 @@ void MenuSettingsScreen::setupPositions()
 					button->x=56+(index%2)*(column+4);
 					button->width=std::max(1,column-4);
 					const int top=height<130 ? 40 : height<150 ? 46 : 48;
-					const int rowHeight=std::clamp((height-top-(inGame?16:38))/3, 10, 30);
+					const int rowHeight=std::clamp((height-top-38)/3, 10, 30);
 					button->y=top+(index/2)*rowHeight;
 					button->height=index<6 ? rowHeight : std::min(14,rowHeight);
 				}
@@ -678,7 +688,8 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
 	else if (button->id==ResourcePackOption) {
 		saveAnnouncement();
-		minecraft->setScreen(new ResourcePackScreen());
+		minecraft->saveGameOptions();
+		minecraft->setScreen(new ResourcePackScreen(inGame));
 	} else if (button->id==WorldDifficulty) {
 		if (auto* level=minecraft->getLevel(); level && !level->isClientSide) {
 			auto* data=level->getLevelData();

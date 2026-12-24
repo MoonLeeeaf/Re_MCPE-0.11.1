@@ -506,7 +506,7 @@ void GLGuiRenderContext::setWorldFog(float red,float green,float blue,float dist
 
 void GLGuiRenderContext::updateWaterTextures(unsigned tick)
 {
-	if (waterAtlas && waterTick == tick) return;
+	if (!resourceTexturesDirty && waterAtlas && waterTick == tick) return;
 	glActiveTexture(GL_TEXTURE0);
 	const GLuint atlas = loadTexture("terrain-atlas.tga");
 	if (!atlas) return;
@@ -1210,7 +1210,7 @@ GLuint GLGuiRenderContext::loadTexture(const std::string& name)
 
 void GLGuiRenderContext::setResourcePack(const std::string& id)
 {
-	if(resourcePack!=id) { resourcePack=id; resourceTexturesDirty=true; }
+	if(resourcePack!=id || !id.empty()) { resourcePack=id; resourceTexturesDirty=true; }
 }
 
 void GLGuiRenderContext::drawTextureUV(const std::string& name, int x, int y,

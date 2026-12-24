@@ -495,12 +495,12 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		const int sourceHeight=(portal || (fromPack && !privateFrame)) && tile.height%tile.width==0 ? tile.width : tile.height;
 		std::vector<unsigned> order,durations;
 		bool interpolate=false;
-		if(animations && fromPack && !privateFrame) {
+		if(fromPack && !privateFrame && (animations || tile.height>sourceHeight)) {
 			const auto metadata=pack.get(java+".mcmeta",64*1024);
 			if(tile.height>sourceHeight && tile.height%sourceHeight==0) animationOrder(metadata,tile.height/sourceHeight,order,durations);
 			const auto key=metadata.find("\"interpolate\"");
 			if(key!=std::string::npos) {const auto colon=metadata.find(':',key);if(colon!=std::string::npos) {const auto first=metadata.find_first_not_of(" \r\n\t",colon+1);interpolate=first!=std::string::npos && metadata.compare(first,4,"true")==0;}}
-			if(!items && ((y==160 && x>=416 && x<=464) || (y==176 && (x==0 || x==32))) && order.empty()) {order={0};durations={1};}
+			if(animations && !items && ((y==160 && x>=416 && x<=464) || (y==176 && (x==0 || x==32))) && order.empty()) {order={0};durations={1};}
 		}
 		if(portal && animations && order.empty()) for(int i=0;i<tile.height/sourceHeight;++i) {order.push_back(i);durations.push_back(1);}
 		cells.push_back({x,y,w,h,std::move(tile),sourceHeight,std::move(order),std::move(durations),interpolate});
@@ -525,7 +525,7 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		fill(atlas.pixels.data()+(size_t(cell.y*scale)*atlas.width+cell.x*scale)*4,atlas.width,cell.order.empty()?0:cell.order.front());
 		const auto count=cell.tile.height/cell.frameHeight;
 		const size_t bytes=size_t(cw)*ch*4*count;
-		if(!cell.order.empty() && bytes<=16*1024*1024-animationBytes) {
+		if(animations && !cell.order.empty() && bytes<=16*1024*1024-animationBytes) {
 			Animation a{cell.x*scale,cell.y*scale,cw,ch,{},std::move(cell.order),std::move(cell.durations)};
 			a.interpolate=cell.interpolate;
 			a.pixels.resize(bytes);
