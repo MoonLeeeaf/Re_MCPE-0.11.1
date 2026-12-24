@@ -66,6 +66,8 @@ struct Piece {
 	int minX,maxX,minZ,maxZ;
 	bool chest=false;
 	unsigned exits=0;
+	uint32_t fillSeed=0;
+	int bottomOffset=-1;
 	TilePos at(int u,int v,int w) const {return TilePos(x+dx[(dir+1)&3]*(u-width/2)+dx[dir]*w,y+v,z+dz[(dir+1)&3]*(u-width/2)+dz[dir]*w);}
 };
 Piece piece(Kind kind,int x,int y,int z,int dir,int w,int l,int h) {
@@ -73,10 +75,10 @@ Piece piece(Kind kind,int x,int y,int z,int dir,int w,int l,int h) {
 	p.minX=std::min(a.x,b.x);p.maxX=std::max(a.x,b.x);p.minZ=std::min(a.z,b.z);p.maxZ=std::max(a.z,b.z);return p;
 }
 bool overlaps(const Piece& a,const Piece& b) {
-	return a.minX<=b.maxX && a.maxX>=b.minX && a.minZ<=b.maxZ && a.maxZ>=b.minZ && a.y-1<=b.y+b.height && a.y+a.height>=b.y-1;
+	return a.minX<=b.maxX && a.maxX>=b.minX && a.minZ<=b.maxZ && a.maxZ>=b.minZ && a.y+a.bottomOffset<=b.y+b.height && a.y+a.height>=b.y+b.bottomOffset;
 }
 struct Weight {Kind kind;int weight,limit,width,length,height;bool repeat;};
-std::vector<Piece> layout(uint32_t seed,int cx,int cz) {
+std::vector<Piece> layout(uint32_t seed,int cx,int cz,bool revised) {
 	const int x=cx*16+2,z=cz*16+2;
 	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
 	const int y=48+rng.nextInt(23);
@@ -95,7 +97,8 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz) {
 		else if(side==1)at=p.at(p.width-1,0,p.length/2);
 		else if(side==3)at=p.at(0,0,p.length/2);
 		else return;
-		pending.push_back({at.x+dx[d],at.y+(p.kind==Kind::Stairs?3:0),at.z+dz[d],d,depth,inside,pieces.size()-1});
+		const int rise=p.kind!=Kind::Stairs?0:!revised?3:p.width==7?6:-6;
+		pending.push_back({at.x+dx[d],at.y+rise,at.z+dz[d],d,depth,inside,pieces.size()-1});
 	};
 	while(!pending.empty() && pieces.size()<96) {
 		const auto it=pending.begin()+rng.nextInt(int(pending.size()));const Exit e=*it;pending.erase(it);
@@ -108,19 +111,30 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz) {
 			int roll=rng.nextInt(total);
 			for(auto w=pool.begin();w!=pool.end();++w)if((roll-=w->weight)<0) {
 				if(w->kind==last && !w->repeat)break;
-				auto p=piece(w->kind,e.x,e.y,e.z,e.dir,w->width,w->length,w->height);if(!fits(p))break;
+				auto p=piece(w->kind,e.x,e.y,e.z,e.dir,w->width,w->length,w->height);
+				if(revised && p.kind==Kind::Stairs && p.width==5)p.bottomOffset=-8;
+				if(!fits(p))break;
 				p.chest=(p.kind==Kind::TurnLeft||p.kind==Kind::TurnRight)&&rng.nextInt(3)==0;
 				pieces[e.parent].exits|=1u<<e.dir;
 				p.exits|=1u<<((e.dir+2)&3);
 				pieces.push_back(p);last=p.kind;if(w->limit && !--w->limit)pool.erase(w);
 				const bool inside=e.inside||p.kind==Kind::Entrance;
-				if(p.kind!=Kind::Throne && p.kind!=Kind::TurnLeft && p.kind!=Kind::TurnRight)append(p,p.dir,e.depth+1,inside);
+				if(revised && p.kind==Kind::Stairs && p.width==7)append(p,(p.dir+1)&3,e.depth+1,inside);
+				else if(p.kind!=Kind::Throne && p.kind!=Kind::TurnLeft && p.kind!=Kind::TurnRight)append(p,p.dir,e.depth+1,inside);
 				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnLeft)append(p,(p.dir+3)&3,e.depth+1,inside);
 				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnRight)append(p,(p.dir+1)&3,e.depth+1,inside);
 				added=true;break;
 			}
 		}
-		if(!added) {auto p=piece(Kind::End,e.x,e.y,e.z,e.dir,5,4,5);if(fits(p)){pieces[e.parent].exits|=1u<<e.dir;p.exits|=1u<<((e.dir+2)&3);pieces.push_back(p);}}
+		if(!added) {
+			auto p=piece(Kind::End,e.x,e.y,e.z,e.dir,5,revised?8:4,5);
+			if(revised)p.bottomOffset=-5;
+			if(fits(p)) {
+				pieces[e.parent].exits|=1u<<e.dir;p.exits|=1u<<((e.dir+2)&3);
+				if(revised)p.fillSeed=rng.nextInt();
+				pieces.push_back(p);
+			}
+		}
 	}
 	return pieces;
 }
@@ -131,7 +145,7 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
 		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
 		if(std::abs(cx-chunk.chunkX)>9 || std::abs(cz-chunk.chunkZ)>9)continue;
-		for(const auto& p:layout(seed,cx,cz)) {
+		for(const auto& p:layout(seed,cx,cz,geometry>=NetherBridgeGeometry::StairsAndEnds)) {
 			if(p.minX>ox+15 || p.maxX<ox || p.minZ>oz+15 || p.maxZ<oz)continue;
 			const auto set=[&](int u,int v,int w,int id,int data=0){const auto pos=p.at(u,v,w);if(unsigned(pos.x-ox)>=16 || unsigned(pos.z-oz)>=16 || pos.y<1 || pos.y>=127)return;const int i=LevelChunk::index(pos.x-ox,pos.y,pos.z-oz);if(chunk.tileData[i]==7)return;chunk.tileData[i]=id;const int shift=(i&1)*4;chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(data<<shift);};
 			const auto support=[&](int u,int w,int start=-6) {
@@ -202,13 +216,79 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 				if(chunk.isAt(pos.x,pos.z) && chunk.getTile(pos.x&15,pos.y,pos.z&15)==52)chunk.generatedNetherSpawners.push_back(pos);
 				continue;
 			}
+			const auto connected=[&](int side){return (p.exits&(1u<<((p.dir+side)&3)))!=0;};
+			if(geometry>=NetherBridgeGeometry::StairsAndEnds && p.kind==Kind::End) {
+				// NBBridgeEndFiller @ 0xd43aa4: replay all 27 draws even when
+				// the destination chunk contains only a sliver of this piece.
+				Random fill{int32_t(p.fillSeed)};
+				const auto strip=[&](int u,int v,int bound) {
+					const int end=fill.nextInt(bound);
+					for(int w=0;w<=end;++w)set(u,v,w,112);
+				};
+				for(int u=0;u<5;++u){strip(u,-2,8);strip(u,-1,8);}
+				strip(0,0,8);strip(4,0,8);
+				for(int u=0;u<5;++u)strip(u,-3,5);
+				for(int u=0;u<5;++u){strip(u,-5,3);strip(u,-4,3);}
+				continue;
+			}
+			if(geometry>=NetherBridgeGeometry::StairsAndEnds && p.kind==Kind::Room) {
+				// NBRoomCrossing @ 0xd4415c. The three-block opening is framed
+				// by a fence lintel and a brick coping, not a full ceiling.
+				for(int u=0;u<7;++u)for(int w=0;w<7;++w) {
+					support(u,w,-3);set(u,-2,w,112);set(u,-1,w,112);
+					const bool side=u==0 || u==6,end=w==0 || w==6;
+					const bool pier=(side && (w<2 || w>4)) || (end && (u<2 || u>4));
+					const bool passage=side?connected(u==6?1:3):end && connected(w==6?0:2);
+					for(int v=0;v<=5;++v) {
+						const int id=!(side || end)?0:pier || !passage || v==4?112:v==3?113:0;
+						set(u,v,w,id);
+					}
+				}
+				continue;
+			}
+			if(geometry>=NetherBridgeGeometry::StairsAndEnds && p.kind==Kind::Stairs && p.width==7) {
+				// Bridge stair room turns to the side at the upper landing.
+				for(int u=0;u<7;++u)for(int w=0;w<7;++w) {
+					support(u,w,-3);set(u,-2,w,112);set(u,-1,w,112);
+					for(int v=0;v<=8;++v) {
+						int id=0;
+						if(u==0 || u==6 || w==6 || w==0) {
+							if(v<=6)id=112;
+							if(w==0 && u>=2 && u<=4 && v<=3)id=v==3?113:0;
+							if(v>=1 && v<=3 && ((u==0 && w>=2 && w<=4) || (u==6 && (w==2 || w==4))))id=113;
+							if(u==6 && w>=2 && w<=4 && v>=6)id=connected(1)?0:112;
+						} else if((w==5 && v<=5-u) || (w<=4 && v==5))id=112;
+						set(u,v,w,id);
+					}
+				}
+				continue;
+			}
+			if(geometry>=NetherBridgeGeometry::StairsAndEnds && p.kind==Kind::Stairs && p.width==5) {
+				// The indoor staircase descends six blocks; the entrance step
+				// rises toward the preceding piece. Stair data uses world axes.
+				constexpr int uphill[]={3,1,2,0};
+				for(int w=0;w<10;++w) {
+					const int floor=std::max(1,7-w),roof=std::min(13,std::max(floor+5,14-w));
+					for(int u=0;u<5;++u) {
+						support(u,w,-9);
+						for(int v=0;v<=floor;++v)set(u,v-8,w,112);
+						for(int v=floor+1;v<roof;++v) {
+							const bool side=u==0 || u==4;
+							const bool fence=side && !(w&1) && (v==floor+2 || v==floor+3);
+							set(u,v-8,w,fence?113:side || (w==9 && !connected(0))?112:0);
+						}
+						if(w<=6 && u>=1 && u<=3)set(u,floor-7,w,114,uphill[p.dir]);
+						set(u,roof-8,w,112);
+					}
+				}
+				continue;
+			}
 			if(geometry>=NetherBridgeGeometry::Corridors && p.width==5 && p.length==5) {
 				// NBCastleSmallCorridor{,Crossing,LeftTurn,RightTurn}Piece
 				// @ 0xd478b8, 0xd47ce0, 0xd48754, 0xd48064. Local u increases
 				// toward dir+1; mark the wall opposite the selected turn.
 				const bool turn=p.kind==Kind::TurnLeft || p.kind==Kind::TurnRight;
 				const int outer=p.kind==Kind::TurnLeft?4:0;
-				const auto connected=[&](int side){return (p.exits&(1u<<((p.dir+side)&3)))!=0;};
 				for(int u=0;u<5;++u)for(int w=0;w<5;++w) {
 					support(u,w,-3);
 					set(u,-2,w,112);set(u,-1,w,112);set(u,4,w,112);

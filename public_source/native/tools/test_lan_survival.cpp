@@ -3859,8 +3859,9 @@ int main(int argc,char** argv) {
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;
 			bool crossingChangesDeck=false;
-			assert(NetherGenerator::defaultVersion(true)==1 && NetherGenerator::defaultVersion(false)==12);
-			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==1 && !NetherGenerator::supported(13));
+			assert(NetherGenerator::defaultVersion(true)==1 && NetherGenerator::defaultVersion(false)==NetherGenerator::Latest);
+			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==13);
+			assert(NetherGenerator::next(NetherGenerator::Latest)==1 && !NetherGenerator::supported(NetherGenerator::Latest+1));
 			assert(Tile::netherFence && Tile::tiles[113]==Tile::netherFence && Item::items[113]);
 			assert(dynamic_cast<FenceTile*>(Tile::netherFence) && !Tile::solid[113]);
 			std::vector<TilePos> cages,loot;
@@ -3898,6 +3899,19 @@ int main(int argc,char** argv) {
 				loot.insert(loot.end(),corridors.generatedNetherChests.begin(),corridors.generatedNetherChests.end());
 			}
 			assert(crossingChangesDeck && bricks>1000 && spawners>0 && chests>0);
+			// The v13 layout consumes a separate seed at accepted end fillers.
+			// Locate the current version's block entities independently of v12.
+			cages.clear();loot.clear();
+			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
+				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
+				placeBranchingNetherFortress(current,0,NetherBridgeGeometry::StairsAndEnds);
+				placeBranchingNetherFortress(replay,0,NetherBridgeGeometry::StairsAndEnds);
+				assert(std::equal(std::begin(current.tileData),std::end(current.tileData),std::begin(replay.tileData)));
+				assert(std::equal(std::begin(current.dataArray),std::end(current.dataArray),std::begin(replay.dataArray)));
+				cages.insert(cages.end(),current.generatedNetherSpawners.begin(),current.generatedNetherSpawners.end());
+				loot.insert(loot.end(),current.generatedNetherChests.begin(),current.generatedNetherChests.end());
+			}
+			assert(!cages.empty() && !loot.empty());
 			// Publish terrain through the real chunk source, then reload its NBT.
 			const auto path=std::filesystem::path(folder)/"fortress-save";
 			std::filesystem::create_directory(path);
