@@ -54,7 +54,7 @@ class ResourcePackScreen final : public Screen {
 	ElasticScroll motion;
 	std::vector<std::string> packs;
 	int offset=0,down=-1,firstY=0,lastY=0;
-	bool dragging=false;
+	bool dragging=false,awaitingImport=false;
 	const char* status=nullptr;
 	int listHeight() const {return std::max(1,height-top-44);}
 	int limit() const {return std::max(0,int(packs.size())*row-listHeight());}
@@ -86,7 +86,7 @@ class ResourcePackScreen final : public Screen {
 		}
 	}
 	void setupPositions() override {
-		if(buttons.empty())return;
+		if(buttons.size()<2)return;
 		const int w=std::max(1,std::min(125,(width-20)/int(buttons.size()-1)));
 		for(auto* b:buttons) {
 			b->height=18;
@@ -150,21 +150,22 @@ class ResourcePackScreen final : public Screen {
 	}
 	void buttonClicked(Button* button) override {
 		if(button->id==0){handleBackEvent(false);return;}
-		if(button->id==1){status=nullptr;refresh();return;}
+		if(button->id==1){status=awaitingImport?"reconstruction.packImportPending":nullptr;refresh();return;}
+		if(awaitingImport)return;
 		if(!minecraft->getPlatform() || !minecraft->getPlatform()->importResourcePack()){status="reconstruction.packImportFailed";return;}
-		button->active=false;status="reconstruction.packImportPending";
+		awaitingImport=true;button->active=false;status="reconstruction.packImportPending";
 	}
 	void tick() override {
 		if(buttons.size()<3 || !minecraft->getPlatform())return;
 		std::string id;
 		const int result=minecraft->getPlatform()->pollResourcePack(id);
 		if(!result)return;
-		const bool requested=!buttons[2]->active;
+		const bool requested=awaitingImport;awaitingImport=false;
 		buttons[2]->active=true;status=nullptr;
 		if(result==2)return;
 		// A result can outlive its originating screen. List the new file after
 		// reopening, but don't override a choice the user made since leaving.
-		if(result==1 && !requested){refresh();return;}
+		if(!requested){if(result==1)refresh();return;}
 		if(result!=1 || id.empty() || !minecraft->setResourcePack(id)) {
 			refresh();status="reconstruction.packImportFailed";return;
 		}
@@ -190,6 +191,8 @@ class ResourcePackScreen final : public Screen {
 		const int index=down;down=-1;motion.release();
 		if(index<0){Screen::mouseReleased(x,y,button);return;}
 		if(dragging || std::abs(y-firstY)>4 || index!=rowAt(x,y))return;
+		// A manual selection supersedes any outstanding file dialog.
+		awaitingImport=false;
 		minecraft->playGuiClick();
 		if(!minecraft->setResourcePack(packs[index])) {
 			refresh();status="reconstruction.packInvalid";return;

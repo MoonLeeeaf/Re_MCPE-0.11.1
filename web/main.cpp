@@ -19,9 +19,15 @@
 EM_JS(void, flushBrowserStorage, (int ok), { Module.flushWorldStorage(!!ok); });
 EM_JS(int, chooseBrowserPack, (), {
     const input=document.getElementById('pack');
-    if(!input || input.disabled || Module.packDialog)return 0;
+    if(!input || input.disabled || Module.packDialog || Module.packResult)return 0;
+    // A queued SDL event may be dispatched after transient activation expired.
+    // Report that immediately instead of leaving the Import button disabled.
+    if(navigator.userActivation && !navigator.userActivation.isActive)return 0;
     Module.packDialog=true;
-    try {input.click();return 1;} catch(e) {Module.packDialog=false;return 0;}
+    try {
+        if(input.showPicker)input.showPicker();else input.click();
+        return 1;
+    } catch(e) {Module.packDialog=false;return 0;}
 });
 EM_JS(int, takeBrowserPack, (char* name,int capacity), {
     const event=Module.packResult;
