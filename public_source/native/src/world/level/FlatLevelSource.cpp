@@ -268,16 +268,18 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 		for(const auto& pos:chunk->generatedNetherChests) if(auto* chest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(pos))) {
 			Random random(int32_t(uint32_t(level->getLevelData()->getSeed())^uint32_t(pos.x)*341872712u^uint32_t(pos.z)*132899541u));
 			if(netherVersion>=6) {
-				// Java 1.12.2 nether_bridge loot table, restricted to registered items.
+				// NetherBridgePiece::fillWeighedTreasureList (0.15.10): keep the
+				// original order. v6–18 skipped the unregistered horse armor IDs.
 				struct Loot {int id,weight,min,max;};
 				const Loot entries[]={{264,5,1,3},{265,5,1,5},{266,15,1,3},{283,5,1,1},{315,5,1,1},{259,5,1,1},{372,5,3,7},{329,10,1,1},{418,8,1,1},{417,5,1,1},{419,3,1,1},{49,2,2,4}};
+				const auto available=[&](int id){return (netherVersion>=19 || id<417 || id>419) && ItemInstance(id,1,0).getId()==id;};
 				int total=0;
-				for(const auto& entry:entries) if(ItemInstance(entry.id,1,0).getId()==entry.id)total+=entry.weight;
+				for(const auto& entry:entries) if(available(entry.id))total+=entry.weight;
 				for(int n=2+random.nextInt(3);n>0 && total>0;--n) {
 					int roll=random.nextInt(total);
 					for(const auto& entry:entries) {
+						if(!available(entry.id) || (roll-=entry.weight)>=0)continue;
 						ItemInstance item(entry.id,1,0);
-						if(item.getId()!=entry.id || (roll-=entry.weight)>=0)continue;
 						item.count=entry.min+random.nextInt(entry.max-entry.min+1);
 						int slot=random.nextInt(27);
 						while(chest->getItem(slot))slot=(slot+1)%27;

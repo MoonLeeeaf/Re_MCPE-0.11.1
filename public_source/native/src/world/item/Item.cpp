@@ -855,6 +855,11 @@ void Item::initItems()
 		->setIcon("minecart_chest", 0)->setCategory(3)->setDescriptionId("minecartChest");
 	Item::saddle = (new SaddleItem(73))
 		->setIcon("saddle", 0)->setCategory(3)->setDescriptionId("saddle");
+	// Register as single-stack loot, not wearable player armor. The three
+	// corresponding icons are already present in the PE item atlas.
+	(new Item(417-256))->setMaxStackSize(1)->setIcon("iron_horse_armor",0)->setCategory(3)->setDescriptionId("horsearmormetal");
+	(new Item(418-256))->setMaxStackSize(1)->setIcon("gold_horse_armor",0)->setCategory(3)->setDescriptionId("horsearmorgold");
+	(new Item(419-256))->setMaxStackSize(1)->setIcon("diamond_horse_armor",0)->setCategory(3)->setDescriptionId("horsearmordiamond");
 	Item::door_iron = (new DoorItem(74, Material::metal))
 		->setIcon("door_iron", 0)->setCategory(2)->setDescriptionId("doorIron");
 	Item::redStone = (new RedStoneDustItem(75))

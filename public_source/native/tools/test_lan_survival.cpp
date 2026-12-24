@@ -4039,6 +4039,11 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(15)==16);
 			assert(NetherGenerator::next(16)==17);
 			assert(NetherGenerator::next(17)==18);
+			assert(NetherGenerator::next(18)==19);
+			for(int id:{417,418,419}) {
+				ItemInstance horseArmor(id,1,0);assert(horseArmor.getId()==id && horseArmor.getMaxStackSize()==1);
+				ItemInstance recovered;recovered.load(horseArmor.save());assert(recovered.getId()==id && recovered.count==1);
+			}
 			{
 				LevelChunk prior(first,ChunkPos(-1,0),false),current(second,ChunkPos(-1,0),false);
 				const auto solid=[](LevelChunk& chunk){std::fill(std::begin(chunk.tileData),std::end(chunk.tileData),87);};
