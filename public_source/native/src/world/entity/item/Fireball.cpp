@@ -15,8 +15,18 @@ Fireball::Fireball(TileSource& source,Mob& shooter,Mob& target,bool big)
 	:Entity(&source,false),owner(shooter.uniqueID),explosive(big) {
 	setSize(big?1.f:.3125f,big?1.f:.3125f);
 	const Vec3 start(shooter.posX,shooter.bb.y0+shooter.bbHeight*.5f,shooter.posZ);
-	direction=(Vec3(target.posX,target.bb.y0+target.bbHeight*.5f,target.posZ)-start).normalized();
-	setPos(start+direction*(shooter.bbWidth*.5f+.2f));
+	Vec3 aim=Vec3(target.posX,target.bb.y0+target.bbHeight*.5f,target.posZ)-start;
+	const bool blazeShot=!big && shooter.getEntityTypeId()==SpawnedAnimal::BlazeType;
+	if(blazeShot) {
+		// PE Blaze::checkHurtTarget @ 0xbf902e..0xbf91ee: Gaussian
+		// horizontal spread is scaled by sqrt(distance), not distance.
+		auto& random=source.getLevel()->getRandom();
+		const float spread=.5f*std::sqrt(std::sqrt(shooter.distanceToSqr(&target)));
+		aim.x+=random.nextGaussian()*spread;
+		aim.z+=random.nextGaussian()*spread;
+	}
+	direction=aim.normalized();
+	setPos(start+(blazeShot?Vec3(0,.5f,0):direction*(shooter.bbWidth*.5f+.2f)));
 	prevPosX=posX;prevPosY=posY;prevPosZ=posZ;
 }
 bool Fireball::hurt(EntityDamageSource& source,int damage) {

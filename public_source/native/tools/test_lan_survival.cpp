@@ -3983,6 +3983,43 @@ int main(int argc,char** argv) {
 			ghast->tick(blocks);
 			assert(ghast->bb.x1<=11.f && ghast->motionX==0.f);
 		}
+		{
+			Level arena(false);arena.getLevelData()->setDifficulty(2);arena.getLevelData()->setSpawnMobs(false);
+			auto& blocks=arena.getTileSource();
+			assert(blocks.setTile(8,87,8,TileID(Tile::rock->id),2));
+			assert(SpawnedAnimal::spawn(blocks,SpawnedAnimal::BlazeType,8.5f,88.f,8.5f));
+			auto* blaze=dynamic_cast<SpawnedAnimal*>(arena.getEntities().back());assert(blaze);
+			Player target(arena,false);target.abilities.invulnerable=false;
+			target.setPos(38.5f,88.f,8.5f);arena.addEntity(&target);
+			// At exactly 30 blocks follow without charging.
+			blaze->tick(blocks);assert(!blaze->isChargingFireball() && blaze->posX>8.5f);
+			target.setPos(20.5f,88.f,8.5f);
+			arena.getRandom().setSeed(117);
+			const auto before=arena.getEntities().size();
+			float firstLateral=0.f;
+			for(int t=0;t<78;++t) {
+				blaze->tick(blocks);
+				assert(blaze->isChargingFireball());
+				assert(arena.getEntities().size()==before+(t>=60)+(t>=66)+(t>=72));
+				if(t==60 || t==66 || t==72) {
+					auto* shot=dynamic_cast<Fireball*>(arena.getEntities().back());
+					assert(shot && !shot->isExplosive());
+					assert(std::abs(shot->posY-(blaze->bb.y0+blaze->bbHeight*.5f+.5f))<.001f);
+					shot->tick(blocks);
+					assert(shot->motionX>0.f);
+					if(t==60)firstLateral=shot->motionZ;
+					if(t==66)assert(shot->motionZ!=firstLateral);
+				}
+			}
+			for(int i=0;i<100;++i){blaze->tick(blocks);assert(!blaze->isChargingFireball());}
+			blaze->tick(blocks);assert(blaze->isChargingFireball());
+			arena.removeEntity(&target);
+			blaze->setPos(8.5f,91.f,8.5f);blaze->motionY=-.5f;blaze->onGround=false;
+			const int health=blaze->health;
+			blaze->tick(blocks);assert(blaze->motionY<0 && blaze->motionY>-.4f);
+			for(int i=0;i<24;++i)blaze->tick(blocks);
+			assert(blaze->onGround && blaze->bb.y0==88.f && blaze->health==health);
+		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));
 		auto* player=host.getPlayer();

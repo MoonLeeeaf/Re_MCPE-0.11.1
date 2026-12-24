@@ -184,6 +184,28 @@ void SpawnedAnimal::tickGhastFlight(TileSource& source)
 	}
 }
 
+void SpawnedAnimal::tickBlazeFlight(TileSource& source,Player* target)
+{
+	// Blaze::aiStep @ 0xbf8a34..0xbf8b88 and 0xbf8c6e. Use the player's
+	// eye position (yOffset) and the Blaze's body center for the height test.
+	if(--blazeHeightDelay<=0) {
+		blazeHeightDelay=100;
+		blazeHeightOffset=.5f+3.f*source.getLevel()->getRandom().nextGaussian();
+	}
+	if(target && target->posY>bb.y0+bbHeight*.5f+blazeHeightOffset)
+		motionY+=(.3f-motionY)*.3f;
+	if(!onGround && motionY<0.f)motionY*=.6f;
+	const float wanted=std::max(-1.2f,(motionY-.08f)*.98f);
+	const AABB area(bb.x0,bb.y0+std::min(0.f,wanted),bb.z0,
+	                bb.x1,bb.y1+std::max(0.f,wanted),bb.z1);
+	float dy=wanted;
+	for(const auto& obstacle:solidBoxes(source,area))dy=obstacle.clipYCollide(bb,dy);
+	onGround=dy!=wanted && wanted<0.f;
+	motionY=dy==wanted?dy:0.f;
+	fallDistance=0.f;
+	setPos(posX,posY+dy,posZ);
+}
+
 void SpawnedAnimal::tick(TileSource& source)
 {
 	if(!source.getLevel()->isClientSide && isAlive()) {
@@ -295,11 +317,14 @@ void SpawnedAnimal::tick(TileSource& source)
 					if(fireballStep)attackCooldown=0;
 					fireballStep=0;rangedTarget=target->uniqueID;
 				}
-				if(visible && !attackCooldown) {
-					if(type==BlazeType && origin.distanceToSqr(aim)<4.f) {
+				// PE 0.15.10 Blaze::checkHurtTarget @ 0xbf8ec4..0xbf8f1e.
+				// The follow radius is larger than the firing radius.
+				const float rangeSqr=distanceToSqr(target);
+				if(visible && !attackCooldown && (type!=BlazeType || rangeSqr<900.f)) {
+					if(type==BlazeType && rangeSqr<4.f && target->bb.y1>bb.y0 && target->bb.y0<bb.y1) {
 						EntityDamageSource cause(this);target->hurt(cause,potionAttackDamage(6));attackCooldown=20;fireballStep=0;
 					} else if(type==BlazeType) {
-						// Java 1.12.2 Blaze attack goal: charge, three shots, recovery.
+						// PE @ 0xbf8f64: charge, three shots, recovery.
 						if(++fireballStep==1)attackCooldown=60;
 						else if(fireballStep<=4) {
 							level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,false));
@@ -317,11 +342,9 @@ void SpawnedAnimal::tick(TileSource& source)
 					}
 				}
 				if(type==GhastType){tickGhastFlight(source);return;}
-				const float dy=aim.y+2.f-origin.y;
-				const float speed=.035f;
-				const Vec3 step(d>.01f?dx/d*speed:0,std::clamp(dy*.05f,-.08f,.08f),d>.01f?dz/d*speed:0);
-				if(solidBoxes(source,bb.translated(step.x,step.y,step.z)).empty())setPos(posX+step.x,posY+step.y,posZ+step.z);
-				motionY=0;return;
+				if(d>.01f && (!visible || rangeSqr>=900.f || rangeSqr<4.f))
+					MobMovement::moveToward(source,*this,dx,dz,.035f,1.f);
+				tickBlazeFlight(source,target);return;
 			} else if (type==SkeletonType) {
 				if (rangedTarget!=target->uniqueID) visibleTargetTicks=0;
 				rangedTarget=target->uniqueID;
@@ -374,7 +397,10 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 		return;
 	}
-	if(type==BlazeType) {motionY=0;return;}
+	if(type==BlazeType) {
+		if(!level.isClientSide)tickBlazeFlight(source,nullptr);
+		return;
+	}
 	if (!pursuing) breakDoor.stop();
 	const bool fleeing=!level.isClientSide && panic.tick(source,*this,navigation);
 	if (fleeing) { strolling=false; eatTile.stop(); }

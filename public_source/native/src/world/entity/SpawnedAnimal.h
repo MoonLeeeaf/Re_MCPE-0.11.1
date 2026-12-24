@@ -70,6 +70,7 @@ private:
 	void dropDeathLoot();
 	Player* netherTarget(Level& level);
 	void tickGhastFlight(TileSource& source);
+	void tickBlazeFlight(TileSource& source,Player* target);
 	void checkNaturalDespawn(Level&);
 	void tickLandBreathing(TileSource&);
 	void sprayInk();
@@ -100,6 +101,8 @@ private:
 	int fireballStep=0;
 	Vec3 flightGoal;
 	int flightDelay=0;
+	int blazeHeightDelay=0;
+	float blazeHeightOffset=.5f;
 	bool hasFlightGoal=false;
 	int cubeSize=2,cubeJumpDelay=0;
 	int ambientDelay=80;
