@@ -1495,19 +1495,33 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			syncVanillaInventory(peer);
 		}
 	};
+	// Portal travel and cross-world respawn both invalidate the previous
+	// world's entity IDs, chunk revisions and interactions. Keep transport
+	// ordering, player identity and inventory intact while the new view loads.
+	const auto switchWorld=[&](Session& peer,Level& target) {
+		detachPlayer(peer,*peer.level);
+		peer.level=level=&target;
+		auto& player=*peer.player;
+		player.stopUsingItem();player.region=&target.getTileSource();player.uniqueID=0;
+		player.removed=player.isRemoved=false;
+		player.motionX=player.motionY=player.motionZ=player.fallDistance=0.f;
+		peer.falling=0;peer.grounded=false;peer.mining={};peer.bowSlot=-1;
+		peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
+		peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();
+		peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();
+		peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
+		peer.portalLatched=true;peer.portalTicks=0;
+	};
+	const auto sendDimension=[&](Session& peer) {
+		std::vector<uint8_t> change{LanProtocol::ChangeDimension,uint8_t(peer.level->isNether())};
+		for(float v:{peer.x,peer.y-1.62f,peer.z})putFloat(change,v);
+		queuePacket(peer,change);queueTime(peer);syncDifficulty(peer);savePlayer(peer);
+	};
 	const auto handleWorldPacket=[&](Session& peer,const uint8_t* payload,size_t size,bool sequenced,uint32_t sequence) {
 		if (!peer.wire || !peer.wire->batch || !level || !peer.initialReady || !size) return;
 		if (payload[0]==LanProtocol::SurvivalRespawn && size==1 && peer.nativeClient && !peer.mayFly && peer.player && !peer.player->isAlive()) {
 			if (!acceptInventoryAction(peer,sequence)) return;
-			if(level->isNether() && activeLevel && !activeLevel->isNether()) {
-				detachPlayer(peer,*level);
-				peer.level=level=activeLevel;
-				peer.player->region=&level->getTileSource();peer.player->uniqueID=0;
-				peer.player->removed=peer.player->isRemoved=false;
-				peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
-				peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
-				peer.portalLatched=true;peer.portalTicks=0;
-			}
+			if(level->isNether() && activeLevel && !activeLevel->isNether())switchWorld(peer,*activeLevel);
 			auto& p=*peer.player;
 			peer.bowSlot=-1;
 			auto& source=level->getTileSource();
@@ -1528,11 +1542,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			peer.x=safe.x+.5f; peer.y=safe.y+1.64f; peer.z=safe.z+.5f;
 			peer.falling=0.f; peer.grounded=false;
 			positionPlayer(peer);
-			if(!peer.initialReady) {
-				std::vector<uint8_t> change{LanProtocol::ChangeDimension,uint8_t(level->isNether())};
-				for(float v:{peer.x,peer.y-1.62f,peer.z})putFloat(change,v);
-				queuePacket(peer,change);queueTime(peer);syncDifficulty(peer);
-			}
+			if(!peer.initialReady)sendDimension(peer);
 			syncInventory(peer);
 			std::vector<uint8_t> response{LanProtocol::SurvivalRespawn};
 			putBE(response,++peer.respawnGeneration,4);
@@ -1990,19 +2000,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					Level* target=level==activeLevel?secondaryLevel:activeLevel;
 					TilePos arrival;
 					if(target && NetherPortal::findArrival(target->getTileSource(),target->isNether(),peer.x,peer.z,arrival)) {
-						detachPlayer(peer,*level);
-						peer.level=level=target;
-						peer.player->region=&target->getTileSource();peer.player->uniqueID=0;
-						peer.player->removed=peer.player->isRemoved=false;peer.player->stopUsingItem();
+						switchWorld(peer,*target);
 						peer.x=arrival.x+.5f;peer.y=arrival.y+1.621f;peer.z=arrival.z+.5f;
-						peer.falling=0;peer.grounded=false;peer.mining={};peer.bowSlot=-1;
-						peer.player->motionX=peer.player->motionY=peer.player->motionZ=peer.player->fallDistance=0;
-						peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
-						peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
 						positionPlayer(peer);
-						std::vector<uint8_t> change{LanProtocol::ChangeDimension,uint8_t(target->isNether())};
-						for(float v:{peer.x,peer.y-1.62f,peer.z})putFloat(change,v);
-						queuePacket(peer,change);queueTime(peer);syncDifficulty(peer);savePlayer(peer);
+						sendDimension(peer);
 					}
 					peer.portalLatched=true;peer.portalTicks=0;
 				}

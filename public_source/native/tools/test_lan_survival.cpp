@@ -3748,6 +3748,37 @@ int main(int argc,char** argv) {
 			returning.inbox.clear();observer.inbox.clear();std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		}
 		assert(joinedNether && rejoined && server.playerViews().size()==1);
+		assert(returning.sendGame({21}));
+		for(int i=0;i<6000 && server.guestNames().size()>1;++i) {
+			server.poll("dimensions",&overworld,{},savePath);observer.poll();observer.inbox.clear();
+			std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		}
+		assert(server.guestNames().size()==1);
+		// Reconnect the same saved Nether player in survival, then force a
+		// death before any portal movement. Only one respawn may be accepted.
+		overworld.getLevelData()->setGameType(GameType::Survival);nether.getLevelData()->setGameType(GameType::Survival);
+		LanClient survivor;
+		assert(survivor.join({htonl(INADDR_LOOPBACK),port,"dimensions",LanProtocol::NativeProtocol},{71},"Traveller"));
+		int readyCount=0,respawns=0,transfers=0;
+		const auto pollSurvival=[&] {
+			server.poll("dimensions",&overworld,{},savePath);survivor.poll();observer.poll();
+			for(const auto& p:survivor.inbox) {
+				if(p==LanClient::Packet{0x90,0,0,0,3})++readyCount;
+				if(p.size()==14 && p[0]==LanProtocol::ChangeDimension){assert(p[1]==0);++transfers;}
+				if(p.size()==17 && p[0]==LanProtocol::SurvivalRespawn){assert(transfers==1);++respawns;}
+			}
+			for(const auto& p:observer.inbox)assert(p.empty() || (p[0]!=LanProtocol::ChangeDimension && p[0]!=LanProtocol::SurvivalRespawn));
+			survivor.inbox.clear();observer.inbox.clear();std::this_thread::sleep_for(std::chrono::milliseconds(2));
+		};
+		for(int i=0;i<6000 && !readyCount && !survivor.failed;++i)pollSurvival();
+		assert(readyCount==1 && nether.players.size()==1);
+		auto* traveller=nether.players.front();traveller->health=0;traveller->isDead=true;
+		assert(survivor.sendGame({LanProtocol::SurvivalRespawn}));
+		assert(survivor.sendGame({LanProtocol::SurvivalRespawn}));
+		for(int i=0;i<6000 && readyCount<2 && !survivor.failed;++i)pollSurvival();
+		assert(readyCount==2 && transfers==1 && respawns==1 && traveller->isAlive());
+		assert(nether.players.empty() && overworld.players.size()==1 && overworld.players.front()==traveller);
+		assert(traveller->getLevel()==&overworld && traveller->health==traveller->getMaxHealth());
 	}
 	{
 		LevelData data;data.setGameType(GameType::Creative);
