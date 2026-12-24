@@ -124,12 +124,12 @@ public:
 	Item* item;        // 4
 	Tile* tile;        // 8
 	bool valid;        // 12
-	enum class Enchantment : uint8_t { None, Sharpness, Efficiency, Protection, Unbreaking, Smite, BaneOfArthropods, FireAspect, FeatherFalling, FireProtection, ProjectileProtection, BlastProtection };
+	enum class Enchantment : uint8_t { None, Sharpness, Efficiency, Protection, Unbreaking, Smite, BaneOfArthropods, FireAspect, FeatherFalling, FireProtection, ProjectileProtection, BlastProtection, Knockback, Respiration, Count };
 	Enchantment enchantment = Enchantment::None;
 	uint8_t enchantmentLevel = 0;
 	std::string customName;
 	uint8_t unbreakingLevel=0;
-	std::array<uint8_t,12> additionalEnchantments{};
+	std::array<uint8_t,static_cast<unsigned>(Enchantment::Count)> additionalEnchantments{};
 	int getEnchantment(Enchantment kind) const;
 	bool combineEnchantment(Enchantment kind,int level);
 	static int maxEnchantmentLevel(Enchantment kind);

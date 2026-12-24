@@ -10,14 +10,22 @@ EnchantedBookItem::EnchantedBookItem() : Item(Id-256) {
 }
 Enchant EnchantedBookItem::kind(int aux) {
 	if(aux>=1 && aux<=33)return Enchant((aux-1)/3+1);
+	if(aux>=34 && aux<=39) {
+		const auto k=Enchant((aux-1)/3+1);return level(aux)<=ItemInstance::maxEnchantmentLevel(k)?k:Enchant::None;
+	}
 	if(aux>=64 && aux<128){const auto k=Enchant((aux-64)/5+1);return level(aux)<=ItemInstance::maxEnchantmentLevel(k)?k:Enchant::None;}
 	return Enchant::None;
 }
-int EnchantedBookItem::level(int aux) { return aux>=1 && aux<=33?(aux-1)%3+1:aux>=64 && aux<128?(aux-64)%5+1:0; }
+int EnchantedBookItem::level(int aux) { return aux>=1 && aux<=39?(aux-1)%3+1:aux>=64 && aux<128?(aux-64)%5+1:0; }
 int EnchantedBookItem::data(Enchant k,int lvl) { return lvl<1 || lvl>ItemInstance::maxEnchantmentLevel(k)?0:lvl<=3?(int(k)-1)*3+lvl:64+(int(k)-1)*5+lvl-1; }
 bool EnchantedBookItem::apply(const ItemInstance& book,ItemInstance& target) {
 	if(book.getId()!=Id || target.isNull() || target.count!=1) return false;
 	const auto k=kind(book.getAuxValue());
+	if(k==Enchant::Respiration) {
+		const auto* armor=dynamic_cast<const ArmorItem*>(target.item);
+		return armor && armor->slot==0 && target.combineEnchantment(k,level(book.getAuxValue()));
+	}
+	if(k==Enchant::Knockback)return dynamic_cast<WeaponItem*>(target.item) && target.combineEnchantment(k,level(book.getAuxValue()));
 	if(k==Enchant::Unbreaking && target.isDamageableItem()) {
 		return target.combineEnchantment(k,level(book.getAuxValue()));
 	}

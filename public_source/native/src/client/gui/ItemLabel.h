@@ -73,7 +73,8 @@ inline std::string enchantment(const ItemInstance& item) {
 	const bool book=item.getId()==EnchantedBookItem::Id;
 	const auto roman=[](int n){return n==1?"I":n==2?"II":n==3?"III":n==4?"IV":"V";};
 	std::string text;
-	const char* keys[]={"","enchantment.damage.all","enchantment.digging","enchantment.protect.all","enchantment.durability","enchantment.damage.undead","enchantment.damage.arthropods","enchantment.fire","enchantment.protect.fall","enchantment.protect.fire","enchantment.protect.projectile","enchantment.protect.explosion"};
+	const char* keys[]={"","enchantment.damage.all","enchantment.digging","enchantment.protect.all","enchantment.durability","enchantment.damage.undead","enchantment.damage.arthropods","enchantment.fire","enchantment.protect.fall","enchantment.protect.fire","enchantment.protect.projectile","enchantment.protect.explosion","enchantment.knockback","enchantment.oxygen"};
+	static_assert(sizeof(keys)/sizeof(keys[0])==size_t(E::Count));
 	for(int i=1;i<int(sizeof(keys)/sizeof(keys[0]));++i) {
 		const auto kind=E(i);const int level=book?(EnchantedBookItem::kind(item.getAuxValue())==kind?EnchantedBookItem::level(item.getAuxValue()):0):item.getEnchantment(kind);
 		if(level)text+=(text.empty()?"":" / ")+Language::instance().get(keys[i])+" "+roman(level);

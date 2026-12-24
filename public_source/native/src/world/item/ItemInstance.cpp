@@ -252,7 +252,7 @@ bool ItemInstance::isStackable(const ItemInstance* a, const ItemInstance* b)
 {
 	if (!a || !b) return false;
 	if (a->item != b->item) return false;
-	for(int i=1;i<=int(Enchantment::BlastProtection);++i)if(a->getEnchantment(Enchantment(i))!=b->getEnchantment(Enchantment(i)))return false;
+	for(int i=1;i<int(Enchantment::Count);++i)if(a->getEnchantment(Enchantment(i))!=b->getEnchantment(Enchantment(i)))return false;
 	if (a->customName!=b->customName) return false;
 	if (!b->isStackable()) return false;
 	if (!b->isStackedByData()) return true;
@@ -390,7 +390,7 @@ bool ItemInstance::matches(const ItemInstance* a, const ItemInstance* b)
 {
 	if (!a || !b) return false;
 	if (a->getId() != b->getId()) return false;
-	for(int i=1;i<=int(Enchantment::BlastProtection);++i)if(a->getEnchantment(Enchantment(i))!=b->getEnchantment(Enchantment(i)))return false;
+	for(int i=1;i<int(Enchantment::Count);++i)if(a->getEnchantment(Enchantment(i))!=b->getEnchantment(Enchantment(i)))return false;
 	if (a->customName!=b->customName) return false;
 	if (b->isStackedByData() && a->auxValue != b->auxValue) return false;
 	return true;
@@ -436,7 +436,7 @@ void ItemInstance::load(const CompoundTag& tag)
 	customName=tag.getString("ReCustomName").substr(0,128);
 	unbreakingLevel=std::clamp(int(tag.getByte("ReUnbreaking")),0,3);
 	const int type=tag.getByte("ReEnchantment");
-	enchantment=type>=1 && type<=int(Enchantment::BlastProtection) && type!=int(Enchantment::Unbreaking) ? Enchantment(type) : Enchantment::None;
+	enchantment=type>=1 && type<int(Enchantment::Count) && type!=int(Enchantment::Unbreaking) ? Enchantment(type) : Enchantment::None;
 	enchantmentLevel=enchantment==Enchantment::None ? 0 : std::clamp(int(tag.getByte("ReEnchantmentLevel")),0,maxEnchantmentLevel(enchantment));
 	additionalEnchantments.fill(0);
 	for(size_t i=1;i<additionalEnchantments.size();++i)if(i!=size_t(enchantment) && i!=size_t(Enchantment::Unbreaking))additionalEnchantments[i]=std::clamp(int(tag.getByte("ReEnchant"+std::to_string(i))),0,maxEnchantmentLevel(Enchantment(i)));
@@ -447,8 +447,8 @@ int ItemInstance::maxEnchantmentLevel(Enchantment kind)
 	switch(kind) {
 	case Enchantment::Sharpness:case Enchantment::Efficiency:case Enchantment::Smite:case Enchantment::BaneOfArthropods:return 5;
 	case Enchantment::Protection:case Enchantment::FeatherFalling:case Enchantment::FireProtection:case Enchantment::ProjectileProtection:case Enchantment::BlastProtection:return 4;
-	case Enchantment::FireAspect:return 2;
-	case Enchantment::Unbreaking:return 3;
+	case Enchantment::FireAspect:case Enchantment::Knockback:return 2;
+	case Enchantment::Unbreaking:case Enchantment::Respiration:return 3;
 	default:return 0;
 	}
 }

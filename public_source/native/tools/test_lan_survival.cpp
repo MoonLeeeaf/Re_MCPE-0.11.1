@@ -3680,10 +3680,25 @@ int main(int argc,char** argv) {
 		ItemInstance sharpFive(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(E::Sharpness,5));
 		assert(EnchantedBookItem::apply(sharpFive,repaired) && repaired.getEnchantment(E::Sharpness)==5);
 		assert(!EnchantedBookItem::apply(sharpFive,repaired));
+		ItemInstance knockback(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(E::Knockback,2));
+		ItemInstance breath(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(E::Respiration,3));
+		ItemInstance divingHelmet(Item::helmet_iron);
+		assert(EnchantedBookItem::data(E::Knockback,3)==0 && EnchantedBookItem::data(E::Respiration,4)==0);
+		assert(EnchantedBookItem::apply(knockback,repaired) && !EnchantedBookItem::apply(knockback,divingHelmet));
+		assert(EnchantedBookItem::apply(breath,divingHelmet) && !EnchantedBookItem::apply(breath,repaired));
+		ItemInstance restoredHelmet;restoredHelmet.load(divingHelmet.save());assert(restoredHelmet.getEnchantment(E::Respiration)==3);
+		{
+			Level pool(false);Player diver(pool,false);diver.air=-19;
+			assert(diver.consumeBreathTick() && diver.air==0);
+			diver.setArmor(0,&restoredHelmet);diver.air=300;
+			for(int tick=0;tick<100;++tick)assert(!diver.consumeBreathTick());
+			assert(diver.air>200 && diver.air<300);
+		}
 		repaired.customName="Test sword";
 		ItemInstance restoredSword;restoredSword.load(repaired.save());
 		assert(restoredSword.customName==repaired.customName && restoredSword.unbreakingLevel==3 && ItemInstance::matches(&restoredSword,&repaired));
 		assert(restoredSword.getEnchantment(E::FireAspect)==2 && restoredSword.getEnchantment(E::Sharpness)==5);
+		assert(restoredSword.getEnchantment(E::Knockback)==2);
 		ItemInstance bottleXP(Item::items[384],2);
 		const int before=player->experiencePoints;
 		player->setPos(8.5f,6.f,6.5f); player->setRot(0,90);

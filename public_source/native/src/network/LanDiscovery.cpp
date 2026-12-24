@@ -946,10 +946,17 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			xp.push_back(item?uint8_t(item->enchantment):0);xp.push_back(item?uint8_t(item->enchantmentLevel|(item->unbreakingLevel<<4)):0);
 		}
 		if(xp!=peer.lastExperience) { queuePacket(peer,xp);peer.lastExperience=std::move(xp); }
-		std::vector<uint8_t> details{LanProtocol::EnchantmentDetails,uint8_t(slots)};
+		bool extended=false;
+		for(int i=0;i<slots+4 && !extended;++i) {
+			const auto* stack=i<slots?inventory.getItem(i):peer.player->getArmor(i-slots);
+			if(stack)extended=stack->getEnchantment(ItemInstance::Enchantment::Knockback) || stack->getEnchantment(ItemInstance::Enchantment::Respiration);
+		}
+		const int kinds=extended?int(ItemInstance::Enchantment::Count)-1:11;
+		std::vector<uint8_t> details{extended?LanProtocol::ExtendedEnchantments:LanProtocol::EnchantmentDetails,uint8_t(slots)};
+		if(extended)details.push_back(uint8_t(kinds));
 		for(int i=0;i<slots+4;++i) {
 			const auto* item=i<slots?inventory.getItem(i):peer.player->getArmor(i-slots);
-			for(int k=1;k<=int(ItemInstance::Enchantment::BlastProtection);++k)details.push_back(item?uint8_t(item->getEnchantment(ItemInstance::Enchantment(k))):0);
+			for(int k=1;k<=kinds;++k)details.push_back(item?uint8_t(item->getEnchantment(ItemInstance::Enchantment(k))):0);
 			const auto name=item?item->customName.substr(0,128):std::string{};details.push_back(uint8_t(name.size()));details.insert(details.end(),name.begin(),name.end());
 		}
 		if(details!=peer.lastEnchantmentDetails){queuePacket(peer,details);peer.lastEnchantmentDetails=std::move(details);}
@@ -2041,7 +2048,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					if (p.isInLava()) { p.fire=600; if (!p.hurtTime) damage(8,4); }
 					else if (p.fire>0 && --p.fire%20==0 && !p.hurtTime) damage(7,1);
 					if (!p.waterBreathingTicks && LiquidTile::isWaterAt(source,peer.x,peer.y,peer.z)) {
-						if (--p.air<=-20) { p.air=0; damage(9,2); }
+						if (p.consumeBreathTick()) damage(9,2);
 					} else p.air=p.airCapacity;
 					if (peer.y<0 && !p.hurtTime) damage(12,4);
 				}

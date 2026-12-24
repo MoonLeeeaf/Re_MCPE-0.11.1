@@ -42,7 +42,7 @@ bool AnvilScreen::result(const ItemInstance& target,const ItemInstance& material
 		const int max=target.getMaxDamage();
 		proposed.setAuxValue(std::max(0,target.getAuxValue()+material.getAuxValue()-max-max*12/100));
 		int added=0;
-		for(int i=1;i<=int(ItemInstance::Enchantment::BlastProtection);++i) {
+		for(int i=1;i<int(ItemInstance::Enchantment::Count);++i) {
 			const auto kind=ItemInstance::Enchantment(i);
 			if(proposed.combineEnchantment(kind,material.getEnchantment(kind)))added+=proposed.getEnchantment(kind);
 		}

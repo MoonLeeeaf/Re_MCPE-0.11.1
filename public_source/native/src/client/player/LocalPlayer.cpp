@@ -222,11 +222,10 @@ void LocalPlayer::tick(TileSource& region)
 	const float eye = bb.y0 + 1.62f;
 	if (!region.getLevel()->isClientSide) {
 		if (!abilities.invulnerable && !waterBreathingTicks && LiquidTile::isWaterAt(region,posX,eye,posZ)) {
-			if (air == -19) {
-				air = 0;
+			if (consumeBreathTick()) {
 				auto damage = EntityDamageSource::ofCause(9);
 				hurt(damage,2);
-			} else --air;
+			}
 		} else air = airCapacity;
 	}
 	// Entity::moveRelative normalizes diagonal input but preserves sub-unit

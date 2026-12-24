@@ -588,6 +588,15 @@ float Player::getDestroySpeed(const Tile* tile) const
 	return inventory ? inventory->getDestroySpeed(const_cast<Tile*>(tile)) : 1.0f;
 }
 
+bool Player::consumeBreathTick()
+{
+	const auto* helmet=getArmor(0);
+	const int respiration=helmet?helmet->getEnchantment(ItemInstance::Enchantment::Respiration):0;
+	if(respiration && getLevel() && getLevel()->getRandom().nextInt(respiration+1)!=0)return false;
+	if(--air>-20)return false;
+	air=0;return true;
+}
+
 // _ZN6Player6attackEP6Entity @ 0x2ef578
 void Player::attack(Entity* entity)
 {
@@ -597,7 +606,17 @@ void Player::attack(Entity* entity)
 	if(weaknessTicks) damage=std::max(0,damage-4);
 	EntityDamageSource source(this);
 	const bool hit=entity->hurt(source, damage);
-	if(hit && inventory) if(const auto* item=inventory->getSelectedItem();item && item->getEnchantment(ItemInstance::Enchantment::FireAspect)) entity->fire=std::max(entity->fire,80*item->getEnchantment(ItemInstance::Enchantment::FireAspect));
+	if(hit && inventory)if(const auto* item=inventory->getSelectedItem();item && !item->isNull()) {
+		using E=ItemInstance::Enchantment;
+		if(const int fireTicks=80*item->getEnchantment(E::FireAspect))entity->fire=std::max(entity->fire,fireTicks);
+		if(const int knockback=item->getEnchantment(E::Knockback)) {
+			const float yaw=yRot*.01745329252f;
+			entity->motionX+=std::sin(yaw)*.5f*knockback;
+			entity->motionZ+=std::cos(yaw)*.5f*knockback;
+			entity->motionY+=.1f;
+			motionX*=.6f;motionZ*=.6f;
+		}
+	}
 	if (inventory) {
 		ItemInstance* item = inventory->getSelectedItem();
 		if (item && !item->isNull() && item->item && entity->isMob()) item->hurtEnemy(static_cast<Mob*>(entity), this);
