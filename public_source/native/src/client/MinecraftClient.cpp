@@ -908,10 +908,17 @@ void MinecraftClient::pollLan()
 		} else if(p[0]==LanProtocol::ChangeDimension && n==14 && player && level && remoteReady) {
 			const float x=lanFloat(p+2),y=lanFloat(p+6),z=lanFloat(p+10);
 			if(p[1]>1 || bool(p[1])==level->isNether() || !(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=0 && y<=128))return;
+			// The host has already detached this player and retired all old
+			// interactions. Do not replay a queued close/stop in the new world.
 			remoteReady=false;remoteCartId=0;
+			pendingChest=pendingChestClose=0;
+			miningRequested=miningStopPending=false;
+			// Roster packets are sent only on membership changes, not on portal
+			// travel. Keep the session roster; the new renderer starts empty.
 			++remoteDimensionGeneration;
 			player->onGround=false;
-			cancelMining();setScreen(nullptr);
+			if(inGame)inGame->cancelInput();else cancelMining();
+			setScreen(nullptr);
 			if(auto* local=dynamic_cast<LocalPlayer*>(player))local->remoteCartRide=false;
 			player->stopUsingItem();
 			const auto data=*level->getLevelData();
@@ -1026,6 +1033,10 @@ void MinecraftClient::pollLan()
 			if (generation!=remoteRespawnGeneration+1 || !(std::abs(x)<30000000 && y>=0 && y<=256 && std::abs(z)<30000000)) return;
 			remoteRespawnGeneration=generation;
 			remoteCartId=0;
+			pendingChest=pendingChestClose=0;
+			miningRequested=miningStopPending=false;
+			player->stopUsingItem();
+			if(inGame)inGame->cancelInput();else cancelMining();
 			if (auto* local=dynamic_cast<LocalPlayer*>(player)) local->remoteCartRide=false;
 			player->respawn();
 			player->setPos(x,y-1.62f+player->yOffset-player->stepHeight,z);
