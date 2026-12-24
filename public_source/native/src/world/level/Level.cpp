@@ -441,8 +441,6 @@ void Level::tickNaturalSpawning()
 				}))continue;
 				if(!tileSource->isSolidBlockingTile(px,y-1,pz) || !tileSource->isEmptyTile(px,y,pz) || !tileSource->isEmptyTile(px,y+1,pz))continue;
 				const int type=BiomeSpawns::netherMember(group.type,random);
-				const int reach=type==SpawnedAnimal::GhastType?2:type==SpawnedAnimal::MagmaCubeType?1:0;
-				if(reach && (!loaded(px-reach,pz-reach) || !loaded(px+reach,pz-reach) || !loaded(px-reach,pz+reach) || !loaded(px+reach,pz+reach)))continue;
 				if(SpawnedAnimal::spawn(*tileSource,type,px+.5f,y,pz+.5f,true)){++count;++spawned;}
 			}
 			if(spawned)break;

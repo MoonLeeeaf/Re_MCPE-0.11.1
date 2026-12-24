@@ -12,6 +12,7 @@
 
 #include "../level/Level.h"
 #include "../level/LevelChunk.h"
+#include "../level/ChunkSource.h"
 #include "../level/TileSource.h"
 #include "../level/material/Material.h"
 #include "../level/tile/Tile.h"
@@ -53,14 +54,34 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 {
 	auto* level = source.getLevel();
 	if (!level || level->isClientSide || !supportsType(type) || y < 0.f || y >= 128.f ||
-	    (isHostileType(type) && level->getLevelData()->getDifficulty()==0) ||
-	    !source.getWritableChunk(ChunkPos(int(std::floor(x)) >> 4, int(std::floor(z)) >> 4))) return false;
+	    (isHostileType(type) && level->getLevelData()->getDifficulty()==0)) return false;
+	const bool checkNetherBody=natural && (isNetherMob(type) || (type==SkeletonType && level->isNether()));
+	const ChunkPos center(int(std::floor(x)) >> 4, int(std::floor(z)) >> 4);
+	if(checkNetherBody && (!level->getChunkSource() || !level->getChunkSource()->getExistingChunk(center)))return false;
+	if(!source.getWritableChunk(center))return false;
 	auto animal = std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source, type));
 	if(type==MagmaCubeType) {
 		animal->cubeSize=1<<level->getRandom().nextInt(3);animal->updateAgeSize();animal->health=animal->getMaxHealth();
 	}
 	animal->naturallySpawned=natural;
 	animal->setPos(x, y, z);
+	if(checkNetherBody) {
+		// Ghast::canSpawn -> Mob::canSpawn @ 0xbf52e4 and LavaSlime::canSpawn
+		// @ 0xbfe40c reject liquid anywhere in the body, including side cells.
+		const auto& box=animal->bb;
+		if(box.y0<0 || box.y1>LevelChunk::HEIGHT)return false;
+		const int x0=int(std::floor(box.x0)),x1=int(std::ceil(box.x1));
+		const int z0=int(std::floor(box.z0)),z1=int(std::ceil(box.z1));
+		const int y0=int(std::floor(box.y0)),y1=int(std::ceil(box.y1));
+		// The size of a magma cube is known only after its spawn roll. Check
+		// the actual footprint before any block query can load adjacent chunks.
+		for(int cx=x0>>4;cx<=((x1-1)>>4);++cx)for(int cz=z0>>4;cz<=((z1-1)>>4);++cz) {
+			const auto* chunk=level->getChunkSource()->getExistingChunk(ChunkPos(cx,cz));
+			if(!chunk || chunk->terrainReadFailed)return false;
+		}
+		for(int bx=x0;bx<x1;++bx)for(int bz=z0;bz<z1;++bz)for(int by=y0;by<y1;++by)
+			if(source.getMaterial(bx,by,bz)->isLiquid())return false;
+	}
 	if (!solidBoxes(source, animal->bb).empty()) return false;
 	for (auto* other : level->getEntities()) {
 		if (other && !other->isRemoved && !other->removed && other->isMob() && other->bb.intersects(animal->bb))

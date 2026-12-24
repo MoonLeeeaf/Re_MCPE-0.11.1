@@ -32,7 +32,12 @@ void SpawnedAnimal::dropDeathLoot()
 	case 13: if (!sheared) drop(ItemInstance(Tile::cloth,1,woolColor)); break;
 	case 17: roll(Item::dye_powder,1,0); break;
 	case 32: roll(Item::rotten_flesh); break;
-	case PigZombieType: roll(Item::rotten_flesh);roll(Item::items[371]);break;
+	case PigZombieType:
+		// PE 0.15.10 PigZombie::dropDeathLoot @ 0xbff7c8: two independent
+		// bound-2 draws without Looting; the second uses Mob::getLootCount.
+		if(rng.nextInt(2))drop(ItemInstance(Item::rotten_flesh));
+		if(rng.nextInt(2))drop(ItemInstance(Item::items[371]));
+		break;
 	case GhastType:
 		// Ghast::dropDeathLoot @ 0xbfd998: tear first (bound 2), then powder (3).
 		if(rng.nextInt(2))drop(ItemInstance(Item::items[370]));

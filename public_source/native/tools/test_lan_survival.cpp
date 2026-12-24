@@ -3959,6 +3959,38 @@ int main(int argc,char** argv) {
 			assert(children>=2 && children<=4);
 		}
 		{
+			Level world(false);world.getLevelData()->setDifficulty(2);
+			auto& source=world.getTileSource();
+			// The central air column alone cannot certify a 4x4 Ghast.
+			assert(source.setTile(10,91,8,TileID(Tile::calmWater->id),2));
+			assert(!SpawnedAnimal::spawn(source,SpawnedAnimal::GhastType,8.5f,88.f,8.5f,true));
+			assert(source.removeTile(10,91,8));
+			assert(source.setTile(6,88,8,TileID(Tile::calmLava->id),2));
+			assert(!SpawnedAnimal::spawn(source,SpawnedAnimal::GhastType,8.5f,88.f,8.5f,true));
+			assert(source.removeTile(6,88,8));
+			assert(SpawnedAnimal::spawn(source,SpawnedAnimal::GhastType,8.5f,88.f,8.5f,true));
+			assert(!SpawnedAnimal::spawn(source,SpawnedAnimal::GhastType,8.5f,125.f,8.5f,true));
+			assert(!world.getChunkSource()->getExistingChunk(ChunkPos(32,32)));
+			assert(!SpawnedAnimal::spawn(source,SpawnedAnimal::GhastType,520.5f,88.f,520.5f,true));
+			assert(!world.getChunkSource()->getExistingChunk(ChunkPos(32,32)));
+			unsigned combinations=0;
+			for(int seed=0;seed<64 && combinations!=15;++seed) {
+				assert(SpawnedAnimal::spawn(source,SpawnedAnimal::PigZombieType,3.5f,88.f,3.5f));
+				auto* pig=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());assert(pig);
+				const auto begin=world.getEntities().size();
+				world.getRandom().setSeed(seed);EntityDamageSource hit;assert(pig->hurt(hit,100));
+				unsigned mask=0;
+				for(size_t i=begin;i<world.getEntities().size();++i) {
+					auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[i]);if(!drop)continue;
+					const int id=drop->item.getId();assert(id==367 || id==371);
+					const unsigned bit=id==367?1u:2u;
+					assert(!(mask&bit) && drop->item.count==1);mask|=bit;
+				}
+				combinations|=1u<<mask;
+			}
+			assert(combinations==15);
+		}
+		{
 			Level arena(false);arena.getLevelData()->setDifficulty(2);arena.getLevelData()->setSpawnMobs(false);
 			auto& blocks=arena.getTileSource();
 			Player target(arena,false);target.abilities.invulnerable=false;
