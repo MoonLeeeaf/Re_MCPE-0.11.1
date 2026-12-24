@@ -15,6 +15,7 @@
 // is a min-heap ordered by tick.
 
 #include <vector>
+#include <unordered_map>
 
 #include "Tick.h"
 #include "TickNextTickData.h"
@@ -56,6 +57,20 @@ public:
 	std::vector<TickNextTickData> ticks; // 8
 	bool ticking;                        // 20
 	uint64_t nextSequence=0;
+
+private:
+	// Keep duplicates (including distinct priorities) in the deadline heap.
+	// A count lets contains() and the common no-op remove() avoid scanning it.
+	struct Key {
+		int x,y,z;uint16_t id;
+		bool operator==(const Key& b) const {return x==b.x && y==b.y && z==b.z && id==b.id;}
+	};
+	struct Hash {
+		std::size_t operator()(const Key& k) const {
+			return uint32_t(k.x)*73856093u ^ uint32_t(k.y)*19349663u ^ uint32_t(k.z)*83492791u ^ uint32_t(k.id)*2654435761u;
+		}
+	};
+	std::unordered_map<Key,unsigned,Hash> counts;
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL__TILETICKINGQUEUE_H__*/

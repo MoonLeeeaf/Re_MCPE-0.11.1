@@ -27,6 +27,7 @@ bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId
 	data.sequence=nextSequence++;
 	data.priority=int8_t(std::clamp(priority,-3,0));
 	ticks.push_back(data);
+	++counts[{pos.x,pos.y,pos.z,data.tileId}];
 	std::push_heap(ticks.begin(), ticks.end(), std::greater<TickNextTickData>());
 	(void)source;
 	return true;
@@ -34,11 +35,12 @@ bool TileTickingQueue::add(TileSource& source, const TilePos& pos, TileID tileId
 
 bool TileTickingQueue::contains(const TilePos& pos, TileID tileId) const
 {
-	return std::any_of(ticks.begin(), ticks.end(), [&](const auto& entry) { return entry.pos == pos && entry.tileId == tileId; });
+	return counts.count({pos.x,pos.y,pos.z,uint16_t(tileId)})!=0;
 }
 
 void TileTickingQueue::remove(const TilePos& pos, TileID tileId)
 {
+	if(!counts.erase({pos.x,pos.y,pos.z,uint16_t(tileId)}))return;
 	const auto end = std::remove_if(ticks.begin(), ticks.end(), [&](const auto& entry) { return entry.pos == pos && entry.tileId == tileId; });
 	if (end == ticks.end()) return;
 	ticks.erase(end, ticks.end());
@@ -64,6 +66,8 @@ bool TileTickingQueue::load(const CompoundTag& tag)
 		if(entry->contains("RePriority",Tag::TAG_Int))restored.back().priority=int8_t(std::clamp(entry->getInt("RePriority"),-3,0));
 	}
 	ticks=std::move(restored);currentTick=Tick(clock);nextSequence=ticks.size();
+	counts.clear();
+	for(const auto& data:ticks)++counts[{data.pos.x,data.pos.y,data.pos.z,data.tileId}];
 	std::make_heap(ticks.begin(),ticks.end(),std::greater<TickNextTickData>());
 	return true;
 }
@@ -100,6 +104,9 @@ int TileTickingQueue::tickPendingTicks(TileSource& source, const Tick& upTo,
 		std::pop_heap(ticks.begin(), ticks.end(), std::greater<TickNextTickData>());
 		TickNextTickData data = ticks.back();
 		ticks.pop_back();
+		// A callback can schedule itself, so retire the old entry first.
+		const auto found=counts.find({data.pos.x,data.pos.y,data.pos.z,data.tileId});
+		if(found!=counts.end() && !--found->second)counts.erase(found);
 
 		Tile* tile = Tile::tiles[(int)data.tileId];
 		// Generated Nether fire and springs are scheduled even on the edge

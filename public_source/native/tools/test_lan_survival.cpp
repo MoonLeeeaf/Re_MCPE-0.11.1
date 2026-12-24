@@ -3804,6 +3804,22 @@ int main(int argc,char** argv) {
 	}
 	{
 		Level timing(false);auto& tiles=timing.getTileSource();
+		{
+			TileTickingQueue duplicates;
+			const TilePos edge(-17,20,18);
+			const TileID lava(Tile::lava->id),fire(Tile::fire->id);
+			duplicates.add(tiles,edge,lava,1);
+			duplicates.add(tiles,edge,lava,8);
+			duplicates.add(tiles,edge,fire,3);
+			CompoundTag snapshot;duplicates.save(snapshot);
+			TileTickingQueue loaded;assert(loaded.load(snapshot));
+			assert(loaded.tickPendingTicks(tiles,Tick(1),1,true)==1);
+			assert(loaded.contains(edge,lava) && loaded.contains(edge,fire));
+			loaded.remove(edge,lava);loaded.remove(edge,lava);
+			assert(!loaded.contains(edge,lava) && loaded.contains(edge,fire));
+			assert(loaded.ticks.size()==1 && loaded.ticks.front().tick==3);
+			assert(loaded.tickPendingTicks(tiles,Tick(3),1,true)==1 && !loaded.contains(edge,fire));
+		}
 		TileTickingQueue queue;
 		for(int i=0;i<5;++i) {
 			const int priorities[]={0,-1,-3,-2,-3};
