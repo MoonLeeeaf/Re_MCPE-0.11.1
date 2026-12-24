@@ -350,6 +350,15 @@ Player* Level::getPlayer(const std::string&)
 	return getLocalPlayer();
 }
 
+void Level::tickIfOccupied()
+{
+	if(!players.empty()) {tick();return;}
+	// Keep the day clock running, but leave pending tile deadlines relative
+	// to the paused simulation. Do not replay missed liquid/fire ticks on entry.
+	if(levelData.getStopTime()<0)++time;
+	skyDarken=getOldSkyDarken(1.f);
+}
+
 void Level::tick()
 {
 	// Smoke added by a splash starts moving on the next tick.

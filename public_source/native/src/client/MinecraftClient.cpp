@@ -319,7 +319,7 @@ void MinecraftClient::tick(int, int)
 	if (level && (multiplayer || !screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
-		if(inactiveDimension)inactiveDimension->tick();
+		if(inactiveDimension)inactiveDimension->tickIfOccupied();
 		if(!screen && !level->isClientSide) tickLocalPortal();
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
 		if (player && !player->isSleeping() && dynamic_cast<InBedScreen*>(screen)) setScreen(nullptr);

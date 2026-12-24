@@ -73,6 +73,9 @@ class Level
 
 	// ---- ticking ----------------------------------------------------------
 	void tick();
+	// For a resident dimension without a local camera. LAN players still
+	// keep their own dimension running when the host travels elsewhere.
+	void tickIfOccupied();
 	void tickEntities();
 	void tickTiles();
 	void animateTick(Entity* entity);

@@ -82,7 +82,7 @@ int main(int argc,char** argv) {
 		while(running) {
 			server.poll(id,&world,"",path);
 			const auto now=Clock::now();
-			if(now>=next){world.tick();nether.tick();next=now+std::chrono::milliseconds(50);}
+			if(now>=next){world.tickIfOccupied();nether.tickIfOccupied();next=now+std::chrono::milliseconds(50);}
 			if(now>=save){if(!saveWorld())std::cerr<<"Could not save world\n";save=now+std::chrono::seconds(20);}
 			std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		}

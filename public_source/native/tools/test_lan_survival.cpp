@@ -4201,6 +4201,22 @@ int main(int argc,char** argv) {
 			assert(view->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
 			assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
 			second.getChunkAt(64,-32);
+			{
+				// A retained dimension must not run edge simulation after the
+				// last player leaves. A guest alone is enough to restart it.
+				auto& source=second.getTileSource();
+				auto* queue=source.getTickQueue(TilePos(48,64,-32));assert(queue);
+				const auto startTick=queue->currentTick.value;
+				const auto startTime=second.getTime();
+				second.tickIfOccupied();
+				assert(queue->currentTick.value==startTick);
+				assert(second.getTime()==startTime+(second.getLevelData()->getStopTime()<0));
+				Player remote(second,false);remote.setPos(56.5f,65.f+remote.yOffset, -23.5f);
+				second.addEntity(&remote);second.tickIfOccupied();
+				assert(queue->currentTick.value==startTick+1);
+				second.removeEntity(&remote);second.tickIfOccupied();
+				assert(queue->currentTick.value==startTick+1);
+			}
 			// One known portal near a negative chunk boundary: searching the
 			// other three candidate chunks should not generate them.
 			{
