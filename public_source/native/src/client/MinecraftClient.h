@@ -208,6 +208,7 @@ private:
 	int activeLanProtocol=0;
 	bool remoteReady=false, remoteFlying=false;
 	uint32_t remoteRespawnGeneration=0;
+	uint32_t remoteDimensionGeneration=0;
 	uint64_t remoteCartId=0;
 	unsigned lastLanSwing=0;
 	std::array<int,9> remoteHotbar{};

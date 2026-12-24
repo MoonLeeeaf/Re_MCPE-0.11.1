@@ -1518,6 +1518,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		player.motionX=player.motionY=player.motionZ=player.fallDistance=0.f;
 		peer.falling=0;peer.grounded=false;peer.mining={};peer.bowSlot=-1;
 		peer.initialReady=false;peer.initialChunk=0;peer.chunks.clear();
+		// MovePlayer is sequenced independently of ordered dimension changes.
+		// A late pose from a nearby portal must not move the player back out.
+		++peer.dimensionGeneration;
+		peer.sentCartRide=false;player.onGround=false;
 		peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();
 		peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();
 		peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
@@ -1869,6 +1873,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		}
 		if (payload[0]==0x9d && size==35 && payload[33]<=2) { // MovePlayer
 			if (peer.nativeClient && getBE(payload+1,4)!=peer.respawnGeneration) return;
+			if (peer.dimensionMoves && getBE(payload+5,4)!=peer.dimensionGeneration) return;
 			if (sequenced && peer.hasMove) {
 				const auto advance=(sequence-peer.lastMove)&0xffffff;
 				if (!advance || advance>=0x800000) return;
@@ -2621,6 +2626,11 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						constexpr std::string_view marker=LanProtocol::NativeLoginMarker;
 						peer->nativeClient=getBE(address,2)==marker.size() &&
 						    std::string_view(reinterpret_cast<const char*>(address+2),marker.size())==marker;
+						if(peer->nativeClient) {
+							// loginStatus already bounded both length-prefixed strings.
+							const auto* capabilities=address+2+marker.size();
+							peer->dimensionMoves=getBE(capabilities,2)==1 && (capabilities[2]&LanProtocol::DimensionMoveCounter);
+						}
 						if (std::all_of(uuid,uuid+16,[](uint8_t b){return b==0;})) {
 							queuePacket(*peer,{format.status,0,0,0,2}); continue;
 						}

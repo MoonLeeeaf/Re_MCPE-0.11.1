@@ -85,7 +85,8 @@ void LanClient::receive(const Packet& p)
 		login.insert(login.end(),identity.begin(),identity.end());
 		constexpr auto& marker=LanProtocol::NativeLoginMarker;
 		put(login,sizeof(marker)-1,2); login.insert(login.end(),marker,marker+sizeof(marker)-1);
-		put(login,0,2); login.push_back(0); put(login,8192,2); login.resize(login.size()+8192);
+		put(login,1,2); login.push_back(LanProtocol::DimensionMoveCounter);
+		login.push_back(0); put(login,8192,2); login.resize(login.size()+8192);
 		Packet raw; put(raw,login.size(),4); raw.insert(raw.end(),login.begin(),login.end());
 		uLongf length=compressBound(raw.size()); Packet zipped(length);
 		if (compress2(zipped.data(),&length,raw.data(),raw.size(),1)!=Z_OK) { failed=true; return; }

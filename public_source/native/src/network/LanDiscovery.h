@@ -122,6 +122,8 @@ private:
 		std::chrono::steady_clock::time_point nextPotionSync{};
 		std::vector<uint8_t> lastHealth;
 		uint32_t respawnGeneration=0;
+		uint32_t dimensionGeneration=0;
+		bool dimensionMoves=false;
 		float falling=0.f;
 		bool grounded=false;
 		std::chrono::steady_clock::time_point nextEnvironmentTick{};

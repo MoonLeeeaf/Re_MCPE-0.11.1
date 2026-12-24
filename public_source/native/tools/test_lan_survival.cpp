@@ -3817,12 +3817,19 @@ int main(int argc,char** argv) {
 		assert(NetherPortal::ignite(blocks,TilePos(0,4,0)));
 		wait([&]{return guestReady==2 && changes==1 && observerRemovedTraveller;});
 		assert(server.playerViews().size()==1 && server.guestNames().size()==2);
-		const auto sendPose=[&](float x,float y,float z) {
+		const auto sendPose=[&](float x,float y,float z,bool stale=false) {
 			LanClient::Packet pose(9,0);pose[0]=0x9d;
+			pose[8]=uint8_t(changes-int(stale));
 			for(float v:{x,y,z,0.f,0.f,0.f}) {uint32_t bits;std::memcpy(&bits,&v,4);for(int shift:{24,16,8,0})pose.push_back(uint8_t(bits>>shift));}
 			pose.insert(pose.end(),{0,0});assert(guest.sendGame(pose));
 		};
 		const auto exit=arrival;
+		// Within the movement limit but from the previous dimension. The
+		// stale pose must not clear the arrival latch or alter the saved pose.
+		sendPose(exit.x,exit.y+1.62f,exit.z+2.f,true);
+		for(int i=0;i<100;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		const auto views=server.playerViews(&nether);
+		assert(views.size()==1 && std::abs(views.front().z-exit.z)<.001f);
 		sendPose(exit.x,exit.y+1.62f,exit.z+2.f);
 		for(int i=0;i<100;++i){pump();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
 		sendPose(exit.x,exit.y+1.62f,exit.z);

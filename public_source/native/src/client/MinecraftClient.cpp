@@ -670,6 +670,7 @@ bool MinecraftClient::stopLocalGame()
 	lanClient.reset(); remoteReady=remoteFlying=false;
 	remoteRoster.clear();
 	remoteRespawnGeneration=0;
+	remoteDimensionGeneration=0;
 	remoteCartId=0;
 	pendingChest=pendingChestClose=0;
 	lastLanSwing=handRenderer.swingSerial();
@@ -908,6 +909,8 @@ void MinecraftClient::pollLan()
 			const float x=lanFloat(p+2),y=lanFloat(p+6),z=lanFloat(p+10);
 			if(p[1]>1 || bool(p[1])==level->isNether() || !(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=0 && y<=128))return;
 			remoteReady=false;remoteCartId=0;
+			++remoteDimensionGeneration;
+			player->onGround=false;
 			cancelMining();setScreen(nullptr);
 			if(auto* local=dynamic_cast<LocalPlayer*>(player))local->remoteCartRide=false;
 			player->stopUsingItem();
@@ -1250,7 +1253,7 @@ void MinecraftClient::pollLan()
 			packet.insert(packet.end(),customSkinPixels.begin()+lanSkinOffset,customSkinPixels.begin()+lanSkinOffset+piece);
 			if (lanClient->sendGame(packet)) lanSkinOffset+=piece;
 		}
-		LanClient::Packet move{0x9d}; lanPut(move,remoteRespawnGeneration); move.resize(9);
+		LanClient::Packet move{0x9d}; lanPut(move,remoteRespawnGeneration); lanPut(move,remoteDimensionGeneration);
 		for (float value:{player->posX,player->bb.y0+1.62f,player->posZ,-player->yRot,-player->yRot,player->xRot}) lanPutFloat(move,value);
 		move.push_back(remoteCartId ? 2 : 0); move.push_back(player->onGround); lanClient->sendMovement(move);
 		if (remoteCartId) if (const auto* local=dynamic_cast<const LocalPlayer*>(player)) {
