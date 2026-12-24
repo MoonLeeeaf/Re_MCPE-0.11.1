@@ -3885,6 +3885,7 @@ int main(int argc,char** argv) {
 			bool crossingChangesDeck=false;
 			assert(NetherGenerator::defaultVersion(true)==1 && NetherGenerator::defaultVersion(false)==NetherGenerator::Latest);
 			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==13);
+			assert(NetherGenerator::next(13)==14);
 			assert(NetherGenerator::next(NetherGenerator::Latest)==1 && !NetherGenerator::supported(NetherGenerator::Latest+1));
 			assert(Tile::netherFence && Tile::tiles[113]==Tile::netherFence && Item::items[113]);
 			assert(dynamic_cast<FenceTile*>(Tile::netherFence) && !Tile::solid[113]);
@@ -3926,20 +3927,37 @@ int main(int argc,char** argv) {
 			// The v13 layout consumes a separate seed at accepted end fillers.
 			// Locate the current version's block entities independently of v12.
 			cages.clear();loot.clear();
+			uint32_t fortressSeed=0;
+			for(;fortressSeed<64;++fortressSeed) {
+			cages.clear();loot.clear();int wartCount=0,springs=0;
 			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(current,0,NetherBridgeGeometry::StairsAndEnds);
-				placeBranchingNetherFortress(replay,0,NetherBridgeGeometry::StairsAndEnds);
+				placeBranchingNetherFortress(current,fortressSeed,NetherBridgeGeometry::Castle);
+				placeBranchingNetherFortress(replay,fortressSeed,NetherBridgeGeometry::Castle);
+				for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=1;y<127;++y) {
+					if(current.getTile(x,y,z)==115) {
+						++wartCount;
+						assert(current.getTile(x,y-1,z)==88 && current.getData(x,y,z)==0);
+						assert(current.getTile(x,y+1,z)==0);
+					}
+					if(current.getTile(x,y,z)==10) {
+						++springs;
+						for(int d=1;d<=4;++d)assert(current.getTile(x,y-d,z)==0);
+						assert(current.getTile(x,y-5,z)==112);
+					}
+				}
 				assert(std::equal(std::begin(current.tileData),std::end(current.tileData),std::begin(replay.tileData)));
 				assert(std::equal(std::begin(current.dataArray),std::end(current.dataArray),std::begin(replay.dataArray)));
 				cages.insert(cages.end(),current.generatedNetherSpawners.begin(),current.generatedNetherSpawners.end());
 				loot.insert(loot.end(),current.generatedNetherChests.begin(),current.generatedNetherChests.end());
 			}
-			assert(!cages.empty() && !loot.empty());
+			if(!cages.empty() && !loot.empty() && wartCount && springs)break;
+			}
+			assert(fortressSeed<64);
 			// Publish terrain through the real chunk source, then reload its NBT.
 			const auto path=std::filesystem::path(folder)/"fortress-save";
 			std::filesystem::create_directory(path);
-			LevelData fortressData;fortressData.setSeed(0);
+			LevelData fortressData;fortressData.setSeed(fortressSeed);
 			std::vector<std::pair<int,int>> stacks;
 			for(int pass=0;pass<2;++pass) {
 				Level world(false,path.string(),&fortressData,false,Level::Dimension::Nether);

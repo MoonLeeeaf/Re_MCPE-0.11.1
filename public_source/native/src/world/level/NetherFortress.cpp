@@ -68,6 +68,7 @@ struct Piece {
 	unsigned exits=0;
 	uint32_t fillSeed=0;
 	int bottomOffset=-1;
+	bool upperExit=false;
 	TilePos at(int u,int v,int w) const {return TilePos(x+dx[(dir+1)&3]*(u-width/2)+dx[dir]*w,y+v,z+dz[(dir+1)&3]*(u-width/2)+dz[dir]*w);}
 };
 Piece piece(Kind kind,int x,int y,int z,int dir,int w,int l,int h) {
@@ -78,7 +79,8 @@ bool overlaps(const Piece& a,const Piece& b) {
 	return a.minX<=b.maxX && a.maxX>=b.minX && a.minZ<=b.maxZ && a.maxZ>=b.minZ && a.y+a.bottomOffset<=b.y+b.height && a.y+a.height>=b.y+b.bottomOffset;
 }
 struct Weight {Kind kind;int weight,limit,width,length,height;bool repeat;};
-std::vector<Piece> layout(uint32_t seed,int cx,int cz,bool revised) {
+std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geometry) {
+	const bool revised=geometry>=NetherBridgeGeometry::StairsAndEnds,castle=geometry>=NetherBridgeGeometry::Castle;
 	const int x=cx*16+2,z=cz*16+2;
 	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
 	const int y=48+rng.nextInt(23);
@@ -87,18 +89,23 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,bool revised) {
 	// where the corresponding 0.15.10 factory bodies are not decompiled.
 	std::vector<Weight> primary={{Kind::Straight,30,0,5,19,5,true},{Kind::Crossing,10,4,19,19,5,false},{Kind::Room,10,4,7,7,7,false},{Kind::Stairs,10,3,7,7,10,false},{Kind::Throne,5,2,7,9,8,false},{Kind::Entrance,5,1,13,13,12,false}};
 	std::vector<Weight> secondary={{Kind::Corridor,25,0,5,5,6,true},{Kind::Crossing,15,5,5,5,6,false},{Kind::TurnLeft,5,10,5,5,6,false},{Kind::TurnRight,5,10,5,5,6,false},{Kind::Stairs,10,3,5,10,10,true},{Kind::Balcony,7,2,9,7,7,false},{Kind::StalkRoom,5,2,13,13,12,false}};
-	struct Exit {int x,y,z,dir,depth;bool inside;size_t parent;};std::vector<Exit> pending;
+	struct Exit {int x,y,z,dir,depth;bool inside;size_t parent;bool upper=false;};std::vector<Exit> pending;
 	std::vector<Piece> pieces{piece(Kind::Crossing,x,y,z-9,0,19,19,5)};
 	for(int d=0;d<4;++d)pending.push_back({x+dx[d]*10,y,z+dz[d]*10,d,1,false,0});
 	Kind last=Kind::End;
-	const auto append=[&](const Piece& p,int d,int depth,bool inside) {
+	const auto append=[&](const Piece& p,int d,int depth,bool inside,bool upper=false) {
 		const int side=(d-p.dir+4)&3;TilePos at;
 		if(side==0)at=p.at(p.width/2,0,p.length-1);
-		else if(side==1)at=p.at(p.width-1,0,p.length/2);
-		else if(side==3)at=p.at(0,0,p.length/2);
+		else if(side==1)at=p.at(p.width-1,0,castle && p.kind==Kind::Balcony?2:p.length/2);
+		else if(side==3)at=p.at(0,0,castle && p.kind==Kind::Balcony?2:p.length/2);
 		else return;
 		const int rise=p.kind!=Kind::Stairs?0:!revised?3:p.width==7?6:-6;
-		pending.push_back({at.x+dx[d],at.y+rise,at.z+dz[d],d,depth,inside,pieces.size()-1});
+		pending.push_back({at.x+dx[d],at.y+rise+(upper?8:0),at.z+dz[d],d,depth,inside,pieces.size()-1,upper});
+	};
+	const auto connect=[&](const Exit& e,Piece& child) {
+		if(e.upper)pieces[e.parent].upperExit=true;
+		else pieces[e.parent].exits|=1u<<e.dir;
+		child.exits|=1u<<((e.dir+2)&3);
 	};
 	while(!pending.empty() && pieces.size()<96) {
 		const auto it=pending.begin()+rng.nextInt(int(pending.size()));const Exit e=*it;pending.erase(it);
@@ -113,12 +120,19 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,bool revised) {
 				if(w->kind==last && !w->repeat)break;
 				auto p=piece(w->kind,e.x,e.y,e.z,e.dir,w->width,w->length,w->height);
 				if(revised && p.kind==Kind::Stairs && p.width==5)p.bottomOffset=-8;
+				if(castle && p.kind==Kind::Balcony)p=piece(p.kind,e.x,e.y,e.z,e.dir,9,9,7);
+				if(castle && (p.kind==Kind::StalkRoom || p.kind==Kind::Entrance))p.bottomOffset=-5;
 				if(!fits(p))break;
 				p.chest=(p.kind==Kind::TurnLeft||p.kind==Kind::TurnRight)&&rng.nextInt(3)==0;
-				pieces[e.parent].exits|=1u<<e.dir;
-				p.exits|=1u<<((e.dir+2)&3);
+				connect(e,p);
 				pieces.push_back(p);last=p.kind;if(w->limit && !--w->limit)pool.erase(w);
 				const bool inside=e.inside||p.kind==Kind::Entrance;
+				if(castle && p.kind==Kind::Balcony) {
+					append(p,(p.dir+3)&3,e.depth+1,rng.nextInt(8)>0);
+					append(p,(p.dir+1)&3,e.depth+1,rng.nextInt(8)>0);
+					added=true;break;
+				}
+				if(castle && p.kind==Kind::StalkRoom)append(p,p.dir,e.depth+1,true,true);
 				if(revised && p.kind==Kind::Stairs && p.width==7)append(p,(p.dir+1)&3,e.depth+1,inside);
 				else if(p.kind!=Kind::Throne && p.kind!=Kind::TurnLeft && p.kind!=Kind::TurnRight)append(p,p.dir,e.depth+1,inside);
 				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnLeft)append(p,(p.dir+3)&3,e.depth+1,inside);
@@ -130,7 +144,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,bool revised) {
 			auto p=piece(Kind::End,e.x,e.y,e.z,e.dir,5,revised?8:4,5);
 			if(revised)p.bottomOffset=-5;
 			if(fits(p)) {
-				pieces[e.parent].exits|=1u<<e.dir;p.exits|=1u<<((e.dir+2)&3);
+				connect(e,p);
 				if(revised)p.fillSeed=rng.nextInt();
 				pieces.push_back(p);
 			}
@@ -145,7 +159,7 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
 		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
 		if(std::abs(cx-chunk.chunkX)>9 || std::abs(cz-chunk.chunkZ)>9)continue;
-		for(const auto& p:layout(seed,cx,cz,geometry>=NetherBridgeGeometry::StairsAndEnds)) {
+		for(const auto& p:layout(seed,cx,cz,geometry)) {
 			if(p.minX>ox+15 || p.maxX<ox || p.minZ>oz+15 || p.maxZ<oz)continue;
 			const auto set=[&](int u,int v,int w,int id,int data=0){const auto pos=p.at(u,v,w);if(unsigned(pos.x-ox)>=16 || unsigned(pos.z-oz)>=16 || pos.y<1 || pos.y>=127)return;const int i=LevelChunk::index(pos.x-ox,pos.y,pos.z-oz);if(chunk.tileData[i]==7)return;chunk.tileData[i]=id;const int shift=(i&1)*4;chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(data<<shift);};
 			const auto support=[&](int u,int w,int start=-6) {
@@ -217,6 +231,84 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 				continue;
 			}
 			const auto connected=[&](int side){return (p.exits&(1u<<((p.dir+side)&3)))!=0;};
+			if(geometry>=NetherBridgeGeometry::Castle && (p.kind==Kind::Entrance || p.kind==Kind::StalkRoom)) {
+				// NBCastleEntrance @ 0xd4575c and NBCastleStalkRoom @ 0xd4657c
+				// share a shell. Local v=0 is the lower doorway, not the base.
+				const bool garden=p.kind==Kind::StalkRoom;
+				for(int u=0;u<13;++u)for(int w=0;w<13;++w) {
+					const bool edge=u<2 || u>10 || w<2 || w>10;
+					const bool outer=u==0 || u==12 || w==0 || w==12;
+					const bool odd=(u+w)&1;
+					const bool doorway=u>=5 && u<=7;
+					const bool cross=(u>=4 && u<=8) || (w>=4 && w<=8);
+					const bool foot=cross && (u<4 || u>8 || w<4 || w>8);
+					if(foot) {
+						set(u,-5,w,112);set(u,-4,w,112);
+						if(u<=2 || u>=10 || w<=2 || w>=10)support(u,w,-6);
+					}
+					if(cross)set(u,-3,w,112);
+					set(u,-2,w,112);set(u,-1,w,112);
+					for(int v=0;v<=8;++v) {
+						int id=edge?(v<8?112:0):((v==6 || v==7)?112:0);
+						if(outer && v==8)id=odd?112:113;
+						if(outer && odd && (v==5 || v==6))id=113;
+						if((u==1 || u==11) && w>=3 && w<=9 && (w&1) && (v==2 || v==3))id=113;
+						if(doorway && v<4 && (w<=1 || (w>=11 && connected(0))))id=0;
+						if(garden && doorway && w==12 && v==8 && p.upperExit)id=0;
+						set(u,v,w,id);
+					}
+				}
+				if(!garden) {
+					for(int u=5;u<=7;++u)for(int w=5;w<=7;++w)set(u,0,w,112);
+					set(6,-5,6,112);
+					for(int v=-4;v<0;++v)set(6,v,6,0);
+					set(6,0,6,10);
+				} else {
+					constexpr int stairs[]={2,0,3,1};
+					for(int u=5;u<=7;++u) {
+						for(int w=4;w<=11;++w) {
+							const int step=w-4;
+							for(int v=w>=9?3:0;v<step;++v)set(u,v,w,112);
+							set(u,step,w,114,stairs[p.dir]);
+							for(int v=step+1;v<=step+4;++v)set(u,v,w,0);
+						}
+						if(p.upperExit)for(int v=8;v<=11;++v)set(u,v,12,0);
+						else for(int v=8;v<=10;++v)set(u,v,12,112);
+					}
+					for(int u:{5,7})for(int v=1;v<=2;++v)set(u,v,7,113);
+					for(int side:{-1,1}) {
+						for(int w=4;w<=8;++w) {
+							set(6+side*4,0,w,112);
+							for(int i:{2,3}){set(6+side*i,-1,w,88);set(6+side*i,0,w,115,0);}
+						}
+						for(int w:{2,3,9,10}) {
+							for(int i:{3,4})set(6+side*i,0,w,112);
+							set(6+side*2,0,w,114,stairs[(p.dir+side+4)&3]);
+						}
+					}
+				}
+				continue;
+			}
+			if(geometry>=NetherBridgeGeometry::Castle && p.kind==Kind::Balcony) {
+				// The open end of a balcony has railings, not a forward branch.
+				for(int u=0;u<9;++u)for(int w=0;w<9;++w) {
+					if(w<=5)support(u,w,-3);
+					const bool gap=w==4 && (u==1 || u==2 || u==6 || u==7);
+					set(u,-2,w,112);set(u,-1,w,gap?0:112);
+					for(int v=0;v<=4;++v) {
+						int id=0;
+						if(v==4 && w<=5)id=112;
+						if(v<=3 && w==0 && (u<=2 || u>=6))id=(u==1 || u==7) && (v==1 || v==2)?113:112;
+						if(v==0 && w>=4 && !gap)id=112;
+						if(v>=1 && v<=3 && (u==0 || u==8) && (w==4 || w==5))id=112;
+						if(v>=1 && v<=3 && w==5 && (u==1 || u==2 || u==6 || u==7))id=(u==1 || u==7) && v>1?113:112;
+						if(v==1 && (w==8 || ((u==0 || u==8) && w>=6)))id=113;
+						if(v<4 && (u==0 || u==8) && w>=1 && w<=3 && !connected(u==8?1:3))id=112;
+						set(u,v,w,id);
+					}
+				}
+				continue;
+			}
 			if(geometry>=NetherBridgeGeometry::StairsAndEnds && p.kind==Kind::End) {
 				// NBBridgeEndFiller @ 0xd43aa4: replay all 27 draws even when
 				// the destination chunk contains only a sliver of this piece.
