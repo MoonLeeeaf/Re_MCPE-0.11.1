@@ -30,6 +30,8 @@ private:
 	std::map<std::string,std::vector<Entry>> events;
 };
 std::string readResource(AppPlatform*,const std::string& id,const std::string& path);
+// Resolve generated/handheld Java item aliases, retaining PE atlas placement.
+std::string itemLayerTexture(AppPlatform*,const std::string& id,const std::string& item);
 // Replace mapped atlas cells from the selected Java pack, falling back to
 // the exported PE tiles. Returns the number of external frames applied.
 struct Animation {

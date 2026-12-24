@@ -405,6 +405,57 @@ std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {
 	return packs;
 }
 
+namespace {
+std::string itemLayer(const Pack& pack,std::string item) {
+	// Read only item models, never arbitrary paths supplied by a model. A
+	// generated 2D item may inherit layer0 through a parent and child aliases.
+	const auto location=[](std::string& name) {
+		if(name.compare(0,10,"minecraft:")==0)name.erase(0,10);
+		return !name.empty() && name.size()<=192 && name.front()!='/' && name.back()!='/' &&
+		       name.find("..") == std::string::npos && name.find("//")==std::string::npos &&
+		       name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-./")==std::string::npos;
+	};
+	if(!location(item))return {};
+	std::map<std::string,std::string> textures;
+	std::vector<std::string> visited;
+	for(int depth=0;depth<8;++depth) {
+		if(std::find(visited.begin(),visited.end(),item)!=visited.end())return {};
+		visited.push_back(item);
+		const auto text=pack.get("assets/minecraft/models/item/"+item+".json",64*1024);
+		if(text.empty())break;
+		SmallJson::Value model;if(!SmallJson::Parser(text).parse(model))return {};
+		if(const auto* bindings=model.get("textures")) {
+			if(bindings->type!=SmallJson::Value::Object || bindings->object.size()>64)return {};
+			for(const auto& [key,value]:bindings->object) {
+				if(key.empty() || key.size()>128 || value.type!=SmallJson::Value::String || value.text.size()>256)return {};
+				textures.emplace(key,value.text);
+			}
+		}
+		const auto* parent=model.get("parent");if(!parent)break;
+		if(parent->type!=SmallJson::Value::String)return {};
+		item=parent->text;
+		if(!location(item))return {};
+		if(item=="builtin/generated" || item=="item/generated" || item=="item/handheld" || item=="item/handheld_rod")break;
+		if(depth==7)return {};
+		if(item.compare(0,5,"item/")!=0)return {};
+		item.erase(0,5);
+	}
+	std::string ref="#layer0";
+	for(int n=0;n<32 && !ref.empty() && ref.front()=='#';++n) {
+		const auto it=textures.find(ref.substr(1));if(it==textures.end())return {};
+		ref=it->second;
+	}
+	if(!location(ref))return {};
+	if(ref.compare(0,5,"item/")==0)ref.replace(0,5,"items/");
+	if(ref.compare(0,6,"block/")==0)ref.replace(0,6,"blocks/");
+	return "assets/minecraft/textures/"+ref+".png";
+}
+}
+
+std::string JavaResourcePack::itemLayerTexture(AppPlatform* p,const std::string& id,const std::string& item) {
+	const Pack pack(p,id);return pack.valid()?itemLayer(pack,item):std::string{};
+}
+
 const unsigned char* JavaResourcePack::Animation::frame(unsigned tick) const {
 	if(order.empty()) return nullptr;
 	unsigned period=0;
@@ -444,7 +495,17 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 	while(rows>>group>>x>>y>>w>>h>>java>>fallback) {
 		if(group!=(items?"items":"terrain") || x<0 || y<0 || w<=0 || h<=0 || w>atlas.width-x || h>atlas.height-y) continue;
 		PNGImage tile;
-		bool fromPack=external && java!="-" && image(pack.get(java),tile) && tile.height>=tile.width;
+		bool fromPack=false;
+		if(external && items && java!="-") {
+			const std::string prefix="assets/minecraft/textures/items/";
+			if(java.compare(0,prefix.size(),prefix)==0 && java.size()>prefix.size()+4 && java.compare(java.size()-4,4,".png")==0) {
+				const auto layer=itemLayer(pack,java.substr(prefix.size(),java.size()-prefix.size()-4));
+				if(!layer.empty() && layer!=java && image(pack.get(layer),tile) && tile.height>=tile.width) {
+					java=layer;fromPack=true;
+				}
+			}
+		}
+		if(!fromPack)fromPack=external && java!="-" && image(pack.get(java),tile) && tile.height>=tile.width;
 		bool privateFrame=false;
 		if(!fromPack && external && fallback!=java)
 			fromPack=privateFrame=image(pack.get(fallback),tile);

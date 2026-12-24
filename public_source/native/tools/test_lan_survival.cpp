@@ -1092,6 +1092,18 @@ int main(int argc,char** argv) {
 		const auto assets=pack/"assets/minecraft";
 		std::filesystem::create_directories(assets/"blockstates");
 		std::filesystem::create_directories(assets/"models/block");
+		std::filesystem::create_directories(assets/"models/item");
+		std::ofstream(assets/"models/item/base_tool.json")<<R"({"parent":"item/handheld","textures":{"layer0":"#blade","blade":"items/iron_sword"}})";
+		std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"parent":"minecraft:item/base_tool","textures":{"blade":"minecraft:item/golden_sword"}})";
+		const auto swordTexture=[&] {return JavaResourcePack::itemLayerTexture(&platform,"sound-options","diamond_sword");};
+		assert(swordTexture()=="assets/minecraft/textures/items/golden_sword.png");
+		std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"parent":"item/base_tool","textures":{"blade":"#layer0"}})";
+		assert(swordTexture().empty());
+		std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"textures":{"layer0":"../private"}})";
+		assert(swordTexture().empty());
+		std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"parent":"item/diamond_sword","textures":{"layer0":"items/apple"}})";
+		assert(swordTexture().empty());
+		assert(JavaResourcePack::itemLayerTexture(&platform,"sound-options","../outside").empty());
 		std::ofstream(assets/"blockstates/stone.json")<<R"({"variants":{"normal":[{"model":"block/low","weight":1},{"model":"block/high","weight":3},{"model":"block/ignored","weight":0}]}})";
 		std::ofstream(assets/"models/block/low.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,4,16]}]})";
 		std::ofstream(assets/"models/block/high.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,12,16]}]})";
