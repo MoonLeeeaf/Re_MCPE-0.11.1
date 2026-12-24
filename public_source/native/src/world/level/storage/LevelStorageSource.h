@@ -38,6 +38,9 @@ public:
 
 	// _ZN30ExternalFileLevelStorageSource18createLevelStorageERKSs @ 0x2607c0
 	bool createLevel(const std::string& id, const LevelData& data) const;
+	bool createLevel(const std::string& id, const LevelData& data, int netherVersion) const;
+	int getNetherVersion(const std::string& id) const;
+	bool saveNetherVersion(const std::string& id,int version) const;
 
 	// _ZN30ExternalFileLevelStorageSource12setLevelDataERKSsRK9LevelData @ 0x260760
 	bool saveLevelData(const std::string& id, const LevelData& data) const;

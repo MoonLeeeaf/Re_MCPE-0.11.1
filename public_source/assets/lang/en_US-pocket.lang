@@ -33,6 +33,7 @@ createWorldScreen.levelName=Name
 createWorldScreen.levelSeed=Seed
 createWorldScreen.alwaysDay=Always Day
 reconstruction.generatorVersion=Terrain Generator
+reconstruction.netherGenerator=Nether Generator
 reconstruction.generatorNewChunks=Applies to new chunks only. Terrain may have seams at the edges of saved chunks.
 reconstruction.generatorSaveFailed=Could not save the generator version.
 reconstruction.generatorImported=Original terrain

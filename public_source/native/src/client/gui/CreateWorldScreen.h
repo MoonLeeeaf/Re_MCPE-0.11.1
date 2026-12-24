@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "../../world/level/NetherGenerator.h"
 #include "../../world/level/storage/LevelSummary.h"
 #include <memory>
 
@@ -38,6 +39,7 @@ private:
 	bool advanced = false;
 	bool alwaysDay = false;
 	int generatorVersion = 1;
+	int netherVersion = NetherGenerator::Latest;
 	bool loaded = false;
 	int gameMode = 1;
 	int generator = 1;

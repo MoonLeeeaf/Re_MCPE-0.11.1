@@ -1,4 +1,5 @@
 #include "FlatLevelSource.h"
+#include "storage/NetherVersionFile.h"
 #include "BiomeSpawns.h"
 
 #include "Level.h"
@@ -21,8 +22,6 @@
 #include <cmath>
 #include <cstdio>
 #include <set>
-#include <fstream>
-#include <sys/stat.h>
 
 namespace {
 float netherNoise(uint32_t seed,int x,int y,int z,int scale) {
@@ -113,14 +112,9 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 		netherCache=std::make_unique<NetherTerrainCache>();
 		generatorSupported=true;
 		if(!worldPath.empty()) {
-			const auto marker=worldPath+"/nether-generator";
-			std::ifstream in(marker); int version=0;
-			if(in>>version) {netherVersion=version;if(!NetherGenerator::supported(version))generatorSupported=false;}
-			else {
-				struct stat st{};netherVersion=NetherGenerator::defaultVersion(stat((worldPath+"/reconstructed-chunks").c_str(),&st)==0);
-				std::ofstream out(marker);out<<netherVersion<<'\n';
-				if(!out) generatorSupported=false;
-			}
+			bool missing=false;
+			netherVersion=NetherVersionFile::read(worldPath,missing);
+			generatorSupported=NetherGenerator::supported(netherVersion) && (!missing || NetherVersionFile::write(worldPath,netherVersion));
 		}
 		return;
 	}

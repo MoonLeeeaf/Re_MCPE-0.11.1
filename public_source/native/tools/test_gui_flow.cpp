@@ -58,6 +58,7 @@
 #include "world/entity/FallingTile.h"
 #include "world/entity/SpawnedAnimal.h"
 #include "world/level/storage/LevelStorageSource.h"
+#include "world/level/NetherGenerator.h"
 #include "world/level/storage/OriginalChunkStorage.h"
 #include "world/level/storage/StorageNbt.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
@@ -3262,10 +3263,51 @@ int main()
 		client.handleBack(false);
 		// Use flat-v1 terrain in an infinite survival world for the interaction fixtures.
 		for (const auto* button : client.getScreen()->buttons) assert(button->msg != language.get("generator.old"));
-		click(client, "Java 1.12.2 like");
+		const auto terrainPrefix=language.get("reconstruction.generatorVersion")+": ";
+		const auto netherPrefix=language.get("reconstruction.netherGenerator")+": v";
+		const auto findControl=[&](const std::string& prefix) -> Button* {
+			for(auto* b:client.getScreen()->buttons)if(b->active && b->visible && b->msg.find(prefix)==0)return b;
+			return nullptr;
+		};
+		const auto openGenerator=[&](bool nether) {
+			auto* terrain=findControl(terrainPrefix);auto* lower=findControl(netherPrefix);
+			assert(terrain && lower && terrain->x==lower->x && terrain->width==lower->width);
+			assert(terrain->y+terrain->height<=lower->y && lower->y+lower->height<=client.height);
+			click(client,(nether?lower:terrain)->msg);
+			auto* page=client.getScreen();
+			assert(!dynamic_cast<CreateWorldScreen*>(page));
+			assert(page->buttons.size()==size_t(1+(nether?NetherGenerator::Latest:LevelData::VillageProfessions011TerrainVersion)));
+			client.renderFrame();
+			assert(!render.clipping && render.drew(language.get(nether?"reconstruction.netherGenerator":"reconstruction.generatorVersion")));
+			return page;
+		};
+		const auto scrollList=[&](double steps) {
+			auto* page=client.getScreen();page->mouseScrolled(page->width/2,page->height/2,steps);
+			client.renderFrame();assert(!render.clipping);
+		};
+		auto* terrainPage=openGenerator(false);
+		assert(terrainPage->buttons.at(LevelData::DefaultGeneratorVersion)->selected);
+		assert(terrainPage->buttons.at(LevelData::DefaultGeneratorVersion)->visible);
+		terrainPage->setSize(320,160);
+		assert(terrainPage->buttons.at(LevelData::DefaultGeneratorVersion)->visible);
+		const int middle=terrainPage->height/2;
+		terrainPage->onMouseDown(terrainPage->width/2,middle,0);
+		terrainPage->updateEvents();assert(client.getScreen()==terrainPage);
+		terrainPage->onMouseMove(terrainPage->width/2,middle-36);
+		terrainPage->onMouseUp(terrainPage->width/2,middle-36,0);
+		assert(client.getScreen()==terrainPage);
+		scrollList(-100);
+		assert(terrainPage->buttons.back()->visible && !terrainPage->buttons[1]->visible);
+		scrollList(100);
 		client.renderFrame();
 		assert(render.drew("Re: MCPE"));
 		click(client, "flat-v1");
+		auto* lowerPage=openGenerator(true);
+		assert(lowerPage->buttons.back()->selected && lowerPage->buttons.back()->visible);
+		scrollList(100);click(client,"v3");
+		assert(findControl(netherPrefix+"3") && findControl(terrainPrefix+"v1"));
+		openGenerator(false);scrollList(-100);client.handleBack(false);
+		assert(findControl(netherPrefix+"3") && findControl(terrainPrefix+"v1"));
 		assert(client.getScreen()->textBoxes.at(1)->getText() == "seed words");
 		click(client, language.get("createWorldScreen.gameMode.survival"));
 		click(client, language.get("createWorldScreen.action.local"));
@@ -3293,6 +3335,11 @@ int main()
 		LevelStorageSource storage(platform.root);
 		std::vector<LevelSummary> list;
 		assert(storage.getLevelList(list) && list.size() == 1);
+		assert(storage.getNetherVersion(list[0].id)==3);
+		const auto netherDir=std::filesystem::path(storage.getFullPath(list[0].id))/"DIM-1";
+		assert(std::filesystem::is_regular_file(netherDir/"nether-generator"));
+		assert(!storage.saveNetherVersion(list[0].id,NetherGenerator::Latest+1));
+		assert(storage.getNetherVersion(list[0].id)==3);
 		LevelData data;
 		assert(storage.getLevelData(list[0].id, data));
 		assert(data.getGameType() == GameType::Survival && data.getSeed() == Util::hashCode("seed words"));
@@ -3744,17 +3791,22 @@ int main()
 		assert(dynamic_cast<PlayScreen*>(client.getScreen()));
 		touch(client, client.width - 20, 40);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
-		const auto generatorLabel = language.get("reconstruction.generatorVersion") + ": ";
-		click(client, generatorLabel + "flat-v1");
+		openGenerator(true);scrollList(-100);client.handleBack(false);
+		assert(storage.getNetherVersion(list[0].id)==3);
+		openGenerator(true);scrollList(-100);click(client,"v"+std::to_string(NetherGenerator::Latest));
+		assert(storage.getNetherVersion(list[0].id)==NetherGenerator::Latest);
+		assert(storage.getLevelData(list[0].id,data) && data.getGeneratorVersionLock()==LevelData::LegacyGeneratorVersion);
+		openGenerator(false);scrollList(100);scrollList(-2);
 		click(client, "terrain-v4");
 		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::DensityTerrainVersion);
-		click(client, generatorLabel + "terrain-v4");
+		openGenerator(false);scrollList(100);scrollList(-6);
 		click(client, "Java 1.12.2 like");
 		assert(storage.getLevelData(list[0].id, data) && data.getGeneratorVersionLock() == LevelData::JavaTerrainVersion);
 		client.handleBack(false);
 		assert(storage.getLevelList(list) && list[0].generatorVersion == LevelData::JavaTerrainVersion);
 		touch(client, client.width - 20, 40);
-		click(client, generatorLabel + "Java 1.12.2 like");
+		assert(storage.getNetherVersion(list[0].id)==NetherGenerator::Latest);
+		openGenerator(false);
 		client.handleBack(false);
 		assert(dynamic_cast<CreateWorldScreen*>(client.getScreen()));
 		touch(client, 24, 56);

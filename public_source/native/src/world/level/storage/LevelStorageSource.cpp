@@ -1,4 +1,5 @@
 #include "LevelStorageSource.h"
+#include "NetherVersionFile.h"
 #include "../../../util/AtomicFile.h"
 #include "StorageNbt.h"
 
@@ -431,9 +432,30 @@ bool LevelStorageSource::writeLevelFile(const std::string& path,
 bool LevelStorageSource::createLevel(const std::string& id,
                                      const LevelData& data) const
 {
-	if (root.empty() || id.empty()) return false;
+	return createLevel(id,data,0); // Non-GUI callers keep lazy Nether initialization.
+}
+
+int LevelStorageSource::getNetherVersion(const std::string& id) const
+{
+	bool missing=false;
+	return NetherVersionFile::read(getFullPath(id)+"/DIM-1",missing);
+}
+
+bool LevelStorageSource::saveNetherVersion(const std::string& id,int version) const
+{
+	if(root.empty() || id.empty() || !NetherGenerator::supported(version))return false;
+	const auto directory=getFullPath(id)+"/DIM-1";
+	return makeDir(directory) && NetherVersionFile::write(directory,version);
+}
+
+bool LevelStorageSource::createLevel(const std::string& id,const LevelData& data,int netherVersion) const
+{
+	if (root.empty() || id.empty() || (netherVersion && !NetherGenerator::supported(netherVersion))) return false;
 	std::string dir = getFullPath(id);
 	if (!makeDirs(dir)) return false;
+	// Commit the selected lock before publishing level.dat. A failed create
+	// must not replace the lock of a world that already owns this ID.
+	if(netherVersion && (fileExists(dir+"/level.dat") || fileExists(dir+"/level.dat_old") || !saveNetherVersion(id,netherVersion)))return false;
 	if (!writeLevelFile(dir + "/level.dat", data)) return false;
 
 	// ExternalFileLevelStorage::makeReadableLevelnameFile @ 0x17a560

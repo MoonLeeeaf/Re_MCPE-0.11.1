@@ -1,6 +1,7 @@
 #include "CreateWorldScreen.h"
 
 #include "Button.h"
+#include "ElasticScroll.h"
 #include "GuiRenderContext.h"
 #include "NinePatch.h"
 #include "OptionControls.h"
@@ -13,7 +14,6 @@
 #include "../../util/Language.h"
 #include "../../util/StringUtils.h"
 #include "../../world/level/storage/LevelStorageSource.h"
-#include "../../world/level/NetherGenerator.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -22,9 +22,6 @@
 #include <functional>
 #include <limits>
 #include <utility>
-#include <fstream>
-#include <sys/stat.h>
-#include <cerrno>
 
 namespace {
 enum Control { Back, AdvancedOrDelete, Action, Survival, Creative, Infinite, Flat,
@@ -72,53 +69,116 @@ std::string versionLabel(int version)
 class GeneratorVersionScreen final : public Screen
 {
 public:
-	GeneratorVersionScreen(int current, std::function<bool(int)> finish)
-		: finish(std::move(finish)), current(current) {}
+	GeneratorVersionScreen(bool nether,int current,std::function<bool(int)> finish)
+		: finish(std::move(finish)), current(current), nether(nether) {}
 
 private:
 	void init() override
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::VillageProfessions011TerrainVersion; ++version) {
+		const int last=nether ? NetherGenerator::Latest : LevelData::VillageProfessions011TerrainVersion;
+		const int selected=(!nether && current==LevelData::FollowLatestGenerator) ? LevelData::SurfaceTerrainVersion : current;
+		for (int version = -1; version <= last; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;
-			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
+			auto* button = new Button(version, version < 0 ? tr("gui.back") : nether ? "v"+std::to_string(version) : versionLabel(version));
 			button->setTextScale(1);
 			button->setNinePatch(factory.createSymmetrical({8, 32, 8, 8}, 2, 2));
 			button->setPressedNinePatch(factory.createSymmetrical({0, 32, 8, 8}, 2, 2));
-			button->selected = version == (current == LevelData::FollowLatestGenerator ? LevelData::SurfaceTerrainVersion : current);
+			button->selected = version>0 && version==selected;
 			buttons.push_back(button);
 		}
 	}
 	void setupPositions() override
 	{
-		constexpr int rows = 4;
-		const int rowHeight = std::clamp((height - 91) / (rows+5), 8, 22);
-		const int w = std::clamp(width / 2 - 8, 1, 128);
-		const int javaY = 40 + rows * rowHeight;
-		for (auto* button : buttons) {
-			button->width = button->id < 0 ? 10 + (renderContext ? renderContext->getTextWidth(button->msg, 1) : 28) : w;
-			button->height = button->id < 0 ? 18 : rowHeight - 2;
-			if (button->id >= LevelData::JavaTerrainVersion) {
-				button->x = width / 2 + ((button->id-LevelData::JavaTerrainVersion)%2==0 ? -w-2 : 2);
-				button->y = javaY+(button->id-LevelData::JavaTerrainVersion)/2*rowHeight;
-				continue;
-			}
-			button->x = button->id < 0 ? 4 : width / 2 + (button->id % 2 ? -w - 2 : 2);
-			button->y = button->id < 0 ? 4 : 37 + ((button->id - 1) / 2) * rowHeight;
+		if(buttons.empty())return;
+		auto* back=buttons.front();
+		back->x=4;back->y=4;back->height=18;
+		back->width=10+(renderContext?renderContext->getTextWidth(back->msg,1):28);
+		listWidth=std::clamp(width-24,1,300);listX=(width-listWidth)/2;
+		listHeight=std::max(1,height-listY-(width<280?43:33));
+		// Recenter the selection on first open and when the viewport changes.
+		for(auto* b:buttons)if(b->selected)offset=(b->id-1)*rowHeight-(listHeight-rowHeight)/2;
+		motion.stop(offset,maxScroll());
+		layoutRows();
+	}
+	int maxScroll() const {return std::max(0,(int(buttons.size())-1)*rowHeight-listHeight);}
+	bool inList(int x,int y) const {return x>=listX && x<listX+listWidth && y>=listY && y<listY+listHeight;}
+	void layoutRows() {
+		for(auto* b:buttons)if(b->id>0) {
+			b->x=listX;b->y=listY+(b->id-1)*rowHeight-offset;
+			b->width=listWidth;b->height=rowHeight-2;
+			b->setVisible(b->y<listY+listHeight && b->y+b->height>listY);
 		}
-		messageY = javaY + 6*rowHeight + 1;
 	}
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override
 	{
 		renderMenuPanorama(context, partialTick);
 		context.fill(0, 24, width, height - 24, 0xAA000000u);
 		drawGuiTitleBar(context, width, 0);
-		centered(context, tr("reconstruction.generatorVersion"), width, 9);
+		const auto title=tr(nether?"reconstruction.netherGenerator":"reconstruction.generatorVersion");
+		const int titleX=std::max(buttons.front()->x+buttons.front()->width+4,(width-context.getTextWidth(title,1))/2);
+		context.drawTextScaled(title,titleX,9,0xffffffff,1,true);
 		centered(context, "Re: MCPE", width, 26);
-		wrapped(context, tr(failed ? "reconstruction.generatorSaveFailed" : "reconstruction.generatorNewChunks"),
-		        width / 2, messageY, width - 16, true);
-		for (auto* button : buttons) button->render(context, x, y);
+		if(!pressed)motion.advance(offset,maxScroll());
+		layoutRows();
+		context.setClip(listX,listY,listWidth,listHeight);
+		for(auto* b:buttons)if(b->id>0 && b->visible) {
+			b->render(context,x,y);
+			if(b->selected)context.fill(b->x+2,b->y+2,3,b->height-4,0xff80ff70u);
+		}
+		context.clearClip();
+		if(const int limit=maxScroll()) {
+			const int thumb=std::min(listHeight,std::max(8,listHeight*listHeight/(listHeight+limit)));
+			context.fill(listX+listWidth+2,listY,3,listHeight,0x66000000u);
+			context.fill(listX+listWidth+2,listY+std::clamp(offset,0,limit)*(listHeight-thumb)/limit,3,thumb,0xffbbbbbb);
+		}
+		buttons.front()->render(context,x,y);
+		wrapped(context,tr(failed?"reconstruction.generatorSaveFailed":"reconstruction.generatorNewChunks"),
+		        width/2,listY+listHeight+3,width-16,true);
+	}
+	void mouseClicked(int x,int y,int button) override {
+		motion.stop(offset,maxScroll());layoutRows();
+		pressed=inList(x,y);dragging=false;startY=lastY=y;
+		// Screen::updateEvents may dispatch clickedButton before a touch has
+		// moved far enough to be recognized as a drag. Keep row presses local.
+		if(!pressed) {
+			if(y<24 && buttons.front()->pointInside(x,y))Screen::mouseClicked(x,y,button);
+			return;
+		}
+		pressedRow=nullptr;
+		for(auto* row:buttons)if(row->id>0 && row->clicked(*minecraft,x,y)) {
+			pressedRow=row;
+			break;
+		}
+	}
+	void mouseMoved(int,int y) override {
+		if(!pressed)return;
+		if(!dragging && std::abs(y-startY)>4) {
+			dragging=true;
+			if(pressedRow)pressedRow->released(0,0);
+			pressedRow=nullptr;
+		}
+		if(dragging){motion.drag(offset,lastY-y,maxScroll());layoutRows();}
+		lastY=y;
+	}
+	void mouseReleased(int x,int y,int button) override {
+		if(pressed && !dragging && inList(x,y) && std::abs(y-startY)<=4) clickedButton=pressedRow;
+		pressedRow=nullptr;
+		pressed=dragging=false;motion.release();
+		Screen::mouseReleased(x,y,button);
+	}
+	void mouseScrolled(int x,int y,double steps) override {
+		if(!inList(x,y))return;
+		if(pressed) {
+			dragging=true;
+			if(pressedRow)pressedRow->released(x,y);
+			pressedRow=nullptr;
+		}
+		motion.wheel(offset,-int(std::clamp(steps,-100.,100.)*rowHeight),maxScroll());layoutRows();
+	}
+	void lostFocus() override {
+		pressedRow=nullptr;pressed=dragging=false;motion.stop(offset,maxScroll());Screen::lostFocus();
 	}
 	bool renderGameBehind() override { return false; }
 	bool isInGameScreen() override { return false; }
@@ -129,11 +189,17 @@ private:
 	}
 	void buttonClicked(Button* button) override
 	{
-		failed = !finish(button->id < 0 ? current : button->id);
+		// Back and reselecting the highlighted row preserve implicit legacy locks.
+		const int version=(button->id<0 || button->selected)?current:button->id;
+		if(!finish(version))failed=true;
 	}
 	std::function<bool(int)> finish;
 	int current;
-	int messageY = 0;
+	static constexpr int rowHeight=24,listY=38;
+	ElasticScroll motion;
+	Button* pressedRow=nullptr;
+	int offset=0,listX=0,listWidth=0,listHeight=0,startY=0,lastY=0;
+	bool nether,pressed=false,dragging=false;
 	bool failed = false;
 };
 
@@ -233,6 +299,7 @@ void CreateWorldScreen::init()
 			generator = data.getGenerator();
 			alwaysDay = data.getStopTime() >= 0;
 			generatorVersion = data.getGeneratorVersionLock();
+			if(generator!=GeneratorType::OLD)netherVersion=storage->getNetherVersion(world.id);
 		}
 		if (editing) savedName = world.name;
 		nameBox = new TextBox(0, 10, 51, 100, 20, savedName);
@@ -284,33 +351,40 @@ void CreateWorldScreen::setupPositions()
 	seedBox->x = half + 4;
 	if (editing) seedBox->width = std::max(1, width - seedBox->x - 10);
 	const int modeWidth = std::max(12, (half - 20) / 2);
-	const bool compactEdit = editing && height < 155;
+	const bool compactEdit = editing && height < 175;
 	if (compactEdit) {
 		nameBox->y = seedBox->y = 43;
 		nameBox->height = seedBox->height = 16;
 	}
 	const int modeHeight = advanced || compactEdit ? 20 : 26;
-	const int actionY = std::max(76, std::min(mid + 48, height - 36));
-	const int modeY = editing ? (compactEdit ? 71 : std::clamp(mid + 12, 74, height - 74)) :
+	const int actionY = advanced ? std::max(102,std::min(mid+48,height-29)) : std::max(76,std::min(mid+48,height-36));
+	const int modeY = editing ? (compactEdit ? 71 : std::clamp(mid + 12, 74, height - 78)) :
 		advanced ? std::max(105, std::min(mid + 50, actionY)) : std::max(74, std::min(mid + 12, actionY - 27));
-	const int typeY = std::max(74, std::min(mid + 12, modeY - 31));
+	const int typeY = std::max(74, std::min({mid + 12, modeY - 31, actionY - 44}));
 	place(Survival, 10, modeY, modeWidth, modeHeight);
 	place(Creative, 12 + modeWidth, modeY, modeWidth, modeHeight);
 	place(Infinite, 10, typeY, modeWidth, 20);
 	place(Flat, 12 + modeWidth, typeY, modeWidth, 20);
 	place(Action, half, actionY, std::max(12, int(width * 0.43478f)), 26);
-	place(GeneratorVersion, half+4, typeY, std::max(1, width - half - 14), 20);
+	// Keep the two dimension selectors in one column above the create action.
+	const int generatorWidth=std::max(1,width-half-14);
+	const int generatorHeight=std::clamp((actionY-typeY-4)/2,12,20);
+	place(GeneratorVersion, half+4, typeY, generatorWidth, generatorHeight);
+	place(NetherVersion, half+4, typeY+generatorHeight+2, generatorWidth, generatorHeight);
 	if (editing) {
 		const int switchY = modeY + modeHeight + 2;
-		const int rowHeight = std::clamp((height - switchY - 3) / 2, 10, 20);
+		const bool terrain=generator==GeneratorType::NORMAL && !world.importedTerrain;
+		const int rows=int(gameMode==GameType::Creative)+int(terrain)+int(generator!=GeneratorType::OLD);
+		const int rowHeight = std::clamp((height - switchY - 3) / std::max(1,rows), 10, 22);
 		int switchWidth = 2 * modeWidth + 2;
 		if (renderContext) {
 			switchWidth = std::max(switchWidth, renderContext->getTextWidth(buttons[AlwaysDay]->msg, 1) + 44);
 		}
 		switchWidth = std::min(switchWidth, std::max(38, width - 20));
 		place(AlwaysDay, 10, switchY, switchWidth, rowHeight);
-		place(GeneratorVersion, 10, switchY + (gameMode == GameType::Creative ? rowHeight : 0), std::max(1, width - 20), rowHeight);
-		place(NetherVersion,half+4,modeY,std::max(1,width-half-14),modeHeight);
+		const int firstY=switchY+(gameMode==GameType::Creative?rowHeight:0);
+		place(GeneratorVersion,10,firstY,std::max(1,width-20),rowHeight-1);
+		place(NetherVersion,10,firstY+(terrain?rowHeight:0),std::max(1,width-20),rowHeight-1);
 		// The seed occupies the upper-right field in edit mode.
 		if (generator == GeneratorType::OLD)
 			place(Action, half+4, modeY, std::max(12, int(width * 0.43478f)), modeHeight);
@@ -338,14 +412,14 @@ void CreateWorldScreen::updateControls()
 	buttons[Creative]->selected = flat || gameMode == GameType::Creative;
 	show(AlwaysDay, editing && loaded && gameMode == GameType::Creative);
 	show(GeneratorVersion, generator == GeneratorType::NORMAL && (editing ? loaded && !world.importedTerrain : advanced));
-	show(NetherVersion,editing && loaded && generator!=GeneratorType::OLD);
-	if(editing && loaded && storage) {
-		const auto path=storage->getFullPath(world.id)+"/DIM-1";
-		int n=NetherGenerator::Latest;std::ifstream input(path+"/nether-generator");
-		if(!(input>>n)) {struct stat info{};n=NetherGenerator::defaultVersion(stat((path+"/reconstructed-chunks").c_str(),&info)==0);}
-		buttons[NetherVersion]->msg=tr("reconstruction.netherGenerator")+": v"+std::to_string(n);
-	}
-	buttons[GeneratorVersion]->msg = editing ? tr("reconstruction.generatorVersion") + ": " + versionLabel(generatorVersion) : versionLabel(generatorVersion);
+	show(NetherVersion,editing ? loaded && generator!=GeneratorType::OLD : advanced);
+	const auto terrainLabel=tr("reconstruction.generatorVersion")+": ";
+	const int effective=generatorVersion==LevelData::FollowLatestGenerator?LevelData::SurfaceTerrainVersion:generatorVersion;
+	auto& terrain=*buttons[GeneratorVersion];
+	terrain.msg=terrainLabel+versionLabel(generatorVersion);
+	if(!editing || (renderContext && renderContext->getTextWidth(terrain.msg,1)>terrain.width-8))
+		terrain.msg=terrainLabel+"v"+std::to_string(effective);
+	buttons[NetherVersion]->msg=tr("reconstruction.netherGenerator")+": v"+std::to_string(netherVersion);
 	seedBox->visible = advanced || editing;
 }
 
@@ -373,8 +447,6 @@ void CreateWorldScreen::render(GuiRenderContext& context, int x, int y, float pa
 			label("createWorldScreen.levelSeed", seedBox->x + 1, seedBox->y - 10);
 			if (!editing) {
 				label("createWorldScreen.worldType", 11, buttons[Infinite]->y - 12);
-				if (buttons[GeneratorVersion]->visible)
-					label("reconstruction.generatorVersion", buttons[GeneratorVersion]->x, buttons[GeneratorVersion]->y - 12);
 			}
 		} else {
 			wrapped(context, tr(gameMode == GameType::Survival ? "createWorldScreen.gameMode.survival.desc" :
@@ -465,7 +537,7 @@ void CreateWorldScreen::createWorld()
 	data.setLastPlayed(static_cast<int>(std::time(nullptr)));
 	data.setSpawnMobs(mode == GameType::Survival);
 	const auto id = storage->makeUniqueLevelId(name);
-	if (!storage->createLevel(id,data)) status = "Could not create world";
+	if (!storage->createLevel(id,data,advanced?netherVersion:NetherGenerator::Latest)) status = tr("reconstruction.generatorSaveFailed");
 	else minecraft->setScreen(new WorldLoadingScreen(id));
 }
 
@@ -484,47 +556,50 @@ void CreateWorldScreen::buttonClicked(Button* button)
 		else status = "World conversion is unavailable"; // MakeInfiniteScreen needs the original chunk storage.
 		break;
 	case AlwaysDay: static_cast<OptionSwitch*>(button)->toggle(); return;
-	case NetherVersion: {
-		if(!editing || !storage || !loaded)return;
-		const auto path=storage->getFullPath(world.id)+"/DIM-1";
-		if(::mkdir(path.c_str(),0755)!=0 && errno!=EEXIST)return;
-		int n=NetherGenerator::Latest;{std::ifstream input(path+"/nether-generator");if(!(input>>n)){struct stat info{};n=NetherGenerator::defaultVersion(stat((path+"/reconstructed-chunks").c_str(),&info)==0);}}
-		std::ofstream output(path+"/nether-generator",std::ios::trunc);output<<NetherGenerator::next(n)<<'\n';output.close();
-		if(output)updateControls();return;
-	}
-	case GeneratorVersion:
+	case NetherVersion: case GeneratorVersion: {
+		const bool nether=button->id==NetherVersion;
+		const int current=nether?netherVersion:generatorVersion;
 		clearTextFocus();
 		commitName();
 		if (editing) {
-			minecraft->setScreen(new GeneratorVersionScreen(generatorVersion,
-				[client=minecraft, world=world, current=generatorVersion](int version) {
+			minecraft->setScreen(new GeneratorVersionScreen(nether,current,
+				[client=minecraft, world=world, current, nether](int version) {
 					if (version != current) {
 						auto* platform = client->getPlatform();
 						if (!platform) return false;
 						LevelStorageSource storage(platform->getDataPath());
 						LevelData data;
-						if (!storage.getLevelData(world.id, data) || data.getGenerator() != GeneratorType::NORMAL) return false;
-						data.setGeneratorVersionLock(version);
-						if (!storage.saveLevelData(world.id, data)) return false;
+						if (!storage.getLevelData(world.id, data)) return false;
+						if(nether) {
+							if(data.getGenerator()==GeneratorType::OLD || !storage.saveNetherVersion(world.id,version))return false;
+						} else {
+							if(data.getGenerator()!=GeneratorType::NORMAL || world.importedTerrain)return false;
+							data.setGeneratorVersionLock(version);
+							if (!storage.saveLevelData(world.id, data)) return false;
+						}
 					}
 					client->setScreen(new CreateWorldScreen(world));
 					return true;
 				}));
 		} else {
-			minecraft->setScreen(new GeneratorVersionScreen(generatorVersion,
-				[client=minecraft, name=nameBox->text, seed=seedBox->text, fallback=defaultSeed, mode=gameMode](int version) {
+			minecraft->setScreen(new GeneratorVersionScreen(nether,current,
+				[client=minecraft, name=nameBox->text, seed=seedBox->text, fallback=defaultSeed, mode=gameMode,
+				 type=generator, terrain=generatorVersion, netherLock=netherVersion, nether](int version) {
 					auto* form = new CreateWorldScreen();
 					form->advanced = true;
 					form->savedName = name;
 					form->draftSeed = seed;
 					form->defaultSeed = fallback;
 					form->gameMode = mode;
-					form->generatorVersion = version;
+					form->generator = type;
+					form->generatorVersion = nether?terrain:version;
+					form->netherVersion = nether?version:netherLock;
 					client->setScreen(form);
 					return true;
 				}));
 		}
 		return;
+	}
 	case Survival: case Creative: {
 		const int mode = button->id - Survival;
 		if (editing) {
