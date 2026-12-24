@@ -19,10 +19,13 @@ inline int read(const std::string& directory,bool& missing)
 	if(::stat(marker.c_str(),&info)!=0) {
 		if(errno!=ENOENT)return 0;
 		const bool chunks=::stat((directory+"/reconstructed-chunks").c_str(),&info)==0;
-		if(!chunks && errno!=ENOENT)return 0;
+		if((chunks && !S_ISDIR(info.st_mode)) || (!chunks && errno!=ENOENT))return 0;
 		missing=true;
 		return NetherGenerator::defaultVersion(chunks);
 	}
+	// Reject pipes, devices, and oversized markers before opening. A marker
+	// normally contains one short decimal number and an optional newline.
+	if(!S_ISREG(info.st_mode) || info.st_size<=0 || info.st_size>64)return 0;
 	std::ifstream input(marker);
 	int version=0;
 	if(!(input>>version))return 0;

@@ -43,6 +43,7 @@
 #include "world/level/NetherFortress.h"
 #include "world/level/BiomeSpawns.h"
 #include "world/level/NetherGenerator.h"
+#include "world/level/storage/NetherVersionFile.h"
 #include "world/level/NetherDecoration.h"
 #include "world/entity/item/Fireball.h"
 #include "world/level/BreakBlock.h"
@@ -4536,6 +4537,27 @@ int main(int argc,char** argv) {
 			int bricks=0,spawners=0,chests=0;
 			bool crossingChangesDeck=false;
 			assert(NetherGenerator::defaultVersion(true)==1 && NetherGenerator::defaultVersion(false)==NetherGenerator::Latest);
+			{
+				const auto path=std::filesystem::path(folder)/"nether-version-guard";
+				std::filesystem::create_directories(path);
+				const auto marker=path/"nether-generator",chunks=path/"reconstructed-chunks";
+				bool missing=false;
+				assert(NetherVersionFile::read(path.string(),missing)==NetherGenerator::Latest && missing);
+				assert(!std::filesystem::exists(marker));
+				std::ofstream(chunks)<<"wrong file type";
+				assert(NetherVersionFile::read(path.string(),missing)==0 && !missing);
+				std::filesystem::remove(chunks);std::filesystem::create_directory(chunks);
+				assert(NetherVersionFile::read(path.string(),missing)==1 && missing);
+				for(const auto& bytes:{std::string{},std::string("3x"),std::string(65,' ')+"1"}) {
+					std::ofstream(marker)<<bytes;
+					assert(NetherVersionFile::read(path.string(),missing)==0 && !missing);
+				}
+				std::filesystem::remove(marker);std::filesystem::create_directory(marker);
+				assert(NetherVersionFile::read(path.string(),missing)==0 && !missing);
+				std::filesystem::remove(marker);
+				assert(NetherVersionFile::write(path.string(),3));
+				assert(NetherVersionFile::read(path.string(),missing)==3 && !missing);
+			}
 			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==13);
 			assert(NetherGenerator::next(13)==14);
 			assert(NetherGenerator::next(14)==15);
