@@ -470,6 +470,8 @@
 
 ### 基岩与世界下界
 
+- 下界 v20：`NetherBridgeStart @ 0xd3eb5a` 传入区块原点 +2 的最小角，`NBStartPiece @ 0xd41a90` 先抽取旋转，初始包围盒 19×10×19、高 64–73。布局后按 `StructureStart::moveInsideHeights @ 0xd5deac` 统一平移，参数 48、70；余量不足 2 不消耗随机数。其余构件的碰撞框和候选队列仍待校准，原有 v1–v19 锁不变。
+
 - 下界 v19：`NetherBridgePiece::fillWeighedTreasureList` 中的金、铁、钻石马铠以 ID 418、417、419 及对应权重 8、5、3 参与抽取。三者为不能穿在玩家身上的单件物品。保留 v6–v18 原来缺少马铠的抽取池；箱子坐标种子和分槽过程仍待与 PE 对照。
 
 - 下界 v18：按 PE 0.15.10 `NetherBridgePiece::generatePiece @ 0xd3fdb8`，深度 30 仍能抽取，只有无限构件剩余时不再延伸，工厂碰撞失败继续扫描后续候选，重复限制则重新抽取。`generateAndAddPiece @ 0xd401b2` 按起始框最小 X/Z 判断 112 格范围。仍保留本项目的 96 件上限与简化碰撞框；尚不能保证完整布局及随机流逐块一致。v1–v17 继续原有规则。

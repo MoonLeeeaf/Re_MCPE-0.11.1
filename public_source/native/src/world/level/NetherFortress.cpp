@@ -82,17 +82,25 @@ struct Weight {Kind kind;int weight,limit,width,length,height;bool repeat;};
 std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geometry) {
 	const bool pocket=geometry>=NetherBridgeGeometry::PocketSelection;
 	const bool revised=geometry>=NetherBridgeGeometry::StairsAndEnds,castle=geometry>=NetherBridgeGeometry::Castle;
-	const int x=cx*16+2,z=cz*16+2;
+	// PE NetherBridgeStart @ 0xd3eb5a passes the minimum corner, not
+	// the center. NBStartPiece @ 0xd41a90 spans 19x10x19 at y=64..73.
+	const bool pocketStart=geometry>=NetherBridgeGeometry::PocketStart;
+	const int x=cx*16+2+(pocketStart?9:0),z=cz*16+2+(pocketStart?9:0);
 	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
-	const int y=48+rng.nextInt(23);
+	const int direction=pocketStart?rng.nextInt(4):0;
+	const int y=pocketStart?69:48+rng.nextInt(23);
 	// Original piece selection uses primary and secondary weighted pools.
 	// The weight/limit table follows StructureNetherBridgePieces (Java 1.12.2)
 	// where the corresponding 0.15.10 factory bodies are not decompiled.
 	std::vector<Weight> primary={{Kind::Straight,30,0,5,19,5,true},{Kind::Crossing,10,4,19,19,5,false},{Kind::Room,10,4,7,7,7,false},{Kind::Stairs,10,3,7,7,10,false},{Kind::Throne,5,2,7,9,8,false},{Kind::Entrance,5,1,13,13,12,false}};
 	std::vector<Weight> secondary={{Kind::Corridor,25,0,5,5,6,true},{Kind::Crossing,15,5,5,5,6,false},{Kind::TurnLeft,5,10,5,5,6,false},{Kind::TurnRight,5,10,5,5,6,false},{Kind::Stairs,10,3,5,10,10,true},{Kind::Balcony,7,2,9,7,7,false},{Kind::StalkRoom,5,2,13,13,12,false}};
 	struct Exit {int x,y,z,dir,depth;bool inside;size_t parent;bool upper=false;};std::vector<Exit> pending;
-	std::vector<Piece> pieces{piece(Kind::Crossing,x,y,z-9,0,19,19,5)};
-	for(int d=0;d<4;++d)pending.push_back({x+dx[d]*10,y,z+dz[d]*10,d,1,false,0});
+	std::vector<Piece> pieces{piece(Kind::Crossing,x-dx[direction]*9,y,z-dz[direction]*9,direction,19,19,pocketStart?4:5)};
+	if(pocketStart)pieces.front().bottomOffset=-5;
+	for(int d=0;d<4;++d) {
+		const int side=(direction+d)&3;
+		pending.push_back({x+dx[side]*10,y,z+dz[side]*10,side,1,false,0});
+	}
 	Kind last=Kind::End;
 	const auto append=[&](const Piece& p,int d,int depth,bool inside,bool upper=false) {
 		const int side=(d-p.dir+4)&3;TilePos at;
@@ -159,6 +167,17 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 				pieces.push_back(p);
 			}
 		}
+	}
+	if(pocketStart) {
+		// StructureStart::moveInsideHeights @ 0xd5deac, called only after
+		// the complete bounding box is known (0xd3ec5e–0xd3ec6a).
+		int low=pieces.front().y+pieces.front().bottomOffset,high=pieces.front().y+pieces.front().height;
+		for(const auto& p:pieces) {
+			low=std::min(low,p.y+p.bottomOffset);high=std::max(high,p.y+p.height);
+		}
+		const int room=70-48-(high-low);
+		const int shift=48+(room>=2?rng.nextInt(room):0)-low;
+		for(auto& p:pieces)p.y+=shift;
 	}
 	return pieces;
 }
