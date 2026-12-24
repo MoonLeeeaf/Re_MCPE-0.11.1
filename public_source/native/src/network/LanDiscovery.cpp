@@ -1880,11 +1880,13 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (!advance || advance>=0x800000) return;
 			}
 			const float x=getFloat(payload+9), y=getFloat(payload+13), z=getFloat(payload+17), yaw=getFloat(payload+21);
-			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-64 && y<=256 && std::isfinite(yaw))) return;
+			const float pitch=getFloat(payload+29);
+			// Validate the entire pose before consuming the sequence or touching
+			// position. A discarded pitch must not leave a new gaze with old aim.
+			if (!(std::abs(x)<30000000 && std::abs(z)<30000000 && y>=-64 && y<=256 && std::isfinite(yaw) && std::isfinite(pitch))) return;
 			if (peer.nativeClient && peer.player && (peer.player->riding || peer.sentCartRide || payload[33]==2)) {
 				peer.yaw=std::fmod(-yaw,360.f);
-				const float pitch=getFloat(payload+29);
-				if (std::isfinite(pitch)) peer.pitch=std::clamp(pitch,-90.f,90.f);
+				peer.pitch=std::clamp(pitch,-90.f,90.f);
 				peer.lastMove=sequence; peer.hasMove=true;
 				positionPlayer(peer);
 				return;
@@ -1893,8 +1895,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			// Wire yaw increases toward -X; the shared gameplay yaw increases toward +X.
 			const float oldY=peer.y;
 			peer.x=x; peer.y=y; peer.z=z; peer.yaw=std::fmod(-yaw,360.f);
-			const float pitch=getFloat(payload+29);
-			if (std::isfinite(pitch)) peer.pitch=std::clamp(pitch,-90.f,90.f);
+			peer.pitch=std::clamp(pitch,-90.f,90.f);
 			if (sequenced) { peer.hasMove=true; peer.lastMove=sequence; }
 			if (peer.nativeClient && !peer.mayFly && peer.player) {
 				positionPlayer(peer);

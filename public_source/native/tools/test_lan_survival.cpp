@@ -3911,11 +3911,14 @@ int main(int argc,char** argv) {
 		assert(NetherPortal::ignite(blocks,TilePos(0,4,0)));
 		wait([&]{return guestReady==2 && changes==1 && observerRemovedTraveller;});
 		assert(server.playerViews().size()==1 && server.guestNames().size()==2);
-		const auto sendPose=[&](float x,float y,float z,bool stale=false) {
-			LanClient::Packet pose(9,0);pose[0]=0x9d;
-			pose[8]=uint8_t(changes-int(stale));
+		const auto movement=[](float x,float y,float z,uint32_t life,uint32_t dimension) {
+			LanClient::Packet pose{0x9d};
+			for(uint32_t counter:{life,dimension})for(int shift:{24,16,8,0})pose.push_back(uint8_t(counter>>shift));
 			for(float v:{x,y,z,0.f,0.f,0.f}) {uint32_t bits;std::memcpy(&bits,&v,4);for(int shift:{24,16,8,0})pose.push_back(uint8_t(bits>>shift));}
-			pose.insert(pose.end(),{0,0});assert(guest.sendGame(pose));
+			pose.insert(pose.end(),{0,0});return pose;
+		};
+		const auto sendPose=[&](float x,float y,float z,bool stale=false) {
+			assert(guest.sendGame(movement(x,y,z,0,changes-int(stale))));
 		};
 		const auto exit=arrival;
 		// Within the movement limit but from the previous dimension. The
@@ -3950,6 +3953,16 @@ int main(int argc,char** argv) {
 		}
 		assert(joinedNether && rejoined && server.playerViews().size()==1);
 		assert(restoredFlight);
+		// The UUID restores the world and pose, not the previous connection's
+		// move counters. Both packets are within the normal distance limit.
+		const auto savedViews=server.playerViews(&nether);assert(savedViews.size()==1);
+		const auto& savedView=savedViews.front();
+		assert(returning.sendGame(movement(savedView.x,savedView.y+1.62f,savedView.z+2.f,0,3)));
+		for(int i=0;i<50;++i){server.poll("dimensions",&overworld,{},savePath);returning.poll();observer.poll();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		assert(std::abs(server.playerViews(&nether).at(0).z-savedView.z)<.001f);
+		assert(returning.sendGame(movement(savedView.x,savedView.y+1.62f,savedView.z+2.f,0,0)));
+		for(int i=0;i<50;++i){server.poll("dimensions",&overworld,{},savePath);returning.poll();observer.poll();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
+		assert(std::abs(server.playerViews(&nether).at(0).z-savedView.z-2.f)<.001f);
 		assert(returning.sendGame({21}));
 		for(int i=0;i<6000 && server.guestNames().size()>1;++i) {
 			server.poll("dimensions",&overworld,{},savePath);observer.poll();observer.inbox.clear();
@@ -3986,6 +3999,22 @@ int main(int argc,char** argv) {
 		assert(readyCount==2 && transfers==1 && respawns==1 && traveller->isAlive());
 		assert(nether.players.empty() && overworld.players.size()==1 && overworld.players.front()==traveller);
 		assert(traveller->getLevel()==&overworld && traveller->health==traveller->getMaxHealth());
+		// Death in the Nether changes both counters. Matching either one alone
+		// is insufficient, and the old high bytes must not be truncated.
+		const float originX=traveller->posX,eyeY=traveller->bb.y0+1.62f,originZ=traveller->posZ;
+		for(auto counters:{std::pair<uint32_t,uint32_t>{0,1},{1,0},{1,257},{257,1}}) {
+			assert(survivor.sendGame(movement(originX+.5f,eyeY,originZ,counters.first,counters.second)));
+			for(int i=0;i<25;++i)pollSurvival();
+			assert(std::abs(traveller->posX-originX)<.001f);
+		}
+		auto malformed=movement(originX+.5f,eyeY,originZ,1,1);
+		malformed[29]=0x7f;malformed[30]=0xc0; // quiet NaN in pitch
+		assert(survivor.sendGame(malformed));
+		for(int i=0;i<25;++i)pollSurvival();
+		assert(std::abs(traveller->posX-originX)<.001f);
+		assert(survivor.sendGame(movement(originX+.5f,eyeY,originZ,1,1)));
+		for(int i=0;i<100 && std::abs(traveller->posX-originX)<.001f;++i)pollSurvival();
+		assert(std::abs(traveller->posX-originX-.5f)<.001f && transfers==1 && respawns==1);
 	}
 	{
 		LevelData data;data.setGameType(GameType::Creative);
