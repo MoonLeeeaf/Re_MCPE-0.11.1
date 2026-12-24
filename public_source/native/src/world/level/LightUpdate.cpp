@@ -30,11 +30,12 @@ int clampY(int y)
 
 // _ZN11LightUpdateC2ER10TileSourceRK10LightLayerRK7TilePosS7_ @ 0x16da2c
 LightUpdate::LightUpdate(TileSource& source_, const LightLayer& layer,
-                         const TilePos& min, const TilePos& max)
+                         const TilePos& min, const TilePos& max, bool emittersOnly_)
 	: lightLayer(&layer),
 	  source(&source_),
 	  minX(min.x), minY(clampY(min.y)), minZ(min.z),
-	  maxX(max.x), maxY(clampY(max.y)), maxZ(max.z)
+	  maxX(max.x), maxY(clampY(max.y)), maxZ(max.z),
+	  emittersOnly(emittersOnly_ && &layer==&LightLayer::Block)
 {
 }
 
@@ -50,6 +51,7 @@ void LightUpdate::update()
 bool LightUpdate::advance(unsigned& work)
 {
 	if (!source || !lightLayer) return true;
+	if (lightLayer==&LightLayer::Sky && source->getLevel()->isNether())return true;
 	if (!started) {
 		if (minX > maxX) std::swap(minX, maxX);
 		if (minY > maxY) std::swap(minY, maxY);
@@ -79,14 +81,20 @@ bool LightUpdate::advance(unsigned& work)
 		--work;
 		if (auto* chunk=loaded(seedX,seedZ)) {
 			const int x=seedX&15,z=seedZ&15;
-			const int current=chunk->getBrightness(*lightLayer,x,seedY,z).value;
-			const bool openSky=sky && chunk->isSkyLit(x,seedY,z);
-			if (!openSky || current!=15) {
-				const int tile=chunk->getTile(x,seedY,z);
-				// An opaque, already-dark cell cannot transmit light. Only
-				// enqueue it if it can emit or currently holds stale light.
-				if (current || openSky || Tile::lightBlock[tile]<15 || (!sky && Tile::lightEmission[tile]))
-					seed(seedX,seedY,seedZ);
+			if(emittersOnly) {
+				// A newly initialized chunk has no stale block light. Seed every
+				// emitter together, not the surrounding dark air or solid rock.
+				if(Tile::lightEmission[chunk->getTile(x,seedY,z)])seed(seedX,seedY,seedZ);
+			} else {
+				const int current=chunk->getBrightness(*lightLayer,x,seedY,z).value;
+				const bool openSky=sky && chunk->isSkyLit(x,seedY,z);
+				if (!openSky || current!=15) {
+					const int tile=chunk->getTile(x,seedY,z);
+					// An opaque, already-dark cell cannot transmit light. Only
+					// enqueue it if it can emit or currently holds stale light.
+					if (current || openSky || Tile::lightBlock[tile]<15 || (!sky && Tile::lightEmission[tile]))
+						seed(seedX,seedY,seedZ);
+				}
 			}
 		} else seedY=maxY;
 		if (++seedY>maxY) {

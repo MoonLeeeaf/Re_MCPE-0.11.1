@@ -55,6 +55,7 @@
 #include "world/level/storage/StorageNbt.h"
 #include "world/level/LevelChunk.h"
 #include "world/level/LightLayer.h"
+#include "world/level/LightUpdate.h"
 #include "world/level/TileSource.h"
 #include "world/level/TileTickingQueue.h"
 #include "world/level/material/Material.h"
@@ -4187,8 +4188,17 @@ int main(int argc,char** argv) {
 			assert(netherPostProcessSeed(0,0,1)==1273124119u);
 			assert(netherPostProcessSeed(0,-1,1)==94556096u);
 			const auto* a=first.getChunkAt(48,-32);
+			assert(a && !a->isSkyLit(8,127,8));
+			assert(std::all_of(std::begin(a->skyLight),std::end(a->skyLight),[](uint8_t n){return n==0;}));
+			unsigned budget=1;
+			LightUpdate sky(first.getTileSource(),LightLayer::Sky,TilePos(48,0,-32),TilePos(63,127,-17));
+			assert(sky.advance(budget) && budget==1);
+			auto* view=second.getChunkSource();
+			const auto* b=view->requestChunk(ChunkPos(3,-2),ChunkSource::LOAD_MODE_VIEW);
+			assert(b && !view->advanceViewLighting(std::chrono::steady_clock::now()));
+			assert(view->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
+			assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
 			second.getChunkAt(64,-32);
-			const auto* b=second.getChunkAt(48,-32);
 			assert(a && b && std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
 			for(int x=0;x<16;++x)for(int z=0;z<16;++z)assert(a->getTile(x,0,z)==7 && a->getTile(x,127,z)==7);
 			const auto oldPath=std::filesystem::path(folder)/"nether-v6-lock";

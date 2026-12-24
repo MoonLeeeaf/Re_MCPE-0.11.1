@@ -241,8 +241,15 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 		else source.runLightUpdates(layer,min,max);
 	};
 	for (const auto* layer : {&LightLayer::Sky,&LightLayer::Block}) {
-		if (layer==&LightLayer::Sky) light(*layer,lo,hi);
-		else for (int lx=0;lx<16;++lx) for (int lz=0;lz<16;++lz) for (int y=0;y<128;++y) {
+		if (layer==&LightLayer::Sky) {
+			if(level->isNether())continue;
+			light(*layer,lo,hi);
+		} else if(level->isNether()) {
+			// A lava sea contains thousands of emitters. Use a single resumable
+			// multi-source pass; the shared-border passes below still import light.
+			if(mode==LOAD_MODE_VIEW)viewLighting.emplace_back(std::in_place,source,*layer,lo,hi,true);
+			else LightUpdate(source,*layer,lo,hi,true).update();
+		} else for (int lx=0;lx<16;++lx) for (int lz=0;lz<16;++lz) for (int y=0;y<128;++y) {
 			if (!Tile::lightEmission[chunk->getTile(lx,y,lz)]) continue;
 			const TilePos emitter(x+lx,y,z+lz);
 			light(*layer,emitter,emitter);

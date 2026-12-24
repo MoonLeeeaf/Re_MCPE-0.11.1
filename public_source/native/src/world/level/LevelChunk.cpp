@@ -191,6 +191,7 @@ int LevelChunk::getRawBrightness(int x, int y, int z, int skySubtract) const
 // _ZN10LevelChunk8isSkyLitERK12ChunkTilePos @ 0x1d56b4
 bool LevelChunk::isSkyLit(int x, int y, int z) const
 {
+	if(level && level->isNether())return false;
 	if (heightsDirty) const_cast<LevelChunk*>(this)->recalcHeightmap();
 	return y > heights[(x & 15) + (z & 15)*WIDTH];
 }

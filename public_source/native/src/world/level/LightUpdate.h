@@ -25,7 +25,7 @@ class LightUpdate
 {
 public:
 	LightUpdate(TileSource& source, const LightLayer& layer,
-	            const TilePos& min, const TilePos& max);
+	            const TilePos& min, const TilePos& max, bool emittersOnly=false);
 
 	void update();
 	bool advance(unsigned& work);
@@ -40,7 +40,7 @@ public:
 	int maxX, maxY, maxZ;         // 20
 
 private:
-	bool started=false, seeded=false;
+	bool emittersOnly=false, started=false, seeded=false;
 	int seedX=0,seedY=0,seedZ=0;
 	std::deque<TilePos> queue;
 	std::unordered_set<uint64_t> pending;
