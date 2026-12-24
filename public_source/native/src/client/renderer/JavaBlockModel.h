@@ -9,7 +9,7 @@ class AppPlatform;
 // coordinates. Rotated elements and arbitrary texture bindings require the
 // dedicated model tessellator, so callers may reject unsupported models.
 namespace JavaBlockModel {
-// Connected fence states live outside the normal id*16+data key range.
+// Connected fences, panes and bars live outside the normal id*16+data key range.
 inline int fenceKey(int id,int mask) {return -1-id*16-mask;}
 inline std::string fenceProperties(int mask) {
 	std::string properties;
@@ -19,6 +19,12 @@ inline std::string fenceProperties(int mask) {
 		properties+=direction;properties+=(mask&bit)?"=true":"=false";bit<<=1;
 	}
 	return properties;
+}
+inline std::string logProperties(int id,int data) {
+	const char* const woods[]={"oak","spruce","birch","jungle","acacia","dark_oak"};
+	const char* const axes[]={"y","x","z","none"};
+	if(data<0 || data>15 || (id!=17 && id!=162) || (id==162 && (data&3)>1))return {};
+	return std::string("axis=")+axes[data>>2]+",variant="+woods[(id==162?4:0)+(data&3)];
 }
 struct Option { std::vector<AABB> boxes; uint32_t weight=1; };
 struct State {

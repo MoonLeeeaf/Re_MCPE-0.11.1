@@ -59,7 +59,30 @@ bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* 
 	}
 	return false;
 }
-bool matches(const SmallJson::Value& condition,const std::map<std::string,std::string>& properties) {
+using Properties=std::map<std::string,std::string>;
+bool parseProperties(const std::string& key,Properties& properties) {
+	if(key.empty() || key=="normal")return true;
+	for(size_t i=0;i<key.size();) {
+		const auto comma=key.find(',',i),end=comma==std::string::npos?key.size():comma;
+		const auto equal=key.find('=',i);
+		if(equal==std::string::npos || equal<=i || equal+1>=end || key.find('=',equal+1)<end)return false;
+		if(!properties.emplace(key.substr(i,equal-i),key.substr(equal+1,end-equal-1)).second)return false;
+		if(end==key.size())break;
+		i=end+1;if(i==key.size())return false;
+	}
+	return true;
+}
+const SmallJson::Value* variantFor(const SmallJson::Value& variants,const std::string& variant,const Properties& properties) {
+	if(const auto* exact=variants.get(variant))return exact;
+	// Java blockstate property ordering is independent of PE's metadata order.
+	if(properties.size()>1)for(const auto& [key,entry]:variants.object) {
+		Properties candidate;
+		if(parseProperties(key,candidate) && candidate==properties)return &entry;
+	}
+	if(const auto* normal=variants.get("normal"))return normal;
+	return variants.get("");
+}
+bool matches(const SmallJson::Value& condition,const Properties& properties) {
 	if(condition.type!=SmallJson::Value::Object)return false;
 	for(const auto& [key,value]:condition.object) {
 		if(key=="OR" || key=="AND") {
@@ -67,14 +90,18 @@ bool matches(const SmallJson::Value& condition,const std::map<std::string,std::s
 			const auto test=[&](const auto& child){return matches(child,properties);};
 			if(key=="OR" ? !std::any_of(value.array.begin(),value.array.end(),test) : !std::all_of(value.array.begin(),value.array.end(),test))return false;
 		} else {
-			const auto found=properties.find(key);if(found==properties.end() || value.type!=SmallJson::Value::String)return false;
+			const auto found=properties.find(key);if(found==properties.end())return false;
+			if(value.type!=SmallJson::Value::String && !(value.type==SmallJson::Value::Scalar && (value.text=="true" || value.text=="false")))return false;
+			const bool negate=!value.text.empty() && value.text.front()=='!';
 			bool match=false;
-			for(size_t i=0;i<=value.text.size();) {
+			for(size_t i=negate?1:0;i<=value.text.size();) {
 				const auto end=value.text.find('|',i);
-				if(value.text.substr(i,end==std::string::npos?end:end-i)==found->second){match=true;break;}
-				if(end==std::string::npos)break;i=end+1;
+				if(i==end || i==value.text.size())return false;
+				if(value.text.compare(i,end==std::string::npos?end:end-i,found->second)==0)match=true;
+				if(end==std::string::npos)break;
+				i=end+1;
 			}
-			if(!match)return false;
+			if(match==negate)return false;
 		}
 	}
 	return true;
@@ -107,17 +134,11 @@ bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std:
 		maxBoxes+=largest;if(options.empty() || maxBoxes>64)return false;
 		result.parts.push_back(std::move(options));return true;
 	};
+	Properties properties;
+	if(!parseProperties(variant,properties))return false;
 	if(const auto* variants=states.get("variants")) {
-		const auto* entry=variants->get(variant);if(!entry)entry=variants->get("normal");
-		if(!append(entry))return false;
+		if(!append(variantFor(*variants,variant,properties)))return false;
 	} else if(const auto* multipart=states.get("multipart")) {
-		std::map<std::string,std::string> properties;
-		for(size_t i=0;i<variant.size();) {
-			const auto end=variant.find(',',i), equal=variant.find('=',i);
-			if(equal!=std::string::npos && (end==std::string::npos || equal<end))
-				properties.emplace(variant.substr(i,equal-i),variant.substr(equal+1,end==std::string::npos?end:end-equal-1));
-			if(end==std::string::npos)break;i=end+1;
-		}
 		for(const auto& part:multipart->array) {
 			const auto* condition=part.get("when");
 			if((!condition || matches(*condition,properties)) && !append(part.get("apply")))return false;

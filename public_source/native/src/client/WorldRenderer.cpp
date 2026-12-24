@@ -149,6 +149,10 @@ public:
 		return it==chestShapes.end() ? nullptr : &it->second;
 	}
 	const JavaBlockModel::State* model(int id,int data)const {auto it=models.find(id*16+data);return it==models.end()?nullptr:it->second.get();}
+	bool hasConnectedModels(int id)const {
+		const auto it=models.lower_bound(JavaBlockModel::fenceKey(id,15));
+		return it!=models.end() && it->first<=JavaBlockModel::fenceKey(id,0);
+	}
 	const JavaBlockModel::State* fenceModel(int id,int mask)const {
 		const auto it=models.find(JavaBlockModel::fenceKey(id,mask));return it==models.end()?nullptr:it->second.get();
 	}
@@ -920,8 +924,18 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						} else part(.125f,y,.4375f,.875f,y+.125f,.5625f);
 					}
 				} else if (pane) {
-					// Build the model from connected strips, not the enclosing selection box.
-					pane->appendModelBoxes(&source, bx, by, bz, pieces);
+					const auto* model=[&]() -> const JavaBlockModel::State* {
+						if(!snapshot || !snapshot->hasConnectedModels(tile))return nullptr;
+						const int mask=int(pane->connectsTo(&source,bx-1,by,bz)) |
+						               (int(pane->connectsTo(&source,bx+1,by,bz))<<1) |
+						               (int(pane->connectsTo(&source,bx,by,bz-1))<<2) |
+						               (int(pane->connectsTo(&source,bx,by,bz+1))<<3);
+						return snapshot->fenceModel(tile,mask);
+					}();
+					if(model) {
+						model->select(bx,by,bz,pieces);
+						for(auto& part:pieces)part=part.translated(bx,by,bz);
+					} else pane->appendModelBoxes(&source,bx,by,bz,pieces);
 				} else if (auto* fence = dynamic_cast<FenceTile*>(block); fence && renderShape == Tile::SHAPE_FENCE) {
 					// The collision hull is not the model: original tessellation has a post and paired rails.
 					const TilePos self(bx, by, bz);
@@ -1155,7 +1169,14 @@ void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& 
 	};
 	for(int i=0;i<6;++i)variant(5*16+i,"planks",woods[i]);
 	for(int i=0;i<7;++i)variant(16+i,"stone",stones[i]);
-	for(const auto& [id,name]:{std::pair<int,const char*>{85,"oak_fence"},{113,"nether_brick_fence"}}) {
+	for(int id:{17,162})for(int data=0;data<16;++data) {
+		const auto properties=JavaBlockModel::logProperties(id,data);
+		if(properties.empty())continue;
+		auto model=std::make_shared<JavaBlockModel::State>();
+		if(JavaBlockModel::loadState(platform,pack,id==17?"log":"log2",properties,*model))
+			resourceModels[id*16+data]=std::move(model);
+	}
+	for(const auto& [id,name]:{std::pair<int,const char*>{85,"oak_fence"},{113,"nether_brick_fence"},{101,"iron_bars"},{102,"glass_pane"}}) {
 		for(int mask=0;mask<16;++mask) {
 			auto model=std::make_shared<JavaBlockModel::State>();
 			if(JavaBlockModel::loadState(platform,pack,name,JavaBlockModel::fenceProperties(mask),*model))

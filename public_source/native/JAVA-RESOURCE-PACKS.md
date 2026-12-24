@@ -2,6 +2,8 @@
 
 ## 当前实现
 
+- `log` / `log2` 根据 PE 原木附加值选择六种木材和 `axis=y/x/z/none`。`variants` 支持属性换序，优先精确键，再匹配同一属性集合，最后尝试 `normal` 和空键。铁栏杆与玻璃板按 PE 实际连接状态读取 `iron_bars`、`glass_pane` 的 16 种组合；`multipart.when` 支持布尔值与 `!` 反选。缺少对应几何时保留 PE 显示和碰撞。
+
 - `variants` 和 `multipart.apply` 数组可按正整数 `weight` 选择不同几何。方块世界坐标决定选择，区块重建不重新抽取；每个状态最多读取 256 个候选，最终最多 64 个长方体。模型仅改变显示，不改变碰撞体积。
 
 - Java 模型几何覆盖支持部分方块的 `variants`、父模型、cuboid `elements`、blockstate 的 90° 整体 X/Y 旋转及木板、石材附加值。橡木及下界砖栅栏按东南西北 16 种连接状态选择 multipart 模型，支持属性、AND 和 OR 条件，缺失时使用 PE 栏杆几何。纹理仍沿用既有图集映射，独立面 UV、材质和 element rotation 尚未实现。

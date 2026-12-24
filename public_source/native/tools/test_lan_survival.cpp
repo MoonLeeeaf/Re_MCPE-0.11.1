@@ -1106,6 +1106,35 @@ int main(int argc,char** argv) {
 			state.select(x,70,-3,chosen);assert(chosen.size()==1 && chosen.front().y1==height);
 		}
 		assert(different);
+		std::ofstream(assets/"blockstates/log.json")<<R"({"variants":{
+			"variant=oak,axis=x":{"model":"block/high","x":90},
+			"axis=y,variant=oak":{"model":"block/low"},
+			"":{"model":"block/high"}
+		}})";
+		assert(JavaBlockModel::logProperties(17,4)=="axis=x,variant=oak");
+		assert(JavaBlockModel::logProperties(17,11)=="axis=z,variant=jungle");
+		assert(JavaBlockModel::logProperties(162,13)=="axis=none,variant=dark_oak");
+		assert(JavaBlockModel::logProperties(162,2).empty() && JavaBlockModel::logProperties(17,16).empty());
+		assert(JavaBlockModel::loadState(&platform,"sound-options","log",JavaBlockModel::logProperties(17,4),state));
+		state.select(0,0,0,chosen);assert(chosen.size()==1 && chosen.front().z0==.25f && chosen.front().y1==1.f);
+		assert(JavaBlockModel::loadState(&platform,"sound-options","log",JavaBlockModel::logProperties(17,0),state));
+		state.select(0,0,0,chosen);assert(chosen.size()==1 && chosen.front().y1==.25f);
+		assert(!JavaBlockModel::loadState(&platform,"sound-options","log","axis=y,axis=x",state));
+		state.select(0,0,0,chosen);assert(chosen.front().y1==.25f);
+		assert(JavaBlockModel::loadState(&platform,"sound-options","log",JavaBlockModel::logProperties(17,1),state));
+		state.select(0,0,0,chosen);assert(chosen.front().y1==.75f);
+		std::ofstream(assets/"blockstates/glass_pane.json")<<R"({"multipart":[
+			{"apply":{"model":"block/low"}},
+			{"when":{"east":true,"north":"!true"},"apply":{"model":"block/high"}},
+			{"when":{"south":"!true|false"},"apply":{"model":"block/high"}},
+			{"when":{"west":false},"apply":{"model":"block/low"}}
+		]})";
+		for(int mask=0;mask<16;++mask) {
+			assert(JavaBlockModel::fenceKey(101,mask)!=JavaBlockModel::fenceKey(102,mask));
+			assert(JavaBlockModel::loadState(&platform,"sound-options","glass_pane",JavaBlockModel::fenceProperties(mask),state));
+			state.select(-17,63,16,chosen);
+			assert(chosen.size()==size_t(1+bool((mask&2) && !(mask&4))+!(mask&1)));
+		}
 		std::ofstream(assets/"blockstates/oak_fence.json")<<R"({"multipart":[
 			{"apply":{"model":"block/low"}},
 			{"when":{"west":"true"},"apply":{"model":"block/high"}},
