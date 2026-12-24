@@ -4037,6 +4037,22 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(13)==14);
 			assert(NetherGenerator::next(14)==15);
 			assert(NetherGenerator::next(15)==16);
+			assert(NetherGenerator::next(16)==17);
+			{
+				LevelChunk prior(first,ChunkPos(-1,0),false),current(second,ChunkPos(-1,0),false);
+				const auto solid=[](LevelChunk& chunk){std::fill(std::begin(chunk.tileData),std::end(chunk.tileData),87);};
+				solid(prior);solid(current);
+				decorateNetherRegion(prior,0,solid,true,true,true,false);
+				decorateNetherRegion(current,0,solid,true,true,true,true);
+				int oreChanges=0,springChanges=0;
+				for(int i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+					const auto a=prior.tileData[i],b=current.tileData[i];
+					if(a==b)continue;
+					oreChanges+=a==153 || b==153;
+					springChanges+=a==10 || b==10;
+				}
+				assert(oreChanges>0 && springChanges>0);
+			}
 			{
 				LevelChunk before(first,ChunkPos(-1,0),false),after(second,ChunkPos(-1,0),false);
 				const auto rock=[](LevelChunk& c){std::fill(std::begin(c.tileData),std::end(c.tileData),87);};
