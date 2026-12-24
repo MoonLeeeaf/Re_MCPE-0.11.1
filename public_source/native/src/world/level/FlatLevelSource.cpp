@@ -372,7 +372,7 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 		else {
 			const auto seed=uint32_t(level->getLevelData()->getSeed());
 			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5,netherVersion>=7);
-			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed,this](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false,netherVersion>=7);},netherVersion>=8);
+			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed,this](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false,netherVersion>=7);},netherVersion>=8,netherVersion>=15);
 			if(netherVersion>=6) {
 				const auto geometry=netherVersion>=14?NetherBridgeGeometry::Castle:netherVersion==13?NetherBridgeGeometry::StairsAndEnds:netherVersion==12?NetherBridgeGeometry::Corridors:
 				                    netherVersion==11?NetherBridgeGeometry::Throne:netherVersion==10?NetherBridgeGeometry::Crossing:

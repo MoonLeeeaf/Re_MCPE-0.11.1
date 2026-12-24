@@ -55,7 +55,7 @@ uint32_t netherPostProcessSeed(uint32_t seed,int cx,int cz) {
 	return seed^(uint32_t(cx)*a+uint32_t(cz)*b);
 }
 
-template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false,bool originalSeed=false) {
+template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false,bool originalSeed=false,bool sealedSprings=false) {
 	// HellRandomLevelSource::postProcess @ 0xd74174: springs, fire,
 	// two glowstone passes, mushrooms, quartz (14), enclosed springs.
 	// v3/v4 retain their initial clipped replay. The region replay uses the
@@ -70,7 +70,9 @@ template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool o
 			for(const auto& d: {std::array<int,3>{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0}}) {
 				const int id=view.get(x+d[0],y+d[1],z+d[2]);rock+=id==87;air+=id==0;
 			}
-			if((!enclosed && rock==4 && air==1)||(enclosed && rock==5))view.put(x,y,z,10);
+			// WorldGenHellLava (Java 1.12.2) permits a fully enclosed source
+			// during either pass; the first pass also permits one opening.
+			if(netherSpringFits(rock,air,enclosed,sealedSprings))view.put(x,y,z,10);
 		}
 	};
 	spring(8,false);
@@ -115,7 +117,7 @@ void decorateNether(LevelChunk& chunk,uint32_t seed) {
 	ChunkView view{chunk};decorate(view,seed,chunk.chunkX,chunk.chunkZ);
 }
 
-void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare,bool originalSeed) {
+void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare,bool originalSeed,bool sealedSprings) {
 	// Replay neighboring source chunks against a private terrain window.
 	// Never mutate loaded neighboring chunks or depend on request order.
 	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> adjacent;
@@ -126,6 +128,6 @@ void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<vo
 	}
 	RegionView view{chunk,adjacent};
 	for(int x=chunk.chunkX-1;x<=chunk.chunkX+1;++x)for(int z=chunk.chunkZ-1;z<=chunk.chunkZ+1;++z) {
-		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true,originalSeed);
+		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true,originalSeed,sealedSprings);
 	}
 }

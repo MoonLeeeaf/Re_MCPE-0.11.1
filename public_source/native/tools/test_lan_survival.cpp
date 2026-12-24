@@ -4011,6 +4011,13 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::defaultVersion(true)==1 && NetherGenerator::defaultVersion(false)==NetherGenerator::Latest);
 			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==13);
 			assert(NetherGenerator::next(13)==14);
+			assert(NetherGenerator::next(14)==15);
+			assert(!netherSpringFits(5,0,false,false) && netherSpringFits(5,0,false,true));
+			for(bool revised:{false,true}) {
+				assert(netherSpringFits(5,0,true,revised));
+				assert(netherSpringFits(4,1,false,revised) && !netherSpringFits(4,1,true,revised));
+				assert(!netherSpringFits(3,2,false,revised) && !netherSpringFits(4,0,false,revised));
+			}
 			assert(NetherGenerator::next(NetherGenerator::Latest)==1 && !NetherGenerator::supported(NetherGenerator::Latest+1));
 			assert(Tile::netherFence && Tile::tiles[113]==Tile::netherFence && Item::items[113]);
 			assert(dynamic_cast<FenceTile*>(Tile::netherFence) && !Tile::solid[113]);
