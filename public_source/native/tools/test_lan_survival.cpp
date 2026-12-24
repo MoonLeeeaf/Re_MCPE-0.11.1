@@ -4083,6 +4083,14 @@ int main(int argc,char** argv) {
 			Level old(false,oldPath.string(),&data,false,Level::Dimension::Nether);
 			assert(old.getChunkSource()->canOpenTerrain() && old.getChunkAt(48,-32));
 			int locked=0;std::ifstream marker(oldPath/"nether-generator");marker>>locked;assert(locked==6);
+			{
+				const auto path=std::filesystem::path(folder)/"nether-v20-lock";
+				std::filesystem::create_directory(path);
+				{std::ofstream version(path/"nether-generator");version<<20<<'\n';}
+				Level prior(false,path.string(),&data,false,Level::Dimension::Nether);
+				assert(prior.getChunkSource()->canOpenTerrain() && prior.getChunkAt(-16,-16));
+				int version=0;std::ifstream input(path/"nether-generator");input>>version;assert(version==20);
+			}
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),87)>0);
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;
@@ -4096,6 +4104,36 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(17)==18);
 			assert(NetherGenerator::next(18)==19);
 			assert(NetherGenerator::next(19)==20);
+			assert(NetherGenerator::next(20)==21);
+			// Sample starts in the negative quadrant. The center lies at +11,
+			// and the fourth arm has an open deck but no directly attached piece.
+			unsigned orientations=0;
+			for(uint32_t seed=0;seed<256 && orientations!=15;++seed) {
+				Random region(int32_t(seed ^ uint32_t(-1) ^ (uint32_t(-1)<<4)));
+				region.genrand_int32();if(region.nextInt(3))continue;
+				const int cx=-12+region.nextInt(8),cz=-12+region.nextInt(8);
+				Random rotation(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
+				const int dir=rotation.nextInt(4);
+				if(orientations&(1u<<dir))continue;
+				const auto tile=[&](int x,int y,int z) {
+					LevelChunk chunk(first,ChunkPos(cx+x/16,cz+z/16),false);
+					placeBranchingNetherFortress(chunk,seed,NetherBridgeGeometry::PocketChildren);
+					return int(chunk.getTile(x&15,y,z&15));
+				};
+				LevelChunk start(first,ChunkPos(cx,cz),false);
+				placeBranchingNetherFortress(start,seed,NetherBridgeGeometry::PocketChildren);
+				int floor=0;
+				for(int y=1;y<127;++y)if(start.getTile(11,y,11)==112)floor=y;
+				assert(floor>=52 && floor<70 && start.getTile(11,floor-1,11)==112);
+				constexpr int dx[]={0,-1,0,1},dz[]={1,0,-1,0};
+				for(int side=0;side<4;++side) {
+					const int x=11+9*dx[side],z=11+9*dz[side];
+					assert(tile(x,floor,z)==112 && tile(x,floor+1,z)==0);
+					if(side!=((dir+2)&3))assert(tile(x+dx[side],floor,z+dz[side])==112);
+				}
+				orientations|=1u<<dir;
+			}
+			assert(orientations==15);
 			for(int id:{417,418,419}) {
 				ItemInstance horseArmor(id,1,0);assert(horseArmor.getId()==id && horseArmor.getMaxStackSize()==1);
 				ItemInstance recovered;recovered.load(horseArmor.save());assert(recovered.getId()==id && recovered.count==1);
@@ -4182,8 +4220,8 @@ int main(int argc,char** argv) {
 				std::vector<TilePos> seedCages,seedLoot;
 				for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::PocketStart);
-				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::PocketStart);
+				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::PocketChildren);
+				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::PocketChildren);
 				for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=1;y<127;++y) {
 					if(current.getTile(x,y,z)==115) {
 						++wartCount;

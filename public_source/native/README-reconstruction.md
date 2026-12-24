@@ -470,6 +470,7 @@
 
 ### 基岩与世界下界
 
+- 下界 v21：从 `NBStartPiece` 虚表确认起点继承 `NBBridgeCrossing::addChildren @ 0xd4112c`。十字桥按前、左、右扩展，后方保留开放桥面。按 `NetherBridgeStart @ 0xd3ebbc` 从已接入的构件中随机选择下一件，同一父件的出口顺序处理。直桥和大型十字桥碰撞框改为桥面下 5 格到上 4 格。旧 v1–v20 锁保留；96 件上限、部分构件碰撞框、权重和随机消耗仍待逐项校准。
 - 下界 v20：`NetherBridgeStart @ 0xd3eb5a` 传入区块原点 +2 的最小角，`NBStartPiece @ 0xd41a90` 先抽取旋转，初始包围盒 19×10×19、高 64–73。布局后按 `StructureStart::moveInsideHeights @ 0xd5deac` 统一平移，参数 48、70；余量不足 2 不消耗随机数。其余构件的碰撞框和候选队列仍待校准，原有 v1–v19 锁不变。
 
 - 下界 v19：`NetherBridgePiece::fillWeighedTreasureList` 中的金、铁、钻石马铠以 ID 418、417、419 及对应权重 8、5、3 参与抽取。三者为不能穿在玩家身上的单件物品。保留 v6–v18 原来缺少马铠的抽取池；箱子坐标种子和分槽过程仍待与 PE 对照。

@@ -85,9 +85,12 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 	// PE NetherBridgeStart @ 0xd3eb5a passes the minimum corner, not
 	// the center. NBStartPiece @ 0xd41a90 spans 19x10x19 at y=64..73.
 	const bool pocketStart=geometry>=NetherBridgeGeometry::PocketStart;
+	const bool pocketChildren=geometry>=NetherBridgeGeometry::PocketChildren;
 	const int x=cx*16+2+(pocketStart?9:0),z=cz*16+2+(pocketStart?9:0);
 	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
-	const int direction=pocketStart?rng.nextInt(4):0;
+	// generateChildForward @ 0xd403aa: PE directions 0..3 are +Z,-X,-Z,+X.
+	const int rotation=pocketStart?rng.nextInt(4):0;
+	const int direction=pocketChildren?(4-rotation)&3:rotation;
 	const int y=pocketStart?69:48+rng.nextInt(23);
 	// Original piece selection uses primary and secondary weighted pools.
 	// The weight/limit table follows StructureNetherBridgePieces (Java 1.12.2)
@@ -97,27 +100,64 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 	struct Exit {int x,y,z,dir,depth;bool inside;size_t parent;bool upper=false;};std::vector<Exit> pending;
 	std::vector<Piece> pieces{piece(Kind::Crossing,x-dx[direction]*9,y,z-dz[direction]*9,direction,19,19,pocketStart?4:5)};
 	if(pocketStart)pieces.front().bottomOffset=-5;
-	for(int d=0;d<4;++d) {
-		const int side=(direction+d)&3;
-		pending.push_back({x+dx[side]*10,y,z+dz[side]*10,side,1,false,0});
+	if(!pocketChildren) {
+		for(int d=0;d<4;++d) {
+			const int side=(direction+d)&3;
+			pending.push_back({x+dx[side]*10,y,z+dz[side]*10,side,1,false,0});
+		}
 	}
 	Kind last=Kind::End;
-	const auto append=[&](const Piece& p,int d,int depth,bool inside,bool upper=false) {
+	const auto append=[&](size_t parent,int d,int depth,bool inside,bool upper=false) {
+		const auto& p=pieces[parent];
 		const int side=(d-p.dir+4)&3;TilePos at;
 		if(side==0)at=p.at(p.width/2,0,p.length-1);
 		else if(side==1)at=p.at(p.width-1,0,castle && p.kind==Kind::Balcony?2:p.length/2);
 		else if(side==3)at=p.at(0,0,castle && p.kind==Kind::Balcony?2:p.length/2);
 		else return;
 		const int rise=p.kind!=Kind::Stairs?0:!revised?3:p.width==7?6:-6;
-		pending.push_back({at.x+dx[d],at.y+rise+(upper?8:0),at.z+dz[d],d,depth,inside,pieces.size()-1,upper});
+		pending.push_back({at.x+dx[d],at.y+rise+(upper?8:0),at.z+dz[d],d,depth,inside,parent,upper});
 	};
+	// PE queues accepted pieces, not doors (NetherBridgeStart @ 0xd3ebbc,
+	// generateAndAddPiece @ 0xd402cc). Finish siblings before drawing the
+	// next parent. Through v20 keep the original randomized door queue.
+	struct Branch {size_t parent;int depth;bool inside;};
+	std::vector<Branch> branches;
+	const auto expand=[&](Branch branch) {
+		const auto& p=pieces[branch.parent];
+		const auto add=[&](int dir,bool inside,bool upper=false){append(branch.parent,dir,branch.depth,inside,upper);};
+		if(p.kind==Kind::End || p.kind==Kind::Throne)return;
+		if(castle && p.kind==Kind::Balcony) {
+			add((p.dir+3)&3,rng.nextInt(8)>0);
+			add((p.dir+1)&3,rng.nextInt(8)>0);
+			return;
+		}
+		if(castle && p.kind==Kind::StalkRoom)add(p.dir,true,true);
+		if(revised && p.kind==Kind::Stairs && p.width==7)add((p.dir+1)&3,branch.inside);
+		else if(p.kind!=Kind::TurnLeft && p.kind!=Kind::TurnRight)add(p.dir,branch.inside);
+		// NBStartPiece inherits NBBridgeCrossing::addChildren
+		// @ 0xd4112c: forward, then world-min and world-max on the lateral axis.
+		if(pocketChildren && p.kind==Kind::Crossing && p.width==19) {
+			add((p.dir&1)?2:3,false);
+			add((p.dir&1)?0:1,false);
+			return;
+		}
+		if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnLeft)add((p.dir+3)&3,branch.inside);
+		if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnRight)add((p.dir+1)&3,branch.inside);
+	};
+	if(pocketChildren)expand({0,1,false});
 	const auto connect=[&](const Exit& e,Piece& child) {
 		if(e.upper)pieces[e.parent].upperExit=true;
 		else pieces[e.parent].exits|=1u<<e.dir;
 		child.exits|=1u<<((e.dir+2)&3);
 	};
-	while(!pending.empty() && pieces.size()<96) {
-		const auto it=pending.begin()+rng.nextInt(int(pending.size()));const Exit e=*it;pending.erase(it);
+	while((!pending.empty() || !branches.empty()) && pieces.size()<96) {
+		if(pending.empty()) {
+			const auto next=branches.begin()+rng.nextInt(int(branches.size()));
+			const auto branch=*next;branches.erase(next);
+			expand(branch);continue;
+		}
+		const auto it=pocketChildren?pending.begin():pending.begin()+rng.nextInt(int(pending.size()));
+		const Exit e=*it;pending.erase(it);
 		// NetherBridgePiece::generateAndAddPiece @ 0xd401b2: compare both
 		// axes against the start bounding box minimum, not the crossing center.
 		const bool outside=pocket ? std::abs(e.x-pieces.front().minX)>112 || std::abs(e.z-pieces.front().minZ)>112 :
@@ -135,6 +175,11 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 			for(auto w=pool.begin();w!=pool.end();++w)if((roll-=w->weight)<0) {
 				if(w->kind==last && !w->repeat)break;
 				auto p=piece(w->kind,e.x,e.y,e.z,e.dir,w->width,w->length,w->height);
+				// NBBridgeStraight/Crossing::createPiece @ 0xd3f5cc/0xd3f66c:
+				// both factories use a ten-block box starting five below the deck.
+				if(pocketChildren && (p.kind==Kind::Straight || (p.kind==Kind::Crossing && p.width==19))) {
+					p.bottomOffset=-5;p.height=4;
+				}
 				if(revised && p.kind==Kind::Stairs && p.width==5)p.bottomOffset=-8;
 				if(castle && p.kind==Kind::Balcony)p=piece(p.kind,e.x,e.y,e.z,e.dir,9,9,7);
 				if(castle && (p.kind==Kind::StalkRoom || p.kind==Kind::Entrance))p.bottomOffset=-5;
@@ -144,17 +189,9 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 				p.chest=(p.kind==Kind::TurnLeft||p.kind==Kind::TurnRight)&&rng.nextInt(3)==0;
 				connect(e,p);
 				pieces.push_back(p);last=p.kind;if(w->limit && !--w->limit)pool.erase(w);
-				const bool inside=e.inside||p.kind==Kind::Entrance;
-				if(castle && p.kind==Kind::Balcony) {
-					append(p,(p.dir+3)&3,e.depth+1,rng.nextInt(8)>0);
-					append(p,(p.dir+1)&3,e.depth+1,rng.nextInt(8)>0);
-					added=true;break;
-				}
-				if(castle && p.kind==Kind::StalkRoom)append(p,p.dir,e.depth+1,true,true);
-				if(revised && p.kind==Kind::Stairs && p.width==7)append(p,(p.dir+1)&3,e.depth+1,inside);
-				else if(p.kind!=Kind::Throne && p.kind!=Kind::TurnLeft && p.kind!=Kind::TurnRight)append(p,p.dir,e.depth+1,inside);
-				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnLeft)append(p,(p.dir+3)&3,e.depth+1,inside);
-				if(p.kind==Kind::Crossing||p.kind==Kind::Room||p.kind==Kind::Balcony||p.kind==Kind::TurnRight)append(p,(p.dir+1)&3,e.depth+1,inside);
+				const Branch branch{pieces.size()-1,e.depth+1,e.inside||p.kind==Kind::Entrance};
+				if(pocketChildren)branches.push_back(branch);
+				else expand(branch);
 				added=true;break;
 			}
 		}
@@ -165,6 +202,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 				connect(e,p);
 				if(revised)p.fillSeed=rng.nextInt();
 				pieces.push_back(p);
+				if(pocketChildren)branches.push_back({pieces.size()-1,e.depth+1,e.inside});
 			}
 		}
 	}
@@ -228,6 +266,8 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 						if(end<=2){if(transpose)support(w,u);else support(u,w);}
 					}
 				}
+				// PE postProcess clears both arms even on the start's unbranched side.
+				if(geometry>=NetherBridgeGeometry::PocketChildren)continue;
 				for(int side=0;side<4;++side)if(!(p.exits&(1u<<((p.dir+side)&3))))
 					for(int t=8;t<=10;++t)for(int v=0;v<3;++v) {
 						if(side%2==0)set(t,v,side==0?18:0,112);
