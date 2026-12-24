@@ -583,10 +583,6 @@ void GLGuiRenderContext::drawWorldMesh(uint64_t id, const std::string& name,
     const std::vector<WorldVertex>& vertices, const float* view, bool translucent, bool singleSided)
 {
 	if (!worldProgram || vertices.empty()) return;
-	if (singleSided) {
-		GuiRenderContext::drawWorldMesh(id, name, vertices, view, translucent, true);
-		return;
-	}
 	auto it = worldMeshes.find(id);
 	if (it == worldMeshes.end()) {
 		GLuint buffer = 0;
@@ -596,7 +592,16 @@ void GLGuiRenderContext::drawWorldMesh(uint64_t id, const std::string& name,
 		glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(WorldVertex), vertices.data(), GL_STATIC_DRAW);
 		it = worldMeshes.emplace(id, buffer).first;
 	}
+	// The world projection reverses X and uses positive forward Z. The
+	// camera-facing triangles selected by the CPU fallback therefore have
+	// CCW winding in window space. Keep portal/cutout vertices in their VBO.
+	if(singleSided) {
+		glFrontFace(GL_CCW);
+		glCullFace(GL_BACK);
+		glEnable(GL_CULL_FACE);
+	}
 	drawWorldBuffer(it->second, static_cast<GLsizei>(vertices.size()), name, view, false, translucent);
+	if(singleSided)glDisable(GL_CULL_FACE);
 }
 
 void GLGuiRenderContext::releaseWorldMesh(uint64_t id)

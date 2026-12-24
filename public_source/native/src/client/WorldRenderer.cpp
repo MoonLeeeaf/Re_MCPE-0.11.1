@@ -1238,7 +1238,7 @@ void WorldRenderer::advanceViewChunks(TileSource& source, float playerX, float p
 	// rendered view replaces old requests after turning or moving.
 	auto best=missingViewChunks.end();
 	float nearest=0.f;
-	const float range=(std::clamp(renderChunks,2,16)+1)*16.f;
+	const float range=(std::clamp(renderChunks,2,level->isNether()?4:16)+1)*16.f;
 	for (auto it=missingViewChunks.begin();it!=missingViewChunks.end();++it) {
 		const float dx=it->x*16.f+8.f-playerX,dz=it->z*16.f+8.f-playerZ;
 		const float distance=dx*dx+dz*dz;
@@ -1286,7 +1286,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		horizon.b+=(.2f-horizon.b)*mix;
 	}
 	const unsigned horizonRGB=0xff000000u|(unsigned(horizon.r*255)<<16)|(unsigned(horizon.g*255)<<8)|unsigned(horizon.b*255);
-	context.fill(0,0,width,height,underwater ? fogColor : horizonRGB);
+	const bool nether=level && level->isNether();
+	context.fill(0,0,width,height,underwater ? fogColor : nether ? 0xff331010u : horizonRGB);
 	// GameRenderer::getFov @ 0x23104c uses 60 degrees underwater.
 	const float viewFov = underwater ? 60.f : fov;
 	const float ys = 1.f / std::tan(viewFov * 0.5f * DEG2RAD), xs = ys * height / width;
@@ -1304,7 +1305,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	};
 	struct Visible { SectionPos pos; std::array<float,12> view; float distance, depth; };
 	std::vector<Visible> visible;
-	const float distance = std::clamp(renderChunks,2,16)*16.f;
+	// Nether fog saturates at 32 blocks of view depth. Keep a two-chunk
+	// margin for wide FOV and turns, rather than meshing an entire distant
+	// lava ocean and bedrock ceiling behind solid fog.
+	const float distance = std::clamp(renderChunks,2,nether?4:16)*16.f;
 	const float farPlane = 640.f; // Clouds are drawn on a separate, more distant plane.
 	const int minX = sectionAt(camX-distance), maxX = sectionAt(camX+distance);
 	const int minZ = sectionAt(camZ-distance), maxZ = sectionAt(camZ+distance);
@@ -1323,6 +1327,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 		if (dx*dx+dz*dz >= distance*distance) continue;
 		const auto* chunk = chunkSource ? chunkSource->getExistingChunk(ChunkPos(x,z)) : nullptr;
 		for (int y = minY; y <= maxY; ++y) {
+			if(nether) {
+				const float dy=camY-std::clamp(camY,y*16.f-1.f,y*16.f+17.f);
+				if(dx*dx+dy*dy+dz*dz>=distance*distance)continue;
+			}
 			if (chunk && !chunk->hasSectionTiles(y)) continue;
 			const auto view = viewAt(x*16.f,y*16.f,z*16.f);
 			// Reject only when all corners are outside the same plane. Torch and
@@ -1523,7 +1531,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 	// Camera-space depth is positive forward. At yaw zero (+Z), screen right is -X.
 	context.beginWorld(-xs,ys,NEAR_PLANE,farPlane);
 	context.setWorldLight(terrainLight);
-	if (level && level->isNether()) context.setWorldFog(.2f,.063f,.063f,32.f);
+	if (nether) context.setWorldFog(.2f,.063f,.063f,32.f);
 	else if (!underwater) {
 		context.setWorldFog(horizon.r,horizon.g,horizon.b,0.f);
 		context.setWorldDistanceFade(distance*.7f,distance);
