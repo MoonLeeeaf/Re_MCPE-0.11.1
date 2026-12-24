@@ -3856,18 +3856,25 @@ int main(int argc,char** argv) {
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),87)>0);
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;
+			bool crossingChangesDeck=false;
 			std::vector<TilePos> cages,loot;
 			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(one,0,true);placeBranchingNetherFortress(two,0,true);
+				placeBranchingNetherFortress(one,0,NetherBridgeGeometry::Crossing);placeBranchingNetherFortress(two,0,NetherBridgeGeometry::Crossing);
 				assert(std::equal(std::begin(one.tileData),std::end(one.tileData),std::begin(two.tileData)));
 				assert(std::equal(std::begin(one.dataArray),std::end(one.dataArray),std::begin(two.dataArray)));
+				LevelChunk prior(first,ChunkPos(cx,cz),false);
+				placeBranchingNetherFortress(prior,0,NetherBridgeGeometry::Straight);
+				for(int i=0;i<LevelChunk::BLOCK_COUNT && !crossingChangesDeck;++i)
+					crossingChangesDeck=prior.tileData[i]==112 && one.tileData[i]==0;
+				assert(prior.generatedNetherSpawners==one.generatedNetherSpawners);
+				assert(prior.generatedNetherChests==one.generatedNetherChests);
 				bricks+=std::count(std::begin(one.tileData),std::end(one.tileData),112);
 				spawners+=one.generatedNetherSpawners.size();chests+=one.generatedNetherChests.size();
 				cages.insert(cages.end(),one.generatedNetherSpawners.begin(),one.generatedNetherSpawners.end());
 				loot.insert(loot.end(),one.generatedNetherChests.begin(),one.generatedNetherChests.end());
 			}
-			assert(bricks>1000 && spawners>0 && chests>0);
+			assert(crossingChangesDeck && bricks>1000 && spawners>0 && chests>0);
 			// Publish terrain through the real chunk source, then reload its NBT.
 			const auto path=std::filesystem::path(folder)/"fortress-save";
 			std::filesystem::create_directory(path);

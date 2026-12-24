@@ -470,7 +470,9 @@
 
 ### 基岩与世界下界
 
-- 下界 v9 按 `NBBridgeStraight::postProcess @ 0xd4349c` 并参考 Java Straight 构件恢复直桥双层桥面、护墙、端部加厚、六排下延支柱及栅栏；未连接端口仍封闭。其余构件仍沿用 v6。新默认 v9。
+- 下界 v10 按 `NBBridgeCrossing::postProcess @ 0xd41184` 并参考 Java Crossing3 恢复大型十字桥的交叉桥面、四臂护墙及下延支柱，保留未连接端口的封口。新世界默认 v10，现有 v1–v9 锁保留；小型走廊交叉和其他构件仍待还原。
+
+- 下界 v9 按 `NBBridgeStraight::postProcess @ 0xd4349c` 并参考 Java Straight 构件恢复直桥双层桥面、护墙、端部加厚、六排下延支柱及栅栏；未连接端口仍封闭。
 
 - 下界 v8 恢复 `postProcess @ 0xd742ba–0xd742f0` 的世界种子 MT 两次抽取、右移一位、置奇数、区块坐标乘加再异或世界种子的随机入口。原版要塞后处理会先消耗该随机流，当前仍未精确接入构件随机消耗；新默认 v8。
 
