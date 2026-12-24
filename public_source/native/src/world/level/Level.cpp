@@ -1,5 +1,6 @@
 #include "Level.h"
 #include "BiomeSpawns.h"
+#include "LightLayer.h"
 #include "NetherFortress.h"
 
 #include "ChunkSource.h"
@@ -441,6 +442,7 @@ void Level::tickNaturalSpawning()
 				}))continue;
 				if(!tileSource->isSolidBlockingTile(px,y-1,pz) || !tileSource->isEmptyTile(px,y,pz) || !tileSource->isEmptyTile(px,y+1,pz))continue;
 				const int type=BiomeSpawns::netherMember(group.type,random);
+				if(!BiomeSpawns::netherLightAllows(type,tileSource->getBrightness(LightLayer::Block,px,y,pz).value,random))continue;
 				if(SpawnedAnimal::spawn(*tileSource,type,px+.5f,y,pz+.5f,true)){++count;++spawned;}
 			}
 			if(spawned)break;

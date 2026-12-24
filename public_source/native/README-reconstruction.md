@@ -535,6 +535,8 @@
 - 下界自然生成：按 PE 0.15.10 `HellBiome @ 0xcabd5c` 和 `NetherBridgeFeature @ 0xd3e7e2` 分别抽取种类与群体大小。`HellRandomLevelSource::getMobsAt @ 0xd748b0` 在构件内或要塞总包围盒内的下界砖上使用要塞表；v6 起按世界种子和已锁版本重建区块范围，不回写玩家改动。要塞骷髅逐只按 `Skeleton::finalizeMobSpawn @ 0xc0148c` 做 4/5 凋灵变体判定。普通下界的末影人权重 6 暂为空抽，群体选点、亮度、密度上限及掉落仍待校准。v1–v5 缺少构件范围，使用普通下界表。
 
 - 下界 v22：对照 PE 0.15.10 `NBBridgeStraight::createPiece @ 0xd3f5cc` 至 `NBCastleStalkRoom @ 0xd3fd20` 及 `NBBridgeEndFiller @ 0xd400f4`，用包围盒最低点 ≥ 11 过滤候选，按含两端的实际高度计算房间、楼梯、走廊、平台和封口的垂直碰撞范围。`NBStartPiece @ 0xd41b78–0xd426aa` 的权重和件数与现有表相符。v1–v21 继续使用已锁版本；个别门洞的横向偏移、转向和随机调用顺序仍需对照。
+- 下界自然生成光照：PE 0.15.10 `Monster::isDarkEnoughToSpawn @ 0xbfecf8` 的原始亮度比较用于要塞普通骷髅和凋灵骷髅。下界天光为 0，使用方块光与 0–7 随机阈值比较，光照 8 以上拒绝。`Blaze @ 0xbf9448` 直接允许，僵尸猪人、恶魂、岩浆怪有独立生成判定。该规则仅用于自然生成，不限制刷怪笼和刷怪蛋；未复现原版天空光预检的随机消耗。
+
 ## 下一步（按依赖顺序）
 
 已注册物品和方块的行为缺口见 [功能盘点](ITEM-TILE-AUDIT.md)。

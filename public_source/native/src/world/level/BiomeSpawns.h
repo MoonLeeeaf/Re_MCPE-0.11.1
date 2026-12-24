@@ -35,6 +35,15 @@ inline int netherMember(int type,Random& random)
 	return type==SpawnedAnimal::SkeletonType && random.nextInt(5)!=0 ? SpawnedAnimal::WitherSkeletonType : type;
 }
 
+inline bool netherLightAllows(int type,int blockLight,Random& random)
+{
+	// Monster::isDarkEnoughToSpawn @ 0xbfedac compares raw light with
+	// genrand_int32() & 7. Nether skylight is always zero. Blaze overrides
+	// the predicate with true @ 0xbf9448; do not use its render brightness.
+	if(type!=SpawnedAnimal::SkeletonType && type!=SpawnedAnimal::WitherSkeletonType)return true;
+	return blockLight<=random.nextInt(8);
+}
+
 inline int landGroup(int id)
 {
 	switch (id&127) {

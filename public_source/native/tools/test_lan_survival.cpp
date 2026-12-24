@@ -4224,6 +4224,18 @@ int main(int argc,char** argv) {
 			assert(netherBridgeGeometry(21)==NetherBridgeGeometry::PocketChildren);
 			assert(netherBridgeGeometry(22)==NetherBridgeGeometry::PocketBounds);
 			{
+				Random actualLight(347),referenceLight(347);
+				for(int light=0;light<=15;++light) {
+					for(int type:{SpawnedAnimal::SkeletonType,SpawnedAnimal::WitherSkeletonType}) {
+						const int threshold=int(referenceLight.genrand_int32()&7u);
+						assert(BiomeSpawns::netherLightAllows(type,light,actualLight)==(light<=threshold));
+					}
+					for(int type:{SpawnedAnimal::PigZombieType,SpawnedAnimal::GhastType,SpawnedAnimal::BlazeType,SpawnedAnimal::MagmaCubeType})
+						assert(BiomeSpawns::netherLightAllows(type,light,actualLight));
+				}
+				assert(actualLight.nextInt()==referenceLight.nextInt());
+			}
+			{
 				Random actual(812),expected(812);
 				for(int i=0;i<256;++i) {
 					const auto wild=BiomeSpawns::netherGroup(false,actual);
