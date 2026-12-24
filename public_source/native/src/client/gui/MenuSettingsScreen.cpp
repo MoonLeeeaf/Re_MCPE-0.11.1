@@ -28,6 +28,7 @@ constexpr int InputMode = 40;
 constexpr int WorldDifficulty = 41;
 constexpr int ItemMoving = 42;
 constexpr int ResourcePackOption = 43;
+constexpr int ResourcePackImport = 44;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
@@ -55,6 +56,7 @@ class ResourcePackScreen final : public Screen {
 	std::vector<std::string> packs;
 	int offset=0,down=-1,firstY=0,lastY=0;
 	bool dragging=false,awaitingImport=false;
+	bool launchPicker=false;
 	const char* listWarning=nullptr;
 	const char* status=nullptr;
 	int listHeight() const {return std::max(1,height-top-44);}
@@ -80,6 +82,10 @@ class ResourcePackScreen final : public Screen {
 		if(minecraft->getPlatform() && minecraft->getPlatform()->canImportResourcePack())
 			buttons.push_back(new Button(2,lang.get("reconstruction.importResourcePack")));
 		refresh();
+		if(launchPicker && buttons.size()==3) {
+			launchPicker=false;
+			buttonClicked(buttons[2]);
+		}
 		if(!renderContext)return;
 		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
 		for(auto* b:buttons) {
@@ -207,7 +213,7 @@ class ResourcePackScreen final : public Screen {
 	}
 	void lostFocus() override {down=-1;dragging=false;motion.stop(offset,limit());Screen::lostFocus();}
 public:
-	explicit ResourcePackScreen(bool inGame) : inGame(inGame) {}
+	explicit ResourcePackScreen(bool inGame,bool importNow=false) : inGame(inGame),launchPicker(importNow) {}
 };
 
 class UsernameScreen final : public Screen {
@@ -392,6 +398,8 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
 			buttons.push_back(new Button(ResourcePackOption,strings.get("reconstruction.resourcePack")));
+			if(minecraft->getPlatform() && minecraft->getPlatform()->canImportResourcePack())
+				buttons.push_back(new Button(ResourcePackImport,strings.get("reconstruction.importResourcePack")));
 			buttons.push_back(new OptionSlider(BrightnessOption, "",
 				[this] { return minecraft->getBrightness(); }, [this](float v) { minecraft->setBrightness(v); }));
 			buttons.push_back(new OptionSlider(GuiScale,"",[this] { return (minecraft->getGuiScaleLevel()-1)*.5f; },
@@ -429,7 +437,8 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded || id==InputMode || id==ItemMoving ||
 			                      ((!minecraft->usesDesktopInput() || minecraft->supportsHybridInput()) && (id == Dpad || id == CrosshairAim)))) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption || id==ResourcePackOption));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption || id==ResourcePackOption || id==ResourcePackImport));
+		if(id==ResourcePackImport)button->active=button->visible=button->visible && width>=260;
 		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
 #ifdef MCPE_SINGLE_THREADED
 		if (id==AsyncChunks) button->active=false;
@@ -442,6 +451,7 @@ void MenuSettingsScreen::updateCategory()
 
 void MenuSettingsScreen::setupPositions()
 {
+	if(!language)updateCategory();
 	int row = 0;
 	for (Button* button : buttons) {
 		if (!language && button->id != 0) {
@@ -506,8 +516,18 @@ void MenuSettingsScreen::setupPositions()
 						button->width=std::max(1,half-2);
 					}
 				}
-				if (id==ResourcePackOption) {
-					button->y=height-21;button->height=18;
+				if (id==ResourcePackOption || id==ResourcePackImport) {
+					// The last row of switches and the pack action share the same
+					// vertical budget. Never put the action in the bottom safe inset.
+					button->y=height-26;button->height=20;
+					if(minecraft->getPlatform() && minecraft->getPlatform()->canImportResourcePack() && width>=260) {
+						const int importWidth=std::clamp((width-71)/3,72,115);
+						if(id==ResourcePackImport) {
+							button->x+=button->width-importWidth;button->width=importWidth;
+						} else button->width-=importWidth+4;
+					} else if(id==ResourcePackImport) {
+						button->width=0;button->height=0;
+					}
 				} else if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
 					const int ordered[]={BrightnessOption,RenderDistance,Perspective,GuiScale,MeshThreads,5,AsyncChunks,SmoothLighting};
 					const int index=int(std::find(std::begin(ordered),std::end(ordered),id)-std::begin(ordered));
@@ -515,7 +535,7 @@ void MenuSettingsScreen::setupPositions()
 					button->x=56+(index%2)*(column+4);
 					button->width=std::max(1,column-4);
 					const int top=height<130 ? 40 : height<150 ? 46 : 48;
-					const int rowHeight=std::clamp((height-top-38)/3, 10, 30);
+					const int rowHeight=std::clamp((height-top-29)/4, 9, 30);
 					button->y=top+(index/2)*rowHeight;
 					button->height=index<6 ? rowHeight : std::min(14,rowHeight);
 				}
@@ -695,10 +715,10 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
-	else if (button->id==ResourcePackOption) {
+	else if (button->id==ResourcePackOption || button->id==ResourcePackImport) {
 		saveAnnouncement();
 		minecraft->saveGameOptions();
-		minecraft->setScreen(new ResourcePackScreen(inGame));
+		minecraft->setScreen(new ResourcePackScreen(inGame,button->id==ResourcePackImport));
 	} else if (button->id==WorldDifficulty) {
 		if (auto* level=minecraft->getLevel(); level && !level->isClientSide) {
 			auto* data=level->getLevelData();

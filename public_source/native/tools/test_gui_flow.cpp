@@ -710,6 +710,14 @@ void verifyResourcePackSelection(const std::filesystem::path& root)
 			return false;
 		};
 		assert(helpVisible("reconstruction.noResourcePacks"));
+		if(client.getScreen()->width>=260) {
+			click(client,lang.get("gui.back"));
+			client.renderFrame();
+			click(client,lang.get("reconstruction.importResourcePack"));
+			assert(platform.result==-1 && !client.getScreen()->buttons.back()->active);
+			platform.result=2;client.getScreen()->tick();
+			assert(client.getResourcePack().empty() && client.getScreen()->buttons.back()->active);
+		}
 		const auto invalid=root/"resourcepacks"/"Broken";
 		std::filesystem::create_directories(invalid);
 		std::ofstream(invalid/"pack.mcmeta")<<R"({"pack":{"pack_format":"bad"}})";
