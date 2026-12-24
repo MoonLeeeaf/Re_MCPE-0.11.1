@@ -4145,8 +4145,10 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(18)==19);
 			assert(NetherGenerator::next(19)==20);
 			assert(NetherGenerator::next(20)==21);
+			assert(NetherGenerator::next(21)==22 && NetherGenerator::defaultVersion(false)==22);
 			assert(netherBridgeGeometry(20)==NetherBridgeGeometry::PocketStart);
 			assert(netherBridgeGeometry(21)==NetherBridgeGeometry::PocketChildren);
+			assert(netherBridgeGeometry(22)==NetherBridgeGeometry::PocketBounds);
 			{
 				Random actual(812),expected(812);
 				for(int i=0;i<256;++i) {
@@ -4184,11 +4186,11 @@ int main(int argc,char** argv) {
 				if(orientations&(1u<<dir))continue;
 				const auto tile=[&](int x,int y,int z) {
 					LevelChunk chunk(first,ChunkPos(cx+x/16,cz+z/16),false);
-					placeBranchingNetherFortress(chunk,seed,NetherBridgeGeometry::PocketChildren);
+					placeBranchingNetherFortress(chunk,seed,NetherBridgeGeometry::PocketBounds);
 					return int(chunk.getTile(x&15,y,z&15));
 				};
 				LevelChunk start(first,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(start,seed,NetherBridgeGeometry::PocketChildren);
+				placeBranchingNetherFortress(start,seed,NetherBridgeGeometry::PocketBounds);
 				int floor=0;
 				for(int y=1;y<127;++y)if(start.getTile(11,y,11)==112)floor=y;
 				assert(floor>=52 && floor<70 && start.getTile(11,floor-1,11)==112);
@@ -4196,7 +4198,21 @@ int main(int argc,char** argv) {
 				assert(inFortressSpawnArea(start,centerX,floor+1,centerZ));
 				start.tileData[LevelChunk::index(11,floor,11)]=0;
 				start.fortressBounds.clear();
-				restoreFortressBounds(start,seed,netherBridgeGeometry(21));
+				restoreFortressBounds(start,seed,netherBridgeGeometry(22));
+				// Only chunk-intersecting pieces follow the overall bounds.
+				assert(start.fortressBounds.size()>=2);
+				const auto& root=start.fortressBounds[1];
+				assert(!root.whole && root.x0==cx*16+2 && root.z0==cz*16+2);
+				assert(root.x1==centerX+9 && root.z1==centerZ+9 && root.y0==floor-4 && root.y1==floor+5);
+				for(const auto& box:start.fortressBounds)if(!box.whole) {
+					if(&box!=&root)assert(box.x1<root.x0 || box.x0>root.x1 || box.y1<root.y0 || box.y0>root.y1 || box.z1<root.z0 || box.z0>root.z1);
+					const int w=box.x1-box.x0+1,l=box.z1-box.z0+1,h=box.y1-box.y0+1;
+					if((w==5 && l==19) || (w==19 && l==5) || (w==19 && l==19))assert(h==10);
+					if(w==7 && l==7)assert(h==9 || h==11);
+					if(w==13 && l==13)assert(h==14);
+					if(w==5 && l==5)assert(h==7);
+					if((w==5 && l==10) || (w==10 && l==5))assert(h==14);
+				}
 				assert(inFortressSpawnArea(start,centerX,floor+1,centerZ) && start.getTile(11,floor,11)==0);
 				constexpr int dx[]={0,-1,0,1},dz[]={1,0,-1,0};
 				for(int side=0;side<4;++side) {
@@ -4293,8 +4309,8 @@ int main(int argc,char** argv) {
 				std::vector<TilePos> seedCages,seedLoot;
 				for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::PocketChildren);
-				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::PocketChildren);
+				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::PocketBounds);
+				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::PocketBounds);
 				for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=1;y<127;++y) {
 					if(current.getTile(x,y,z)==115) {
 						++wartCount;

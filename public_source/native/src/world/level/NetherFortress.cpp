@@ -86,6 +86,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 	// the center. NBStartPiece @ 0xd41a90 spans 19x10x19 at y=64..73.
 	const bool pocketStart=geometry>=NetherBridgeGeometry::PocketStart;
 	const bool pocketChildren=geometry>=NetherBridgeGeometry::PocketChildren;
+	const bool pocketBounds=geometry>=NetherBridgeGeometry::PocketBounds;
 	const int x=cx*16+2+(pocketStart?9:0),z=cz*16+2+(pocketStart?9:0);
 	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
 	// generateChildForward @ 0xd403aa: PE directions 0..3 are +Z,-X,-Z,+X.
@@ -93,8 +94,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 	const int direction=pocketChildren?(4-rotation)&3:rotation;
 	const int y=pocketStart?69:48+rng.nextInt(23);
 	// Original piece selection uses primary and secondary weighted pools.
-	// The weight/limit table follows StructureNetherBridgePieces (Java 1.12.2)
-	// where the corresponding 0.15.10 factory bodies are not decompiled.
+	// Weights/limits checked against NBStartPiece @ 0xd41b78..0xd426aa.
 	std::vector<Weight> primary={{Kind::Straight,30,0,5,19,5,true},{Kind::Crossing,10,4,19,19,5,false},{Kind::Room,10,4,7,7,7,false},{Kind::Stairs,10,3,7,7,10,false},{Kind::Throne,5,2,7,9,8,false},{Kind::Entrance,5,1,13,13,12,false}};
 	std::vector<Weight> secondary={{Kind::Corridor,25,0,5,5,6,true},{Kind::Crossing,15,5,5,5,6,false},{Kind::TurnLeft,5,10,5,5,6,false},{Kind::TurnRight,5,10,5,5,6,false},{Kind::Stairs,10,3,5,10,10,true},{Kind::Balcony,7,2,9,7,7,false},{Kind::StalkRoom,5,2,13,13,12,false}};
 	struct Exit {int x,y,z,dir,depth;bool inside;size_t parent;bool upper=false;};std::vector<Exit> pending;
@@ -164,7 +164,13 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 		                            std::abs(e.x-x)>96 || std::abs(e.z-z)>96;
 		if(!pocket && (outside || e.depth>20))continue;
 		auto& pool=e.inside?secondary:primary;
-		const auto fits=[&](const Piece& p){return p.y>12 && p.y+p.height<119 && std::abs(p.minX-x)<120 && std::abs(p.maxX-x)<120 && std::abs(p.minZ-z)<120 && std::abs(p.maxZ-z)<120 && std::none_of(pieces.begin(),pieces.end(),[&](const Piece& q){return overlaps(p,q);});};
+		const auto fits=[&](const Piece& p){
+			// Each PE factory compares the oriented box minimum to 11 before
+			// findCollisionPiece, e.g. NBBridgeStraight @ 0xd3f610.
+			if(pocketBounds ? p.y+p.bottomOffset<11 : p.y<=12)return false;
+			return p.y+p.height<119 && std::abs(p.minX-x)<120 && std::abs(p.maxX-x)<120 && std::abs(p.minZ-z)<120 && std::abs(p.maxZ-z)<120 &&
+			       std::none_of(pieces.begin(),pieces.end(),[&](const Piece& q){return overlaps(p,q);});
+		};
 		bool added=false;
 		// updatePieceWeight @ 0xd3ee70: an unlimited corridor alone cannot
 		// extend the pool. At depth 31 the fallback still gets a chance.
@@ -183,6 +189,23 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 				if(revised && p.kind==Kind::Stairs && p.width==5)p.bottomOffset=-8;
 				if(castle && p.kind==Kind::Balcony)p=piece(p.kind,e.x,e.y,e.z,e.dir,9,9,7);
 				if(castle && (p.kind==Kind::StalkRoom || p.kind==Kind::Entrance))p.bottomOffset=-5;
+				// createPiece @ 0xd3f704..0xd3fdb8 passes (offsetY, sizeY) to
+				// orientBox. Piece::y is the incoming walkable cell; height is
+				// the inclusive upper offset. Keep the v21 deck origin unchanged.
+				if(pocketBounds) {
+					switch(p.kind) {
+					case Kind::Room:case Kind::Balcony: p.bottomOffset=-2;p.height=4;break;
+					case Kind::Throne: p.bottomOffset=-2;p.height=5;break;
+					case Kind::Stairs:
+						if(p.width==7){p.bottomOffset=-2;p.height=8;}
+						else p.height=5; // -8..+5 inclusive
+						break;
+					case Kind::Entrance:case Kind::StalkRoom: p.height=8;break;
+					case Kind::Corridor:case Kind::TurnLeft:case Kind::TurnRight: p.height=4;break;
+					case Kind::Crossing: if(p.width==5)p.height=4;break;
+					default:break;
+					}
+				}
 				// The null factory result at 0xd3fea0 falls through to the next
 				// 24-byte weight entry. A disallowed repeat retries the draw.
 				if(!fits(p)){if(pocket)continue;break;}
@@ -198,6 +221,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 		if(!added) {
 			auto p=piece(Kind::End,e.x,e.y,e.z,e.dir,5,revised?8:4,5);
 			if(revised)p.bottomOffset=-5;
+			if(pocketBounds)p.height=4;
 			if(fits(p)) {
 				connect(e,p);
 				if(revised)p.fillSeed=rng.nextInt();
@@ -223,6 +247,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 
 NetherBridgeGeometry netherBridgeGeometry(int version) {
 	using G=NetherBridgeGeometry;
+	if(version>=22)return G::PocketBounds;
 	if(version>=21)return G::PocketChildren;
 	if(version>=20)return G::PocketStart;
 	if(version>=18)return G::PocketSelection;
