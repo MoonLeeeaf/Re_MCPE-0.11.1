@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <vector>
@@ -76,8 +77,19 @@ ALuint decodeBuffer(OggVorbis_File& file) {
 }
 
 ALuint LinuxAudio::load(const std::filesystem::path& asset) {
+#ifdef _WIN32
+	// MinGW filesystem paths are wide strings; ov_fopen accepts only char*.
+	// Use the same in-memory callbacks as resource pack sounds.
+	std::ifstream input(asset,std::ios::binary|std::ios::ate);
+	if(!input)return 0;
+	const auto size=input.tellg();
+	if(size<=0 || size>std::streamoff(8*1024*1024))return 0;
+	std::string bytes(size_t(size),'\0');input.seekg(0);
+	return input.read(bytes.data(),std::streamsize(bytes.size()))?load(bytes):0;
+#else
 	OggVorbis_File file;
 	return ov_fopen(asset.c_str(), &file)==0 ? decodeBuffer(file) : 0;
+#endif
 }
 
 ALuint LinuxAudio::load(const std::string& bytes) {
