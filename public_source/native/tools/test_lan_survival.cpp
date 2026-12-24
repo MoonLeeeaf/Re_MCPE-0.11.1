@@ -1104,6 +1104,39 @@ int main(int argc,char** argv) {
 		std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"parent":"item/diamond_sword","textures":{"layer0":"items/apple"}})";
 		assert(swordTexture().empty());
 		assert(JavaResourcePack::itemLayerTexture(&platform,"sound-options","../outside").empty());
+		{
+			struct AtlasPlatform : TestPlatform {
+				std::string readAssetFile(const std::string& path) override {
+					return path=="resourcepacks/pe-default/atlas-map.txt" ?
+						"items 0 0 16 16 assets/minecraft/textures/items/diamond_sword.png -\n":"";
+				}
+			} fixture;
+			fixture.path=platform.path;
+			const auto textures=assets/"textures/items";
+			std::filesystem::create_directories(textures);
+			const auto pixel=[&](const char* name,unsigned char red,unsigned char blue,unsigned char alpha) {
+				std::ofstream out(textures/name,std::ios::binary);
+				const auto put=[&](uint32_t n){for(int shift:{24,16,8,0})out.put(char(n>>shift));};
+				const auto chunk=[&](const std::string& tag,const std::string& bytes) {
+					const auto raw=tag+bytes;put(bytes.size());out<<raw;
+					put(crc32(0,reinterpret_cast<const Bytef*>(raw.data()),raw.size()));
+				};
+				out.write("\x89PNG\r\n\x1a\n",8);
+				chunk("IHDR",std::string("\0\0\0\1\0\0\0\1\10\6\0\0\0",13));
+				const unsigned char raw[]={0,red,0,blue,alpha};unsigned char compressed[64];uLongf n=sizeof(compressed);
+				const int result=compress(compressed,&n,raw,sizeof(raw));assert(result==Z_OK);
+				chunk("IDAT",std::string(reinterpret_cast<const char*>(compressed),n));chunk("IEND",{});
+			};
+			pixel("base.png",255,0,128);pixel("overlay.png",0,255,128);
+			std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"parent":"item/generated","textures":{"layer0":"items/base","layer1":"items/overlay"}})";
+			PNGImage atlas;atlas.width=atlas.height=256;atlas.pixels.resize(256*256*4);
+			assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas)==1);
+			assert(atlas.pixels[0]==85 && atlas.pixels[1]==0 && atlas.pixels[2]==170 && atlas.pixels[3]==192);
+			std::filesystem::remove(textures/"overlay.png");
+			pixel("diamond_sword.png",1,2,255);
+			assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas)==1);
+			assert(atlas.pixels[0]==1 && atlas.pixels[2]==2 && atlas.pixels[3]==255);
+		}
 		std::ofstream(assets/"blockstates/stone.json")<<R"({"variants":{"normal":[{"model":"block/low","weight":1},{"model":"block/high","weight":3},{"model":"block/ignored","weight":0}]}})";
 		std::ofstream(assets/"models/block/low.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,4,16]}]})";
 		std::ofstream(assets/"models/block/high.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,12,16]}]})";

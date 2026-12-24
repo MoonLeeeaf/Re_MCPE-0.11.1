@@ -419,7 +419,7 @@ std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {
 }
 
 namespace {
-std::string itemLayer(const Pack& pack,std::string item) {
+std::vector<std::string> itemLayers(const Pack& pack,std::string item) {
 	// Read only item models, never arbitrary paths supplied by a model. A
 	// generated 2D item may inherit layer0 through a parent and child aliases.
 	const auto location=[](std::string& name) {
@@ -453,20 +453,41 @@ std::string itemLayer(const Pack& pack,std::string item) {
 		if(item.compare(0,5,"item/")!=0)return {};
 		item.erase(0,5);
 	}
-	std::string ref="#layer0";
-	for(int n=0;n<32 && !ref.empty() && ref.front()=='#';++n) {
-		const auto it=textures.find(ref.substr(1));if(it==textures.end())return {};
-		ref=it->second;
+	std::vector<std::string> layers;
+	for(int layer=0;layer<5;++layer) {
+		std::string ref="#layer"+std::to_string(layer);
+		if(!textures.count(ref.substr(1)))break;
+		for(int n=0;n<32 && !ref.empty() && ref.front()=='#';++n) {
+			const auto it=textures.find(ref.substr(1));if(it==textures.end())return {};
+			ref=it->second;
+		}
+		if(!location(ref))return {};
+		if(ref.compare(0,5,"item/")==0)ref.replace(0,5,"items/");
+		if(ref.compare(0,6,"block/")==0)ref.replace(0,6,"blocks/");
+		layers.push_back("assets/minecraft/textures/"+ref+".png");
 	}
-	if(!location(ref))return {};
-	if(ref.compare(0,5,"item/")==0)ref.replace(0,5,"items/");
-	if(ref.compare(0,6,"block/")==0)ref.replace(0,6,"blocks/");
-	return "assets/minecraft/textures/"+ref+".png";
+	return layers;
+}
+
+// Composite straight-alpha, static square Java item layers into one PE cell.
+// Reject mismatched layers before writing any pixels to the destination atlas.
+bool blendLayers(PNGImage& base,const PNGImage& overlay) {
+	if(base.width<=0 || base.width!=overlay.width || base.height!=base.width || overlay.height!=overlay.width ||
+	   base.pixels.size()!=size_t(base.width)*base.height*4 || overlay.pixels.size()!=base.pixels.size())return false;
+	for(size_t i=0;i<base.pixels.size();i+=4) {
+		const unsigned a=overlay.pixels[i+3],b=base.pixels[i+3];
+		if(!a)continue;
+		const unsigned alpha=a*255+b*(255-a);
+		for(int j=0;j<3;++j)base.pixels[i+j]=uint8_t((overlay.pixels[i+j]*a*255+base.pixels[i+j]*b*(255-a)+alpha/2)/alpha);
+		base.pixels[i+3]=uint8_t((alpha+127)/255);
+	}
+	return true;
 }
 }
 
 std::string JavaResourcePack::itemLayerTexture(AppPlatform* p,const std::string& id,const std::string& item) {
-	const Pack pack(p,id);return pack.valid()?itemLayer(pack,item):std::string{};
+	const Pack pack(p,id);if(!pack.valid())return {};
+	const auto layers=itemLayers(pack,item);return layers.empty()?std::string{}:layers.front();
 }
 
 const unsigned char* JavaResourcePack::Animation::frame(unsigned tick) const {
@@ -508,18 +529,25 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 	while(rows>>group>>x>>y>>w>>h>>java>>fallback) {
 		if(group!=(items?"items":"terrain") || x<0 || y<0 || w<=0 || h<=0 || w>atlas.width-x || h>atlas.height-y) continue;
 		PNGImage tile;
-		bool fromPack=false;
+		bool fromPack=false,privateFrame=false;
 		if(external && items && java!="-") {
 			const std::string prefix="assets/minecraft/textures/items/";
 			if(java.compare(0,prefix.size(),prefix)==0 && java.size()>prefix.size()+4 && java.compare(java.size()-4,4,".png")==0) {
-				const auto layer=itemLayer(pack,java.substr(prefix.size(),java.size()-prefix.size()-4));
-				if(!layer.empty() && layer!=java && image(pack.get(layer),tile) && tile.height>=tile.width) {
-					java=layer;fromPack=true;
+				const auto layers=itemLayers(pack,java.substr(prefix.size(),java.size()-prefix.size()-4));
+				if(!layers.empty() && (layers.size()>1 || layers.front()!=java) && image(pack.get(layers.front()),tile) && tile.height>=tile.width) {
+					if(layers.size()==1){java=layers.front();fromPack=true;}
+					else if(tile.height==tile.width && tile.pixels.size()<=8*1024*1024) {
+						bool complete=true;
+						for(size_t n=1;n<layers.size();++n) {
+							PNGImage overlay;
+							if(!image(pack.get(layers[n]),overlay) || !blendLayers(tile,overlay)){complete=false;break;}
+						}
+						fromPack=privateFrame=complete;
+					}
 				}
 			}
 		}
 		if(!fromPack)fromPack=external && java!="-" && image(pack.get(java),tile) && tile.height>=tile.width;
-		bool privateFrame=false;
 		if(!fromPack && external && fallback!=java)
 			fromPack=privateFrame=image(pack.get(fallback),tile);
 		if(!fromPack && external && items && fallback.find("/spawn_egg_")!=std::string::npos) {
