@@ -39,6 +39,43 @@ void rotate(AABB& box,int x,int y) {
 	}
 	box=AABB(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
 }
+bool rotateElement(const SmallJson::Value* rotation,const float* a,const float* b,int xTurn,int yTurn,
+                   AABB& box,JavaBlockModel::ElementFaces& decoded) {
+	if(!rotation){rotate(box,xTurn,yTurn);return true;}
+	if(rotation->type!=SmallJson::Value::Object)return false;
+	float origin[3];if(!vector(rotation->get("origin"),origin))return false;
+	const auto* axis=rotation->get("axis");const auto* angle=rotation->get("angle");
+	if(!axis || axis->type!=SmallJson::Value::String || axis->text.size()!=1 || !angle || angle->type!=SmallJson::Value::Scalar)return false;
+	const auto index=std::string("xyz").find(axis->text[0]);if(index==std::string::npos)return false;
+	const auto* rescale=rotation->get("rescale");
+	if(rescale && (rescale->type!=SmallJson::Value::Scalar || (rescale->text!="true" && rescale->text!="false")))return false;
+	char* end=nullptr;const float degrees=std::strtof(angle->text.c_str(),&end);
+	if(end==angle->text.c_str() || *end || !(degrees==0 || std::abs(degrees)==22.5f || std::abs(degrees)==45.f))return false;
+	if(!degrees){rotate(box,xTurn,yTurn);return true;}
+	const float radians=degrees*.017453292519943295f;
+	const float cosine=std::cos(radians),sine=std::sin(radians);
+	const float stretch=rescale && rescale->text=="true"?1.f/cosine:1.f;
+	const int u=(index+1)%3,v=(index+2)%3;
+	float lo[]={10,10,10},hi[]={-10,-10,-10};
+	for(int corner=0;corner<8;++corner) {
+		// Renderer corner bits use the rotated blockstate frame. Remap once
+		// while loading, never per vertex during a section rebuild.
+		int x=corner&1,y=(corner>>2)&1,z=(corner>>1)&1;
+		for(int i=0;i<xTurn;++i){const int old=y;y=z;z=1-old;}
+		for(int i=0;i<yTurn;++i){const int old=x;x=1-z;z=old;}
+		auto& point=decoded.positions[x+4*y+2*z];
+		point={corner&1?b[0]:a[0],corner&4?b[1]:a[1],corner&2?b[2]:a[2]};
+		const float du=point[u]-origin[u],dv=point[v]-origin[v];
+		point[u]=origin[u]+(du*cosine-dv*sine)*stretch;
+		point[v]=origin[v]+(du*sine+dv*cosine)*stretch;
+		for(int i=0;i<xTurn;++i){const float y=point[1];point[1]=point[2];point[2]=1.f-y;}
+		for(int i=0;i<yTurn;++i){const float x=point[0];point[0]=1.f-point[2];point[2]=x;}
+		for(int j=0;j<3;++j){lo[j]=std::min(lo[j],point[j]);hi[j]=std::max(hi[j],point[j]);}
+	}
+	decoded.rotated=true;
+	box=AABB(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
+	return true;
+}
 using Bindings=std::map<std::string,std::string>;
 int16_t resolveTexture(std::string ref,const Bindings& bindings,const JavaBlockModel::TextureCells& cells) {
 	// Resolve after collecting child overrides, including overrides of aliases
@@ -106,7 +143,7 @@ bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int
 				*values[i]=n/16.f;
 			}
 			uv.custom=true;
-		} else if(uv.turns || uv.cell>=0) {
+		} else if(uv.turns || uv.cell>=0 || element.get("rotation")) {
 			// Java derives the missing rectangle from the unrotated element.
 			const int uAxis=sourceSide>=4?2:0,vAxis=sourceSide<2?2:1;
 			const bool flipU=sourceSide==2 || sourceSide==5,flipV=sourceSide!=1;
@@ -149,12 +186,12 @@ bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* 
 	const auto* elements=inherited.get("elements");
 	if(!elements || elements->type!=SmallJson::Value::Array || elements->array.empty() || elements->array.size()>64)return false;
 	for(const auto& element:elements->array) {
-		float a[3],b[3];if(element.get("rotation")||!vector(element.get("from"),a)||!vector(element.get("to"),b))return false;
+		float a[3],b[3];if(!vector(element.get("from"),a)||!vector(element.get("to"),b))return false;
 		if(a[0]>=b[0]||a[1]>=b[1]||a[2]>=b[2])return false;
 		option.faces.emplace_back();
 		if(!readFaces(element,a,b,xTurn,yTurn,uvLock,bindings,cells,option.faces.back()))return false;
 		result.emplace_back(a[0],a[1],a[2],b[0],b[1],b[2]);
-		rotate(result.back(),xTurn,yTurn);
+		if(!rotateElement(element.get("rotation"),a,b,xTurn,yTurn,result.back(),option.faces.back()))return false;
 	}
 	return true;
 }

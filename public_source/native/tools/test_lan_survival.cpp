@@ -1170,6 +1170,20 @@ int main(int argc,char** argv) {
 		std::ofstream(assets/"models/block/material_child.json")<<R"({"parent":"block/material_child"})";
 		assert(!JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
 		state.select(0,0,0,chosen,&faces);assert(faces.size()==1 && faces.front().uv[5].cell==19);
+		// A 45-degree tilt about the cube center is not its enclosing box.
+		// With rescale, (0,0,0) becomes (.5,-.5,0) before the Y quarter turn.
+		std::ofstream(assets/"models/block/material_child.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,16,16],
+			"rotation":{"origin":[8,8,8],"axis":"z","angle":45,"rescale":true},"faces":{"north":{"texture":"blocks/stone"}}}]})";
+		assert(JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
+		state.select(0,0,0,chosen,&faces);
+		assert(chosen.size()==1 && faces.size()==1 && faces[0].rotated && faces[0].mask==32);
+		const auto vertex=faces.front().positions[1];
+		assert(std::abs(vertex[0]-1.f)<.0001f && std::abs(vertex[1]+.5f)<.0001f && std::abs(vertex[2]-.5f)<.0001f);
+		assert(std::abs(chosen[0].y0+.5f)<.0001f && std::abs(chosen[0].y1-1.5f)<.0001f);
+		std::ofstream(assets/"models/block/material_child.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,16,16],
+			"rotation":{"origin":[8,8,8],"axis":"z","angle":17},"faces":{"north":{}}}]})";
+		assert(!JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
+		state.select(0,0,0,chosen,&faces);assert(faces.size()==1 && faces[0].rotated);
 		state=lockedState;
 		state.select(0,0,0,chosen,&faces);assert(faces.size()==2 && faces.front().mask==33);
 		assert(faces[0].cull[0]==5 && faces[0].cull[5]==JavaBlockModel::ElementFaces::AlwaysDraw);

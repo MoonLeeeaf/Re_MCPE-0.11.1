@@ -989,7 +989,8 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const float plane = positive ? high[axis] : low[axis];
 						const int cull=faces?faces->cull[side]:JavaBlockModel::ElementFaces::Automatic;
 						const bool automatic=cull==JavaBlockModel::ElementFaces::Automatic;
-						if (pane && automatic) {
+						const bool tilted=faces && faces->rotated;
+						if (pane && automatic && !tilted) {
 							float sample[] = {(low[0]+high[0])*.5f, (low[1]+high[1])*.5f, (low[2]+high[2])*.5f};
 							sample[axis] = plane + (positive ? .001f : -.001f);
 							if (occupied(sample[0],sample[1],sample[2])) continue;
@@ -1004,7 +1005,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 								if(neighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
 								   (neighbor==block && (glass || blend || pane))))continue;
 							}
-						} else if (automatic && plane == origin[axis] + (positive ? 1.f : 0.f)) {
+						} else if (automatic && !tilted && plane == origin[axis] + (positive ? 1.f : 0.f)) {
 							const SectionPos adjacent{bx+dx,by+dy,bz+dz};
 								auto* neighbor = std::find(section.hidden.begin(),section.hidden.end(),adjacent) != section.hidden.end()
 								               ? nullptr : source.getTilePtr(bx+dx, by+dy, bz+dz);
@@ -1067,7 +1068,10 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						Vec3 p[4]; float us[4], vs[4];
 						for (int i = 0; i < 4; ++i) {
 							const int c = corners[side][i];
-							p[i] = Vec3(c&1 ? high[0] : low[0], c&4 ? high[1] : low[1], c&2 ? high[2] : low[2]);
+							if(tilted) {
+								const auto& vertex=faces->positions[c];
+								p[i]=Vec3(bx+vertex[0],by+vertex[1],bz+vertex[2]);
+							} else p[i] = Vec3(c&1 ? high[0] : low[0], c&4 ? high[1] : low[1], c&2 ? high[2] : low[2]);
 							float u = dx ? p[i].z-bz : p[i].x-bx;
 							if (door && DoorTile::reversesTextureU(doorData, side)) u = 1.f - u;
 							float v = dy ? p[i].z-bz : 1.f-(p[i].y-by);
@@ -1117,7 +1121,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						for (int channel=0;channel<2;++channel) light[channel]=std::max(light[channel],localLight[channel]);
 						std::array<float,2> samples[4];
 						float ao[4];
-						if (section.smooth && !glass && !pane && !Tile::lightEmission[tile] && plane==origin[axis]+(positive ? 1.f : 0.f)) {
+						if (section.smooth && !tilted && !glass && !pane && !Tile::lightEmission[tile] && plane==origin[axis]+(positive ? 1.f : 0.f)) {
 							// AmbientOcclusionCalculator: sample four cells per corner,
 							// suppress a diagonal hidden by both sides, and blend light
 							// separately from the occlusion tint.

@@ -39,6 +39,10 @@ struct FaceUV {
 	void map(int corner,float& u,float& v) const;
 };
 struct ElementFaces {
+	// Local element rotation precedes blockstate turns. Store the transformed
+	// corners separately: an axis-aligned box cannot represent a tilted face.
+	std::array<std::array<float,3>,8> positions{};
+	bool rotated=false;
 	uint8_t mask=63;
 	// -2: legacy geometry without a faces object; -1: explicitly unculled.
 	static constexpr int8_t Automatic=-2,AlwaysDraw=-1;
