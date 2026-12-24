@@ -31,6 +31,7 @@ public:
 	int cause;
 	bool difficultyScaled=false;
 	bool explosion=false;
+	bool fireProjectile=false;
 };
 
 #endif /*NET_MINECRAFT_WORLD_ENTITY__ENTITYDAMAGESOURCE_H__*/

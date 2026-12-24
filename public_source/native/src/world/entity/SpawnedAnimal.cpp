@@ -401,7 +401,7 @@ void SpawnedAnimal::tick(TileSource& source)
 
 bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 {
-	if((potionFire || isNetherMob(type)) && (cause.cause==7 || cause.cause==8)) return false;
+	if((potionFire || isNetherMob(type)) && (cause.cause==7 || cause.cause==8 || cause.fireProjectile)) return false;
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
 	if (type==17 && cause.source && cause.source!=this) sprayInk();
 	health -= damage;

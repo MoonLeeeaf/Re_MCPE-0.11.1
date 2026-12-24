@@ -3918,6 +3918,15 @@ int main(int argc,char** argv) {
 			assert(angry.getInt("Anger")>=400 && angry.getInt("Anger")<800 && !neutral.getInt("Anger"));
 			assert(angry.getInt("AngerSoundDelay")>=0 && angry.getInt("AngerSoundDelay")<40);
 			auto* blaze=netherMob(SpawnedAnimal::BlazeType,6.5f,11.5f);
+			EntityDamageSource smallFireball(blaze);smallFireball.cause=3;smallFireball.fireProjectile=true;
+			assert(!blaze->hurt(smallFireball,5));
+			Player resistant(world,false);resistant.fireResistanceTicks=100;const auto hp=resistant.health;
+			assert(!resistant.hurt(smallFireball,5) && resistant.health==hp);
+			EntityDamageSource normalArrow(blaze);normalArrow.cause=3;
+			assert(resistant.hurt(normalArrow,5) && resistant.health<hp);
+			Fireball largeBall(source,*blaze,attacker,true),smallBall(source,*blaze,attacker,false);
+			assert(!smallBall.hurt(provoked,1) && largeBall.hurt(provoked,1));
+			largeBall.remove();assert(!largeBall.hurt(provoked,1));
 			assert(blaze->hurt(provoked,1));CompoundTag blazeTag;blaze->saveLocal(blazeTag);
 			assert(blazeTag.getInt("RecentPlayerHit")==100);
 			auto* wildBlaze=netherMob(SpawnedAnimal::BlazeType,10.5f,11.5f);

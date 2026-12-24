@@ -162,7 +162,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 {
 	if (abilities.invulnerable || isDead || health <= 0 || (getLevel() && getLevel()->isClientSide)) return false;
 	if (damage <= 0) return false;
-	if (fireResistanceTicks && (source.cause==7 || source.cause==8)) return false;
+	if (fireResistanceTicks && (source.cause==7 || source.cause==8 || source.fireProjectile)) return false;
 	const auto* attacker=dynamic_cast<const SpawnedAnimal*>(source.source);
 	if (auto* world=getLevel(); world && (source.difficultyScaled ||
 	    (attacker && SpawnedAnimal::isHostileType(attacker->getEntityTypeId())))) {
@@ -183,7 +183,7 @@ bool Player::hurt(EntityDamageSource& source, int damage)
 	for (const auto& piece:armor) if(!piece.isNull()) {
 		using E=ItemInstance::Enchantment;
 		protection+=piece.getEnchantment(E::Protection);
-		if(source.cause==7||source.cause==8)protection+=2*piece.getEnchantment(E::FireProtection);
+		if(source.cause==7||source.cause==8||source.fireProjectile)protection+=2*piece.getEnchantment(E::FireProtection);
 		if(source.cause==3)protection+=2*piece.getEnchantment(E::ProjectileProtection);
 		if(source.explosion)protection+=2*piece.getEnchantment(E::BlastProtection);
 		if(source.cause==5)protection+=3*piece.getEnchantment(E::FeatherFalling);

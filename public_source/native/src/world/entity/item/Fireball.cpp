@@ -20,12 +20,14 @@ Fireball::Fireball(TileSource& source,Mob& shooter,Mob& target,bool big)
 	prevPosX=posX;prevPosY=posY;prevPosZ=posZ;
 }
 bool Fireball::hurt(EntityDamageSource& source,int damage) {
-	if(!explosive || damage<=0 || !source.source) return false;
+	if(!explosive || damage<=0 || !source.source || removed || isRemoved || !source.source->isAlive())return false;
+	if(!std::isfinite(source.source->yRot) || !std::isfinite(source.source->xRot))return false;
 	const float yaw=source.source->yRot*.0174532925f,pitch=source.source->xRot*.0174532925f;
 	direction=Vec3(std::sin(yaw)*std::cos(pitch),-std::sin(pitch),std::cos(yaw)*std::cos(pitch));
 	motionX=direction.x;motionY=direction.y;motionZ=direction.z;owner=source.source->uniqueID;age=0;return true;
 }
 void Fireball::tick(TileSource& source) {
+	if(removed || isRemoved)return;
 	if(++age>600 || posY<-16 || posY>144) {remove();return;}
 	motionX=(motionX+direction.x*.1f)*.95f;motionY=(motionY+direction.y*.1f)*.95f;motionZ=(motionZ+direction.z*.1f)*.95f;
 	const Vec3 start(posX,posY,posZ),end=start+Vec3(motionX,motionY,motionZ);
@@ -43,7 +45,8 @@ void Fireball::tick(TileSource& source) {
 			auto* attacker=level.getEntity(owner,false);EntityDamageSource damage(attacker);damage.cause=3;damage.difficultyScaled=!dynamic_cast<Player*>(attacker);
 			const auto* mob=dynamic_cast<const SpawnedAnimal*>(target);
 			const int amount=explosive && dynamic_cast<Player*>(attacker) && mob && mob->getEntityTypeId()==SpawnedAnimal::GhastType?1000:explosive?6:5;
-			if(target->hurt(damage,amount) && !explosive)target->fire=100;
+			damage.fireProjectile=!explosive;
+			if(target->hurt(damage,amount) && !explosive && target->isAlive())target->fire=std::max(target->fire,100);
 		}
 		if(explosive)PrimedTnt::explode(source,*this,1.f);
 		else if(!target && impact.f>=0 && impact.f<6) {
