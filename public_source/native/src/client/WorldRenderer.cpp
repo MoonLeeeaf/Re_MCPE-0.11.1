@@ -149,6 +149,9 @@ public:
 		return it==chestShapes.end() ? nullptr : &it->second;
 	}
 	const JavaBlockModel::State* model(int id,int data)const {auto it=models.find(id*16+data);return it==models.end()?nullptr:it->second.get();}
+	const JavaBlockModel::State* fenceModel(int id,int mask)const {
+		const auto it=models.find(JavaBlockModel::fenceKey(id,mask));return it==models.end()?nullptr:it->second.get();
+	}
 	int getTile(int x,int y,int z) const override { return at(x,y,z).id; }
 	int getData(int x,int y,int z) const override { return at(x,y,z).data; }
 	int getComparatorOutput(const TilePos& p) const override { return at(p.x,p.y,p.z).comparator; }
@@ -926,6 +929,11 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 					const bool east = fence->connectsTo(&source, self, TilePos(bx+1,by,bz));
 					const bool north = fence->connectsTo(&source, self, TilePos(bx,by,bz-1));
 					const bool south = fence->connectsTo(&source, self, TilePos(bx,by,bz+1));
+					const int mask=int(west)|(int(east)<<1)|(int(north)<<2)|(int(south)<<3);
+					if(const auto* model=snapshot?snapshot->fenceModel(tile,mask):nullptr) {
+						model->select(bx,by,bz,pieces);
+						for(auto& part:pieces)part=part.translated(bx,by,bz);
+					} else {
 					const auto part = [&](float x0, float y0, float z0, float x1, float y1, float z1) {
 						pieces.emplace_back(bx+x0,by+y0,bz+z0,bx+x1,by+y1,bz+z1);
 					};
@@ -935,6 +943,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (east) part(.625f,y,.4375f,1,y+.1875f,.5625f);
 						if (north) part(.4375f,y,0,.5625f,y+.1875f,.375f);
 						if (south) part(.4375f,y,.625f,.5625f,y+.1875f,1);
+					}
 					}
 				} else if(block==Tile::anvil) {
 					for(const auto& box:BlockItemGeometry::boxes(*block,data)) pieces.push_back(box.translated(bx,by,bz));
@@ -1146,6 +1155,13 @@ void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& 
 	};
 	for(int i=0;i<6;++i)variant(5*16+i,"planks",woods[i]);
 	for(int i=0;i<7;++i)variant(16+i,"stone",stones[i]);
+	for(const auto& [id,name]:{std::pair<int,const char*>{85,"oak_fence"},{113,"nether_brick_fence"}}) {
+		for(int mask=0;mask<16;++mask) {
+			auto model=std::make_shared<JavaBlockModel::State>();
+			if(JavaBlockModel::loadState(platform,pack,name,JavaBlockModel::fenceProperties(mask),*model))
+				resourceModels[JavaBlockModel::fenceKey(id,mask)]=std::move(model);
+		}
+	}
 }
 
 void WorldRenderer::loadCloudMask(AppPlatform* platform)

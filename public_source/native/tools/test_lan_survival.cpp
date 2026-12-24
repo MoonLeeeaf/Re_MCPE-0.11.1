@@ -1105,6 +1105,17 @@ int main(int argc,char** argv) {
 			state.select(x,70,-3,chosen);assert(chosen.size()==1 && chosen.front().y1==height);
 		}
 		assert(different);
+		std::ofstream(assets/"blockstates/oak_fence.json")<<R"({"multipart":[
+			{"apply":{"model":"block/low"}},
+			{"when":{"west":"true"},"apply":{"model":"block/high"}},
+			{"when":{"AND":[{"east":"true"},{"OR":[{"north":"true"},{"south":"true"}]}]},"apply":{"model":"block/high","y":90}}
+		]})";
+		for(int mask=0;mask<16;++mask) {
+			assert(JavaBlockModel::fenceKey(85,mask)<0 && JavaBlockModel::fenceKey(85,mask)!=JavaBlockModel::fenceKey(113,mask));
+			assert(JavaBlockModel::loadState(&platform,"sound-options","oak_fence",JavaBlockModel::fenceProperties(mask),state));
+			state.select(-1,63,16,chosen);
+			assert(chosen.size()==size_t(1+bool(mask&1)+bool((mask&2) && (mask&12))));
+		}
 	}
 	MinecraftClient host;
 	host.setPlatform(&platform);
