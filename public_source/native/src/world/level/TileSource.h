@@ -59,6 +59,7 @@ public:
 
 	// _ZN10TileSource8getChunkERK8ChunkPos @ 0x1e75e8
 	LevelChunk* getChunk(const ChunkPos& pos);
+	LevelChunk* getSavedOrLoadedChunk(const ChunkPos& pos);
 	// Keeps implicit block queries (camera, picking, liquid surfaces) read-only during drawing.
 	class LoadedChunksOnly {
 	public:

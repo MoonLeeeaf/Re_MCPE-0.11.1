@@ -3838,6 +3838,20 @@ int main(int argc,char** argv) {
 		}
 	}
 	{
+		const auto path=(std::filesystem::path(folder)/"portal-seam").string();std::filesystem::create_directory(path);
+		LevelData data;data.setGenerator(GeneratorType::FLAT);
+		{
+			Level world(false,path,&data);auto& source=world.getTileSource();
+			for(int x=-2;x<=1;++x)for(int y=3;y<=7;++y)
+				if(x==-2 || x==1 || y==3 || y==7)source.setTile(x,y,8,TileID(Tile::obsidian->id),2);
+			assert(world.saveDirtyChunks());
+		}
+		Level world(false,path,&data);auto& source=world.getTileSource();
+		assert(source.getChunkAt(0,8) && !world.getChunkSource()->getExistingChunk(ChunkPos(-1,0)));
+		assert(NetherPortal::ignite(source,TilePos(0,4,8)));
+		assert(source.getTilePtr(-1,6,8)==Tile::netherPortal);
+	}
+	{
 		const auto path=(std::filesystem::path(folder)/"repeater-pulse").string();std::filesystem::create_directory(path);
 		LevelData data;data.setGenerator(GeneratorType::FLAT);
 		for(int pass=0;pass<2;++pass) {

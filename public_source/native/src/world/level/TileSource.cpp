@@ -43,6 +43,13 @@ TileSource::TileSource()
 	: threadId(0), flag8(false), flag9(false), level(nullptr), chunkSource(nullptr), cachedChunk(nullptr), tickingQueue(nullptr)
 {}
 
+LevelChunk* TileSource::getSavedOrLoadedChunk(const ChunkPos& pos)
+{
+	if(!chunkSource)return nullptr;
+	if(auto* chunk=chunkSource->getExistingChunk(pos))return chunk;
+	return !loadedChunksOnly && chunkSource->mayHaveSavedChunk(pos)?getChunk(pos):nullptr;
+}
+
 // _ZN10TileSource8getChunkERK8ChunkPos @ 0x1e75e8
 LevelChunk* TileSource::getChunk(const ChunkPos& pos)
 {

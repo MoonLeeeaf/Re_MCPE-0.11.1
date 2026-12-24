@@ -40,6 +40,22 @@ inline Shape find(TileSource& source,const TilePos& hit,int axis) {
 inline bool ignite(TileSource& source,const TilePos& hit) {
 	// A failed ignition (including ordinary fire) must not generate a
 	// neighboring chunk just to check for an obsidian frame.
+	// A saved frame can straddle the edge of the currently streamed area.
+	// Only probe disk for a plausible base, and respect an outer tick guard.
+	if(!source.getSavedOrLoadedChunk(ChunkPos(hit.x>>4,hit.z>>4)))return false;
+	Shape probe{hit};
+	while(probe.base.y>1 && hit.y-probe.base.y<20) {
+		const auto* below=source.getTilePtr(probe.at(0,-1));
+		if(below && below!=Tile::fire && below!=Tile::netherPortal)break;
+		--probe.base.y;
+	}
+	if(source.getTilePtr(probe.at(0,-1))==Tile::obsidian)for(int axis:{1,2}) {
+		probe.axis=axis;
+		for(int sign:{-1,1})for(int i=1;i<=21;++i) {
+			const auto p=probe.at(sign*i,-1);
+			if(!source.getSavedOrLoadedChunk(ChunkPos(p.x>>4,p.z>>4)) || source.getTilePtr(p)!=Tile::obsidian)break;
+		}
+	}
 	TileSource::LoadedChunksOnly loaded(source);
 	for(int axis:{1,2}) {
 		const auto s=find(source,hit,axis);
