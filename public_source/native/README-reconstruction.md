@@ -532,7 +532,8 @@
 
 - 下界生物（PE 0.15.10）：恶魂按 `Ghast::newServerAiStep @ 0xbfd158、0xbfd684` 独立选取飞行目标、沿途检查身体碰撞，蓄力计数为 10 时预警、递增到 20 时发射。烈焰人按 `Blaze::checkHurtTarget @ 0xbf8ec4` 在 2 格内且身体高度重叠时近战，30 格内蓄力 60 刻，连射三发（相隔 6 刻），结束后恢复 100 刻。小火球按 `0xbf902e` 增加水平高斯散布；`Blaze::aiStep @ 0xbf8a34` 每 100 刻更新升空阈值，下降时衰减速度。飞行阻力、寻路、眼高和共享世界随机源仍为近似；不保证随机序列与 PE 一致。
 
-- 下界自然生成：按 PE 0.15.10 `HellBiome @ 0xcabd5c` 和 `NetherBridgeFeature @ 0xd3e7e2` 分别抽取种类与群体大小。`HellRandomLevelSource::getMobsAt @ 0xd748b0` 在构件内或要塞总包围盒内的下界砖上使用要塞表；v6 起按世界种子和已锁版本重建区块范围，不回写玩家改动。要塞骷髅逐只按 `Skeleton::finalizeMobSpawn @ 0xc0148c` 做 4/5 凋灵变体判定。普通下界的末影人权重 6 暂为空抽，群体选点、亮度、密度上限及掉落仍待校准。v1–v5 缺少构件范围，使用普通下界表。
+- 下界自然生成：按 PE 0.15.10 `HellBiome @ 0xcabd5c` 和 `NetherBridgeFeature @ 0xd3e7e2` 分别抽取种类与群体大小。`HellRandomLevelSource::getMobsAt @ 0xd748b0` 在构件内或要塞总包围盒内的下界砖上使用要塞表；v6 起按世界种子和已锁版本重建区块范围，不回写玩家改动。要塞骷髅逐只按 `Skeleton::finalizeMobSpawn @ 0xc0148c` 做 4/5 凋灵变体判定。普通下界的末影人权重 6/83，每组一只，按普通怪物亮度阈值检查。群体选点、亮度、密度上限及掉落仍待校准。v1–v5 缺少构件范围，使用普通下界表。
+- 末影人（38）：PE 0.11.1 `EnderMan` 的生命值为 40，碰撞体为 0.6×2.9。连续凝视 5 刻、近距离闪避及远距离追踪参照 `EndermanLookForPlayerGoal`；目标按本维度在线玩家 ID 查找，不持久化临时仇恨。传送仅使用已加载地形，检查落脚、液体及碰撞。候选重试次数、仇恨时长、近战和受伤传送为近似。PE 0.11.1 `getDeathLoot @ 0x20e080` 和 0.15.10 `getDeathLoot @ 0xbfb580` 都返回 0；后者的 `dropDeathLoot @ 0xbfb500` 另处理手持方块，不默认掉末影珍珠。尚未实现搬方块、独立发光眼层及传送粒子；声音已映射 Java 1.12 事件，未打包新音频。
 
 - 下界 v22：对照 PE 0.15.10 `NBBridgeStraight::createPiece @ 0xd3f5cc` 至 `NBCastleStalkRoom @ 0xd3fd20` 及 `NBBridgeEndFiller @ 0xd400f4`，用包围盒最低点 ≥ 11 过滤候选，按含两端的实际高度计算房间、楼梯、走廊、平台和封口的垂直碰撞范围。`NBStartPiece @ 0xd41b78–0xd426aa` 的权重和件数与现有表相符。v1–v21 继续使用已锁版本；个别门洞的横向偏移、转向和随机调用顺序仍需对照。
 - 下界自然生成光照：PE 0.15.10 `Monster::isDarkEnoughToSpawn @ 0xbfecf8` 的原始亮度比较用于要塞普通骷髅和凋灵骷髅。下界天光为 0，使用方块光与 0–7 随机阈值比较，光照 8 以上拒绝。`Blaze @ 0xbf9448` 直接允许，僵尸猪人、恶魂、岩浆怪有独立生成判定。该规则仅用于自然生成，不限制刷怪笼和刷怪蛋；未复现原版天空光预检的随机消耗。

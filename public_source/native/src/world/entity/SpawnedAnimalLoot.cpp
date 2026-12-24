@@ -32,6 +32,7 @@ void SpawnedAnimal::dropDeathLoot()
 	case 13: if (!sheared) drop(ItemInstance(Tile::cloth,1,woolColor)); break;
 	case 17: roll(Item::dye_powder,1,0); break;
 	case 32: roll(Item::rotten_flesh); break;
+	case EndermanType: break; // PE 0.11.1 EnderMan::getDeathLoot @ 0x20e080 returns 0.
 	case PigZombieType:
 		// PE 0.15.10 PigZombie::dropDeathLoot @ 0xbff7c8: two independent
 		// bound-2 draws without Looting; the second uses Mob::getLootCount.

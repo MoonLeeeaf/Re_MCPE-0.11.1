@@ -1668,6 +1668,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float cartTilt=minecart ? Minecart::renderSlope(source,Vec3(x,y,z),yawDegrees) : 0.f;
 			const float cartSin=std::sin(cartTilt), cartCos=std::cos(cartTilt);
 			const bool skeleton=type==SpawnedAnimal::SkeletonType || type==SpawnedAnimal::WitherSkeletonType;
+			const bool enderman=type==SpawnedAnimal::EndermanType;
 			const bool ghast=type==SpawnedAnimal::GhastType,blaze=type==SpawnedAnimal::BlazeType,magma=type==SpawnedAnimal::MagmaCubeType;
 			const bool creeper=type==SpawnedAnimal::CreeperType;
 			const bool caveSpider=type==SpawnedAnimal::CaveSpiderType;
@@ -1902,6 +1903,12 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					const PartPose wing{Vec3(px<0 ? -3.f : 3.f,13.f,0.f),Vec3(),0.f,0.f,px<0 ? wingAngle : -wingAngle};
 					box(px,13,-3,1,4,6,24,13,0xffffff,0.f,false,false,false,0.f,0.f,&wing);
 				}
+			} else if (enderman) {
+				// Keep the feet at model Y=24; arms and legs are 30 pixels long.
+				box(-4,aiming?-31:-26,-4,8,8,8,0,0);
+				box(-4,-18,-2,8,12,4,16,16);
+				for(int px:{-7,5})box(px,-18,-1,2,30,2,56,0,0xffffff,0.f,false,false,false,px<0?-remoteStride*.4f:remoteStride*.4f,-18);
+				for(int px:{-3,1})box(px,-6,-1,2,30,2,56,0,0xffffff,0.f,false,false,false,px<0?remoteStride*.4f:-remoteStride*.4f,-6);
 			} else if (skeleton) {
 				box(-4,-8,-4,8,8,8,0,0);
 				box(-4,0,-2,8,12,4,16,16);
@@ -1970,7 +1977,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				box(-5,-1,-12,1,3,1,22,0);
 				box(4,-1,-12,1,3,1,22,0);
 			}
-			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !creeper && !caveSpider && !minecart) for (int x : {-5,1}) for (int z : {-7,5}) {
+			if (!humanoid && !villager && !chicken && !zombie && !squid && !skeleton && !enderman && !creeper && !caveSpider && !minecart) for (int x : {-5,1}) for (int z : {-7,5}) {
 				const int top=pig ? 18 : 12;
 				const float stride=remoteStride*(x<0 ? 1.f : -1.f)*(z<0 ? 1.f : -1.f);
 				if (sheep) {
@@ -1983,7 +1990,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 				ghast?(aiming?"mob/ghast_shooting.png":"mob/ghast.png"):blaze?"mob/blaze.tga":magma?"mob/magmacube.tga":chicken ? "mob/chicken.png" : zombie ? (type==SpawnedAnimal::PigZombieType?"mob/pigzombie.png":"mob/zombie.png") : squid ? "mob/squid.png" : skeleton ? (type==SpawnedAnimal::WitherSkeletonType?"mob/wither_skeleton.png":"mob/skeleton.png") :
-			                  creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
+			                  enderman ? "mob/enderman.tga" : creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 			if (!cargoMesh.empty()) context.drawWorld("terrain-atlas.tga",cargoMesh);
 	};
@@ -2107,7 +2114,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			tentacleAngle=SquidSwimAnimation::angleAt(phase,action);
 		}
 		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
-		             (mob.flags&1)!=0,(mob.type==SpawnedAnimal::SkeletonType || mob.type==SpawnedAnimal::GhastType || mob.type==SpawnedAnimal::BlazeType) && action,0.f,0.f,nullptr,PlayerSkin::Steve,
+		             (mob.flags&1)!=0,(mob.type==SpawnedAnimal::SkeletonType || mob.type==SpawnedAnimal::GhastType || mob.type==SpawnedAnimal::BlazeType || mob.type==SpawnedAnimal::EndermanType) && action,0.f,0.f,nullptr,PlayerSkin::Steve,
 		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle);
 	}
 	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
@@ -2216,7 +2223,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
 			             animal->renderScale(),animal->getWoolColor(),animal->getProfession(),
-			             animal->hurtTime>0,animal->isAimingBow() || animal->isChargingFireball(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
+			             animal->hurtTime>0,animal->isAimingBow() || animal->isChargingFireball() || animal->isAngryEnderman(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
 			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks(),
 			             animal->getEntityTypeId()==17 ? animal->squidTentacleAngle(t) : 0.f);

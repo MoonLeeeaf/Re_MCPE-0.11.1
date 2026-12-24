@@ -30,6 +30,7 @@ std::pair<float,float> SpawnedAnimal::adultSize(int type)
 	if(type==GhastType)return {4.f,4.f};
 	if(type==MagmaCubeType)return {1.02f,1.02f};
 	if(type==WitherSkeletonType)return {.7f,2.4f};
+	if(type==EndermanType)return {.6f,2.9f};
 	const bool humanoid=type==15 || type==32 || type==SkeletonType || type==PigZombieType || type==BlazeType;
 	return {type==10 ? .3f : humanoid ? .6f : type==17 ? .8f : .9f,
 	        type==10 ? .7f : humanoid ? 1.8f : type==12 ? .9f : type==17 ? .8f : 1.3f};

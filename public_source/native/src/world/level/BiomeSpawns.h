@@ -8,12 +8,11 @@ namespace BiomeSpawns {
 struct Group { int type, size; };
 
 // PE 0.15.10 HellBiome @ 0xcabd5c and NetherBridgeFeature @ 0xd3e7e2.
-// Entries use internal IDs. The last biome entry (0xb26, Enderman) is
-// retained as a failed spawn instead of redistributing its weight.
+// Entries use internal IDs. Enderman 0xb26 uses the original low byte 38.
 struct NetherEntry {int type,weight,minSize,maxSize;};
 inline constexpr NetherEntry hell[]={
 	{SpawnedAnimal::GhastType,15,1,1},{SpawnedAnimal::PigZombieType,50,4,6},
-	{SpawnedAnimal::MagmaCubeType,12,1,1},{0,6,1,1}
+	{SpawnedAnimal::MagmaCubeType,12,1,1},{SpawnedAnimal::EndermanType,6,1,1}
 };
 inline constexpr NetherEntry bridge[]={
 	{SpawnedAnimal::BlazeType,10,2,3},{SpawnedAnimal::PigZombieType,5,4,4},
@@ -40,7 +39,7 @@ inline bool netherLightAllows(int type,int blockLight,Random& random)
 	// Monster::isDarkEnoughToSpawn @ 0xbfedac compares raw light with
 	// genrand_int32() & 7. Nether skylight is always zero. Blaze overrides
 	// the predicate with true @ 0xbf9448; do not use its render brightness.
-	if(type!=SpawnedAnimal::SkeletonType && type!=SpawnedAnimal::WitherSkeletonType)return true;
+	if(type!=SpawnedAnimal::SkeletonType && type!=SpawnedAnimal::WitherSkeletonType && type!=SpawnedAnimal::EndermanType)return true;
 	return blockLight<=random.nextInt(8);
 }
 

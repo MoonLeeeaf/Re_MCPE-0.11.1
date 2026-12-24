@@ -428,7 +428,7 @@ void Level::tickNaturalSpawning()
 		if(levelData.getDifficulty()==0) return;
 		int count=0;
 		for(auto* e:entities)if(auto* mob=dynamic_cast<SpawnedAnimal*>(e);mob && mob->isAlive() && !mob->removed && !mob->isRemoved &&
-		    (SpawnedAnimal::isNetherMob(mob->getEntityTypeId()) || mob->getEntityTypeId()==SpawnedAnimal::SkeletonType))++count;
+		    (SpawnedAnimal::isNetherMob(mob->getEntityTypeId()) || mob->getEntityTypeId()==SpawnedAnimal::SkeletonType || mob->getEntityTypeId()==SpawnedAnimal::EndermanType))++count;
 		const auto loaded=[&](int x,int z) {
 			const auto* chunk=chunkSource->getExistingChunk(ChunkPos(x>>4,z>>4));
 			return chunk && !chunk->terrainReadFailed?chunk:nullptr;

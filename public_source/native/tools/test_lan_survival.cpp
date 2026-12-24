@@ -4017,11 +4017,47 @@ int main(int argc,char** argv) {
 			Player withered(world,false);withered.health=1;withered.addFoodEffect(20,40,0);
 			CompoundTag witherTag;withered.savePotionEffects(witherTag);withered.clearFoodEffects();withered.loadPotionEffects(witherTag);
 			assert(withered.hasFoodEffect(20));withered.tickUsingItem();assert(!withered.isAlive());
-			// PE alerts pig zombies in an expanded box, not a 32-block sphere.
 			const auto netherMob=[&](int type,float x,float z) {
 				assert(SpawnedAnimal::spawn(source,type,x,5.f,z));
 				auto* mob=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());assert(mob);return mob;
 			};
+			assert(SpawnedAnimal::fromVanillaType(38)==SpawnedAnimal::EndermanType);
+			assert(!SpawnedAnimal::isNetherMob(SpawnedAnimal::EndermanType));
+			assert(source.setTile(7,4,8,TileID(Tile::rock->id),2));
+			assert(source.setTile(7,7,8,TileID(Tile::rock->id),2));
+			assert(!SpawnedAnimal::spawn(source,38,7.5f,5.f,8.5f,true));
+			assert(source.removeTile(7,7,8));
+			auto* enderman=netherMob(38,7.5f,8.5f);
+			assert(enderman->health==40 && enderman->bbHeight==2.9f);
+			Player viewer(world,false);viewer.abilities.invulnerable=false;
+			viewer.setPos(7.5f,6.45f,2.5f);viewer.setRot(0,0);world.addEntity(&viewer);
+			assert(source.setTile(7,6,5,TileID(Tile::rock->id),2));
+			for(int i=0;i<6;++i){enderman->setPos(7.5f,5.f,8.5f);enderman->tick(source);assert(!enderman->isAngryEnderman());}
+			assert(source.removeTile(7,6,5));
+			ItemInstance pumpkin(Tile::pumpkin,1);viewer.setArmor(0,&pumpkin);
+			for(int i=0;i<5;++i){enderman->setPos(7.5f,5.f,8.5f);enderman->tick(source);assert(!enderman->isAngryEnderman());}
+			viewer.setArmor(0,nullptr);
+			for(int i=0;i<5;++i){enderman->setPos(7.5f,5.f,8.5f);enderman->tick(source);assert(enderman->isAngryEnderman()==(i==4));}
+			viewer.abilities.invulnerable=true;enderman->tick(source);assert(!enderman->isAngryEnderman());
+			viewer.abilities.invulnerable=false;
+			EntityDamageSource melee(&viewer);assert(enderman->hurt(melee,3) && enderman->isAngryEnderman());
+			CompoundTag savedEnderman;enderman->saveLocal(savedEnderman);
+			auto restoredEnderman=SpawnedAnimal::loadLocal(source,savedEnderman);
+			assert(restoredEnderman && restoredEnderman->getEntityTypeId()==38 && restoredEnderman->health==37 && !restoredEnderman->isAngryEnderman());
+			world.removeEntity(&viewer);enderman->tick(source);assert(!enderman->isAngryEnderman());
+			// A projectile may move the mob, but never hurts it or generates a landing chunk.
+			EntityDamageSource arrowHit;arrowHit.cause=3;
+			const Vec3 before(restoredEnderman->posX,restoredEnderman->posY,restoredEnderman->posZ);
+			const bool escaped=restoredEnderman->hurt(arrowHit,5);
+			assert(restoredEnderman->health==37);
+			assert(escaped==(restoredEnderman->distanceToSqr(before.x,before.y,before.z)>0.f));
+			if(escaped) {
+				const int x=int(std::floor(restoredEnderman->posX)),y=int(restoredEnderman->bb.y0),z=int(std::floor(restoredEnderman->posZ));
+				assert(source.isSolidBlockingTile(x,y-1,z));
+				for(int h=y;h<y+3;++h)assert(!source.getMaterial(x,h,z)->isLiquid());
+			}
+			enderman->remove();
+			// PE alerts pig zombies in an expanded box, not a 32-block sphere.
 			auto* victim=netherMob(SpawnedAnimal::PigZombieType,4.5f,4.5f);
 			auto* ally=netherMob(SpawnedAnimal::PigZombieType,14.5f,12.5f);
 			auto* distant=netherMob(SpawnedAnimal::PigZombieType,18.5f,4.5f);
@@ -4320,7 +4356,7 @@ int main(int argc,char** argv) {
 			{
 				Random actualLight(347),referenceLight(347);
 				for(int light=0;light<=15;++light) {
-					for(int type:{SpawnedAnimal::SkeletonType,SpawnedAnimal::WitherSkeletonType}) {
+					for(int type:{SpawnedAnimal::SkeletonType,SpawnedAnimal::WitherSkeletonType,SpawnedAnimal::EndermanType}) {
 						const int threshold=int(referenceLight.genrand_int32()&7u);
 						assert(BiomeSpawns::netherLightAllows(type,light,actualLight)==(light<=threshold));
 					}
@@ -4334,7 +4370,7 @@ int main(int argc,char** argv) {
 				for(int i=0;i<256;++i) {
 					const auto wild=BiomeSpawns::netherGroup(false,actual);
 					const int r=expected.nextInt(83);
-					assert(wild.type==(r<15?SpawnedAnimal::GhastType:r<65?SpawnedAnimal::PigZombieType:r<77?SpawnedAnimal::MagmaCubeType:0));
+					assert(wild.type==(r<15?SpawnedAnimal::GhastType:r<65?SpawnedAnimal::PigZombieType:r<77?SpawnedAnimal::MagmaCubeType:SpawnedAnimal::EndermanType));
 					assert(wild.size==(r>=15 && r<65?4+expected.nextInt(3):1));
 					const auto fort=BiomeSpawns::netherGroup(true,actual);
 					const int f=expected.nextInt(28);

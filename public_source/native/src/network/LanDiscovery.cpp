@@ -2327,7 +2327,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						if (cart) visibleCarts.insert(entity);
 						++hostiles[1];
 						hostiles.push_back(uint8_t(type));
-						const bool action=mob && (type==13 ? mob->getGrazingTicks()>0 : type==17 ? mob->isInWater : mob->isAimingBow() || mob->isChargingFireball());
+						const bool action=mob && (type==13 ? mob->getGrazingTicks()>0 : type==17 ? mob->isInWater : mob->isAimingBow() || mob->isChargingFireball() || mob->isAngryEnderman());
 						hostiles.push_back(cart ? 0 : uint8_t((mob->hurtTime>0 ? 1 : 0)|(action ? LanProtocol::MobActionFlag : 0)|(mob->isBaby() ? 128 : 0)|
 						                          (type==13 ? (mob->getWoolColor()<<2)|(mob->isSheared() ? 64 : 0) : type==SpawnedAnimal::MagmaCubeType ? (mob->getCubeSize()<<2):0)));
 						for (float v:{entity->posX,entity->bb.y0,entity->posZ,entity->yRot}) putFloat(hostiles,v);

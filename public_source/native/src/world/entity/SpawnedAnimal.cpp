@@ -55,7 +55,7 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 	auto* level = source.getLevel();
 	if (!level || level->isClientSide || !supportsType(type) || y < 0.f || y >= 128.f ||
 	    (isHostileType(type) && level->getLevelData()->getDifficulty()==0)) return false;
-	const bool checkNetherBody=natural && (isNetherMob(type) || (type==SkeletonType && level->isNether()));
+	const bool checkNetherBody=natural && (type==EndermanType || isNetherMob(type) || (type==SkeletonType && level->isNether()));
 	const ChunkPos center(int(std::floor(x)) >> 4, int(std::floor(z)) >> 4);
 	if(checkNetherBody && (!level->getChunkSource() || !level->getChunkSource()->getExistingChunk(center)))return false;
 	if(!source.getWritableChunk(center))return false;
@@ -163,6 +163,100 @@ Player* SpawnedAnimal::netherTarget(Level& level)
 		if(distance<best || (!nearest && distance==best)){nearest=player;best=distance;}
 	}
 	return nearest;
+}
+
+bool SpawnedAnimal::blink(TileSource& source,Player* toward)
+{
+	TileSource::LoadedChunksOnly loaded(source);
+	auto& rng=source.getLevel()->getRandom();
+	Vec3 origin(posX,bb.y0,posZ);
+	if(toward) {
+		// EnderMan::teleportTowards: advance 16 along the target direction,
+		// then jitter by four horizontally and eight vertically.
+		const Vec3 aim(toward->posX,toward->bb.y0,toward->posZ);
+		origin=origin+(aim-origin).normalized()*16.f;
+	}
+	const float spread=toward?8.f:32.f;
+	for(int attempt=0;attempt<64;++attempt) {
+		const float x=origin.x+(rng.nextFloat()-.5f)*spread;
+		int y=int(std::floor(origin.y))+rng.nextInt(toward?16:32)-(toward?8:16);
+		const float z=origin.z+(rng.nextFloat()-.5f)*spread;
+		const int bx=int(std::floor(x)),bz=int(std::floor(z));
+		if(y<1 || y>=LevelChunk::HEIGHT || !source.getWritableChunk(ChunkPos(bx>>4,bz>>4)))continue;
+		while(y>1 && !source.isSolidBlockingTile(bx,y-1,bz))--y;
+		if(!source.isSolidBlockingTile(bx,y-1,bz) || y+bbHeight>LevelChunk::HEIGHT)continue;
+		const auto box=bb.translated(x-posX,y-bb.y0,z-posZ);
+		if(box.intersects(bb) || (toward && (box.intersects(toward->bb) || toward->distanceToSqr(x,float(y),z)>=distanceToSqr(toward))))continue;
+		bool safe=true;
+		for(int u=int(std::floor(box.x0));safe && u<box.x1;++u)for(int v=int(std::floor(box.z0));safe && v<box.z1;++v) {
+			if(!source.getWritableChunk(ChunkPos(u>>4,v>>4))){safe=false;break;}
+			for(int h=y;h<box.y1;++h)if(source.getMaterial(u,h,v)->isLiquid() || source.getTilePtr(u,h,v)==Tile::fire){safe=false;break;}
+		}
+		if(!safe || !solidBoxes(source,box).empty())continue;
+		for(auto* e:source.getLevel()->getEntities())if(e && e!=this && !e->removed && !e->isRemoved && (e->isMob() || e->isPlayer()) && box.intersects(e->bb)){safe=false;break;}
+		if(!safe)continue;
+		navigation.stop();strolling=false;motionX=motionY=motionZ=fallDistance=0.f;
+		setPos(x,float(y),z);prevPosX=x;prevPosY=float(y);prevPosZ=z;
+		playSound("mob.enderman.portal",1.f,1.f);
+		return true;
+	}
+	return false;
+}
+
+// The general sight test scans the bounding volume. Split long gaze rays
+// into short segments and treat unstreamed terrain as opaque, not air.
+static bool endermanSight(TileSource& source,const Vec3& start,const Vec3& end)
+{
+	const Vec3 delta=end-start;
+	const int steps=std::max(1,int(std::ceil(delta.length())));
+	Vec3 a=start;
+	for(int i=1;i<=steps;++i) {
+		const Vec3 b=i==steps?end:start+delta*(float(i)/steps);
+		for(int x=int(std::floor(std::min(a.x,b.x)))>>4;x<=int(std::floor(std::max(a.x,b.x)))>>4;++x)
+			for(int z=int(std::floor(std::min(a.z,b.z)))>>4;z<=int(std::floor(std::max(a.z,b.z)))>>4;++z) {
+				const auto* chunk=source.getChunk(ChunkPos(x,z));
+				if(!chunk || chunk->terrainReadFailed)return false;
+			}
+		if(!clearSight(source,a,b))return false;
+		a=b;
+	}
+	return true;
+}
+
+Player* SpawnedAnimal::endermanTarget(TileSource& source)
+{
+	TileSource::LoadedChunksOnly loaded(source);
+	Player* watcher=nullptr;
+	float nearest=64.f*64.f;
+	for(auto* p:source.getLevel()->players) {
+		if(!p || p->removed || p->isRemoved || !p->isAlive() || p->abilities.invulnerable || p->hasFoodEffect(14))continue;
+		const float d=distanceToSqr(p);
+		if(d>nearest)continue;
+		if(angerTicks && p->uniqueID!=angerTarget)continue;
+		const auto* helmet=p->getArmor(0);
+		const float dx=posX-p->posX,dy=bb.y0+bbHeight*.5f-p->posY,dz=posZ-p->posZ;
+		const float yaw=p->yRot*.017453293f,pitch=p->xRot*.017453293f;
+		// PE 0.11.1 EnderMan::isLookingAtMe: compare the unnormalized dot
+		// product with distance - .025 before the more expensive sight test.
+		const float dot=(dx*std::sin(yaw)+dz*std::cos(yaw))*std::cos(pitch)-dy*std::sin(pitch);
+		const bool looking=(!helmet || helmet->getId()!=86) &&
+			dot>std::sqrt(dx*dx+dy*dy+dz*dz)-.025f &&
+			endermanSight(source,Vec3(p->posX,p->posY,p->posZ),Vec3(posX,bb.y0+bbHeight*.5f,posZ));
+		if(angerTicks) {
+			if(looking && d<16.f)blink(source);
+			if(!looking && d>256.f) {if(++farTicks>=30){blink(source,p);farTicks=0;}}
+			else farTicks=0;
+			return p;
+		}
+		if(looking){watcher=p;nearest=d;}
+	}
+	if(angerTicks){angerTicks=0;angerTarget=0;navigation.stop();}
+	if(!watcher || watcher->uniqueID!=watching)stareTicks=0;
+	watching=watcher?watcher->uniqueID:0;
+	if(!watcher || ++stareTicks<5)return nullptr;
+	angerTicks=600;angerTarget=watching;stareTicks=farTicks=0;
+	playSound("mob.enderman.scream",1.f,1.f);
+	return watcher;
 }
 
 void SpawnedAnimal::tickGhastFlight(TileSource& source)
@@ -280,7 +374,7 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 	}
 	if (type!=17 && !level.isClientSide) {
-		if(type==BlazeType && !hurtTime && LiquidTile::getWaterContact(source,bb)) {
+		if((type==BlazeType || type==EndermanType) && !hurtTime && LiquidTile::getWaterContact(source,bb)) {
 			auto water=EntityDamageSource::ofCause(9);hurt(water,1);
 			if(removed)return;
 		}
@@ -306,10 +400,11 @@ void SpawnedAnimal::tick(TileSource& source)
 	bool pursuing=false;
 	checkWebContact(source);
 	if (type>=32 && !level.isClientSide) {
-		if(isNetherMob(type) && --ambientDelay<=0) {
+		if((isNetherMob(type) || type==EndermanType) && --ambientDelay<=0) {
 			ambientDelay=80+level.getRandom().nextInt(120);
 			const char* sound=type==GhastType?"mob.ghast.moan":type==BlazeType?"mob.blaze.breathe":type==PigZombieType?(angerTicks?"mob.zombiepig.zpigangry":"mob.zombiepig.zpig"):nullptr;
-			if(sound)level.playSound(this,sound,1.f,1.f);
+			if(type==EndermanType)level.playSound(this,angerTicks?"mob.enderman.scream":"mob.enderman.idle",1.f,1.f);
+			else if(sound)level.playSound(this,sound,1.f,1.f);
 		}
 		if(angerTicks>0) {
 			if(angerSoundDelay>=0 && angerSoundDelay--==0)playSound("mob.zombiepig.zpigangry",1.f,1.f);
@@ -317,14 +412,15 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
-		if (!potionFire && type!=CreeperType && type!=CaveSpiderType && !isNetherMob(type) && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
+		if (!potionFire && type!=EndermanType && type!=CreeperType && type!=CaveSpiderType && !isNetherMob(type) && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
 		if (source.getMaterial(x,y,z)==Material::water) fire=0;
 		if (fire>0 && --fire%20==0) {
 			auto cause=EntityDamageSource::ofCause(8);
 			hurt(cause,1);
 			if (removed) return;
 		}
-		if (auto* target=isNetherMob(type)?netherTarget(level):level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14)) {
+		auto* target=type==EndermanType?endermanTarget(source):isNetherMob(type)?netherTarget(level):level.getNearestPlayer(this,16.f);
+		if (target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14)) {
 			pursuing=true;
 			if (strolling) { strolling=false; navigation.stop(); }
 			const float dx=target->posX-posX,dz=target->posZ-posZ,d=std::hypot(dx,dz);
@@ -393,14 +489,14 @@ void SpawnedAnimal::tick(TileSource& source)
 					navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true);
 				}
 			} else {
-				const bool hard=level.getLevelData()->getDifficulty()==3;
+				const bool hard=type!=EndermanType && level.getLevelData()->getDifficulty()==3;
 				if (!hard) breakDoor.stop();
 				if (d>.65f || std::abs(bb.y0-target->bb.y0)>.5f)
 					navigation.moveTo(source,*this,MobMovement::feetCell(*target),.10f,false,true,hard ? &breakDoor : nullptr);
 				else breakDoor.stop();
 				if (!attackCooldown && bb.grow(.3f,0,.3f).intersects(target->bb)) {
 					EntityDamageSource cause(this);
-					const int base=type==MagmaCubeType?cubeSize+2:type==WitherSkeletonType?8:type==PigZombieType?5:3;
+					const int base=type==MagmaCubeType?cubeSize+2:type==WitherSkeletonType?8:type==EndermanType?7:type==PigZombieType?5:3;
 					if (target->hurt(cause,potionAttackDamage(base))) {attackCooldown=20;if(type==WitherSkeletonType)target->addFoodEffect(20,200,0);}
 				}
 			}
@@ -503,10 +599,15 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 {
 	if((potionFire || isNetherMob(type)) && (cause.cause==7 || cause.cause==8 || cause.fireProjectile)) return false;
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
+	if(type==EndermanType && region && !region->getLevel()->isClientSide) {
+		if(cause.cause==3)return blink(*region); // consume the arrow without applying its damage
+		if(!cause.source)blink(*region);
+	}
 	if (type==17 && cause.source && cause.source!=this) sprayInk();
 	health -= damage;
 	if(auto* attacker=dynamic_cast<Player*>(cause.source)) {
 		playerHitTicks=100;
+		if(type==EndermanType){angerTarget=attacker->uniqueID;angerTicks=600;stareTicks=farTicks=0;}
 		if(type==PigZombieType && region) {
 			// PigZombie::hurt (PE 0.15.10) uses a box grown by 12 and copies
 			// the attacker's ID. Never keep a player pointer across disconnects.
@@ -537,6 +638,7 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	case 15: hurtSound="mob.villager.hit"; break;
 	case 32: hurtSound="mob.zombiehurt"; break;
 	case PigZombieType: hurtSound="mob.zombiepig.zpighurt"; break;
+	case EndermanType: hurtSound="mob.enderman.hit"; break;
 	case GhastType: hurtSound="mob.ghast.scream"; break;
 	case BlazeType: hurtSound="mob.blaze.hit"; break;
 	case MagmaCubeType: hurtSound=cubeSize==1?"mob.magmacube.small":"mob.magmacube.big"; break;
@@ -547,7 +649,8 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	if (hurtSound) playSound(hurtSound,1.f,1.f);
 	if (health <= 0) {
 		const char* deathSound=type==GhastType?"mob.ghast.death":type==BlazeType?"mob.blaze.death":type==PigZombieType?"mob.zombiepig.zpigdeath":nullptr;
-		if(deathSound)playSound(deathSound,1.f,1.f);
+		if(type==EndermanType)playSound("mob.enderman.death",1.f,1.f);
+		else if(deathSound)playSound(deathSound,1.f,1.f);
 		dropDeathLoot();
 		remove();
 		if(type==MagmaCubeType && cubeSize>1 && region && !region->getLevel()->isClientSide) {

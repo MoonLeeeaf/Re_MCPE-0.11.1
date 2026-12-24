@@ -1949,6 +1949,9 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	else if(name=="mob.blaze.breathe" || name=="mob.blaze.hit" || name=="mob.zombiepig.zpig" || name=="mob.zombiepig.zpigangry" || name=="mob.magmacube.big" || name=="mob.magmacube.jump")variants=4;
 	else if(name=="mob.zombiepig.zpighurt")variants=2;
 	else if(name=="mob.ghast.moan")variants=7;
+	else if(name=="mob.enderman.hit" || name=="mob.enderman.portal")variants=4;
+	else if(name=="mob.enderman.idle")variants=5;
+	else if(name=="mob.enderman.scream" || name=="mob.enderman.death")variants=1;
 	else if(name=="mob.ghast.scream" || name=="mob.magmacube.small")variants=5;
 	else if (name == "liquid.swim") variants = 4;
 	else if (name != "random.click" && name != "random.pop" && name != "random.pop2" && name != "random.fizz" &&

@@ -22,9 +22,10 @@ public:
 	void makeStuckInWeb() override { if (type!=CaveSpiderType) Mob::makeStuckInWeb(); }
 	static constexpr int CreeperType=41; // Internal ID; original 0.11.1 uses 33.
 	static constexpr int PigZombieType=36;
+	static constexpr int EndermanType=38;
 	static constexpr int GhastType=43,BlazeType=44,MagmaCubeType=42,WitherSkeletonType=48;
 	static constexpr bool isNetherMob(int type) {return type==PigZombieType || type==GhastType || type==BlazeType || type==MagmaCubeType || type==WitherSkeletonType;}
-	static constexpr bool isHostileType(int type) { return type==32 || type==SkeletonType || type==CreeperType || type==CaveSpiderType || isNetherMob(type); }
+	static constexpr bool isHostileType(int type) { return type==32 || type==SkeletonType || type==CreeperType || type==CaveSpiderType || type==EndermanType || isNetherMob(type); }
 	static constexpr int fromVanillaType(int type) { return type==33 ? CreeperType : type==34 ? SkeletonType : type; }
 	static constexpr int toVanillaType(int type) { return type==CreeperType ? 33 : type==SkeletonType ? 34 : type; }
 	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || isHostileType(type); }
@@ -35,8 +36,9 @@ public:
 	static bool isBreedingFood(int type,const ItemInstance&);
 	static std::pair<float,float> adultSize(int type);
 	int getEntityTypeId() const override { return type; }
-	int getMaxHealth() override { return type==GhastType?10:type==MagmaCubeType?cubeSize*cubeSize:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
+	int getMaxHealth() override { return type==EndermanType?40:type==GhastType?10:type==MagmaCubeType?cubeSize*cubeSize:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
 	int getCubeSize() const {return cubeSize;}
+	bool isAngryEnderman() const {return type==EndermanType && angerTicks>0;}
 	float renderScale() const {return type==MagmaCubeType?cubeSize*.5f:isBaby()?.5f:1.f;}
 	float walkPhase=0.f, walkAmount=0.f;
 	float chickenWingAngle(float partialTick) const { return chickenFlight.wingAngle(partialTick); }
@@ -69,6 +71,8 @@ private:
 	static bool spawnBaby(TileSource&,int,const Vec3&,int color=0);
 	void dropDeathLoot();
 	Player* netherTarget(Level& level);
+	Player* endermanTarget(TileSource& source);
+	bool blink(TileSource& source,Player* toward=nullptr);
 	void tickGhastFlight(TileSource& source);
 	void tickBlazeFlight(TileSource& source,Player* target);
 	void checkNaturalDespawn(Level&);
@@ -90,6 +94,8 @@ private:
 	int type;
 	int angerTicks=0;
 	EntityUniqueID angerTarget=0;
+	EntityUniqueID watching=0;
+	int stareTicks=0,farTicks=0;
 	int angerSoundDelay=-1,playerHitTicks=0;
 	int potionRegen=0,potionPoison=0,potionFire=0,potionRegenAmplifier=0,potionPoisonAmplifier=0;
 	int potionSpeed=0,potionSlow=0,potionStrength=0,potionWeakness=0,potionJump=0,potionBreathing=0,potionInvisible=0,potionNightVision=0;
