@@ -51,12 +51,10 @@
 #include <cstring>
 #include <cmath>
 #include <iostream>
-#include <netinet/in.h>
+#include "LanSocket.h"
 #include <random>
 #include <string>
 #include <system_error>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <vector>
 #include <zlib.h>
 
@@ -347,20 +345,20 @@ LanDiscovery::LanDiscovery(bool allowVersionMismatch,int advertisedProtocol,uint
 {
 	std::random_device random;
 	guid=uint64_t(random())<<32 | random();
-	socketFd=::socket(AF_INET,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
-	if (socketFd<0) throw std::system_error(errno,std::generic_category(),"LAN discovery socket");
+	socketFd=LanSocket::open();
+	if (socketFd==-1) throw std::system_error(LanSocket::error(),std::system_category(),"LAN discovery socket");
 	sockaddr_in local{};
 	local.sin_family=AF_INET;
 	local.sin_port=htons(port);
 	if (::bind(socketFd,reinterpret_cast<const sockaddr*>(&local),sizeof(local))<0) {
-		const int error=errno;
-		::close(socketFd);
-		throw std::system_error(error,std::generic_category(),"LAN discovery bind UDP "+std::to_string(port));
+		const int error=LanSocket::error();
+		LanSocket::close(socketFd);
+		throw std::system_error(error,std::system_category(),"LAN discovery bind UDP "+std::to_string(port));
 	}
-	socklen_t size=sizeof(local);
+	LanSocket::Length size=sizeof(local);
 	if(::getsockname(socketFd,reinterpret_cast<sockaddr*>(&local),&size)<0) {
-		const int error=errno;::close(socketFd);
-		throw std::system_error(error,std::generic_category(),"LAN discovery getsockname");
+		const int error=LanSocket::error();LanSocket::close(socketFd);
+		throw std::system_error(error,std::system_category(),"LAN discovery getsockname");
 	}
 	localPort=ntohs(local.sin_port);
 }
@@ -373,11 +371,11 @@ LanDiscovery::~LanDiscovery()
 		std::vector<uint8_t> frame{0x84};
 		put24(frame,peer.sequence++);
 		frame.insert(frame.end(),{0,0,8,21}); // Unordered RakNet disconnect notification.
-		::sendto(socketFd,frame.data(),frame.size(),0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
+		LanSocket::send(socketFd,frame.data(),frame.size(),to);
 	}
 	if (activeLevel) detachWorld(*activeLevel);
 	if (secondaryLevel) detachWorld(*secondaryLevel);
-	::close(socketFd);
+	LanSocket::close(socketFd);
 }
 
 void LanDiscovery::savePlayer(const Session& peer) const
@@ -566,7 +564,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	if (now>=nextSave) { savePlayers(); nextSave=now+seconds(20); }
 	const auto time=duration_cast<milliseconds>(now.time_since_epoch()).count();
 	const auto send=[&](const sockaddr_in& to,const auto& bytes) {
-		::sendto(socketFd,bytes.data(),bytes.size(),0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
+		LanSocket::send(socketFd,bytes.data(),bytes.size(),to);
 	};
 	const auto stage=[](const Session& peer) {
 		return peer.initialReady ? "spawn sent" : peer.loggedIn ? "sending initial world" :
@@ -2442,8 +2440,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 	for (int i=0;i<16;++i) {
 		std::array<uint8_t,1473> ping{};
 		sockaddr_in from{};
-		socklen_t length=sizeof(from);
-		const auto count=::recvfrom(socketFd,ping.data(),ping.size(),0,reinterpret_cast<sockaddr*>(&from),&length);
+		const auto count=LanSocket::receive(socketFd,ping.data(),ping.size(),from);
 		if (count<0) break;
 		if (worldName.empty()) continue;
 		const auto magicAt=[&](int offset) {
@@ -2736,6 +2733,6 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		pong[33]=announcement.size()>>8;
 		pong[34]=announcement.size();
 		std::copy(announcement.begin(),announcement.end(),pong.begin()+35);
-		::sendto(socketFd,pong.data(),35+announcement.size(),0,reinterpret_cast<const sockaddr*>(&from),length);
+		LanSocket::send(socketFd,pong.data(),35+announcement.size(),from);
 	}
 }

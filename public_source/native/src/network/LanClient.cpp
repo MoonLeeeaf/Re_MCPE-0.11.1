@@ -1,17 +1,14 @@
 #include "LanClient.h"
 #include "client/LanProtocol.h"
 #include <algorithm>
-#include <arpa/inet.h>
+#include "LanSocket.h"
 #include <charconv>
-#if !defined(__ANDROID__) || __ANDROID_API__ >= 24
+#if !defined(_WIN32) && (!defined(__ANDROID__) || __ANDROID_API__ >= 24)
 #include <ifaddrs.h>
-#endif
 #include <net/if.h>
+#endif
 #include <random>
 #include <string_view>
-#include <string_view>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <zlib.h>
 
 namespace {
@@ -28,22 +25,22 @@ LanClient::LanClient()
 {
 	std::random_device r;
 	guid=(uint64_t(r())<<32)|r();
-	fd=::socket(AF_INET,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
-	if (fd<0) { failed=true; return; }
+	fd=LanSocket::open();
+	if (fd==-1) { failed=true; return; }
 	const int enabled=1;
-	setsockopt(fd,SOL_SOCKET,SO_BROADCAST,&enabled,sizeof(enabled));
+	setsockopt(fd,SOL_SOCKET,SO_BROADCAST,reinterpret_cast<const char*>(&enabled),sizeof(enabled));
 }
 
 LanClient::~LanClient()
 {
 	if (state>=3 && !failed) frame({21},false);
-	if (fd>=0) ::close(fd);
+	LanSocket::close(fd);
 }
 
 void LanClient::send(const Packet& p,uint32_t ip,uint16_t port)
 {
 	sockaddr_in to{}; to.sin_family=AF_INET; to.sin_addr.s_addr=ip; to.sin_port=htons(port);
-	::sendto(fd,p.data(),p.size(),0,reinterpret_cast<const sockaddr*>(&to),sizeof(to));
+	LanSocket::send(fd,p.data(),p.size(),to);
 }
 
 bool LanClient::join(const Host& host,const std::array<uint8_t,16>& uuid,const std::string& name)
@@ -108,7 +105,7 @@ void LanClient::poll()
 		Packet ping{1}; put(ping,0,8); ping.insert(ping.end(),std::begin(magic),std::end(magic));
 		send(ping,INADDR_BROADCAST,19132); send(ping,htonl(INADDR_LOOPBACK),19132);
 		for (const auto& target:probeTargets) send(ping,target.address,target.port);
-#if !defined(__ANDROID__) || __ANDROID_API__ >= 24
+#if !defined(_WIN32) && (!defined(__ANDROID__) || __ANDROID_API__ >= 24)
 		ifaddrs* interfaces=nullptr;
 		if (getifaddrs(&interfaces)==0) {
 			for (auto* i=interfaces;i;i=i->ifa_next) if ((i->ifa_flags&(IFF_UP|IFF_BROADCAST))==(IFF_UP|IFF_BROADCAST) &&
@@ -133,8 +130,8 @@ void LanClient::poll()
 		send(p.packet,peer.address,peer.port); p.retry=now+std::chrono::milliseconds(400);
 	}
 	for (int i=0;i<128;++i) {
-		uint8_t b[1500]; sockaddr_in from{}; socklen_t len=sizeof(from);
-		const auto n=recvfrom(fd,b,sizeof(b),0,reinterpret_cast<sockaddr*>(&from),&len);
+		uint8_t b[1500]; sockaddr_in from{};
+		const auto n=LanSocket::receive(fd,b,sizeof(b),from);
 		if (n<=0) break;
 		const auto ip=from.sin_addr.s_addr; const auto port=ntohs(from.sin_port);
 		if (!state) {

@@ -34,7 +34,8 @@ private:
 	void frame(const Packet&,bool reliable);
 	void receive(const Packet&);
 	using Clock=std::chrono::steady_clock;
-	int fd=-1, state=0;
+	std::intptr_t fd=-1;
+	int state=0;
 	Host peer{};
 	Clock::time_point nextProbe{}, deadline{}, nextRetry{};
 	std::map<std::pair<uint32_t,uint16_t>,Clock::time_point> seen;

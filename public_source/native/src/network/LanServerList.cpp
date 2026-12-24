@@ -3,11 +3,10 @@
 #include "world/level/storage/StorageNbt.h"
 
 #include <algorithm>
-#include <arpa/inet.h>
+#include "LanSocket.h"
 #include <charconv>
 #include <fstream>
 #include <iomanip>
-#include <netdb.h>
 #include <sstream>
 
 namespace {
@@ -35,7 +34,7 @@ bool LanServerEntry::valid() const
 
 std::optional<LanClient::Host> LanServerEntry::resolve() const
 {
-	if (!valid()) return {};
+	if (!valid() || !LanSocket::initialize()) return {};
 	addrinfo hints{};
 	hints.ai_family = AF_INET;
 	hints.ai_socktype = SOCK_DGRAM;
@@ -49,7 +48,7 @@ std::optional<LanClient::Host> LanServerEntry::resolve() const
 std::string lanHostIp(const LanClient::Host& host)
 {
 	char text[INET_ADDRSTRLEN];
-	return inet_ntop(AF_INET, &host.address, text, sizeof(text)) ? text : "";
+	return LanSocket::initialize() && inet_ntop(AF_INET, &host.address, text, sizeof(text)) ? text : "";
 }
 
 std::vector<LanServerEntry> loadLanServers(const std::string& dataPath)

@@ -176,7 +176,7 @@ private:
 	Level* secondaryLevel=nullptr;
 	const bool allowVersionMismatch;
 	const int advertisedProtocol;
-	int socketFd = -1;
+	std::intptr_t socketFd = -1;
 	uint16_t localPort=0;
 	uint64_t guid = 0;
 };

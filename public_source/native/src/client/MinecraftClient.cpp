@@ -1,6 +1,6 @@
 #include "MinecraftClient.h"
 #include "LanProtocol.h"
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 #include "network/LanDiscovery.h"
 #include "network/LanCartRidersPacket.h"
 #include "network/LanCartControlPacket.h"
@@ -218,7 +218,7 @@ MinecraftClient::~MinecraftClient()
 {
 	stop();
 	setScreen(0);
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (lanHost && level) lanHost->detachWorld(*level);
 	if (lanHost && inactiveDimension) lanHost->detachWorld(*inactiveDimension);
 #endif
@@ -276,7 +276,7 @@ void MinecraftClient::start()
 void MinecraftClient::tick(int, int)
 {
 	bool multiplayer=false;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	pollLan();
 	const int protocol=player && level && !localWorldPath.empty() && supportsLocalServer() && (forceLan || localServerMultiplayer)
 		? (LanProtocol::CrossVersionEnabled ? lanProtocol : LanProtocol::NativeProtocol) : 0;
@@ -441,7 +441,7 @@ void MinecraftClient::renderFrame(float partialTick)
 		int stage = miningTile && selection.type == TILE && selection.x == miningX &&
 		                  selection.y == miningY && selection.z == miningZ
 			? std::clamp(int(miningProgress * 10), 0, 9) : -1;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 		if (isRemoteSurvival() && selection.type==TILE && selection.x==miningX && selection.y==miningY && selection.z==miningZ && miningRequested && miningTile &&
 		    std::chrono::steady_clock::now()-remoteMiningFeedback<std::chrono::milliseconds(250) &&
 		    RedStoneOreTile::miningId(level->getTileSource().getTile(miningX,miningY,miningZ))==miningTile &&
@@ -663,7 +663,7 @@ bool MinecraftClient::stopLocalGame()
 {
 	if (player && player->isSleeping()) player->stopSleepInBed(true,false);
 	if (!saveLocalGame()) return false;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (lanHost && level) lanHost->detachWorld(*level);
 	if (lanHost && inactiveDimension) lanHost->detachWorld(*inactiveDimension);
 	lanHost.reset(); activeLanProtocol=0;
@@ -707,7 +707,7 @@ bool MinecraftClient::stopLocalGame()
 
 bool MinecraftClient::saveLocalGame()
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (lanHost) lanHost->savePlayers();
 #endif
 	if (!level) return true;
@@ -786,7 +786,7 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	setMinecraftLevel(level.get());
 	bindWorldAudio();
 	bindWorldAudio(inactiveDimension.get());
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if(lanHost)lanHost->setSecondaryWorld(level->isNether()?level.get():inactiveDimension.get());
 #endif
 	worldRenderer=std::make_unique<WorldRenderer>();
@@ -822,7 +822,7 @@ void MinecraftClient::tickLocalPortal() {
 
 std::vector<std::string> MinecraftClient::getLanGuestNames() const
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (lanHost) return lanHost->guestNames();
 	if (lanClient) return remoteRoster;
 #endif
@@ -831,14 +831,14 @@ std::vector<std::string> MinecraftClient::getLanGuestNames() const
 
 void MinecraftClient::configureLanHosting(bool force,bool ignoreVersion)
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	forceLan=force; ignoreLanVersion=ignoreVersion;
 #else
 	(void)force; (void)ignoreVersion;
 #endif
 }
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 namespace {
 uint32_t lanInt(const uint8_t* p) { return uint32_t(p[0])<<24 | uint32_t(p[1])<<16 | uint32_t(p[2])<<8 | p[3]; }
 float lanFloat(const uint8_t* p) { const auto bits=lanInt(p); float value; std::memcpy(&value,&bits,4); return value; }
@@ -1329,7 +1329,7 @@ void MinecraftClient::updateLocalPlayer(float partialTick,bool renderCamera)
 void MinecraftClient::setScreen(Screen* screen_)
 {
 	if (screen == screen_) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (screen_ && pendingChest) { closeRemoteChest(pendingChest); pendingChest=0; }
 #endif
 	menuPointer = -1;
@@ -1390,7 +1390,7 @@ bool MinecraftClient::isCreativeGame() const
 
 bool MinecraftClient::isRemoteSurvival() const
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	return remoteReady && lanClient && !isCreativeGame();
 #else
 	return false;
@@ -1399,7 +1399,7 @@ bool MinecraftClient::isRemoteSurvival() const
 
 bool MinecraftClient::isRemoteCartRiding() const
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	return remoteReady && remoteCartId!=0;
 #else
 	return false;
@@ -1408,7 +1408,7 @@ bool MinecraftClient::isRemoteCartRiding() const
 
 void MinecraftClient::exitRemoteCart()
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (!isRemoteCartRiding() || !lanClient) return;
 	LanClient::Packet control{LanProtocol::CartControl,LanCartControlPacket::Exit};
 	lanPut(control,uint32_t(remoteCartId>>32)); lanPut(control,uint32_t(remoteCartId));
@@ -1418,7 +1418,7 @@ void MinecraftClient::exitRemoteCart()
 
 bool MinecraftClient::startRemoteBow()
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (!isRemoteSurvival() || !player->isAlive() || player->isUsingItem() || !player->hasResource(Item::arrow->id)) return false;
 	auto& inventory=*player->inventory;
 	const auto* stack=inventory.getSelectedItem();
@@ -1439,7 +1439,7 @@ bool MinecraftClient::startRemoteBow()
 void MinecraftClient::finishHeldItem(bool release)
 {
 	if (!player) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (isRemoteSurvival()) {
 		if (const auto* stack=player->getItemInUse(); stack && stack->item==Item::bow)
 			lanClient->sendGame({LanProtocol::UseBow,uint8_t(release ? 1 : 2),uint8_t(player->inventory->getSelectedSlot())});
@@ -1456,7 +1456,7 @@ void MinecraftClient::dropHotbarItem(int slot)
 	if (screen || !player || !player->inventory || !player->isAlive() || isCreativeGame()) return;
 	if (slot==-1) slot=player->inventory->getSelectedSlot();
 	if (slot<0 || slot>=Inventory::MAX_SELECTION_SIZE) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (remoteReady && lanClient) {
 		const auto* item=player->inventory->getItem(slot);
 		if (!item || item->isNull()) return;
@@ -1471,7 +1471,7 @@ void MinecraftClient::dropHotbarItem(int slot)
 
 bool MinecraftClient::requestRemoteRespawn()
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (isRemoteSurvival()) {
 		if (player && !player->isAlive()) lanClient->sendGame({LanProtocol::SurvivalRespawn});
 		return true;
@@ -1484,7 +1484,7 @@ void MinecraftClient::changePlayerArmor(int sourceSlot)
 {
 	if (!player || !player->inventory || !player->isAlive() || isCreativeGame() ||
 	    sourceSlot<-4 || sourceSlot>=Inventory::INVENTORY_SIZE) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (isRemoteSurvival()) {
 		const auto* stack=sourceSlot<0 ? player->getArmor(-sourceSlot-1) : player->inventory->getItem(sourceSlot);
 		if (!stack || stack->isNull() || !dynamic_cast<const ArmorItem*>(stack->item) || stack->count!=1) return;
@@ -1499,7 +1499,7 @@ void MinecraftClient::changePlayerArmor(int sourceSlot)
 
 void MinecraftClient::closeRemoteChest(uint32_t token)
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (lanClient && remoteReady) {
 		LanClient::Packet packet{LanProtocol::Chest,LanProtocol::ChestClose}; lanPut(packet,token);
 		pendingChestClose=lanClient->sendGame(packet) ? 0 : token;
@@ -1509,7 +1509,7 @@ void MinecraftClient::closeRemoteChest(uint32_t token)
 
 void MinecraftClient::moveRemoteChestItem(uint32_t token,int slot,int count,const ItemInstance& item,int target)
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (!isRemoteSurvival() || item.isNull() || count<=0 || count>item.count) return;
 	const bool deposit=slot<0;
 	LanClient::Packet packet{LanProtocol::Chest,LanProtocol::ChestMove}; lanPut(packet,token);
@@ -1521,7 +1521,7 @@ void MinecraftClient::moveRemoteChestItem(uint32_t token,int slot,int count,cons
 }
 
 void MinecraftClient::requestRemoteEnchant(const TilePos& pos,int gear,int lapis,int choice) {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if(!isRemoteSurvival() || gear<0 || lapis<0 || gear==lapis || choice<1 || choice>3) return;
 	LanClient::Packet packet{LanProtocol::EnchantRequest};
 	for(int coord:{pos.x,pos.y,pos.z}) lanPut(packet,coord);
@@ -1533,7 +1533,7 @@ void MinecraftClient::requestRemoteEnchant(const TilePos& pos,int gear,int lapis
 void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
 {
 	if (!player || !player->inventory || slot<0 || slot>=Inventory::INVENTORY_SIZE || hotbarSlot<0 || hotbarSlot>=9) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (isRemoteSurvival()) {
 		lanClient->sendGame({LanProtocol::SwapInventorySlot,uint8_t(slot),uint8_t(hotbarSlot)});
 		return;
@@ -1545,7 +1545,7 @@ void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
 void MinecraftClient::craftSurvivalItem(CraftingRecipes::Station station,const TilePos& pos,const CraftingRecipes::Recipe& recipe)
 {
 	if (!player || !player->inventory || !player->isAlive() || !level || (level->isClientSide && isCreativeGame())) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (isRemoteSurvival()) {
 		LanClient::Packet packet{LanProtocol::CraftItem,uint8_t(station)};
 		lanPut(packet,CraftingRecipes::recipeKey(recipe));
@@ -1898,7 +1898,7 @@ void MinecraftClient::bindWorldAudio(Level* source)
 {
 	if(!source)source=level.get();
 	source->setSoundListener([this,source](float x,float y,float z,const std::string& name,float volume,float pitch) {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 		if (lanHost && !source->isClientSide) lanHost->worldSound(x,y,z,name,volume,pitch,source);
 #endif
 		if (!player || level.get()!=source) return;
@@ -1909,7 +1909,7 @@ void MinecraftClient::bindWorldAudio(Level* source)
 		const float pan=(dz*std::sin(yaw)-dx*std::cos(yaw))/std::max(4.f,distance);
 		playSound(name,volume*(1.f-distance/range),pitch,pan);
 	});
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (!source->isClientSide) source->setBlockDebrisListener([this,source](const TilePos& pos,int id,int data) {
 		if (lanHost) lanHost->blockDebris(pos.x,pos.y,pos.z,id,data,source);
 	});
@@ -1990,7 +1990,7 @@ void MinecraftClient::playInventorySelectSound()
 // CreativeMode::getPickRange / creativeDestroyBlock @ 0x25232c / 0x269258.
 void MinecraftClient::cancelMining()
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (miningRequested && lanClient) {
 		LanClient::Packet stop{LanProtocol::Mining}; lanPut(stop,miningGesture);
 		miningStopPending=!lanClient->sendGame(stop);
@@ -2012,7 +2012,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (!destroy && !repeatThrow) handRenderer.swing();
 	const bool creative = isCreativeGame();
 	auto* item = player->inventory->getSelectedItem();
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if(!destroy && isRemoteSurvival() && item && !item->isNull() && item->getId()==PotionItem::PotionId && (item->getAuxValue()&PotionItem::Splash)) {
 		const int slot=player->inventory->getSelectedSlot();
 		if(slot!=remoteSelectedSlot && lanClient->sendGame({0xf3,uint8_t(slot)})) remoteSelectedSlot=slot;
@@ -2066,7 +2066,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		const Vec3 target = eye + (hit.pos - eye) * (3.f / reach);
 		const int bx = int(std::floor(target.x)), by = int(std::floor(target.y)), bz = int(std::floor(target.z));
 		if (!source.isEmptyTile(bx,by,bz)) return;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 		if (remoteReady && lanClient) hit=HitResult(bx,by,bz,Facing::UP,Vec3(bx+.5f,by,bz+.5f));
 		else
 #endif
@@ -2086,7 +2086,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 			if (destroy || !usesDesktopInput()) handRenderer.swing();
 			return;
 		}
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 		if (hostileId && remoteReady && lanClient) {
 			const auto& mobs=worldRenderer->lanHostiles;
 			const bool cart=std::any_of(mobs.begin(),mobs.end(),[&](const auto& mob) {
@@ -2156,7 +2156,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (remoteReady && lanClient) {
 		if (!creative && !destroy && !player->isSneaking()) {
 			const auto* station=source.getTilePtr(hit.x,hit.y,hit.z);

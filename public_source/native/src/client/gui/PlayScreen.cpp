@@ -11,7 +11,7 @@
 #include "WorldLoadingScreen.h"
 #include "../MinecraftClient.h"
 #include "../LanProtocol.h"
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 #include "network/LanServerList.h"
 #include <future>
 #include <system_error>
@@ -32,7 +32,7 @@ constexpr int listX = 10;
 constexpr int rowHeight = 32;
 std::string fit(GuiRenderContext&, std::string, int);
 void patch(NinePatchLayer*, GuiRenderContext&, int, int, int, int);
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 Screen* makeLanScreen();
 
 class LanServerEditScreen final : public Screen {
@@ -407,7 +407,7 @@ PlayScreen::~PlayScreen() = default;
 
 Screen* PlayScreen::multiplayer()
 {
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	return makeLanScreen();
 #else
 	return new PlayScreen();
@@ -534,7 +534,7 @@ void PlayScreen::buttonClicked(Button* button)
 {
 	if (!minecraft || !button) return;
 	if (button->id == 1) handleBackEvent(false);
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	else if (button->id==3) minecraft->setScreen(makeLanScreen());
 #endif
 	else minecraft->setScreen(new CreateWorldScreen());

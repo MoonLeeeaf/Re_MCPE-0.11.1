@@ -61,7 +61,7 @@ public:
 	bool usesDesktopInput() const override { return true; }
 	bool supportsHybridInput() const override { return true; }
 	bool supportsLocalServer() const override {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(MCPE_WINDOWS_LAN)
 		return false;
 #else
 		return true;

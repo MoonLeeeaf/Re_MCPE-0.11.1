@@ -25,7 +25,7 @@
 #include "../world/inventory/CraftingRecipes.h"
 
 class TilePos;
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 #include "network/LanClient.h"
 #endif
 
@@ -107,7 +107,7 @@ public:
 	bool returnFromNetherForRespawn();
 	bool stopLocalGame();
 	void configureLanHosting(bool force,bool ignoreVersion);
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	std::unique_ptr<LanClient> lanClient;
 	bool joinLan(const LanClient::Host&);
 	void pollLan();
@@ -202,7 +202,7 @@ public:
 	std::vector<Screen*> screenTrash;
 
 private:
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	std::unique_ptr<class LanDiscovery> lanHost;
 	bool forceLan=false, ignoreLanVersion=false;
 	int activeLanProtocol=0;
