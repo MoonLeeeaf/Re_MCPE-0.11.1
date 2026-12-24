@@ -3950,6 +3950,21 @@ int main(int argc,char** argv) {
 			}
 			assert(children>=2 && children<=4);
 		}
+		{
+			Level arena(false);arena.getLevelData()->setDifficulty(2);arena.getLevelData()->setSpawnMobs(false);
+			auto& blocks=arena.getTileSource();
+			Player target(arena,false);target.abilities.invulnerable=false;
+			target.setPos(8.5f,66.f,4.5f);arena.addEntity(&target);
+			assert(SpawnedAnimal::spawn(blocks,SpawnedAnimal::GhastType,8.5f,64.f,12.5f));
+			auto* ghast=dynamic_cast<SpawnedAnimal*>(arena.getEntities().back());assert(ghast && !ghast->isChargingFireball());
+			ghast->tick(blocks);assert(ghast->isChargingFireball());
+			target.abilities.invulnerable=true;ghast->tick(blocks);assert(!ghast->isChargingFireball());
+			target.abilities.invulnerable=false;ghast->tick(blocks);assert(ghast->isChargingFireball());
+			for(int i=0;i<9;++i)ghast->tick(blocks);
+			assert(ghast->isChargingFireball());ghast->tick(blocks);assert(!ghast->isChargingFireball());
+			auto* shot=dynamic_cast<Fireball*>(arena.getEntities().back());assert(shot && shot->isExplosive());
+			arena.removeEntity(&target);
+		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));
 		auto* player=host.getPlayer();

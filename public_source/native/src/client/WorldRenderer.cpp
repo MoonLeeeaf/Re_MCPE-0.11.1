@@ -1615,6 +1615,8 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			                    view[8]*p.x+view[9]*p.y+view[10]*p.z+view[11],u[i],v[i],1,1,1});
 		}
 	};
+	const auto poseNow=std::chrono::steady_clock::now();
+	const float netherPhase=float(std::fmod(std::chrono::duration<double>(poseNow.time_since_epoch()).count()*1.5,6.283185307179586));
 	const auto drawMobModel = [&](int type, float x, float y, float z, float yawDegrees,
 	                              float scale, int woolColor, int profession, bool hurt, bool aiming=false, float remotePitch=0.f, float remoteSwing=0.f,
 	                              const ItemInstance* remoteHeld=nullptr, PlayerSkin remoteSkin=PlayerSkin::Steve, const char* customTexture=nullptr,
@@ -1840,7 +1842,12 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 				for(int i=0;i<9;++i)box(-6+(i%3)*5,16,-6+(i/3)*5,2,8+i%3,2,0,0);
 			} else if(blaze) {
 				box(-4,-8,-4,8,8,8,0,0);
-				for(int i=0;i<12;++i) {const float a=(i%4)*1.5707963f+remoteStride;box(std::cos(a)*7-1,(i/4)*6,std::sin(a)*7-1,2,8,2,0,16);}
+				for(int i=0;i<12;++i) {
+					const int ring=i/4;
+					const float angle=(i%4)*1.5707963f+netherPhase*(ring==1?1.f:-1.f);
+					const float radius=(ring==0?9.f:ring==1?7.f:5.f)+(aiming?1.f:0.f);
+					box(std::cos(angle)*radius-1,ring*6+std::sin(netherPhase*2.f+i),std::sin(angle)*radius-1,2,8,2,0,16);
+				}
 			} else if(magma) {
 				for(int i=0;i<8;++i)box(-4,16+i,-4,8,1,8,0,0);
 			} else if (squid) {
@@ -1942,14 +1949,13 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
 			context.drawWorld(humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
-			                  ghast?"mob/ghast.png":blaze?"mob/blaze.tga":magma?"mob/magmacube.tga":chicken ? "mob/chicken.png" : zombie ? (type==SpawnedAnimal::PigZombieType?"mob/pigzombie.png":"mob/zombie.png") : squid ? "mob/squid.png" : skeleton ? (type==SpawnedAnimal::WitherSkeletonType?"mob/wither_skeleton.png":"mob/skeleton.png") :
+				ghast?(aiming?"mob/ghast_shooting.png":"mob/ghast.png"):blaze?"mob/blaze.tga":magma?"mob/magmacube.tga":chicken ? "mob/chicken.png" : zombie ? (type==SpawnedAnimal::PigZombieType?"mob/pigzombie.png":"mob/zombie.png") : squid ? "mob/squid.png" : skeleton ? (type==SpawnedAnimal::WitherSkeletonType?"mob/wither_skeleton.png":"mob/skeleton.png") :
 			                  creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
 			if (!cargoMesh.empty()) context.drawWorld("terrain-atlas.tga",cargoMesh);
 	};
 	if (cameraPlayer) drawMobModel(-1,playerEye.x,playerEye.y-1.62f,playerEye.z,aimYaw,1.f,0,0,cameraPlayer->hurtTime>0,
 	                             false,0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,0.f,false,0.f,0,0.f,localCartRiding);
-	const auto poseNow=std::chrono::steady_clock::now();
 	for (auto it=remoteMotion.begin();it!=remoteMotion.end();) {
 		if (std::none_of(lanPlayers.begin(),lanPlayers.end(),[&](const auto& p){return p.id==it->first;})) it=remoteMotion.erase(it);
 		else ++it;
@@ -2068,7 +2074,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			tentacleAngle=SquidSwimAnimation::angleAt(phase,action);
 		}
 		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:(mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
-		             (mob.flags&1)!=0,mob.type==SpawnedAnimal::SkeletonType && action,0.f,0.f,nullptr,PlayerSkin::Steve,
+		             (mob.flags&1)!=0,(mob.type==SpawnedAnimal::SkeletonType || mob.type==SpawnedAnimal::GhastType || mob.type==SpawnedAnimal::BlazeType) && action,0.f,0.f,nullptr,PlayerSkin::Steve,
 		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle);
 	}
 	const auto drawArrow=[&](const Vec3& pos,Vec3 forward,float shake) {
@@ -2177,7 +2183,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
 			             animal->renderScale(),animal->getWoolColor(),animal->getProfession(),
-			             animal->hurtTime>0,animal->isAimingBow(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
+			             animal->hurtTime>0,animal->isAimingBow() || animal->isChargingFireball(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
 			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks(),
 			             animal->getEntityTypeId()==17 ? animal->squidTentacleAngle(t) : 0.f);

@@ -42,6 +42,7 @@ public:
 	float chickenWingAngle(float partialTick) const { return chickenFlight.wingAngle(partialTick); }
 	float squidTentacleAngle(float partialTick) const { return squidAnimation.sample(partialTick); }
 	bool isAimingBow() const { return type==SkeletonType && visibleTargetTicks>0; }
+	bool isChargingFireball() const {return (type==GhastType || type==BlazeType) && fireballStep>0;}
 	void tick(TileSource& source) override;
 	void applyPotion(int data,float strength);
 	float potionMovementScale() const;
