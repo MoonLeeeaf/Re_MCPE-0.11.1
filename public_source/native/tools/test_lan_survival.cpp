@@ -3957,9 +3957,11 @@ int main(int argc,char** argv) {
 			target.setPos(8.5f,66.f,4.5f);arena.addEntity(&target);
 			assert(SpawnedAnimal::spawn(blocks,SpawnedAnimal::GhastType,8.5f,64.f,12.5f));
 			auto* ghast=dynamic_cast<SpawnedAnimal*>(arena.getEntities().back());assert(ghast && !ghast->isChargingFireball());
+			for(int i=0;i<10;++i){ghast->tick(blocks);assert(!ghast->isChargingFireball());}
 			ghast->tick(blocks);assert(ghast->isChargingFireball());
 			target.abilities.invulnerable=true;ghast->tick(blocks);assert(!ghast->isChargingFireball());
-			target.abilities.invulnerable=false;ghast->tick(blocks);assert(ghast->isChargingFireball());
+			target.abilities.invulnerable=false;
+			for(int i=0;i<10;++i){ghast->tick(blocks);assert(!ghast->isChargingFireball());}
 			for(int i=0;i<9;++i)ghast->tick(blocks);
 			assert(ghast->isChargingFireball());ghast->tick(blocks);assert(!ghast->isChargingFireball());
 			auto* shot=dynamic_cast<Fireball*>(arena.getEntities().back());assert(shot && shot->isExplosive());

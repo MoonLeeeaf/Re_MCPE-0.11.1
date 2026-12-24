@@ -264,11 +264,15 @@ void SpawnedAnimal::tick(TileSource& source)
 							level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,false));
 							level.playSound(this,"mob.blaze.shoot",1.f,1.f);attackCooldown=6;
 						} else {fireballStep=0;attackCooldown=100;}
-					} else if(!fireballStep) {
-						level.playSound(this,"mob.ghast.charge",1.f,1.f);fireballStep=1;attackCooldown=10;
 					} else {
-						level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,true));
-						level.playSound(this,"mob.ghast.fireball",1.f,1.f);fireballStep=0;attackCooldown=40;
+						// Ghast::newServerAiStep @ 0xbfd684 compares before
+						// the increment for warning, after it for the launch.
+						if(fireballStep==10)level.playSound(this,"mob.ghast.charge",1.f,1.f);
+						if(++fireballStep==20) {
+							level.addOwnedEntity(std::make_unique<Fireball>(source,*this,*target,true));
+							level.playSound(this,"mob.ghast.fireball",1.f,1.f);
+							fireballStep=0;attackCooldown=41; // 40 recovery ticks before the next charge.
+						}
 					}
 				}
 				const float dy=aim.y+2.f-origin.y;
