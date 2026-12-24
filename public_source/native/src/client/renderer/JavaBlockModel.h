@@ -8,8 +8,8 @@
 class AppPlatform;
 
 // Initial Java model geometry decoder. Elements use 0..16 block-local
-// coordinates. Rotated elements and arbitrary texture bindings require the
-// dedicated model tessellator, so callers may reject unsupported models.
+// coordinates. Rotated elements require a separate tessellator; per-face
+// texture references are limited to mapped terrain cells.
 namespace JavaBlockModel {
 // Tile indices in the 32x16 terrain atlas, independent of pack resolution.
 using TextureCells=std::map<std::string,int16_t>;

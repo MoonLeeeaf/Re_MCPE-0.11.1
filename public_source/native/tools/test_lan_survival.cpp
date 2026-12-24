@@ -1161,10 +1161,12 @@ int main(int argc,char** argv) {
 		const auto& mapped=faces[0].uv;
 		assert(mapped[5].cell==105 && mapped[5].custom && mapped[5].v0==.25f && mapped[5].v1==.5f);
 		assert(mapped[1].cell==19 && mapped[3].cell==105);
+		assert(mapped[1].custom && mapped[3].custom);
 		assert(mapped[0].cell==-1 && mapped[4].cell==-1 && mapped[2].cell==-1);
 		std::ofstream(assets/"models/block/material_child.json")<<R"({"parent":"block/material_root","elements":[{"from":[0,0,0],"to":[16,8,16],"faces":{"north":{"texture":"#side"}}}]})";
 		assert(JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
 		state.select(0,0,0,chosen,&faces);assert(chosen.size()==1 && chosen[0].y1==.5f && faces.front().uv[5].cell==19);
+		assert(faces.front().uv[5].custom && faces.front().uv[5].v0==.5f && faces.front().uv[5].v1==1.f);
 		std::ofstream(assets/"models/block/material_child.json")<<R"({"parent":"block/material_child"})";
 		assert(!JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
 		state.select(0,0,0,chosen,&faces);assert(faces.size()==1 && faces.front().uv[5].cell==19);

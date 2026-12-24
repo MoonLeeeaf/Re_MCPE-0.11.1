@@ -106,7 +106,7 @@ bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int
 				*values[i]=n/16.f;
 			}
 			uv.custom=true;
-		} else if(uv.turns) {
+		} else if(uv.turns || uv.cell>=0) {
 			// Java derives the missing rectangle from the unrotated element.
 			const int uAxis=sourceSide>=4?2:0,vAxis=sourceSide<2?2:1;
 			const bool flipU=sourceSide==2 || sourceSide==5,flipV=sourceSide!=1;
