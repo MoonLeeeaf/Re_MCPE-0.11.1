@@ -4,6 +4,7 @@
 #include "client/MinecraftClient.h"
 #include "platform/SdlTextInput.h"
 #include "client/CustomSkin.h"
+#include "client/renderer/JavaResourcePack.h"
 #include "client/LanProtocol.h"
 #include "client/gui/GLGuiRenderContext.h"
 #include "client/gui/Screen.h"
@@ -17,7 +18,6 @@
 #include "world/level/Level.h"
 #ifdef MCPE_LINUX_AUDIO
 #include "LinuxAudio.h"
-#include "client/renderer/JavaResourcePack.h"
 #endif
 
 #include <algorithm>
@@ -68,6 +68,31 @@ public:
 #endif
 	}
 	bool canPickSkin() const override { return true; }
+	bool canImportResourcePack() const override {return true;}
+	bool importResourcePack() override {
+		int idle=0;
+		if(!packPick->state.compare_exchange_strong(idle,-1))return false;
+		static const SDL_DialogFileFilter zip{"ZIP","zip"};
+		// SDL may invoke this callback off the render thread, or after the
+		// settings page was closed. Do not retain the screen or the client.
+		SDL_ShowOpenFileDialog([](void* data,const char* const* files,int) {
+			std::unique_ptr<std::shared_ptr<SkinPick>> holder(static_cast<std::shared_ptr<SkinPick>*>(data));
+			auto& result=**holder;
+			if(files && files[0])result.bytes=files[0];
+			result.state.store(!files?3:!files[0]?2:1);
+		},new std::shared_ptr<SkinPick>(packPick),window,&zip,1,nullptr,false);
+		return true;
+	}
+	int pollResourcePack(std::string& id) override {
+		int result=packPick->state.load();
+		if(result<=0)return 0;
+		if(result==1) {
+			id=JavaResourcePack::importZip(this,packPick->bytes);
+			if(id.empty())result=3;
+		}
+		packPick->bytes.clear();packPick->state.store(0);
+		return result;
+	}
 	bool pickSkin() override {
 		int idle=0;
 		if (!skinPick->state.compare_exchange_strong(idle,-1)) return false;
@@ -112,6 +137,7 @@ public:
 private:
 	struct SkinPick { std::atomic<int> state{0}; std::string bytes; };
 	std::shared_ptr<SkinPick> skinPick=std::make_shared<SkinPick>();
+	std::shared_ptr<SkinPick> packPick=std::make_shared<SkinPick>();
 	SDL_Window* window;
 	SDL_GLContext context;
 	fs::path assets, data;

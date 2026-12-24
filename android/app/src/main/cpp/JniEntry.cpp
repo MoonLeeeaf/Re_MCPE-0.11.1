@@ -136,6 +136,20 @@ Java_com_mojang_minecraftpe_MainActivity_nativeLoginData(JNIEnv*, jobject,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_mojang_minecraftpe_MainActivity_nativePackImported(JNIEnv* env,jobject,jint status,jstring name)
+{
+	auto* platform=AndroidRuntime_getPlatform();
+	if(!platform)return;
+	std::string id;
+	if(status==1 && name) {
+		if(const char* text=env->GetStringUTFChars(name,nullptr)) {
+			id=text;env->ReleaseStringUTFChars(name,text);
+		}
+	}
+	platform->finishPackImport(status==2?2:id.empty()?3:1,std::move(id));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_mojang_minecraftpe_MainActivity_nativeSkinPicked(JNIEnv* env,jobject,jint status,jbyteArray data)
 {
 	auto* platform=AndroidRuntime_getPlatform();

@@ -1,6 +1,7 @@
 #include "MenuSettingsScreen.h"
 
 #include "Button.h"
+#include "ElasticScroll.h"
 #include "GuiRenderContext.h"
 #include "NinePatch.h"
 #include "OptionControls.h"
@@ -27,7 +28,6 @@ constexpr int InputMode = 40;
 constexpr int WorldDifficulty = 41;
 constexpr int ItemMoving = 42;
 constexpr int ResourcePackOption = 43;
-constexpr int ResourcePackImport = 44;
 constexpr int GuiScale = 27;
 constexpr int SoundVolume = 28;
 constexpr int Perspective = 29;
@@ -45,6 +45,151 @@ std::string protocolLabel(LanProtocol::Profile profile)
 {
 	return std::string(profile.version)+" ("+std::to_string(profile.number)+")";
 }
+
+// Do not cycle silently through list(): on a clean install it contains only
+// the PE fallback. Keep all menu actions visible even when no pack is valid.
+class ResourcePackScreen final : public Screen {
+	static constexpr int top=30,row=24;
+	ElasticScroll motion;
+	std::vector<std::string> packs;
+	int offset=0,down=-1,firstY=0,lastY=0;
+	bool dragging=false;
+	const char* status=nullptr;
+	int listHeight() const {return std::max(1,height-top-44);}
+	int limit() const {return std::max(0,int(packs.size())*row-listHeight());}
+	int rowAt(int x,int y) const {
+		if(x<9 || x>=width-9 || y<top || y>=top+listHeight())return -1;
+		const int local=y-top+offset;
+		return local>=0 && local/row<int(packs.size())?local/row:-1;
+	}
+	void refresh() {
+		packs=JavaResourcePack::list(minecraft->getPlatform());
+		const auto current=std::find(packs.begin(),packs.end(),minecraft->getResourcePack());
+		offset=current==packs.end()?0:int(current-packs.begin())*row-(listHeight()-row)/2;
+		motion.stop(offset,limit());down=-1;dragging=false;
+	}
+	void init() override {
+		if(!buttons.empty())return;
+		auto& lang=Language::instance();
+		buttons.push_back(new Button(0,lang.get("gui.back")));
+		buttons.push_back(new Button(1,lang.get("reconstruction.packRefresh")));
+		if(minecraft->getPlatform() && minecraft->getPlatform()->canImportResourcePack())
+			buttons.push_back(new Button(2,lang.get("reconstruction.importResourcePack")));
+		refresh();
+		if(!renderContext)return;
+		NinePatchFactory factory(renderContext,"gui/spritesheet.png");
+		for(auto* b:buttons) {
+			b->setTextScale(1);
+			b->setNinePatch(factory.createSymmetrical({8,32,8,8},2,2));
+			b->setPressedNinePatch(factory.createSymmetrical({0,32,8,8},2,2));
+		}
+	}
+	void setupPositions() override {
+		if(buttons.empty())return;
+		const int w=std::max(1,std::min(125,(width-20)/int(buttons.size()-1)));
+		for(auto* b:buttons) {
+			b->height=18;
+			b->width=b->id?w:10+(renderContext?renderContext->getTextWidth(b->msg,1):30);
+			b->x=b->id?width/2-int(buttons.size()-1)*(w+4)/2+(b->id-1)*(w+4):4;
+			b->y=b->id?height-21:4;
+		}
+		motion.stop(offset,limit());
+	}
+	void render(GuiRenderContext& c,int x,int y,float partial) override {
+		renderMenuPanorama(c,partial);drawGuiTitleBar(c,width,0);
+		auto& lang=Language::instance();
+		const auto center=[&](const std::string& text,int y,unsigned color){c.drawTextScaled(text,(width-c.getTextWidth(text,1))/2,y,color,1,true);};
+		center(lang.get("reconstruction.resourcePack"),9,0xffffffffu);
+		if(down<0)motion.advance(offset,limit());
+		c.fill(6,top-2,width-12,listHeight()+4,0xaa000000u);
+		c.setClip(9,top,std::max(1,width-18),listHeight());
+		for(int i=std::max(0,offset/row);i<int(packs.size());++i) {
+			const int y0=top+i*row-offset;if(y0>=top+listHeight())break;
+			const bool selected=packs[i]==minecraft->getResourcePack();
+			const bool held=!dragging && down==i && rowAt(x,y)==i;
+			c.fill(9,y0,width-18,row-2,held?0xff425673u:selected?0xff366531u:0x99333333u);
+			const auto name=i?packs[i]:lang.get("reconstruction.resourcePackDefault");
+			c.drawTextScaled(selected?"*":"-",13,y0+7,0xffffffffu,1,true);
+			c.drawTextScaled(name,24,y0+7,0xffffffffu,1,true);
+		}
+		c.clearClip();
+		if(const int range=limit()) {
+			const int h=std::min(listHeight(),std::max(6,listHeight()*listHeight()/(listHeight()+range)));
+			c.fill(width-8,top+(listHeight()-h)*std::clamp(offset,0,range)/range,2,h,0xffdddddd);
+		}
+		const char* hint=status?status:packs.size()==1?"reconstruction.noResourcePacks":"reconstruction.packSelect";
+		const auto help=lang.get(hint);
+		if(c.getTextWidth(help,1)<=width-8)center(help,height-32,0xffffffffu);
+		else {
+			// Keep import errors and the empty-list explanation visible on phones.
+			auto split=help.find_last_of(" ",help.size()/2);
+			if(split==std::string::npos) {
+				split=help.size()/2;
+				while(split && (static_cast<unsigned char>(help[split])&0xc0)==0x80)--split;
+			}
+			if(split!=std::string::npos && split>0) {
+				center(help.substr(0,split),height-40,0xffffffffu);
+				center(help.substr(split+(help[split]==' ')),height-31,0xffffffffu);
+			} else center(help,height-32,0xffffffffu);
+		}
+		for(auto* b:buttons)b->render(c,x,y);
+	}
+	bool renderGameBehind() override {return false;}
+	bool isInGameScreen() override {return false;}
+	bool handleBackEvent(bool pressed) override {
+		if(!pressed)minecraft->setScreen(new MenuSettingsScreen(false,false,true));
+		return true;
+	}
+	void buttonClicked(Button* button) override {
+		if(button->id==0){handleBackEvent(false);return;}
+		if(button->id==1){status=nullptr;refresh();return;}
+		if(!minecraft->getPlatform() || !minecraft->getPlatform()->importResourcePack()){status="reconstruction.packImportFailed";return;}
+		button->active=false;status="reconstruction.packImportPending";
+	}
+	void tick() override {
+		if(buttons.size()<3 || !minecraft->getPlatform())return;
+		std::string id;
+		const int result=minecraft->getPlatform()->pollResourcePack(id);
+		if(!result)return;
+		const bool requested=!buttons[2]->active;
+		buttons[2]->active=true;status=nullptr;
+		if(result==2)return;
+		// A result can outlive its originating screen. List the new file after
+		// reopening, but don't override a choice the user made since leaving.
+		if(result==1 && !requested){refresh();return;}
+		if(result!=1 || id.empty() || !minecraft->setResourcePack(id)) {
+			refresh();status="reconstruction.packImportFailed";return;
+		}
+		refresh();status="reconstruction.packImported";
+	}
+	void mouseClicked(int x,int y,int button) override {
+		motion.stop(offset,limit());down=rowAt(x,y);firstY=lastY=y;dragging=false;
+		if(down<0)Screen::mouseClicked(x,y,button);
+	}
+	void mouseMoved(int,int y) override {
+		if(down<0)return;
+		dragging=dragging || std::abs(y-firstY)>4;
+		if(dragging)motion.drag(offset,lastY-y,limit());
+		lastY=y;
+	}
+	void mouseScrolled(int x,int y,double steps) override {
+		if(y<top || y>=top+listHeight() || x<6 || x>=width-6)return;
+		if(!std::isfinite(steps))return;
+		if(down>=0)dragging=true;
+		motion.wheel(offset,-int(std::clamp(steps,-100.,100.)*row),limit());
+	}
+	void mouseReleased(int x,int y,int button) override {
+		const int index=down;down=-1;motion.release();
+		if(index<0){Screen::mouseReleased(x,y,button);return;}
+		if(dragging || std::abs(y-firstY)>4 || index!=rowAt(x,y))return;
+		minecraft->playGuiClick();
+		if(!minecraft->setResourcePack(packs[index])) {
+			refresh();status="reconstruction.packInvalid";return;
+		}
+		handleBackEvent(false);
+	}
+	void lostFocus() override {down=-1;dragging=false;motion.stop(offset,limit());Screen::lostFocus();}
+};
 
 class UsernameScreen final : public Screen {
 public:
@@ -228,7 +373,6 @@ void MenuSettingsScreen::init()
 			buttons.push_back(new OptionSwitch(SmoothLighting, strings.get("options.smoothLighting"),
 				[this] { return minecraft->getSmoothLighting(); }, [this](bool v) { minecraft->setSmoothLighting(v); }));
 			if(!inGame) buttons.push_back(new Button(ResourcePackOption,""));
-			if(!inGame && minecraft->getPlatform() && minecraft->getPlatform()->canImportResourcePack())buttons.push_back(new Button(ResourcePackImport,strings.get("reconstruction.importResourcePack")));
 			buttons.push_back(new OptionSlider(BrightnessOption, "",
 				[this] { return minecraft->getBrightness(); }, [this](float v) { minecraft->setBrightness(v); }));
 			buttons.push_back(new OptionSlider(GuiScale,"",[this] { return (minecraft->getGuiScaleLevel()-1)*.5f; },
@@ -266,7 +410,7 @@ void MenuSettingsScreen::updateCategory()
 			(pane == Skins && !inGame && id==CustomSkinOption && (!pendingSkinPixels.empty() || !minecraft->getCustomSkinPixels().empty())) ||
 			(pane == Controls && (id == Sensitivity || id == LeftHanded || id==InputMode || id==ItemMoving ||
 			                      ((!minecraft->usesDesktopInput() || minecraft->supportsHybridInput()) && (id == Dpad || id == CrosshairAim)))) ||
-			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption || id==ResourcePackOption || id==ResourcePackImport));
+			(pane == Graphics && (id == 5 || id == RenderDistance || id == AsyncChunks || id == SmoothLighting || id == GuiScale || id == Perspective || id==MeshThreads || id==BrightnessOption || id==ResourcePackOption));
 		if (id==MeshThreads) button->active=button->visible && minecraft->getAsyncChunks() && MinecraftClient::maxMeshThreads()>1;
 #ifdef MCPE_SINGLE_THREADED
 		if (id==AsyncChunks) button->active=false;
@@ -343,19 +487,18 @@ void MenuSettingsScreen::setupPositions()
 						button->width=std::max(1,half-2);
 					}
 				}
-				if (id==ResourcePackOption || id==ResourcePackImport) {
-					button->y=height-17; button->height=16;
-					if(minecraft->getPlatform() && minecraft->getPlatform()->canImportResourcePack()) {button->width=std::max(1,button->width/2-2);if(id==ResourcePackImport)button->x+=button->width+4;}
+				if (id==ResourcePackOption) {
+					button->y=height-21;button->height=18;
 				} else if (id==GuiScale || id==Perspective || id==RenderDistance || id==5 || id==AsyncChunks || id==SmoothLighting || id==MeshThreads || id==BrightnessOption) {
 					const int ordered[]={BrightnessOption,RenderDistance,Perspective,GuiScale,MeshThreads,5,AsyncChunks,SmoothLighting};
 					const int index=int(std::find(std::begin(ordered),std::end(ordered),id)-std::begin(ordered));
 					const int column=(width-71)/2;
 					button->x=56+(index%2)*(column+4);
 					button->width=std::max(1,column-4);
-					const int top=height<150 ? 46 : 48;
-					const int rowHeight=std::clamp((height-top-(inGame?16:34))/3, 16, 30);
+					const int top=height<130 ? 40 : height<150 ? 46 : 48;
+					const int rowHeight=std::clamp((height-top-(inGame?16:38))/3, 10, 30);
 					button->y=top+(index/2)*rowHeight;
-					button->height=index<6 ? rowHeight : 14;
+					button->height=index<6 ? rowHeight : std::min(14,rowHeight);
 				}
 			}
 			continue;
@@ -412,7 +555,11 @@ void MenuSettingsScreen::render(GuiRenderContext& context, int x, int y, float)
 	else if (button->id==MeshThreads)
 		button->msg=Language::instance().get("options.meshThreads")+": "+std::to_string(minecraft->getMeshThreads());
 	else if (button->id==ResourcePackOption)
-		button->msg=Language::instance().get("reconstruction.resourcePack")+": "+(minecraft->getResourcePack().empty()?Language::instance().get("reconstruction.resourcePackDefault"):minecraft->getResourcePack());
+	{
+		auto& lang=Language::instance();
+		button->msg=lang.get("reconstruction.resourcePack")+": "+(minecraft->getResourcePack().empty()?lang.get("reconstruction.resourcePackDefault"):minecraft->getResourcePack());
+		if(context.getTextWidth(button->msg,1)>button->width-8)button->msg=lang.get("reconstruction.resourcePack")+"...";
+	}
 	if (!inGame) renderMenuPanorama(context);
 	else renderBackground(context);
 	drawGuiTitleBar(context, width, 0);
@@ -529,12 +676,9 @@ void MenuSettingsScreen::buttonClicked(Button* button)
 		handleBackEvent(false);
 	} else if (button->id == 4) minecraft->setScreen(new MenuSettingsScreen(true, inGame));
 	else if (button->id == UsernameOption) minecraft->setScreen(new UsernameScreen(inGame));
-	else if(button->id==ResourcePackImport) {minecraft->getPlatform()->importResourcePack();}
 	else if (button->id==ResourcePackOption) {
-		const auto packs=JavaResourcePack::list(minecraft->getPlatform());
-		const auto found=std::find(packs.begin(),packs.end(),minecraft->getResourcePack());
-		const auto index=found==packs.end()?0:(size_t(found-packs.begin())+1)%packs.size();
-		minecraft->setResourcePack(packs[index]);
+		saveAnnouncement();
+		minecraft->setScreen(new ResourcePackScreen());
 	} else if (button->id==WorldDifficulty) {
 		if (auto* level=minecraft->getLevel(); level && !level->isClientSide) {
 			auto* data=level->getLevelData();

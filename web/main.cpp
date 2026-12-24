@@ -17,6 +17,19 @@
 #include <memory>
 
 EM_JS(void, flushBrowserStorage, (int ok), { Module.flushWorldStorage(!!ok); });
+EM_JS(int, chooseBrowserPack, (), {
+    const input=document.getElementById('pack');
+    if(!input || input.disabled || Module.packDialog)return 0;
+    Module.packDialog=true;
+    try {input.click();return 1;} catch(e) {Module.packDialog=false;return 0;}
+});
+EM_JS(int, takeBrowserPack, (char* name,int capacity), {
+    const event=Module.packResult;
+    if(!event)return 0;
+    Module.packResult=null;
+    if(event.name)stringToUTF8(event.name,name,capacity);
+    return event.status;
+});
 EM_JS(int, playBrowserOgg, (const char* id,const unsigned char* data,int size,float left,float right,float pitch), {
     const key=UTF8ToString(id);
     if(!Module.reelevenAudio) {
@@ -58,6 +71,14 @@ public:
 	int getScreenWidth() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return w; }
 	int getScreenHeight() const override { int w=0,h=0; SDL_GetWindowSizeInPixels(window,&w,&h); return h; }
 	std::string getDataPath() const override { return "/worlds"; }
+	bool canImportResourcePack() const override {return true;}
+	bool importResourcePack() override {return chooseBrowserPack()!=0;}
+	int pollResourcePack(std::string& id) override {
+		char name[129]{};
+		const int result=takeBrowserPack(name,sizeof(name));
+		if(result==1)id=name;
+		return result;
+	}
 	void finish() override { closing=true; }
 	void playSoundAsset(const std::string& name,float left,float right,float pitch) override {
 		if(playBrowserOgg(name.c_str(),nullptr,0,left,right,pitch)==0) {

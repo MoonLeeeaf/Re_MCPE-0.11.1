@@ -7,7 +7,8 @@
 class MenuSettingsScreen : public Screen
 {
 public:
-	MenuSettingsScreen(bool language, bool inGame = false) : language(language), inGame(inGame) {}
+	MenuSettingsScreen(bool language,bool inGame=false,bool graphics=false)
+		: language(language),inGame(inGame),category(graphics?3:0) {}
 	void init() override;
 	void setupPositions() override;
 	void render(GuiRenderContext& context, int x, int y, float partialTick) override;

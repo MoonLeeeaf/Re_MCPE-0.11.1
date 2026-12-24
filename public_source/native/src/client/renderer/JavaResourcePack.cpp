@@ -4,6 +4,9 @@
 #include "../../util/SmallJson.h"
 #include <algorithm>
 #include <cmath>
+#include <cctype>
+#include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <cstdint>
 #include <dirent.h>
@@ -95,6 +98,7 @@ class Pack {
 	std::string path;
 	mutable std::ifstream archive;
 	std::map<std::string,Entry> files;
+	std::string prefix;
 	uint64_t directory=0;
 	bool folder=false, ready=false;
 
@@ -143,13 +147,34 @@ public:
 		struct stat info{};
 		if(stat(path.c_str(),&info)) return;
 		folder=S_ISDIR(info.st_mode);
-		if(!folder && (!S_ISREG(info.st_mode) || id.size()<4 || id.substr(id.size()-4)!=".zip" || !index())) return;
-		ready=get("pack.mcmeta",64*1024).find("\"pack_format\"")!=std::string::npos;
+		if(!folder && (!S_ISREG(info.st_mode) || id.size()<4 || id[id.size()-4]!='.' ||
+		   std::tolower((unsigned char)id[id.size()-3])!='z' || std::tolower((unsigned char)id[id.size()-2])!='i' ||
+		   std::tolower((unsigned char)id.back())!='p' || !index()))return;
+		// A ZIP made with “Compress folder” has a wrapper directory. Only
+		// accept one unambiguous metadata root and never extract archive paths.
+		if(!folder && !files.count("pack.mcmeta")) {
+			for(const auto& entry:files) {
+				const auto& name=entry.first;
+				const auto slash=name.find('/');
+				if(slash==std::string::npos || name.compare(slash+1,std::string::npos,"pack.mcmeta") ||
+				   name.compare(0,slash,"__MACOSX")==0 || !safeId(name.substr(0,slash)))continue;
+				if(!prefix.empty())return;
+				prefix=name.substr(0,slash+1);
+			}
+		}
+		auto metadata=get("pack.mcmeta",64*1024);
+		if(metadata.compare(0,3,"\xef\xbb\xbf")==0)metadata.erase(0,3);
+		SmallJson::Value document;
+		if(!SmallJson::Parser(metadata).parse(document))return;
+		const auto* pack=document.get("pack");
+		const auto* format=pack?pack->get("pack_format"):nullptr;
+		ready=format && format->type==SmallJson::Value::Scalar && !format->text.empty() &&
+		      format->text.size()<=8 && format->text.front()!='0' && format->text.find_first_not_of("0123456789")==std::string::npos;
 	}
 	bool valid() const { return ready; }
 	std::string get(const std::string& name,size_t limit=8*1024*1024) const {
 		if(folder) return read(path+"/"+name,limit);
-		const auto it=files.find(name);
+		const auto it=files.find(prefix+name);
 		if(it==files.end()) return {};
 		const auto& e=it->second;
 		if(!e.size || e.size>limit || e.compressed>limit || uint64_t(e.offset)+30>directory) return {};
@@ -158,7 +183,7 @@ public:
 		   (le(header.data()+6,2)&0x2041)) return {};
 		const auto nameLen=le(header.data()+26,2);
 		const uint64_t start=uint64_t(e.offset)+30+nameLen+le(header.data()+28,2);
-		if(start+e.compressed>directory || nameLen!=name.size() || at(uint64_t(e.offset)+30,nameLen)!=name) return {};
+		if(start+e.compressed>directory || nameLen!=it->first.size() || at(uint64_t(e.offset)+30,nameLen)!=it->first) return {};
 		auto compressed=at(start,e.compressed);
 		if(compressed.size()!=e.compressed) return {};
 		std::string data;
@@ -341,6 +366,30 @@ std::string JavaResourcePack::soundFile(AppPlatform* p,const std::string& id,con
 		}
 	}
 	return data.compare(0,4,"OggS")==0 ? data : std::string();
+}
+
+std::string JavaResourcePack::importZip(AppPlatform* p,const std::string& path) {
+	if(!p || p->getDataPath().empty() || path.empty())return {};
+	std::ifstream input(path,std::ios::binary|std::ios::ate);
+	const std::streamoff length=input.tellg();
+	if(length<22 || length>128*1024*1024 || !input.seekg(0))return {};
+	const auto dir=p->getDataPath()+"/resourcepacks";
+	::mkdir(dir.c_str(),0755);
+	const auto id="Imported-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())+".zip";
+	const auto target=dir+"/"+id;
+	// Exclusive create; the user can select a ZIP already in this directory.
+	auto* output=std::fopen(target.c_str(),"wbx");
+	if(!output)return {};
+	char bytes[32768];
+	std::streamoff left=length;
+	while(left>0) {
+		const auto count=std::min<std::streamoff>(left,sizeof(bytes));
+		if(!input.read(bytes,count) || std::fwrite(bytes,1,size_t(count),output)!=size_t(count))break;
+		left-=count;
+	}
+	const bool closed=std::fclose(output)==0;
+	if(closed && !left && valid(p,id))return id;
+	std::remove(target.c_str());return {};
 }
 
 std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {

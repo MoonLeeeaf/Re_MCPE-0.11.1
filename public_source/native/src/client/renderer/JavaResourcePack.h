@@ -10,6 +10,8 @@ struct PNGImage;
 namespace JavaResourcePack {
 // A pack ID is a direct child directory of dataPath/resourcepacks.
 std::vector<std::string> list(AppPlatform*);
+// Copy a user-selected ZIP to dataPath/resourcepacks without overwriting a pack.
+std::string importZip(AppPlatform*,const std::string& path);
 bool valid(AppPlatform*,const std::string& id);
 std::string sound(AppPlatform*,const std::string& id,const std::string& asset);
 std::string soundFile(AppPlatform*,const std::string& id,const std::string& asset);

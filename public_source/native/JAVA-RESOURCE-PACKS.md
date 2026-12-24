@@ -2,18 +2,21 @@
 
 ## 当前实现
 
-- `elements[].faces` 指定可见面、0–16 范围的独立 `uv` 矩形（可反向）及 90° 倍数的面旋转。显式 UV 默认跟随 blockstate 的 X、Y 旋转，`uvlock: true` 时按世界方向取角。未声明 `faces` 的旧模型保留六面和 PE 自动 UV；空面表、非法方向、越界 UV 会拒绝该候选。纹理仍取 PE 图集映射，独立材质引用尚未接入。
+- **设置 → 图形 → 资源包** 打开独立列表，星号标记当前项；支持滚轮和拖动。列表仅有原版时提示安装位置，可刷新、返回、恢复原版。选择后通过现有渲染器切换图集并保存到 `options.txt`，进入世界时读取对应模型。桌面 SDL 和 Android 提供 ZIP 导入；Web 保留网页导入入口并增加菜单内文件选择。导入取消保留当前包，导入失败在列表底部提示。仅限主菜单，尚未做跨平台实机验证。
+- 方块模型支持 `textures`、父级覆盖和 `#变量` 链，子级定义优先。每个面可绑定独立的 `minecraft:blocks/...` 或 `block/...`，先按方块状态转向，再用独立 UV 贴到已映射的地形图集单元。模型继承最多 8 层，纹理别名最多 32 次；循环、缺失、其他命名空间或未映射的引用只回退该面的 PE 纹理。暂不动态分配自定义 PNG 的新图集单元。
+
+- `elements[].faces` 指定可见面、0–16 范围的独立 `uv` 矩形（可反向）及 90° 倍数的面旋转。显式 UV 默认跟随 blockstate 的 X、Y 旋转，`uvlock: true` 时按世界方向取角。未声明 `faces` 的旧模型保留六面和 PE 自动 UV；空面表、非法方向、越界 UV 会拒绝该候选。
 - `cullface` 单独指定用于遮挡判断的邻块方向，随方块状态先绕 X 再绕 Y 旋转，不受 `uvlock` 影响。显式声明的面未写 `cullface` 时保留；完全没有 `faces` 表的旧模型沿用 PE 自动剔除。按实体整块及同类透明材质近似遮挡，未实现任意相邻模型的部分面覆盖。
 
 - `log` / `log2` 根据 PE 原木附加值选择六种木材和 `axis=y/x/z/none`。`variants` 支持属性换序，优先精确键，再匹配同一属性集合，最后尝试 `normal` 和空键。铁栏杆与玻璃板按 PE 实际连接状态读取 `iron_bars`、`glass_pane` 的 16 种组合；`multipart.when` 支持布尔值与 `!` 反选。缺少对应几何时保留 PE 显示和碰撞。
 
 - `variants` 和 `multipart.apply` 数组可按正整数 `weight` 选择不同几何。方块世界坐标决定选择，区块重建不重新抽取；每个状态最多读取 256 个候选，最终最多 64 个长方体。模型仅改变显示，不改变碰撞体积。
 
-- Java 模型几何覆盖支持部分方块的 `variants`、父模型、cuboid `elements`、blockstate 的 90° 整体 X/Y 旋转及木板、石材附加值。橡木及下界砖栅栏按东南西北 16 种连接状态选择 multipart 模型，支持属性、AND 和 OR 条件，缺失时使用 PE 栏杆几何。纹理仍沿用既有图集映射，独立面 UV、材质和 element rotation 尚未实现。
+- Java 模型支持部分方块的 `variants`、父模型、cuboid `elements`、blockstate 的 90° 整体 X/Y 旋转及木板、石材附加值。橡木及下界砖栅栏按东南西北 16 种连接状态选择 multipart 模型，支持属性、AND 和 OR 条件，缺失时使用 PE 栏杆几何。尚未实现 `element.rotation`。
 
 - Web 新增 ZIP 文件导入和浏览器 Ogg 播放，Android 设置支持系统 ZIP 选择器；声音事件读取权重。刷怪蛋尝试由 Java 底图／叠加图按 PE 帧颜色组合生成。
 
-- 支持放在 `resourcepacks` 下的 `.zip`，直接读取中央目录及 Store/Deflate 条目，校验 CRC、尺寸和边界；不需要解压。ZIP 内的 `pack.mcmeta` 和 `assets/` 必须位于根目录。
+- 支持放在 `resourcepacks` 下的 `.zip`，直接读取中央目录及 Store/Deflate 条目，校验 CRC、尺寸和边界，不解压。`pack.mcmeta` 与 `assets/` 应在同一层；支持根目录或一个外层文件夹。
 - Java 1.12.2 样本当前覆盖 299 个地形帧、202 个物品帧。高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条支持 `.png.mcmeta` 的 `frametime`、整数帧序、带 `index/time` 的帧对象及颜色插值。水、熔岩、火焰支持 Java 动画覆盖，缺失时保留原 PE 动画；透明和不透明树叶帧分别转换。
 - Linux、Android、Web 共用 `sounds.json` 事件解析。每次播放根据权重选择文件，嵌套事件逐层相乘音量和音高；最多解析 8 层，跳过循环引用和越界路径。按所选 Ogg 路径缓存，缺失时回退 PE 原声音量和音高。Android 和 Web 的实际播放效果仍待设备验证。
 
@@ -31,7 +34,7 @@ resourcepacks/MyPack/assets/minecraft/textures/blocks/stone.png
 resourcepacks/MyPack/assets/minecraft/textures/items/diamond_sword.png
 ```
 
-也可以直接放入 `resourcepacks/MyPack.zip`。在主菜单的设置 → 图形 → 资源包，点击切换可用包或原版 PE。所选名称保存于 `options.txt`。Linux 可直接复制目录或 ZIP；Android 可通过应用数据目录安装；Web 的目录位于 `/worlds/resourcepacks`，当前需通过虚拟文件系统安装，尚无浏览器导入按钮。实体模型与资源包 UI 导入仍待接入。
+也可以直接放入 `resourcepacks/MyPack.zip`，再打开资源包列表点「刷新列表」。ZIP 支持根目录或单一外层目录中的 `pack.mcmeta`，文件扩展名不区分大小写。导入大小上限为 128 MiB。若列表只有原版，请检查 `pack.mcmeta` 的 `pack.pack_format` 是否为正整数，ZIP 是否加密、是否多套了目录。仅选择资源包不会改变已经保存的世界数据。实体模型尚未接入。
 
 ## 第一阶段目标
 

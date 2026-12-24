@@ -36,21 +36,28 @@ Module.preRun = (Module.preRun || []).concat(function () {
         status.textContent = 'Saving…';
         saveWorld();
     });
+    function packFinished(code,name) {
+        if(Module.packDialog)Module.packResult={status:code,name:name};
+        Module.packDialog=false;pack.value='';
+    }
+    pack.addEventListener('cancel',()=>packFinished(2));
     pack.addEventListener('change', async function () {
         const file=pack.files[0];
-        if(!ready || !file)return;
-        const name=file.name;
-        if(!name.endsWith('.zip') || name.length>128 || /[\\/\r\n]/.test(name) || file.size>128*1024*1024) {
-            status.textContent='Invalid or oversized ZIP resource pack.';return;
+        if(!ready || !file){packFinished(2);return;}
+        let name=file.name;
+        if(!/\.zip$/i.test(name) || new TextEncoder().encode(name).length>128 || /[\\/\r\n]/.test(name) || file.size>128*1024*1024) {
+            status.textContent='Invalid or oversized ZIP resource pack.';packFinished(3);return;
         }
         try {
             const bytes=new Uint8Array(await file.arrayBuffer());
             try {FS.mkdir('/worlds/resourcepacks');} catch(e){}
-            FS.writeFile('/worlds/resourcepacks/'+name,bytes);
+            const dir='/worlds/resourcepacks/';
+            if(FS.analyzePath(dir+name).exists)name='Imported-'+Date.now()+'.zip';
+            FS.writeFile(dir+name,bytes,{flags:'wx'});
             Module.flushWorldStorage();
-            status.textContent='Resource pack imported. Select it in Settings → Graphics.';
-        } catch(e) {status.textContent='Could not import resource pack.';}
-        pack.value='';
+            status.textContent='ZIP saved. Open Settings → Graphics → Resource Pack to select it.';
+            packFinished(1,name);
+        } catch(e) {status.textContent='Could not import resource pack.';packFinished(3);}
     });
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) saveWorld();

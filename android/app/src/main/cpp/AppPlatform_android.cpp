@@ -305,12 +305,33 @@ bool AppPlatform_android::pickSkin()
 
 bool AppPlatform_android::importResourcePack() {
 	if(!activity || !activity->clazz || !activity->vm)return false;
+	{
+		std::lock_guard<std::mutex> lock(skinMutex);
+		if(packStatus)return false;
+		packStatus=-1;
+	}
 	JNIEnv* env=nullptr;const bool attach=activity->vm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)!=JNI_OK;
-	if(attach && activity->vm->AttachCurrentThread(&env,nullptr)!=JNI_OK)return false;
+	if(attach && activity->vm->AttachCurrentThread(&env,nullptr)!=JNI_OK){finishPackImport(3,{});return true;}
 	auto cls=env->GetObjectClass(activity->clazz);auto method=cls?env->GetMethodID(cls,"pickResourcePackZip","()V"):nullptr;
 	if(method)env->CallVoidMethod(activity->clazz,method);
 	if(env->ExceptionCheck()){env->ExceptionClear();method=nullptr;}
-	if(cls)env->DeleteLocalRef(cls);if(attach)activity->vm->DetachCurrentThread();return method!=nullptr;
+	if(cls)env->DeleteLocalRef(cls);
+	if(attach)activity->vm->DetachCurrentThread();
+	if(!method)finishPackImport(3,{});
+	return true;
+}
+
+void AppPlatform_android::finishPackImport(int status,std::string id) {
+	std::lock_guard<std::mutex> lock(skinMutex);
+	if(packStatus!=-1)return;
+	importedPack=std::move(id);packStatus=status;
+}
+
+int AppPlatform_android::pollResourcePack(std::string& id) {
+	std::lock_guard<std::mutex> lock(skinMutex);
+	if(packStatus<=0)return 0;
+	const int result=packStatus;packStatus=0;id=std::move(importedPack);
+	return result;
 }
 
 int AppPlatform_android::pollSkin(std::string& bytes)

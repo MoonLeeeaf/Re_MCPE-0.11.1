@@ -622,6 +622,96 @@ void click(MinecraftClient& client, const std::string& label)
 	assert(false && "button not found");
 }
 
+void verifyResourcePackSelection(const std::filesystem::path& root)
+{
+	struct ImportPlatform : Platform {
+		int result=0;
+		std::string imported;
+		bool canImportResourcePack() const override {return true;}
+		bool importResourcePack() override {result=-1;return true;}
+		int pollResourcePack(std::string& id) override {
+			if(result<=0)return 0;
+			const auto value=result;result=0;id=imported;return value;
+		}
+	} platform;
+	struct PackRecorder : Recorder {
+		std::string pack;
+		void setResourcePack(const std::string& id) override {pack=id;}
+	} render;
+	std::filesystem::create_directories(root);
+	platform.root=root.string();
+	auto& lang=Language::instance();
+	const auto add=[&](const std::string& id) {
+		const auto path=root/"resourcepacks"/id;
+		std::filesystem::create_directories(path);
+		std::ofstream(path/"pack.mcmeta")<<R"({"pack":{"pack_format":3,"description":"GUI fixture"}})";
+	};
+	{
+		MinecraftClient client;
+		client.setPlatform(&platform);client.setRenderer(&render);client.init();
+		client.setScreen(new MenuSettingsScreen(false));
+		const auto openPacks=[&] {
+			auto* settings=dynamic_cast<MenuSettingsScreen*>(client.getScreen());assert(settings);
+			for(auto* b:settings->buttons)if(b->id==13){touch(client,b->x+3,b->y+3);break;}
+			client.renderFrame();
+			for(auto* b:settings->buttons)if(b->id==43) {
+				assert(b->visible && b->active && b->y+b->height<=settings->height);
+				for(auto* other:settings->buttons)if(other!=b && other->visible)assert(!other->pointInside(b->x+b->width/2,b->y+b->height/2));
+				touch(client,b->x+b->width/2,b->y+b->height/2);break;
+			}
+			assert(client.getScreen()!=settings);client.renderFrame();
+			assert(render.drew(lang.get("reconstruction.resourcePackDefault")) && !render.clipping);
+		};
+		openPacks();
+		assert(client.getResourcePack().empty());
+		const auto helpVisible=[&](const char* key) {
+			const auto text=lang.get(key);
+			if(render.drew(text))return true;
+			// Small logical surfaces split the hint across two text calls.
+			for(const auto& line:render.draws)if(!line.empty() && text.compare(0,line.size(),line)==0) {
+				const auto pos=text.find_first_not_of(' ',line.size());
+				if(pos!=std::string::npos && render.drew(text.substr(pos)))return true;
+			}
+			return false;
+		};
+		assert(helpVisible("reconstruction.noResourcePacks"));
+		const auto invalid=root/"resourcepacks"/"Broken";
+		std::filesystem::create_directories(invalid);
+		std::ofstream(invalid/"pack.mcmeta")<<R"({"pack":{"pack_format":"bad"}})";
+		click(client,lang.get("reconstruction.packRefresh"));client.renderFrame();
+		assert(!render.drew("Broken"));
+		click(client,lang.get("reconstruction.importResourcePack"));
+		assert(platform.result==-1);platform.result=2;client.getScreen()->tick();
+		assert(client.getScreen()->buttons.back()->active && client.getResourcePack().empty());
+		click(client,lang.get("reconstruction.importResourcePack"));
+		platform.result=3;client.getScreen()->tick();client.renderFrame();
+		assert(client.getResourcePack().empty() && client.getScreen()->buttons.back()->active);
+		assert(helpVisible("reconstruction.packImportFailed"));
+		add("Test pack");click(client,lang.get("reconstruction.packRefresh"));client.renderFrame();
+		assert(render.drew("Test pack"));
+		// A row can disappear while the list is displayed. Report it without
+		// selecting the next ID or overwriting the previous preference.
+		std::filesystem::remove(root/"resourcepacks"/"Test pack"/"pack.mcmeta");
+		touch(client,client.width/2,61);client.renderFrame();
+		assert(client.getResourcePack().empty() && !render.drew("Test pack"));
+		add("Test pack");click(client,lang.get("reconstruction.packRefresh"));
+		touch(client,client.width/2,61);
+		assert(dynamic_cast<MenuSettingsScreen*>(client.getScreen()) && client.getResourcePack()=="Test pack" && render.pack=="Test pack");
+		openPacks();
+		click(client,lang.get("reconstruction.importResourcePack"));
+		add("Imported");platform.imported="Imported";platform.result=1;
+		client.getScreen()->tick();client.renderFrame();
+		assert(client.getResourcePack()=="Imported" && render.pack=="Imported" && render.drew("Imported"));
+		click(client,lang.get("gui.back"));
+	}
+	MinecraftClient reopened;reopened.setPlatform(&platform);reopened.setRenderer(&render);reopened.init();
+	assert(reopened.getResourcePack()=="Imported" && render.pack=="Imported");
+	reopened.setScreen(new MenuSettingsScreen(false,false,true));reopened.renderFrame();
+	for(auto* b:reopened.getScreen()->buttons)if(b->id==43){touch(reopened,b->x+3,b->y+3);break;}
+	touch(reopened,reopened.width/2,39);
+	assert(reopened.getResourcePack().empty() && render.pack.empty());
+}
+
 void verifyUsername(const std::filesystem::path& root)
 {
 	Platform platform;
@@ -3173,6 +3263,7 @@ int main()
 		verifyLanServerList(std::filesystem::path(temp)/"lan-servers");
 #endif
 		verifyUsername(std::filesystem::path(temp)/"username");
+		verifyResourcePackSelection(std::filesystem::path(temp)/"resource-packs");
 		verifySkinSelection(std::filesystem::path(temp)/"skin-selection");
 		verifyWorldSize(std::filesystem::path(temp)/"world-size");
 		verifyBiomeLayers();

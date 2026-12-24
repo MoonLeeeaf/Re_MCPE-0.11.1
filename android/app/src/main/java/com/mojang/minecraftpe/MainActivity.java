@@ -1024,9 +1024,10 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
                 Intent intent=new Intent(Intent.ACTION_GET_CONTENT);
                 intent.setType("application/zip");intent.addCategory(Intent.CATEGORY_OPENABLE);
                 startActivityForResult(intent,RESULT_PICK_RESOURCE_PACK);
-            } catch(ActivityNotFoundException ignored) {}
+            } catch(RuntimeException unavailable) { nativePackImported(3,null); }
         });
     }
+    private native void nativePackImported(int status,String name);
     private native void nativeSkinPicked(int status, byte[] bytes);
 
     public void pickSkinPng() {
@@ -1055,12 +1056,17 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if(requestCode==RESULT_PICK_RESOURCE_PACK) {
-            if(resultCode!=RESULT_OK || data==null || data.getData()==null)return;
+            if(resultCode!=RESULT_OK || data==null || data.getData()==null) {
+                nativePackImported(2,null);return;
+            }
             final Uri uri=data.getData();
             new Thread(()->{
                 java.io.File temp=null;
+                String installed=null;
                 try {
-                    java.io.File dir=new java.io.File(getExternalFilesDir(null),"resourcepacks");
+                    java.io.File base=getExternalFilesDir(null);
+                    if(base==null)return;
+                    java.io.File dir=new java.io.File(base,"resourcepacks");
                     if(!dir.isDirectory() && !dir.mkdirs())return;
                     temp=java.io.File.createTempFile("import-", ".tmp",dir);
                     try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.FileOutputStream out=new java.io.FileOutputStream(temp)) {
@@ -1068,11 +1074,33 @@ public class MainActivity extends NativeActivity implements View.OnKeyListener {
                         byte[] bytes=new byte[8192];long size=0;int n;
                         while((n=in.read(bytes))!=-1){size+=n;if(size>128L*1024*1024)return;out.write(bytes,0,n);}
                     }
-                    try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(temp)) {if(zip.getEntry("pack.mcmeta")==null)return;}
+                    try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(temp)) {
+                        java.util.zip.ZipEntry info=zip.getEntry("pack.mcmeta");
+                        if(info==null) {
+                            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=zip.entries();
+                            while(entries.hasMoreElements()) {
+                                java.util.zip.ZipEntry entry=entries.nextElement();
+                                String name=entry.getName();
+                                int slash=name.indexOf('/');
+                                if(slash<=0 || name.startsWith("__MACOSX/") || !name.substring(slash+1).equals("pack.mcmeta"))continue;
+                                if(info!=null)return;
+                                info=entry;
+                            }
+                        }
+                        if(info==null || info.getSize()<1 || info.getSize()>65536)return;
+                        byte[] metadata=new byte[(int)info.getSize()];
+                        try(java.io.DataInputStream in=new java.io.DataInputStream(zip.getInputStream(info))) { in.readFully(metadata); }
+                        if(!new org.json.JSONObject(new String(metadata,"UTF-8")).getJSONObject("pack").has("pack_format"))return;
+                    }
                     java.io.File target=new java.io.File(dir,"Imported-"+System.currentTimeMillis()+".zip");
-                    if(!temp.renameTo(target))return;
-                    runOnUiThread(()->android.widget.Toast.makeText(this,"Resource pack imported",android.widget.Toast.LENGTH_SHORT).show());
-                } catch(Exception ignored) {} finally {if(temp!=null)temp.delete();}
+                    if(target.exists() || !temp.renameTo(target))return;
+                    installed=target.getName();
+                } catch(Exception ignored) {
+                    android.util.Log.w("ResourcePack","Could not import resource pack",ignored);
+                } finally {
+                    if(temp!=null)temp.delete();
+                    nativePackImported(installed==null?3:1,installed);
+                }
             }).start();return;
         }
         if (requestCode == RESULT_PICK_SKIN) {

@@ -1124,6 +1124,13 @@ reconstruction.resourcePack=Resource Pack
 reconstruction.resourcePackDefault=Original PE
 reconstruction.netherGenerator=Nether generator
 reconstruction.importResourcePack=Import ZIP
+reconstruction.packRefresh=Refresh
+reconstruction.noResourcePacks=No packs found. Add a Java pack to resourcepacks/.
+reconstruction.packSelect=Select a pack to apply it. * = current
+reconstruction.packImportPending=Waiting for ZIP selection...
+reconstruction.packImportFailed=Import failed. Check ZIP and pack.mcmeta.
+reconstruction.packInvalid=Pack unavailable. Refresh the list.
+reconstruction.packImported=Imported and applied.
 reconstruction.mushroom.inside=Mushroom Pores
 reconstruction.mushroom.stem=Mushroom Stem
 reconstruction.mushroom.red=Red Mushroom Block

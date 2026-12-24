@@ -40,6 +40,8 @@ public:
 	bool pickSkin() override;
 	bool canImportResourcePack() const override{return true;}
 	bool importResourcePack() override;
+	int pollResourcePack(std::string&) override;
+	void finishPackImport(int status,std::string id);
 	int pollSkin(std::string&) override;
 	void finishSkinPick(int status,std::string bytes);
 	void hideKeyboard() override;
@@ -51,6 +53,8 @@ public:
 
 private:
 	std::mutex skinMutex;
+	int packStatus=0;
+	std::string importedPack;
 	int skinStatus=0;
 	std::string skinBytes;
 	bool createContext();
