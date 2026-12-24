@@ -80,6 +80,7 @@ bool overlaps(const Piece& a,const Piece& b) {
 }
 struct Weight {Kind kind;int weight,limit,width,length,height;bool repeat;};
 std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geometry) {
+	const bool pocket=geometry>=NetherBridgeGeometry::PocketSelection;
 	const bool revised=geometry>=NetherBridgeGeometry::StairsAndEnds,castle=geometry>=NetherBridgeGeometry::Castle;
 	const int x=cx*16+2,z=cz*16+2;
 	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
@@ -109,11 +110,18 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 	};
 	while(!pending.empty() && pieces.size()<96) {
 		const auto it=pending.begin()+rng.nextInt(int(pending.size()));const Exit e=*it;pending.erase(it);
-		if(e.depth>20 || std::abs(e.x-x)>96 || std::abs(e.z-z)>96)continue;
+		// NetherBridgePiece::generateAndAddPiece @ 0xd401b2: compare both
+		// axes against the start bounding box minimum, not the crossing center.
+		const bool outside=pocket ? std::abs(e.x-pieces.front().minX)>112 || std::abs(e.z-pieces.front().minZ)>112 :
+		                            std::abs(e.x-x)>96 || std::abs(e.z-z)>96;
+		if(!pocket && (outside || e.depth>20))continue;
 		auto& pool=e.inside?secondary:primary;
 		const auto fits=[&](const Piece& p){return p.y>12 && p.y+p.height<119 && std::abs(p.minX-x)<120 && std::abs(p.maxX-x)<120 && std::abs(p.minZ-z)<120 && std::abs(p.maxZ-z)<120 && std::none_of(pieces.begin(),pieces.end(),[&](const Piece& q){return overlaps(p,q);});};
 		bool added=false;
-		for(int attempt=0;attempt<5 && !added;++attempt) {
+		// updatePieceWeight @ 0xd3ee70: an unlimited corridor alone cannot
+		// extend the pool. At depth 31 the fallback still gets a chance.
+		const bool allowRoll=!pocket || (!outside && e.depth<=30 && std::any_of(pool.begin(),pool.end(),[](const Weight& w){return w.limit>0;}));
+		for(int attempt=0;allowRoll && attempt<5 && !added;++attempt) {
 			int total=0;for(const auto& w:pool)total+=w.weight;if(!total)break;
 			int roll=rng.nextInt(total);
 			for(auto w=pool.begin();w!=pool.end();++w)if((roll-=w->weight)<0) {
@@ -122,7 +130,9 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 				if(revised && p.kind==Kind::Stairs && p.width==5)p.bottomOffset=-8;
 				if(castle && p.kind==Kind::Balcony)p=piece(p.kind,e.x,e.y,e.z,e.dir,9,9,7);
 				if(castle && (p.kind==Kind::StalkRoom || p.kind==Kind::Entrance))p.bottomOffset=-5;
-				if(!fits(p))break;
+				// The null factory result at 0xd3fea0 falls through to the next
+				// 24-byte weight entry. A disallowed repeat retries the draw.
+				if(!fits(p)){if(pocket)continue;break;}
 				p.chest=(p.kind==Kind::TurnLeft||p.kind==Kind::TurnRight)&&rng.nextInt(3)==0;
 				connect(e,p);
 				pieces.push_back(p);last=p.kind;if(w->limit && !--w->limit)pool.erase(w);

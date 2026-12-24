@@ -2,5 +2,5 @@
 #include <cstdint>
 class LevelChunk;
 void placeNetherFortress(LevelChunk&,uint32_t seed);
-enum class NetherBridgeGeometry { Legacy, Straight, Crossing, Throne, Corridors, StairsAndEnds, Castle };
+enum class NetherBridgeGeometry { Legacy, Straight, Crossing, Throne, Corridors, StairsAndEnds, Castle, PocketSelection };
 void placeBranchingNetherFortress(LevelChunk&,uint32_t seed,NetherBridgeGeometry geometry=NetherBridgeGeometry::Legacy);

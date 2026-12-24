@@ -4038,6 +4038,7 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(14)==15);
 			assert(NetherGenerator::next(15)==16);
 			assert(NetherGenerator::next(16)==17);
+			assert(NetherGenerator::next(17)==18);
 			{
 				LevelChunk prior(first,ChunkPos(-1,0),false),current(second,ChunkPos(-1,0),false);
 				const auto solid=[](LevelChunk& chunk){std::fill(std::begin(chunk.tileData),std::end(chunk.tileData),87);};
@@ -4120,8 +4121,8 @@ int main(int argc,char** argv) {
 				std::vector<TilePos> seedCages,seedLoot;
 				for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::Castle);
-				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::Castle);
+				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::PocketSelection);
+				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::PocketSelection);
 				for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=1;y<127;++y) {
 					if(current.getTile(x,y,z)==115) {
 						++wartCount;
