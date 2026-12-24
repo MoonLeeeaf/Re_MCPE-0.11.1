@@ -1057,8 +1057,13 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const auto* grass=block==Tile::grass ? static_cast<const GrassTile*>(block) : nullptr;
 						const bool grassSide=grass && !dy && grass->sideTex.u1>grass->sideTex.u0 &&
 						    block->getTexture(&source,bx,by,bz,side)!=&grass->snowySideTex;
-						const auto uv = paneEdge && pane->topTex.u0 < pane->topTex.u1
+						auto uv = paneEdge && pane->topTex.u0 < pane->topTex.u1
 						    ? TexUV{pane->topTex.u0,pane->topTex.v0,pane->topTex.u1,pane->topTex.v1,true} : texture(side);
+						if(faces && faces->uv[side].cell>=0) {
+							const int cell=faces->uv[side].cell;
+							const float left=(cell%32)/32.f,top=(cell/32)/16.f;
+							uv=TexUV{left,top,left+1.f/32.f,top+1.f/16.f,true};
+						}
 						Vec3 p[4]; float us[4], vs[4];
 						for (int i = 0; i < 4; ++i) {
 							const int c = corners[side][i];
@@ -1169,16 +1174,17 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& pack) {
 	resourceModels.clear();
 	if(!platform || pack.empty())return;
+	const auto cells=JavaBlockModel::terrainCells(platform);
 	const std::pair<int,const char*> mapping[]={{1,"stone"},{4,"cobblestone"},{20,"glass"},{41,"gold_block"},{42,"iron_block"},{45,"brick_block"},{49,"obsidian"},{57,"diamond_block"},{87,"netherrack"},{89,"glowstone"},{112,"nether_brick"},{133,"emerald_block"}};
 	for(const auto& [id,name]:mapping) {
 		auto model=std::make_shared<JavaBlockModel::State>();
-		if(JavaBlockModel::loadState(platform,pack,name,"normal",*model))for(int data=0;data<16;++data)resourceModels.emplace(id*16+data,model);
+		if(JavaBlockModel::loadState(platform,pack,name,"normal",*model,&cells))for(int data=0;data<16;++data)resourceModels.emplace(id*16+data,model);
 	}
 	const char* woods[]={"oak","spruce","birch","jungle","acacia","dark_oak"};
 	const char* stones[]={"stone","granite","smooth_granite","diorite","smooth_diorite","andesite","smooth_andesite"};
 	const auto variant=[&](int key,const char* block,const char* name) {
 		auto model=std::make_shared<JavaBlockModel::State>();
-		if(JavaBlockModel::loadState(platform,pack,block,std::string("variant=")+name,*model))resourceModels[key]=std::move(model);
+		if(JavaBlockModel::loadState(platform,pack,block,std::string("variant=")+name,*model,&cells))resourceModels[key]=std::move(model);
 	};
 	for(int i=0;i<6;++i)variant(5*16+i,"planks",woods[i]);
 	for(int i=0;i<7;++i)variant(16+i,"stone",stones[i]);
@@ -1186,13 +1192,13 @@ void WorldRenderer::loadResourceModels(AppPlatform* platform,const std::string& 
 		const auto properties=JavaBlockModel::logProperties(id,data);
 		if(properties.empty())continue;
 		auto model=std::make_shared<JavaBlockModel::State>();
-		if(JavaBlockModel::loadState(platform,pack,id==17?"log":"log2",properties,*model))
+		if(JavaBlockModel::loadState(platform,pack,id==17?"log":"log2",properties,*model,&cells))
 			resourceModels[id*16+data]=std::move(model);
 	}
 	for(const auto& [id,name]:{std::pair<int,const char*>{85,"oak_fence"},{113,"nether_brick_fence"},{101,"iron_bars"},{102,"glass_pane"}}) {
 		for(int mask=0;mask<16;++mask) {
 			auto model=std::make_shared<JavaBlockModel::State>();
-			if(JavaBlockModel::loadState(platform,pack,name,JavaBlockModel::fenceProperties(mask),*model))
+			if(JavaBlockModel::loadState(platform,pack,name,JavaBlockModel::fenceProperties(mask),*model,&cells))
 				resourceModels[JavaBlockModel::fenceKey(id,mask)]=std::move(model);
 		}
 	}

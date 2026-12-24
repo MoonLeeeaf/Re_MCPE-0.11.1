@@ -3,6 +3,7 @@
 #include <string>
 #include <cstdint>
 #include <array>
+#include <map>
 #include "../../world/phys/AABB.h"
 class AppPlatform;
 
@@ -10,6 +11,9 @@ class AppPlatform;
 // coordinates. Rotated elements and arbitrary texture bindings require the
 // dedicated model tessellator, so callers may reject unsupported models.
 namespace JavaBlockModel {
+// Tile indices in the 32x16 terrain atlas, independent of pack resolution.
+using TextureCells=std::map<std::string,int16_t>;
+TextureCells terrainCells(AppPlatform*);
 // Connected fences, panes and bars live outside the normal id*16+data key range.
 inline int fenceKey(int id,int mask) {return -1-id*16-mask;}
 inline std::string fenceProperties(int mask) {
@@ -28,6 +32,7 @@ inline std::string logProperties(int id,int data) {
 	return std::string("axis=")+axes[data>>2]+",variant="+woods[(id==162?4:0)+(data&3)];
 }
 struct FaceUV {
+	int16_t cell=-1; // Unmapped faces retain the block's native texture.
 	float u0=0,v0=0,u1=1,v1=1;
 	uint8_t turns=0,sourceSide=0,xTurn=0,yTurn=0;
 	bool custom=false;
@@ -45,6 +50,6 @@ struct State {
 	std::vector<std::vector<Option>> parts;
 	void select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<ElementFaces>* faces=nullptr) const;
 };
-bool loadState(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,State& state);
+bool loadState(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,State& state,const TextureCells* cells=nullptr);
 bool load(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,std::vector<AABB>& boxes);
 }

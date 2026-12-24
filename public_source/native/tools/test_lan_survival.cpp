@@ -1134,6 +1134,42 @@ int main(int argc,char** argv) {
 		std::ofstream(assets/"blockstates/locked.json")<<R"({"variants":{"normal":{"model":"block/partial","x":90,"y":90,"uvlock":true}}})";
 		assert(JavaBlockModel::loadState(&platform,"sound-options","locked","normal",state));
 		state.select(0,0,0,chosen,&faces);assert(faces.size()==2 && faces.front().mask==33);
+		const auto lockedState=state;
+		// Each face resolves its material through the final child bindings, not
+		// the parent in which the element or the alias was first declared.
+		struct ModelPlatform : TestPlatform {
+			std::string readAssetFile(const std::string& name) override {
+				if(name!="resourcepacks/pe-default/atlas-map.txt")return {};
+				return "terrain 304 0 16 16 assets/minecraft/textures/blocks/stone.png -\n"
+				       "terrain 144 48 16 16 assets/minecraft/textures/blocks/gold_block.png -\n"
+				       "items 0 0 16 16 assets/minecraft/textures/items/egg.png -\n"
+				       "terrain 513 0 16 16 assets/minecraft/textures/blocks/invalid.png -\n";
+			}
+		} modelPlatform;
+		modelPlatform.path=platform.path;
+		const auto cells=JavaBlockModel::terrainCells(&modelPlatform);
+		assert(cells.at("blocks/stone")==19 && cells.at("blocks/gold_block")==105 && cells.at("blocks/portal")==480);
+		assert(!cells.count("items/egg") && !cells.count("blocks/invalid"));
+		std::ofstream(assets/"models/block/material_root.json")<<R"({"textures":{"side":"#base","base":"blocks/stone","cycle":"#loop","loop":"#cycle"},
+			"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{
+				"north":{"texture":"#side","uv":[0,4,16,8]},"up":{"texture":"minecraft:blocks/stone"},
+				"down":{"texture":"#cycle"},"south":{"texture":"other:blocks/stone"},"west":{"texture":"#missing"},"east":{"texture":"#base"}}}]})";
+		std::ofstream(assets/"models/block/material_child.json")<<R"({"parent":"minecraft:block/material_root","textures":{"base":"minecraft:block/gold_block"}})";
+		std::ofstream(assets/"blockstates/materials.json")<<R"({"variants":{"normal":{"model":"block/material_child","y":90,"uvlock":true}}})";
+		assert(JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
+		state.select(0,0,0,chosen,&faces);assert(faces.size()==1 && faces[0].mask==63);
+		const auto& mapped=faces[0].uv;
+		assert(mapped[5].cell==105 && mapped[5].custom && mapped[5].v0==.25f && mapped[5].v1==.5f);
+		assert(mapped[1].cell==19 && mapped[3].cell==105);
+		assert(mapped[0].cell==-1 && mapped[4].cell==-1 && mapped[2].cell==-1);
+		std::ofstream(assets/"models/block/material_child.json")<<R"({"parent":"block/material_root","elements":[{"from":[0,0,0],"to":[16,8,16],"faces":{"north":{"texture":"#side"}}}]})";
+		assert(JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
+		state.select(0,0,0,chosen,&faces);assert(chosen.size()==1 && chosen[0].y1==.5f && faces.front().uv[5].cell==19);
+		std::ofstream(assets/"models/block/material_child.json")<<R"({"parent":"block/material_child"})";
+		assert(!JavaBlockModel::loadState(&modelPlatform,"sound-options","materials","normal",state,&cells));
+		state.select(0,0,0,chosen,&faces);assert(faces.size()==1 && faces.front().uv[5].cell==19);
+		state=lockedState;
+		state.select(0,0,0,chosen,&faces);assert(faces.size()==2 && faces.front().mask==33);
 		assert(faces[0].cull[0]==5 && faces[0].cull[5]==JavaBlockModel::ElementFaces::AlwaysDraw);
 		faces[0].uv[0].map(0,u,v);assert(u==.625f && v==.75f);
 		faces[0].uv[5].map(1,u,v);assert(u==0.f && v==1.f);

@@ -1,5 +1,8 @@
 #include "JavaBlockModel.h"
 #include "JavaResourcePack.h"
+#include "../../platform/AppPlatform.h"
+#include <sstream>
+#include <set>
 #include "../../util/SmallJson.h"
 #include <cmath>
 #include <cstdlib>
@@ -36,7 +39,24 @@ void rotate(AABB& box,int x,int y) {
 	}
 	box=AABB(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
 }
-bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int xTurn,int yTurn,bool uvLock,JavaBlockModel::ElementFaces& decoded) {
+using Bindings=std::map<std::string,std::string>;
+int16_t resolveTexture(std::string ref,const Bindings& bindings,const JavaBlockModel::TextureCells& cells) {
+	// Resolve after collecting child overrides, including overrides of aliases
+	// which are only referenced in a grandparent. Never read a path from a face.
+	for(int n=0;!ref.empty() && ref.front()=='#';++n) {
+		if(n>=32 || ref.size()>257)return -1;
+		const auto it=bindings.find(ref.substr(1));
+		if(it==bindings.end())return -1;
+		ref=it->second;
+	}
+	if(ref.compare(0,10,"minecraft:")==0)ref.erase(0,10);
+	if(ref.compare(0,6,"block/")==0)ref.replace(0,6,"blocks/");
+	if(ref.compare(0,7,"blocks/")!=0 || ref.size()>256)return -1;
+	const auto found=cells.find(ref);
+	return found==cells.end()?-1:found->second;
+}
+bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int xTurn,int yTurn,bool uvLock,
+               const Bindings& bindings,const JavaBlockModel::TextureCells& cells,JavaBlockModel::ElementFaces& decoded) {
 	const auto* faces=element.get("faces");
 	if(!faces)return true;
 	if(faces->type!=SmallJson::Value::Object || faces->object.empty())return false;
@@ -68,6 +88,10 @@ bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int
 		}
 		decoded.mask|=uint8_t(1u<<side);
 		auto& uv=decoded.uv[side];
+		if(const auto* ref=face.get("texture")) {
+			if(ref->type!=SmallJson::Value::String)return false;
+			uv.cell=resolveTexture(ref->text,bindings,cells);
+		}
 		int turns=0;if(!angle(face.get("rotation"),turns))return false;
 		uv.turns=uint8_t(turns);
 		uv.xTurn=uvLock?0:uint8_t(xTurn);uv.yTurn=uvLock?0:uint8_t(yTurn);
@@ -93,7 +117,8 @@ bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int
 	}
 	return true;
 }
-bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* entry,JavaBlockModel::Option& option) {
+bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* entry,JavaBlockModel::Option& option,
+                 const JavaBlockModel::TextureCells& cells) {
 	auto& result=option.boxes;
 	if(!entry)return false;
 	int xTurn=0,yTurn=0;if(!angle(entry->get("x"),xTurn)||!angle(entry->get("y"),yTurn))return false;
@@ -102,25 +127,36 @@ bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* 
 	const bool uvLock=lock && lock->text=="true";
 	const auto* name=entry->get("model");if(!name)return false;
 	auto path=modelPath(name->text);
-	if(path.empty())return false;
+	Bindings bindings;
+	std::set<std::string> visited;
+	SmallJson::Value inherited;
 	for(int depth=0;depth<8 && !path.empty();++depth) {
-		SmallJson::Value model;if(!parse(p,pack,path,model))return false;
-		if(const auto* elements=model.get("elements")) {
-			const auto start=result.size();
-			for(const auto& element:elements->array) {
-				float a[3],b[3];if(element.get("rotation")||!vector(element.get("from"),a)||!vector(element.get("to"),b))return false;
-				if(a[0]>=b[0]||a[1]>=b[1]||a[2]>=b[2])return false;
-				option.faces.emplace_back();
-				if(!readFaces(element,a,b,xTurn,yTurn,uvLock,option.faces.back()))return false;
-				result.emplace_back(a[0],a[1],a[2],b[0],b[1],b[2]);
-				rotate(result.back(),xTurn,yTurn);
-				if(result.size()>64)return false;
+		if(path.size()>512 || !visited.insert(path).second)return false;
+		SmallJson::Value model;
+		if(!parse(p,pack,path,model))break; // A missing vanilla parent need not invalidate child elements.
+		if(const auto* textures=model.get("textures")) {
+			if(textures->type!=SmallJson::Value::Object || textures->object.size()>256)return false;
+			for(const auto& [key,value]:textures->object) {
+				if(key.empty() || key.size()>256 || value.type!=SmallJson::Value::String || value.text.size()>256)return false;
+				bindings.emplace(key,value.text); // nearest child wins
 			}
-			return result.size()>start;
 		}
-		const auto* parent=model.get("parent");if(!parent)return false;path=modelPath(parent->text);
+		const auto* parent=model.get("parent");
+		if(parent && (parent->type!=SmallJson::Value::String || parent->text.empty() || parent->text.size()>256))return false;
+		path=parent?modelPath(parent->text):std::string{};
+		if(!inherited.get("elements") && model.get("elements"))inherited=std::move(model);
 	}
-	return false;
+	const auto* elements=inherited.get("elements");
+	if(!elements || elements->type!=SmallJson::Value::Array || elements->array.empty() || elements->array.size()>64)return false;
+	for(const auto& element:elements->array) {
+		float a[3],b[3];if(element.get("rotation")||!vector(element.get("from"),a)||!vector(element.get("to"),b))return false;
+		if(a[0]>=b[0]||a[1]>=b[1]||a[2]>=b[2])return false;
+		option.faces.emplace_back();
+		if(!readFaces(element,a,b,xTurn,yTurn,uvLock,bindings,cells,option.faces.back()))return false;
+		result.emplace_back(a[0],a[1],a[2],b[0],b[1],b[2]);
+		rotate(result.back(),xTurn,yTurn);
+	}
+	return true;
 }
 using Properties=std::map<std::string,std::string>;
 bool parseProperties(const std::string& key,Properties& properties) {
@@ -170,10 +206,27 @@ bool matches(const SmallJson::Value& condition,const Properties& properties) {
 	return true;
 }
 }
-bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std::string& block,const std::string& variant,State& state) {
+JavaBlockModel::TextureCells JavaBlockModel::terrainCells(AppPlatform* p) {
+	TextureCells cells;
+	if(!p)return cells;
+	std::istringstream rows(p->readAssetFile("resourcepacks/pe-default/atlas-map.txt"));
+	std::string group,java,fallback;
+	int x,y,w,h;
+	const std::string prefix="assets/minecraft/textures/";
+	while(rows>>group>>x>>y>>w>>h>>java>>fallback) {
+		if(group!="terrain" || w!=16 || h!=16 || unsigned(x)>=512 || unsigned(y)>=256 || ((x|y)&15))continue;
+		if(java.compare(0,prefix.size(),prefix) || java.size()<=prefix.size()+4 || java.compare(java.size()-4,4,".png"))continue;
+		cells.emplace(java.substr(prefix.size(),java.size()-prefix.size()-4),int16_t(y/16*32+x/16));
+	}
+	cells.emplace("blocks/portal",480);
+	return cells;
+}
+
+bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std::string& block,const std::string& variant,State& state,const TextureCells* cells) {
 	SmallJson::Value states;
 	if(!parse(p,pack,"blockstates/"+block,states))return false;
 	State result;
+	const auto local=cells?TextureCells{}:terrainCells(p);
 	size_t budget=256,maxBoxes=0;
 	const auto append=[&](const SmallJson::Value* value) {
 		if(!value)return false;
@@ -188,7 +241,7 @@ bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std:
 				option.weight=uint32_t(std::strtoul(weight->text.c_str(),nullptr,10));
 				if(!option.weight || option.weight>65535)return true;
 			}
-			if(!appendModel(p,pack,&candidate,option))return true;
+			if(!appendModel(p,pack,&candidate,option,cells?*cells:local))return true;
 			largest=std::max(largest,option.boxes.size());options.push_back(std::move(option));return true;
 		};
 		if(value->type==SmallJson::Value::Array) {
