@@ -80,7 +80,7 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		for (int version = -1; version <= LevelData::VillageLibrary011TerrainVersion; ++version) {
+		for (int version = -1; version <= LevelData::VillageProfessions011TerrainVersion; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;
 			auto* button = new Button(version, version < 0 ? tr("gui.back") : versionLabel(version));
 			button->setTextScale(1);

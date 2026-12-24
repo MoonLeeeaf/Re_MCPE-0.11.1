@@ -157,7 +157,7 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -178,7 +178,15 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 		const auto villager=[&](int u,int w) {
 			const int x=p.direction==1?b.maxX-w:p.direction==3?b.minX+w:b.minX+u;
 			const int z=p.direction==2?b.maxZ-w:p.direction==0?b.minZ+w:b.minZ+u;
-			if(extended && unsigned(x-ox)<16 && unsigned(z-oz)<16 && base+1<126) chunk.generatedVillagers.emplace_back(x,base+1,z);
+			if(!extended || unsigned(x-ox)>=16 || unsigned(z-oz)>=16 || base+1>=126)return;
+			// A chunk may only publish residents inside its own bounds. Use a
+			// separate stream so population order cannot change another house.
+			int profession=-1;
+			if(professions) {
+				Random jobs{int32_t(seed ^ uint32_t(x)*341872712u ^ uint32_t(z)*132899541u)};
+				profession=p.kind==1?2:p.kind==2?1:p.kind==7?3:p.kind==8?4:jobs.nextInt(5);
+			}
+			chunk.generatedVillagers.push_back({TilePos(x,base+1,z),profession});
 		};
 		const auto set=[&](int u,int v,int w,int id,int aux=0) {
 			const int x=p.direction==1 ? b.maxX-w : p.direction==3 ? b.minX+w : b.minX+u;

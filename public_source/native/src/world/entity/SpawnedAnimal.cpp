@@ -48,7 +48,7 @@ SpawnedAnimal::SpawnedAnimal(TileSource& source, int type)
 	if (type==10) eggTimer=6000+source.getLevel()->getRandom().nextInt(6000);
 }
 
-bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float z, bool natural)
+bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float z, bool natural,int profession)
 {
 	auto* level = source.getLevel();
 	if (!level || level->isClientSide || !supportsType(type) || y < 0.f || y >= 128.f ||
@@ -68,7 +68,7 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 	animal->setRot(level->getRandom().nextFloat() * 360.f, 0.f);
 	animal->prevPosX=x; animal->prevPosY=y; animal->prevPosZ=z; animal->yRotO=animal->yRot;
 	// Villager::finalizeMobSpawn @ 0x29e4e0 chooses one of five professions.
-	if (type == 15) animal->profession = level->getRandom().nextInt(5);
+	if (type == 15) animal->profession = profession>=0 && profession<5?profession:level->getRandom().nextInt(5);
 	if(type==GhastType || type==BlazeType)animal->fire=0;
 	level->addOwnedEntity(std::move(animal));
 	return true;

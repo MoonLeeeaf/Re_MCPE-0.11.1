@@ -379,7 +379,7 @@ bool LevelStorageSource::addLevelSummaryIfExists(
 	summary.importedTerrain=fileExists(dir+"/chunks.dat") || fileExists(dir+"/db");
 	const int version=data.getEffectiveGeneratorVersion();
 	summary.generatorVersion=summary.importedTerrain || (data.getGenerator()!=GeneratorType::NORMAL &&
-	    version>=LevelData::LegacyGeneratorVersion && version<=LevelData::VillageLibrary011TerrainVersion)
+	    version>=LevelData::LegacyGeneratorVersion && version<=LevelData::VillageProfessions011TerrainVersion)
 	    ? LevelData::LegacyGeneratorVersion : version;
 	summary.followsLatestGenerator=!summary.importedTerrain && data.getGeneratorVersionLock()==LevelData::FollowLatestGenerator;
 	return true;

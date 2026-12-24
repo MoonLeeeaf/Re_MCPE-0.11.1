@@ -116,7 +116,8 @@ public:
 	std::vector<Entity*> entities;
 	struct GeneratedLootCart { TilePos pos; uint32_t seed; int rolls; };
 	std::vector<GeneratedLootCart> generatedLootCarts;
-	std::vector<TilePos> generatedVillagers;
+	struct VillageResident { TilePos pos;int profession; };
+	std::vector<VillageResident> generatedVillagers;
 	std::vector<TilePos> generatedNetherSpawners;
 	std::vector<TilePos> generatedNetherChests;
 	bool terrainReadFailed = false;

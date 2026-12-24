@@ -28,7 +28,7 @@ public:
 	static constexpr int fromVanillaType(int type) { return type==33 ? CreeperType : type==34 ? SkeletonType : type; }
 	static constexpr int toVanillaType(int type) { return type==CreeperType ? 33 : type==SkeletonType ? 34 : type; }
 	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || isHostileType(type); }
-	static bool spawn(TileSource& source, int type, float x, float y, float z, bool natural=false);
+	static bool spawn(TileSource& source, int type, float x, float y, float z, bool natural=false,int profession=-1);
 	static void hatchChickens(TileSource&,const Vec3&,int count);
 	bool isBabyChicken() const { return type==10 && growthTicks>0; }
 	bool isBaby() const { return growthTicks>0; }

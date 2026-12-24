@@ -1183,6 +1183,19 @@ int main(int argc,char** argv) {
 		assert(std::equal(std::begin(extendedA.tileData),std::end(extendedA.tileData),std::begin(reversedA.tileData)));
 		assert(std::equal(std::begin(extendedB.tileData),std::end(extendedB.tileData),std::begin(reversedB.tileData)));
 		assert(!extendedA.generatedVillagers.empty() || !extendedB.generatedVillagers.empty());
+		for(const auto* old:{&extendedA,&extendedB})for(const auto& resident:old->generatedVillagers)assert(resident.profession==-1);
+		const auto flat=[](int,int){return 63;};
+		for(const auto& [kind,job]:std::array<std::pair<int,int>,4>{{{1,2},{2,1},{7,3},{8,4}}}) {
+			Original011VillageLayout houses;
+			houses.pieces.push_back({kind,{12,2,24,14},64,79,0,1});
+			LevelChunk left(world,ChunkPos(0,0),false),right(world,ChunkPos(1,0),false);
+			houses.placeBuildings(right,seed,false,flat,true,true,true,true);
+			houses.placeBuildings(left,seed,false,flat,true,true,true,true);
+			assert(left.generatedVillagers.size()+right.generatedVillagers.size()==size_t(kind==8?2:1));
+			for(const auto* chunk:{&left,&right})for(const auto& resident:chunk->generatedVillagers) {
+				assert(chunk->isAt(resident.pos.x,resident.pos.z) && resident.profession==job);
+			}
+		}
 	}
 	{
 		const std::string path=std::string(folder)+"/mineshaft-loot";
