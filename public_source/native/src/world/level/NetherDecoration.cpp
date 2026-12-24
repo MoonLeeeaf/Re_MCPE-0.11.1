@@ -30,13 +30,20 @@ struct RegionView {
 		if(auto* c=find(x,z))c->tileData[LevelChunk::index((x+originX)&15,y,(z+originZ)&15)]=id;
 	}
 };
-template<class View> void quartz(View& view,Random& r,int x,int y,int z) {
+template<class View> void quartz(View& view,Random& r,int x,int y,int z,bool centeredOre) {
 	constexpr int count=14;
-	const float angle=r.nextFloat()*3.14159265f,dx=std::sin(angle)*count/8.f,dz=std::cos(angle)*count/8.f;
+	// OreFeature::place @ 0x19e518 (0.11.1). The feature itself adds
+	// eight to the horizontal origin; its caller draws an unshifted position.
+	const auto sine=[](int i){return std::sin(float(unsigned(i)&65535u)/(65536.f/(2.f*3.14159265f)));};
+	const float angle=r.nextFloat()*(centeredOre?32768.f:3.14159265f);
+	const float dx=(centeredOre?sine(int(angle)):std::sin(angle))*count/8.f;
+	const float dz=(centeredOre?sine(int(angle+16384.f)):std::cos(angle))*count/8.f;
+	if(centeredOre){x+=8;z+=8;}
 	const float y0=y+2+r.nextInt(3),y1=y+2+r.nextInt(3);
 	for(int i=0;i<=count;++i) {
 		const float t=float(i)/count,px=x+dx*(1-2*t),py=y0+(y1-y0)*t,pz=z+dz*(1-2*t);
-		const float radius=.5f+(1+std::sin(t*3.14159265f))*count*.03125f*r.nextFloat();
+		const float wave=centeredOre?sine(int(t*3.14159265f*10430.378f)):std::sin(t*3.14159265f);
+		const float radius=.5f+(1+wave)*count*.03125f*r.nextFloat();
 		for(int bx=int(std::floor(px-radius));bx<=int(std::floor(px+radius));++bx)
 			for(int bz=int(std::floor(pz-radius));bz<=int(std::floor(pz+radius));++bz)
 				for(int by=int(std::floor(py-radius));by<=int(std::floor(py+radius));++by) {
@@ -55,7 +62,7 @@ uint32_t netherPostProcessSeed(uint32_t seed,int cx,int cz) {
 	return seed^(uint32_t(cx)*a+uint32_t(cz)*b);
 }
 
-template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false,bool originalSeed=false,bool sealedSprings=false) {
+template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool originalOffsets=false,bool originalSeed=false,bool sealedSprings=false,bool centeredOre=false) {
 	// HellRandomLevelSource::postProcess @ 0xd74174: springs, fire,
 	// two glowstone passes, mushrooms, quartz (14), enclosed springs.
 	// v3/v4 retain their initial clipped replay. The region replay uses the
@@ -109,7 +116,7 @@ template<class View> void decorate(View& view,uint32_t seed,int cx,int cz,bool o
 			if(view.get(px,py,pz)==0 && view.get(px,py-1,pz)==87)view.put(px,py,pz,id);
 		}
 	}
-	for(int i=0;i<16;++i) {const int x=r.nextInt(16),y=10+r.nextInt(108),z=r.nextInt(16);quartz(view,r,x,y,z);}
+	for(int i=0;i<16;++i) {const int x=r.nextInt(16),y=10+r.nextInt(108),z=r.nextInt(16);quartz(view,r,x,y,z,centeredOre);}
 	spring(16,true);
 }
 
@@ -117,7 +124,7 @@ void decorateNether(LevelChunk& chunk,uint32_t seed) {
 	ChunkView view{chunk};decorate(view,seed,chunk.chunkX,chunk.chunkZ);
 }
 
-void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare,bool originalSeed,bool sealedSprings) {
+void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<void(LevelChunk&)>& prepare,bool originalSeed,bool sealedSprings,bool centeredOre) {
 	// Replay neighboring source chunks against a private terrain window.
 	// Never mutate loaded neighboring chunks or depend on request order.
 	std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> adjacent;
@@ -128,6 +135,6 @@ void decorateNetherRegion(LevelChunk& chunk,uint32_t seed,const std::function<vo
 	}
 	RegionView view{chunk,adjacent};
 	for(int x=chunk.chunkX-1;x<=chunk.chunkX+1;++x)for(int z=chunk.chunkZ-1;z<=chunk.chunkZ+1;++z) {
-		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true,originalSeed,sealedSprings);
+		view.originX=x*16;view.originZ=z*16;decorate(view,seed,x,z,true,originalSeed,sealedSprings,centeredOre);
 	}
 }

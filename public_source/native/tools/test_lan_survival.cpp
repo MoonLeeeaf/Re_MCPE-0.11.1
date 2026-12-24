@@ -4012,6 +4012,21 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==13);
 			assert(NetherGenerator::next(13)==14);
 			assert(NetherGenerator::next(14)==15);
+			assert(NetherGenerator::next(15)==16);
+			{
+				LevelChunk before(first,ChunkPos(-1,0),false),after(second,ChunkPos(-1,0),false);
+				const auto rock=[](LevelChunk& c){std::fill(std::begin(c.tileData),std::end(c.tileData),87);};
+				rock(before);rock(after);
+				decorateNetherRegion(before,0,rock,true,true,false);
+				decorateNetherRegion(after,0,rock,true,true,true);
+				int changed=0,ore=0;
+				for(int i=0;i<LevelChunk::BLOCK_COUNT;++i) {
+					const int a=before.tileData[i],b=after.tileData[i];
+					if(a!=b){assert(a==153 || b==153);++changed;}
+					ore+=b==153;
+				}
+				assert(changed && ore);
+			}
 			assert(!netherSpringFits(5,0,false,false) && netherSpringFits(5,0,false,true));
 			for(bool revised:{false,true}) {
 				assert(netherSpringFits(5,0,true,revised));
