@@ -12,6 +12,9 @@ void Level::tickTileParticles()
 {
 	const auto* viewer=getLocalPlayer();
 	if (!viewer || !chunkSource || !tileSource) return;
+	// Ambient lava and fire read neighboring cells too. Particles never
+	// justify a synchronous terrain request at the edge of the view.
+	TileSource::LoadedChunksOnly loaded(*tileSource);
 	const TilePos center(Vec3(viewer->posX,viewer->posY,viewer->posZ));
 	for (int i=0;i<128;++i) {
 		const TilePos pos(center.x+particleRandom.nextInt(17)-8,center.y+particleRandom.nextInt(17)-8,

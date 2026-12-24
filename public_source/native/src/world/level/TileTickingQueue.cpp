@@ -1,6 +1,7 @@
 #include "TileTickingQueue.h"
 
 #include "TileSource.h"
+#include "ChunkSource.h"
 #include "Level.h"
 #include "TilePos.h"
 #include "tile/Tile.h"
@@ -101,6 +102,23 @@ int TileTickingQueue::tickPendingTicks(TileSource& source, const Tick& upTo,
 		ticks.pop_back();
 
 		Tile* tile = Tile::tiles[(int)data.tileId];
+		// Generated Nether fire and springs are scheduled even on the edge
+		// of the view. Their neighbor scans must not synchronously publish
+		// more terrain, whose own fire and springs would repeat the cycle.
+		if(level && level->isNether() && tile && (tile==Tile::fire || tile==Tile::lava)) {
+			TileSource::LoadedChunksOnly loaded(source);
+			if(source.getTile(data.pos)==int(data.tileId)) {
+				const int x=data.pos.x,z=data.pos.z;
+				const auto available=[&](int bx,int bz){return source.getChunk(ChunkPos(bx>>4,bz>>4))!=nullptr;};
+				// Do not let a flow settle against a missing neighbor as if it
+				// were a wall. Retry after streaming, without forcing a load.
+				if(tile==Tile::lava && (!available(x-1,z) || !available(x+1,z) || !available(x,z-1) || !available(x,z+1))) {
+					if(upTo.value!=Tick::MAX.value)add(source,data.pos,static_cast<TileID>(data.tileId),std::max(1,tile->getTickDelay()));
+				} else tile->tick(&source,x,data.pos.y,z,&level->getRandom());
+			}
+			++processed;
+			continue;
+		}
 		if (tile && source.getTile(data.pos) == (int)data.tileId) {
 			if (level) tile->tick(&source, data.pos.x, data.pos.y, data.pos.z, &level->getRandom());
 			if (tile == Tile::farmland &&

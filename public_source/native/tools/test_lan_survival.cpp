@@ -4199,6 +4199,28 @@ int main(int argc,char** argv) {
 			assert(view->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
 			assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
 			second.getChunkAt(64,-32);
+			// Scheduled fire and lava at the far edge must not expand the
+			// loaded area during the first ticks after portal travel.
+			{
+				auto& source=second.getTileSource();
+				const ChunkPos missing(5,-2);
+				assert(!view->getExistingChunk(missing));
+				const TilePos fire(79,90,-24),spring(79,90,-22);
+				{
+					TileSource::LoadedChunksOnly loaded(source);
+					source.setTile(fire.x,fire.y-1,fire.z,TileID(Tile::netherrack->id),2);
+					source.setTileAndDataNoUpdate(fire.x,fire.y,fire.z,TileID(Tile::fire->id),15);
+					source.setTileAndDataNoUpdate(spring.x,spring.y,spring.z,TileID(Tile::lava->id),0);
+				}
+				TileTickingQueue pending;
+				pending.add(source,fire,TileID(Tile::fire->id),1);
+				pending.add(source,spring,TileID(Tile::lava->id),1);
+				assert(pending.tickPendingTicks(source,Tick(1),8,true)==2);
+				assert(!view->getExistingChunk(missing));
+				assert(pending.contains(spring,TileID(Tile::lava->id)) && source.getTile(spring)==Tile::lava->id);
+				assert(pending.tickPendingTicks(source,Tick(100),8,true)==1);
+				assert(!view->getExistingChunk(missing));
+			}
 			assert(a && b && std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
 			for(int x=0;x<16;++x)for(int z=0;z<16;++z)assert(a->getTile(x,0,z)==7 && a->getTile(x,127,z)==7);
 			const auto oldPath=std::filesystem::path(folder)/"nether-v6-lock";

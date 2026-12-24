@@ -15,6 +15,9 @@ int depth(TileSource& s,const TilePos& p,const Material* liquid) {
 // _isWaterBlocking @ 0x262914. The +96 field is unknown96 in Tile.
 bool blocked(TileSource& s,const TilePos& p) {
 	if (p.y < 0 || p.y >= 128) return true;
+	// A slope probe may travel four cells beyond the direct neighbors.
+	// A missing chunk must not look like a free downhill route.
+	if(s.getLevel() && s.getLevel()->isNether() && !s.getChunk(ChunkPos(p.x>>4,p.z>>4)))return true;
 	auto* tile = s.getTilePtr(p);
 	if (!tile) return s.getTile(p) != 0;
 	return tile == Tile::door_wood || tile == Tile::sign || tile == Tile::ladder || tile == Tile::reeds ||
