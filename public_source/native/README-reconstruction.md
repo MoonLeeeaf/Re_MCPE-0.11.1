@@ -470,7 +470,9 @@
 
 ### 基岩与世界下界
 
-- 下界 v10 按 `NBBridgeCrossing::postProcess @ 0xd41184` 并参考 Java Crossing3 恢复大型十字桥的交叉桥面、四臂护墙及下延支柱，保留未连接端口的封口。新世界默认 v10，现有 v1–v9 锁保留；小型走廊交叉和其他构件仍待还原。
+- 下界 v11 参考 Java 1.12.2 Throne 还原烈焰人平台的阶梯、栏杆和刷怪笼位置，并保留 v1–v10 的生成器锁。新世界默认 v11；PE 0.15.10 的 `NBMonsterThrone::postProcess @ 0xd44eb8` 尚未逐方块对照。
+
+- 下界 v10 按 `NBBridgeCrossing::postProcess @ 0xd41184` 并参考 Java Crossing3 恢复大型十字桥的交叉桥面、四臂护墙及下延支柱，保留未连接端口的封口。小型走廊交叉仍待还原。
 
 - 下界 v9 按 `NBBridgeStraight::postProcess @ 0xd4349c` 并参考 Java Straight 构件恢复直桥双层桥面、护墙、端部加厚、六排下延支柱及栅栏；未连接端口仍封闭。
 

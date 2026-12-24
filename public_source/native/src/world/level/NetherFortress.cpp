@@ -134,10 +134,10 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 		for(const auto& p:layout(seed,cx,cz)) {
 			if(p.minX>ox+15 || p.maxX<ox || p.minZ>oz+15 || p.maxZ<oz)continue;
 			const auto set=[&](int u,int v,int w,int id,int data=0){const auto pos=p.at(u,v,w);if(unsigned(pos.x-ox)>=16 || unsigned(pos.z-oz)>=16 || pos.y<1 || pos.y>=127)return;const int i=LevelChunk::index(pos.x-ox,pos.y,pos.z-oz);if(chunk.tileData[i]==7)return;chunk.tileData[i]=id;const int shift=(i&1)*4;chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(data<<shift);};
-			const auto support=[&](int u,int w) {
+			const auto support=[&](int u,int w,int start=-6) {
 				const auto pos=p.at(u,0,w);
 				if(!chunk.isAt(pos.x,pos.z))return;
-				for(int v=-6;p.y+v>0;--v) {
+				for(int v=start;p.y+v>0;--v) {
 					const auto id=chunk.getTile(pos.x&15,p.y+v,pos.z&15);
 					if(id!=0 && id!=10 && id!=11)break;
 					set(u,v,w,112);
@@ -156,7 +156,7 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 				for(int side:{0,2})if(!(p.exits&(1u<<((p.dir+side)&3))))for(int u=1;u<=3;++u)for(int v=0;v<3;++v)set(u,v,side==0?18:0,112);
 				continue;
 			}
-			if(geometry==NetherBridgeGeometry::Crossing && p.kind==Kind::Crossing && p.width==19) {
+			if(geometry>=NetherBridgeGeometry::Crossing && p.kind==Kind::Crossing && p.width==19) {
 				// NBBridgeCrossing::postProcess @ 0xd41184; local dimensions
 				// checked against Java Crossing3. Y=0 is the passage floor's top.
 				for(bool transpose:{false,true}) {
@@ -176,6 +176,30 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 						if(side%2==0)set(t,v,side==0?18:0,112);
 						else set(side==1?18:0,v,t,112);
 					}
+				continue;
+			}
+			if(geometry>=NetherBridgeGeometry::Throne && p.kind==Kind::Throne) {
+				// Java 1.12.2 Throne, aligned with the incoming passage at v=0.
+				// Pocket Edition's NBMonsterThrone postProcess is not decompiled.
+				for(int w=0;w<9;++w)for(int u=0;u<7;++u) {
+					for(int v=0;v<=6;++v)set(u,v,w,0);
+					if(w<7)support(u,w,-3);
+					if(u>=1 && u<=5 && w<8) {
+						const int floor=std::min(w,3);
+						for(int v=-2;v<floor;++v)set(u,v,w,112);
+						if((u==1 || u==5) && w<3)for(int v=0;v<=2;++v)set(u,v,w,112);
+						if((u==1 || u==5) && (w==2 || w==3))set(u,3,w,112);
+					}
+					if(((u==0 || u==6) && w>=3) || w==8) {
+						set(u,3,w,112);set(u,4,w,113);
+						if(w==8 && u>0 && u<6)set(u,5,w,113);
+						if(w==8 && u>=2 && u<=4)set(u,6,w,113);
+					}
+					if((u==1 || u==5) && w==3)set(u,4,w,113);
+				}
+				const auto pos=p.at(3,3,5);
+				set(3,3,5,52);
+				if(chunk.isAt(pos.x,pos.z) && chunk.getTile(pos.x&15,pos.y,pos.z&15)==52)chunk.generatedNetherSpawners.push_back(pos);
 				continue;
 			}
 			const bool open=p.kind==Kind::Straight || (p.kind==Kind::Crossing && p.width==19);

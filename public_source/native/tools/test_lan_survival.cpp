@@ -3859,7 +3859,7 @@ int main(int argc,char** argv) {
 			bool crossingChangesDeck=false;
 			std::vector<TilePos> cages,loot;
 			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
-				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false);
+				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false),throne(first,ChunkPos(cx,cz),false);
 				placeBranchingNetherFortress(one,0,NetherBridgeGeometry::Crossing);placeBranchingNetherFortress(two,0,NetherBridgeGeometry::Crossing);
 				assert(std::equal(std::begin(one.tileData),std::end(one.tileData),std::begin(two.tileData)));
 				assert(std::equal(std::begin(one.dataArray),std::end(one.dataArray),std::begin(two.dataArray)));
@@ -3870,8 +3870,16 @@ int main(int argc,char** argv) {
 				assert(prior.generatedNetherSpawners==one.generatedNetherSpawners);
 				assert(prior.generatedNetherChests==one.generatedNetherChests);
 				bricks+=std::count(std::begin(one.tileData),std::end(one.tileData),112);
-				spawners+=one.generatedNetherSpawners.size();chests+=one.generatedNetherChests.size();
-				cages.insert(cages.end(),one.generatedNetherSpawners.begin(),one.generatedNetherSpawners.end());
+				placeBranchingNetherFortress(throne,0,NetherBridgeGeometry::Throne);
+				for(const auto& pos:throne.generatedNetherSpawners) {
+					assert(throne.getTile(pos.x&15,pos.y,pos.z&15)==52);
+					assert(throne.getTile(pos.x&15,pos.y-1,pos.z&15)==112);
+				}
+				assert(std::all_of(one.generatedNetherSpawners.begin(),one.generatedNetherSpawners.end(),[&](const TilePos& pos) {
+					return std::find(throne.generatedNetherSpawners.begin(),throne.generatedNetherSpawners.end(),pos)==throne.generatedNetherSpawners.end();
+				}));
+				spawners+=throne.generatedNetherSpawners.size();chests+=one.generatedNetherChests.size();
+				cages.insert(cages.end(),throne.generatedNetherSpawners.begin(),throne.generatedNetherSpawners.end());
 				loot.insert(loot.end(),one.generatedNetherChests.begin(),one.generatedNetherChests.end());
 			}
 			assert(crossingChangesDeck && bricks>1000 && spawners>0 && chests>0);
