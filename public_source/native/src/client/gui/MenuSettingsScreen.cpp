@@ -55,6 +55,7 @@ class ResourcePackScreen final : public Screen {
 	std::vector<std::string> packs;
 	int offset=0,down=-1,firstY=0,lastY=0;
 	bool dragging=false,awaitingImport=false;
+	const char* listWarning=nullptr;
 	const char* status=nullptr;
 	int listHeight() const {return std::max(1,height-top-44);}
 	int limit() const {return std::max(0,int(packs.size())*row-listHeight());}
@@ -64,7 +65,9 @@ class ResourcePackScreen final : public Screen {
 		return local>=0 && local/row<int(packs.size())?local/row:-1;
 	}
 	void refresh() {
-		packs=JavaResourcePack::list(minecraft->getPlatform());
+		auto list=JavaResourcePack::inspect(minecraft->getPlatform());
+		listWarning=!list.accessible?"reconstruction.packFolderFailed":list.rejected?"reconstruction.packSkipped":nullptr;
+		packs=std::move(list.entries);
 		const auto current=std::find(packs.begin(),packs.end(),minecraft->getResourcePack());
 		offset=current==packs.end()?0:int(current-packs.begin())*row-(listHeight()-row)/2;
 		motion.stop(offset,limit());down=-1;dragging=false;
@@ -125,7 +128,7 @@ class ResourcePackScreen final : public Screen {
 			const int h=std::min(listHeight(),std::max(6,listHeight()*listHeight()/(listHeight()+range)));
 			c.fill(width-8,top+(listHeight()-h)*std::clamp(offset,0,range)/range,2,h,0xffdddddd);
 		}
-		const char* hint=status?status:packs.size()==1?"reconstruction.noResourcePacks":"reconstruction.packSelect";
+		const char* hint=status?status:listWarning?listWarning:packs.size()==1?"reconstruction.noResourcePacks":"reconstruction.packSelect";
 		const auto help=lang.get(hint);
 		if(c.getTextWidth(help,1)<=width-8)center(help,height-32,0xffffffffu);
 		else {
@@ -150,7 +153,10 @@ class ResourcePackScreen final : public Screen {
 	}
 	void buttonClicked(Button* button) override {
 		if(button->id==0){handleBackEvent(false);return;}
-		if(button->id==1){status=awaitingImport?"reconstruction.packImportPending":nullptr;refresh();return;}
+		if(button->id==1) {
+			status=awaitingImport?"reconstruction.packImportPending":nullptr;
+			refresh();return;
+		}
 		if(awaitingImport)return;
 		if(!minecraft->getPlatform() || !minecraft->getPlatform()->importResourcePack()){status="reconstruction.packImportFailed";return;}
 		awaitingImport=true;button->active=false;status="reconstruction.packImportPending";

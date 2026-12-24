@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <chrono>
 #include <cstdlib>
@@ -392,17 +393,29 @@ std::string JavaResourcePack::importZip(AppPlatform* p,const std::string& path) 
 	std::remove(target.c_str());return {};
 }
 
-std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {
-	std::vector<std::string> packs{std::string()};
-	if(!p || p->getDataPath().empty()) return packs;
+JavaResourcePack::PackList JavaResourcePack::inspect(AppPlatform* p) {
+	PackList result;
+	if(!p || p->getDataPath().empty())return result;
 	const auto path=p->getDataPath()+"/resourcepacks";
 	::mkdir(path.c_str(),0755);
 	if(auto* dir=opendir(path.c_str())) {
-		while(auto* e=readdir(dir)) if(safeId(e->d_name) && valid(p,e->d_name)) packs.emplace_back(e->d_name);
+		for(;;) {
+			errno=0;
+			auto* e=readdir(dir);
+			if(!e){result.accessible=errno==0;break;}
+			const std::string id=e->d_name;
+			if(id.empty() || id.front()=='.' || id=="__MACOSX")continue;
+			if(safeId(id) && valid(p,id))result.entries.emplace_back(id);
+			else ++result.rejected;
+		}
 		closedir(dir);
 	}
-	std::sort(packs.begin()+1,packs.end());
-	return packs;
+	std::sort(result.entries.begin()+1,result.entries.end());
+	return result;
+}
+
+std::vector<std::string> JavaResourcePack::list(AppPlatform* p) {
+	return inspect(p).entries;
 }
 
 namespace {

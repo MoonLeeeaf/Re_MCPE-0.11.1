@@ -714,7 +714,7 @@ void verifyResourcePackSelection(const std::filesystem::path& root)
 		std::filesystem::create_directories(invalid);
 		std::ofstream(invalid/"pack.mcmeta")<<R"({"pack":{"pack_format":"bad"}})";
 		click(client,lang.get("reconstruction.packRefresh"));client.renderFrame();
-		assert(!render.drew("Broken"));
+		assert(!render.drew("Broken") && helpVisible("reconstruction.packSkipped"));
 		click(client,lang.get("reconstruction.importResourcePack"));
 		assert(platform.result==-1);platform.result=2;client.getScreen()->tick();
 		assert(client.getScreen()->buttons.back()->active && client.getResourcePack().empty());

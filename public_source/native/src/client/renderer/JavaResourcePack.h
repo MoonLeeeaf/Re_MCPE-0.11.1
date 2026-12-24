@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -10,6 +11,12 @@ struct PNGImage;
 namespace JavaResourcePack {
 // A pack ID is a direct child directory of dataPath/resourcepacks.
 std::vector<std::string> list(AppPlatform*);
+struct PackList {
+	std::vector<std::string> entries{std::string{}};
+	std::size_t rejected=0;
+	bool accessible=false;
+};
+PackList inspect(AppPlatform*);
 // Copy a user-selected ZIP to dataPath/resourcepacks without overwriting a pack.
 std::string importZip(AppPlatform*,const std::string& path);
 bool valid(AppPlatform*,const std::string& id);
