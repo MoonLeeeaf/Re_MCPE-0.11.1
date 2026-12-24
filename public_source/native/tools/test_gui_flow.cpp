@@ -16,6 +16,7 @@
 #include "client/gui/GuiRenderContext.h"
 #include "client/gui/InGameScreen.h"
 #include "client/gui/MenuSettingsScreen.h"
+#include "client/renderer/JavaResourcePack.h"
 #include "client/gui/PauseScreen.h"
 #include "client/gui/PlayScreen.h"
 #include "client/gui/StartMenuScreen.h"
@@ -640,6 +641,39 @@ void verifyResourcePackSelection(const std::filesystem::path& root)
 	} render;
 	std::filesystem::create_directories(root);
 	platform.root=root.string();
+	// A user who selected the folder itself in the archiver gets a single
+	// wrapper. Exercise central and local names as well as the actual copy path.
+	const auto zip=[&](const std::filesystem::path& path,bool ambiguous) {
+		std::string body,table;
+		const auto le=[](std::string& out,uint32_t v,unsigned bytes) {
+			while(bytes--){out.push_back(char(v&255));v>>=8;}
+		};
+		const auto entry=[&](const std::string& name,const std::string& data) {
+			const auto pos=body.size();
+			std::string common;
+			le(common,20,2);le(common,0,2);le(common,0,2);le(common,0,4);
+			le(common,crc32(0,reinterpret_cast<const Bytef*>(data.data()),data.size()),4);
+			le(common,data.size(),4);le(common,data.size(),4);le(common,name.size(),2);le(common,0,2);
+			le(body,0x04034b50,4);body+=common+name+data;
+			le(table,0x02014b50,4);le(table,20,2);table+=common;
+			table.append(10,'\0');le(table,pos,4);table+=name;
+		};
+		const std::string info=R"({"pack":{"description":"wrapped","pack_format":3}})";
+		entry("Outer/pack.mcmeta",info);entry("Outer/assets/minecraft/test.txt","wrapped data");
+		if(ambiguous)entry("Other/pack.mcmeta",info);
+		std::string end;le(end,0x06054b50,4);le(end,0,4);le(end,ambiguous?3:2,2);le(end,ambiguous?3:2,2);
+		le(end,table.size(),4);le(end,body.size(),4);le(end,0,2);
+		std::ofstream(path,std::ios::binary)<<body<<table<<end;
+	};
+	const auto source=root/"Choice.ZIP";
+	zip(source,true);assert(JavaResourcePack::importZip(&platform,source.string()).empty());
+	zip(source,false);
+	const auto installed=JavaResourcePack::importZip(&platform,source.string());
+	assert(!installed.empty() && JavaResourcePack::readResource(&platform,installed,"assets/minecraft/test.txt")=="wrapped data");
+	std::filesystem::remove(root/"resourcepacks"/installed);
+	std::filesystem::rename(source,root/"resourcepacks"/"Choice.ZIP");
+	assert(JavaResourcePack::valid(&platform,"Choice.ZIP"));
+	std::filesystem::remove(root/"resourcepacks"/"Choice.ZIP");
 	auto& lang=Language::instance();
 	const auto add=[&](const std::string& id) {
 		const auto path=root/"resourcepacks"/id;
