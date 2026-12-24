@@ -3796,6 +3796,10 @@ int main(int argc,char** argv) {
 			assert(blaze->hurt(provoked,1));CompoundTag blazeTag;blaze->saveLocal(blazeTag);
 			assert(blazeTag.getInt("RecentPlayerHit")==100);
 			auto* wildBlaze=netherMob(SpawnedAnimal::BlazeType,10.5f,11.5f);
+			assert(source.setTile(10,5,11,TileID(Tile::calmWater->id),2));
+			const int dryHealth=wildBlaze->health;wildBlaze->tick(source);
+			assert(wildBlaze->health==dryHealth-1);
+			assert(source.removeTile(10,5,11));wildBlaze->hurtTime=0;
 			const auto beforeDeath=world.getEntities().size();EntityDamageSource environment;
 			assert(wildBlaze->hurt(environment,100));
 			for(size_t i=beforeDeath;i<world.getEntities().size();++i)if(auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[i]))assert(drop->item.getId()!=369);

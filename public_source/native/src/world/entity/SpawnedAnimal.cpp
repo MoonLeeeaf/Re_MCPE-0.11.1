@@ -196,6 +196,10 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 	}
 	if (type!=17 && !level.isClientSide) {
+		if(type==BlazeType && !hurtTime && LiquidTile::getWaterContact(source,bb)) {
+			auto water=EntityDamageSource::ofCause(9);hurt(water,1);
+			if(removed)return;
+		}
 		if(potionBreathing)air=airCapacity;else tickLandBreathing(source);
 		if (removed) return;
 	}
@@ -243,7 +247,14 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (d>.01f) yRot=std::atan2(dx,dz)*57.29578f;
 			if(type==GhastType || type==BlazeType) {
 				const Vec3 origin(posX,bb.y0+bbHeight*.5f,posZ),aim(target->posX,target->bb.y0+1.2f,target->posZ);
-				if(clearSight(source,origin,aim) && !attackCooldown) {
+				const bool visible=clearSight(source,origin,aim);
+				// A charge belongs to one target. Do not release the previous
+				// player's projectile immediately on reacquiring line of sight.
+				if(!visible || rangedTarget!=target->uniqueID) {
+					if(fireballStep)attackCooldown=0;
+					fireballStep=0;rangedTarget=target->uniqueID;
+				}
+				if(visible && !attackCooldown) {
 					if(type==BlazeType && origin.distanceToSqr(aim)<4.f) {
 						EntityDamageSource cause(this);target->hurt(cause,potionAttackDamage(6));attackCooldown=20;fireballStep=0;
 					} else if(type==BlazeType) {
@@ -261,7 +272,8 @@ void SpawnedAnimal::tick(TileSource& source)
 					}
 				}
 				const float dy=aim.y+2.f-origin.y;
-				const Vec3 step(d>.01f?dx/d*.035f:0,std::clamp(dy*.05f,-.08f,.08f),d>.01f?dz/d*.035f:0);
+				const float speed=type==GhastType && visible && d<12.f?-.035f:.035f;
+				const Vec3 step(d>.01f?dx/d*speed:0,std::clamp(dy*.05f,-.08f,.08f),d>.01f?dz/d*speed:0);
 				if(solidBoxes(source,bb.translated(step.x,step.y,step.z)).empty())setPos(posX+step.x,posY+step.y,posZ+step.z);
 				motionY=0;return;
 			} else if (type==SkeletonType) {
@@ -303,7 +315,10 @@ void SpawnedAnimal::tick(TileSource& source)
 				}
 			}
 		} else if (type==SkeletonType) { visibleTargetTicks=0; xRot=0.f; }
-		else if(type==GhastType || type==BlazeType)fireballStep=0;
+		else if(type==GhastType || type==BlazeType) {
+			if(fireballStep)attackCooldown=0;
+			fireballStep=0;rangedTarget=0;
+		}
 	}
 	if (!pursuing && swellTicks) --swellTicks;
 	if(type==GhastType || type==BlazeType) {motionY=0;return;}
