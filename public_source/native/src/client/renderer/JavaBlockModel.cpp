@@ -36,22 +36,46 @@ void rotate(AABB& box,int x,int y) {
 	}
 	box=AABB(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
 }
-bool faceMask(const SmallJson::Value& element,int xTurn,int yTurn,uint8_t& mask) {
+bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int xTurn,int yTurn,bool uvLock,JavaBlockModel::ElementFaces& decoded) {
 	const auto* faces=element.get("faces");
-	if(!faces){mask=63;return true;}
+	if(!faces)return true;
 	if(faces->type!=SmallJson::Value::Object || faces->object.empty())return false;
 	// Facing order: down, up, north, south, west, east. Apply the same
 	// quarter turns as rotate(), but to the outward normals only.
 	constexpr const char* names[]={"down","up","north","south","west","east"};
 	constexpr int aroundX[]={3,2,0,1,4,5},aroundY[]={0,1,5,4,2,3};
-	mask=0;
+	decoded.mask=0;
 	for(const auto& [name,face]:faces->object) {
 		if(face.type!=SmallJson::Value::Object)return false;
 		int side=0;while(side<6 && name!=names[side])++side;
 		if(side==6)return false;
+		const int sourceSide=side;
 		for(int i=0;i<xTurn;++i)side=aroundX[side];
 		for(int i=0;i<yTurn;++i)side=aroundY[side];
-		mask|=uint8_t(1u<<side);
+		decoded.mask|=uint8_t(1u<<side);
+		auto& uv=decoded.uv[side];
+		int turns=0;if(!angle(face.get("rotation"),turns))return false;
+		uv.turns=uint8_t(turns);
+		uv.xTurn=uvLock?0:uint8_t(xTurn);uv.yTurn=uvLock?0:uint8_t(yTurn);
+		uv.sourceSide=uint8_t(uvLock?side:sourceSide);
+		if(const auto* coords=face.get("uv")) {
+			if(coords->type!=SmallJson::Value::Array || coords->array.size()!=4)return false;
+			float* values[]={&uv.u0,&uv.v0,&uv.u1,&uv.v1};
+			for(int i=0;i<4;++i) {
+				const auto& item=coords->array[i];if(item.type!=SmallJson::Value::Scalar)return false;
+				char* end=nullptr;const float n=std::strtof(item.text.c_str(),&end);
+				if(end==item.text.c_str() || *end || !std::isfinite(n) || n<0.f || n>16.f)return false;
+				*values[i]=n/16.f;
+			}
+			uv.custom=true;
+		} else if(uv.turns) {
+			// Java derives the missing rectangle from the unrotated element.
+			const int uAxis=sourceSide>=4?2:0,vAxis=sourceSide<2?2:1;
+			const bool flipU=sourceSide==2 || sourceSide==5,flipV=sourceSide!=1;
+			uv.u0=flipU?1.f-b[uAxis]:a[uAxis];uv.u1=flipU?1.f-a[uAxis]:b[uAxis];
+			uv.v0=flipV?1.f-b[vAxis]:a[vAxis];uv.v1=flipV?1.f-a[vAxis]:b[vAxis];
+			uv.custom=true;
+		}
 	}
 	return true;
 }
@@ -59,6 +83,9 @@ bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* 
 	auto& result=option.boxes;
 	if(!entry)return false;
 	int xTurn=0,yTurn=0;if(!angle(entry->get("x"),xTurn)||!angle(entry->get("y"),yTurn))return false;
+	const auto* lock=entry->get("uvlock");
+	if(lock && (lock->type!=SmallJson::Value::Scalar || (lock->text!="true" && lock->text!="false")))return false;
+	const bool uvLock=lock && lock->text=="true";
 	const auto* name=entry->get("model");if(!name)return false;
 	auto path=modelPath(name->text);
 	if(path.empty())return false;
@@ -69,8 +96,8 @@ bool appendModel(AppPlatform* p,const std::string& pack,const SmallJson::Value* 
 			for(const auto& element:elements->array) {
 				float a[3],b[3];if(element.get("rotation")||!vector(element.get("from"),a)||!vector(element.get("to"),b))return false;
 				if(a[0]>=b[0]||a[1]>=b[1]||a[2]>=b[2])return false;
-				uint8_t mask=0;if(!faceMask(element,xTurn,yTurn,mask))return false;
-				option.faces.push_back(mask);
+				option.faces.emplace_back();
+				if(!readFaces(element,a,b,xTurn,yTurn,uvLock,option.faces.back()))return false;
 				result.emplace_back(a[0],a[1],a[2],b[0],b[1],b[2]);
 				rotate(result.back(),xTurn,yTurn);
 				if(result.size()>64)return false;
@@ -170,7 +197,20 @@ bool JavaBlockModel::loadState(AppPlatform* p,const std::string& pack,const std:
 	state=std::move(result);return true;
 }
 
-void JavaBlockModel::State::select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<uint8_t>* faces) const {
+void JavaBlockModel::FaceUV::map(int corner,float& u,float& v) const {
+	// Renderer corner bits are X=1, Y=4, Z=2. Undo the blockstate turns
+	// in reverse order so each face carries its texture around with it.
+	float x=corner&1?1.f:0.f,y=corner&4?1.f:0.f,z=corner&2?1.f:0.f;
+	for(int i=0;i<yTurn;++i){const float old=x;x=z;z=1.f-old;}
+	for(int i=0;i<xTurn;++i){const float old=y;y=1.f-z;z=old;}
+	float s=sourceSide>=4?z:x,t=sourceSide<2?z:1.f-y;
+	if(sourceSide==2 || sourceSide==5)s=1.f-s;
+	if(sourceSide==0)t=1.f-t;
+	for(int i=0;i<turns;++i){const float old=s;s=t;t=1.f-old;}
+	u=u0+s*(u1-u0);v=v0+t*(v1-v0);
+}
+
+void JavaBlockModel::State::select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<ElementFaces>* faces) const {
 	// Java MathHelper.getPositionRandom: x multiplication wraps as an int,
 	// then the quadratic mix wraps at 64 bits. Use unsigned arithmetic here.
 	const auto extend=[](uint32_t v){return v&0x80000000u?uint64_t(v)|0xffffffff00000000ULL:uint64_t(v);};

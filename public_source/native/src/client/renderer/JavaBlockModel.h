@@ -2,6 +2,7 @@
 #include <vector>
 #include <string>
 #include <cstdint>
+#include <array>
 #include "../../world/phys/AABB.h"
 class AppPlatform;
 
@@ -26,10 +27,20 @@ inline std::string logProperties(int id,int data) {
 	if(data<0 || data>15 || (id!=17 && id!=162) || (id==162 && (data&3)>1))return {};
 	return std::string("axis=")+axes[data>>2]+",variant="+woods[(id==162?4:0)+(data&3)];
 }
-struct Option { std::vector<AABB> boxes; std::vector<uint8_t> faces; uint32_t weight=1; };
+struct FaceUV {
+	float u0=0,v0=0,u1=1,v1=1;
+	uint8_t turns=0,sourceSide=0,xTurn=0,yTurn=0;
+	bool custom=false;
+	void map(int corner,float& u,float& v) const;
+};
+struct ElementFaces {
+	uint8_t mask=63;
+	std::array<FaceUV,6> uv{};
+};
+struct Option { std::vector<AABB> boxes; std::vector<ElementFaces> faces; uint32_t weight=1; };
 struct State {
 	std::vector<std::vector<Option>> parts;
-	void select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<uint8_t>* faces=nullptr) const;
+	void select(int x,int y,int z,std::vector<AABB>& boxes,std::vector<ElementFaces>* faces=nullptr) const;
 };
 bool loadState(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,State& state);
 bool load(AppPlatform*,const std::string& pack,const std::string& block,const std::string& variant,std::vector<AABB>& boxes);

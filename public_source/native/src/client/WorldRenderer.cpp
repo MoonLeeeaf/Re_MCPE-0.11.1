@@ -454,7 +454,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 	const auto* biomeSnapshot=dynamic_cast<const MeshSnapshot*>(&source);
 	const TerrainAtlas& atlas = TerrainAtlas::instance();
 	std::vector<AABB> pieces;
-	std::vector<uint8_t> modelFaces;
+	std::vector<JavaBlockModel::ElementFaces> modelFaces;
 	const int x0 = sx * SECTION_SIZE, y0 = sy * SECTION_SIZE, z0 = sz * SECTION_SIZE;
 	constexpr int corners[6][4] = {{2,3,1,0},{4,5,7,6},{1,0,4,5},{2,3,7,6},{0,2,6,4},{3,1,5,7}};
 	constexpr float shades[] = {0.50f,1.0f,0.58f,0.58f,0.74f,0.74f};
@@ -978,11 +978,11 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && z > b.z0 && z < b.z1) return true;
 					return false;
 				};
-				const auto emitBox = [&](const AABB& box, bool stairCell, uint8_t faces=63) {
+				const auto emitBox = [&](const AABB& box, bool stairCell, const JavaBlockModel::ElementFaces* faces=nullptr) {
 					const float low[] = {box.x0,box.y0,box.z0}, high[] = {box.x1,box.y1,box.z1};
 					const float origin[] = {float(bx),float(by),float(bz)};
 					for (int side = 0; side < 6; ++side) {
-						if(!(faces&(1u<<side)))continue;
+						if(faces && !(faces->mask&(1u<<side)))continue;
 						const int dx = Facing::STEP_X[side], dy = Facing::STEP_Y[side], dz = Facing::STEP_Z[side];
 						const int axis = dx ? 0 : dy ? 1 : 2;
 						const bool positive = dx+dy+dz > 0;
@@ -1087,6 +1087,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 									else { v = p[i].z - bz; u = edge; }
 								}
 							}
+							if(faces && faces->uv[side].custom)faces->uv[side].map(c,u,v);
 							// Keep dirt sides inside their atlas cell at the outer edges.
 							const float inset = glass || glassPane || (block == Tile::farmland && !dy) ? 1.f / 32.f : 0.f;
 							us[i] = uv.u0 + (uv.u1-uv.u0)*std::clamp(u,inset,1.f-inset);
@@ -1148,7 +1149,7 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (occupied(x+0.25f, y+0.25f, z+0.25f)) emitBox(AABB(x,y,z,x+0.5f,y+0.5f,z+0.5f), true);
 					}
 				} else {
-					for(size_t i=0;i<pieces.size();++i)emitBox(pieces[i],false,i<modelFaces.size()?modelFaces[i]:63);
+					for(size_t i=0;i<pieces.size();++i)emitBox(pieces[i],false,i<modelFaces.size()?&modelFaces[i]:nullptr);
 				}
 			}
 		}
