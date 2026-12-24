@@ -69,6 +69,7 @@ private:
 	static bool spawnBaby(TileSource&,int,const Vec3&,int color=0);
 	void dropDeathLoot();
 	Player* netherTarget(Level& level);
+	void tickGhastFlight(TileSource& source);
 	void checkNaturalDespawn(Level&);
 	void tickLandBreathing(TileSource&);
 	void sprayInk();
@@ -97,6 +98,9 @@ private:
 	int profession = 0;
 	int eggTimer = 0, attackCooldown = 0;
 	int fireballStep=0;
+	Vec3 flightGoal;
+	int flightDelay=0;
+	bool hasFlightGoal=false;
 	int cubeSize=2,cubeJumpDelay=0;
 	int ambientDelay=80;
 	int visibleTargetTicks = 0;

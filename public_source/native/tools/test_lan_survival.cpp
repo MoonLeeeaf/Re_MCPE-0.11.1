@@ -3954,8 +3954,8 @@ int main(int argc,char** argv) {
 			Level arena(false);arena.getLevelData()->setDifficulty(2);arena.getLevelData()->setSpawnMobs(false);
 			auto& blocks=arena.getTileSource();
 			Player target(arena,false);target.abilities.invulnerable=false;
-			target.setPos(8.5f,66.f,4.5f);arena.addEntity(&target);
-			assert(SpawnedAnimal::spawn(blocks,SpawnedAnimal::GhastType,8.5f,64.f,12.5f));
+			target.setPos(8.5f,90.f,4.5f);arena.addEntity(&target);
+			assert(SpawnedAnimal::spawn(blocks,SpawnedAnimal::GhastType,8.5f,88.f,12.5f));
 			auto* ghast=dynamic_cast<SpawnedAnimal*>(arena.getEntities().back());assert(ghast && !ghast->isChargingFireball());
 			for(int i=0;i<10;++i){ghast->tick(blocks);assert(!ghast->isChargingFireball());}
 			ghast->tick(blocks);assert(ghast->isChargingFireball());
@@ -3965,7 +3965,23 @@ int main(int argc,char** argv) {
 			for(int i=0;i<9;++i)ghast->tick(blocks);
 			assert(ghast->isChargingFireball());ghast->tick(blocks);assert(!ghast->isChargingFireball());
 			auto* shot=dynamic_cast<Fireball*>(arena.getEntities().back());assert(shot && shot->isExplosive());
+			const auto afterShot=arena.getEntities().size();
+			for(int i=0;i<50;++i){ghast->tick(blocks);assert(!ghast->isChargingFireball());}
+			ghast->tick(blocks);assert(ghast->isChargingFireball());
+			assert(arena.getEntities().size()==afterShot);
 			arena.removeEntity(&target);
+			// In open air an idle Ghast keeps flying without a player to chase.
+			ghast->setPos(8.5f,88.f,8.5f);
+			ghast->motionX=ghast->motionY=ghast->motionZ=0.f;
+			arena.getRandom().setSeed(117);
+			for(int i=0;i<12;++i)ghast->tick(blocks);
+			assert(!ghast->isChargingFireball() && (ghast->posX!=8.5f || ghast->posY!=88.f || ghast->posZ!=8.5f));
+			// The edge of the 4x4 body clips this block even though its center misses.
+			ghast->setPos(8.5f,88.f,8.5f);
+			assert(blocks.setTile(11,88,7,TileID(Tile::rock->id),2));
+			ghast->motionX=.8f;ghast->motionY=ghast->motionZ=0.f;
+			ghast->tick(blocks);
+			assert(ghast->bb.x1<=11.f && ghast->motionX==0.f);
 		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));

@@ -11,6 +11,7 @@
 #include "../level/LightLayer.h"
 
 #include "../level/Level.h"
+#include "../level/LevelChunk.h"
 #include "../level/TileSource.h"
 #include "../level/material/Material.h"
 #include "../level/tile/Tile.h"
@@ -141,6 +142,46 @@ Player* SpawnedAnimal::netherTarget(Level& level)
 		if(distance<best || (!nearest && distance==best)){nearest=player;best=distance;}
 	}
 	return nearest;
+}
+
+void SpawnedAnimal::tickGhastFlight(TileSource& source)
+{
+	// Ghast::newServerAiStep @ 0xbfd158: three independent offsets in
+	// [-16,16). The inlined reach check at 0xbfd290 moves the body one
+	// block at a time, stopping before the destination.
+	auto& rng=source.getLevel()->getRandom();
+	const Vec3 here(posX,posY,posZ);
+	const float distanceSqr=here.distanceToSqr(flightGoal);
+	if(!hasFlightGoal || distanceSqr<1.f || distanceSqr>3600.f) {
+		const float dx=rng.nextFloat()*32.f-16.f;
+		const float dy=rng.nextFloat()*32.f-16.f;
+		const float dz=rng.nextFloat()*32.f-16.f;
+		flightGoal=here+Vec3(dx,dy,dz);hasFlightGoal=true;
+	}
+	const auto clear=[&](const Vec3& step) {
+		const auto box=bb.translated(step.x,step.y,step.z);
+		return box.y0>=0 && box.y1<=LevelChunk::HEIGHT && solidBoxes(source,box).empty();
+	};
+	if(flightDelay--<=0) {
+		flightDelay+=2+rng.nextInt(5);
+		const auto delta=flightGoal-here;
+		const float distance=delta.length();
+		const auto direction=delta.normalized();
+		for(int i=1;i<distance;++i) {
+			if(!clear(direction*float(i))) {hasFlightGoal=false;break;}
+		}
+		if(hasFlightGoal) {
+			const auto impulse=direction*.1f;
+			motionX+=impulse.x;motionY+=impulse.y;motionZ+=impulse.z;
+		}
+	}
+	const Vec3 step(motionX,motionY,motionZ);
+	if(clear(step)) {
+		setPos(here+step);
+		motionX*=.91f;motionY*=.91f;motionZ*=.91f;
+	} else {
+		hasFlightGoal=false;motionX=motionY=motionZ=0.f;
+	}
 }
 
 void SpawnedAnimal::tick(TileSource& source)
@@ -275,8 +316,9 @@ void SpawnedAnimal::tick(TileSource& source)
 						}
 					}
 				}
+				if(type==GhastType){tickGhastFlight(source);return;}
 				const float dy=aim.y+2.f-origin.y;
-				const float speed=type==GhastType && visible && d<12.f?-.035f:.035f;
+				const float speed=.035f;
 				const Vec3 step(d>.01f?dx/d*speed:0,std::clamp(dy*.05f,-.08f,.08f),d>.01f?dz/d*speed:0);
 				if(solidBoxes(source,bb.translated(step.x,step.y,step.z)).empty())setPos(posX+step.x,posY+step.y,posZ+step.z);
 				motionY=0;return;
@@ -325,7 +367,14 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 	}
 	if (!pursuing && swellTicks) --swellTicks;
-	if(type==GhastType || type==BlazeType) {motionY=0;return;}
+	if(type==GhastType) {
+		if(!level.isClientSide) {
+			tickGhastFlight(source);
+			if(std::hypot(motionX,motionZ)>.01f)yRot=std::atan2(motionX,motionZ)*57.29578f;
+		}
+		return;
+	}
+	if(type==BlazeType) {motionY=0;return;}
 	if (!pursuing) breakDoor.stop();
 	const bool fleeing=!level.isClientSide && panic.tick(source,*this,navigation);
 	if (fleeing) { strolling=false; eatTile.stop(); }
