@@ -41,6 +41,7 @@
 #include "world/level/Level.h"
 #include "world/level/NetherPortal.h"
 #include "world/level/NetherFortress.h"
+#include "world/level/NetherGenerator.h"
 #include "world/level/NetherDecoration.h"
 #include "world/entity/item/Fireball.h"
 #include "world/level/BreakBlock.h"
@@ -3858,6 +3859,8 @@ int main(int argc,char** argv) {
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;
 			bool crossingChangesDeck=false;
+			assert(NetherGenerator::defaultVersion(true)==1 && NetherGenerator::defaultVersion(false)==12);
+			assert(NetherGenerator::next(11)==12 && NetherGenerator::next(12)==1 && !NetherGenerator::supported(13));
 			assert(Tile::netherFence && Tile::tiles[113]==Tile::netherFence && Item::items[113]);
 			assert(dynamic_cast<FenceTile*>(Tile::netherFence) && !Tile::solid[113]);
 			std::vector<TilePos> cages,loot;
@@ -3881,9 +3884,18 @@ int main(int argc,char** argv) {
 				assert(std::all_of(one.generatedNetherSpawners.begin(),one.generatedNetherSpawners.end(),[&](const TilePos& pos) {
 					return std::find(throne.generatedNetherSpawners.begin(),throne.generatedNetherSpawners.end(),pos)==throne.generatedNetherSpawners.end();
 				}));
-				spawners+=throne.generatedNetherSpawners.size();chests+=one.generatedNetherChests.size();
+				LevelChunk corridors(second,ChunkPos(cx,cz),false);
+				placeBranchingNetherFortress(corridors,0,NetherBridgeGeometry::Corridors);
+				assert(corridors.generatedNetherSpawners==throne.generatedNetherSpawners);
+				for(const auto& pos:corridors.generatedNetherChests) {
+					const int x=pos.x&15,z=pos.z&15;
+					assert(corridors.getTile(x,pos.y,z)==54 && corridors.getTile(x,pos.y-1,z)==112);
+					assert(corridors.getTile(x,pos.y+1,z)==0 && corridors.getTile(x,pos.y+4,z)==112);
+					assert(corridors.getData(x,pos.y,z)>=2 && corridors.getData(x,pos.y,z)<=5);
+				}
+				spawners+=throne.generatedNetherSpawners.size();chests+=corridors.generatedNetherChests.size();
 				cages.insert(cages.end(),throne.generatedNetherSpawners.begin(),throne.generatedNetherSpawners.end());
-				loot.insert(loot.end(),one.generatedNetherChests.begin(),one.generatedNetherChests.end());
+				loot.insert(loot.end(),corridors.generatedNetherChests.begin(),corridors.generatedNetherChests.end());
 			}
 			assert(crossingChangesDeck && bricks>1000 && spawners>0 && chests>0);
 			// Publish terrain through the real chunk source, then reload its NBT.

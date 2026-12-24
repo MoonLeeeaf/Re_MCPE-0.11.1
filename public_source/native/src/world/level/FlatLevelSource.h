@@ -15,6 +15,7 @@
 #include <string>
 
 #include "ChunkSource.h"
+#include "NetherGenerator.h"
 #include "LightUpdate.h"
 #include "storage/LocalChunkStorage.h"
 #include "storage/OriginalChunkStorage.h"
@@ -70,7 +71,7 @@ private:
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;
 	bool generatorSupported = false;
-	int netherVersion=11;
+	int netherVersion=NetherGenerator::Latest;
 	std::unique_ptr<RandomTerrain> terrain;
 };
 

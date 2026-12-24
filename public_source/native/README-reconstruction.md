@@ -470,6 +470,8 @@
 
 ### 基岩与世界下界
 
+- 下界 v12 增加 5×5 直走廊、十字路口和左右转角的双层地板、四格净空、顶板及支柱。依据 PE 0.15.10 `NBCastleSmallCorridor*::postProcess` 的材料与出口、Java 1.12.2 对应构件坐标。转角箱子位于转向对侧、朝向入口。只打通已连接的出口。新下界默认 v12，已锁定的 v1–v11 保留。
+
 - 下界 v11 参考 Java 1.12.2 Throne 还原烈焰人平台的阶梯、栏杆和刷怪笼位置，并保留 v1–v10 的生成器锁。新世界默认 v11；PE 0.15.10 的 `NBMonsterThrone::postProcess @ 0xd44eb8` 尚未逐方块对照。
 
 - 下界 v10 按 `NBBridgeCrossing::postProcess @ 0xd41184` 并参考 Java Crossing3 恢复大型十字桥的交叉桥面、四臂护墙及下延支柱，保留未连接端口的封口。小型走廊交叉仍待还原。

@@ -202,6 +202,32 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 				if(chunk.isAt(pos.x,pos.z) && chunk.getTile(pos.x&15,pos.y,pos.z&15)==52)chunk.generatedNetherSpawners.push_back(pos);
 				continue;
 			}
+			if(geometry>=NetherBridgeGeometry::Corridors && p.width==5 && p.length==5) {
+				// NBCastleSmallCorridor{,Crossing,LeftTurn,RightTurn}Piece
+				// @ 0xd478b8, 0xd47ce0, 0xd48754, 0xd48064. Local u increases
+				// toward dir+1; mark the wall opposite the selected turn.
+				const bool turn=p.kind==Kind::TurnLeft || p.kind==Kind::TurnRight;
+				const int outer=p.kind==Kind::TurnLeft?4:0;
+				const auto connected=[&](int side){return (p.exits&(1u<<((p.dir+side)&3)))!=0;};
+				for(int u=0;u<5;++u)for(int w=0;w<5;++w) {
+					support(u,w,-3);
+					set(u,-2,w,112);set(u,-1,w,112);set(u,4,w,112);
+					const bool side=u==0 || u==4, end=w==0 || w==4;
+					const bool window=(side && (p.kind==Kind::Corridor || (turn && u==outer)) && (w==1 || w==3)) ||
+					                  (turn && w==4 && (u==1 || u==3));
+					const bool wall=(side && end) || (side && !connected(u==4?1:3)) || (end && !connected(w==4?0:2));
+					for(int v=0;v<4;++v)set(u,v,w,window && (v==1 || v==2)?113:wall?112:0);
+				}
+				if(p.chest) {
+					const int u=outer==4?3:1;
+					const auto pos=p.at(u,0,3);
+					// The chest is backed by the end wall and faces the entrance.
+					constexpr int facing[]={2,4,3,5};
+					set(u,0,3,54,facing[p.dir]);
+					if(chunk.isAt(pos.x,pos.z) && chunk.getTile(pos.x&15,pos.y,pos.z&15)==54)chunk.generatedNetherChests.push_back(pos);
+				}
+				continue;
+			}
 			const bool open=p.kind==Kind::Straight || (p.kind==Kind::Crossing && p.width==19);
 			for(int u=0;u<p.width;++u)for(int w=0;w<p.length;++w) {
 				const bool wall=u==0||u==p.width-1||w==0||w==p.length-1;const int floor=p.kind==Kind::Stairs?std::min(3,w/2):0;
