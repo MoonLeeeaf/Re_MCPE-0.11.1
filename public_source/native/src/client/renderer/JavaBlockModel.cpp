@@ -44,14 +44,28 @@ bool readFaces(const SmallJson::Value& element,const float* a,const float* b,int
 	// quarter turns as rotate(), but to the outward normals only.
 	constexpr const char* names[]={"down","up","north","south","west","east"};
 	constexpr int aroundX[]={3,2,0,1,4,5},aroundY[]={0,1,5,4,2,3};
+	const auto direction=[&](const std::string& name,int* original=nullptr) {
+		int side=0;while(side<6 && name!=names[side])++side;
+		if(side==6)return -1;
+		if(original)*original=side;
+		for(int i=0;i<xTurn;++i)side=aroundX[side];
+		for(int i=0;i<yTurn;++i)side=aroundY[side];
+		return side;
+	};
 	decoded.mask=0;
 	for(const auto& [name,face]:faces->object) {
 		if(face.type!=SmallJson::Value::Object)return false;
-		int side=0;while(side<6 && name!=names[side])++side;
-		if(side==6)return false;
-		const int sourceSide=side;
-		for(int i=0;i<xTurn;++i)side=aroundX[side];
-		for(int i=0;i<yTurn;++i)side=aroundY[side];
+		int sourceSide=0;
+		const int side=direction(name,&sourceSide);
+		if(side<0)return false;
+		// cullface describes the neighbor, which may differ from the normal.
+		// uvlock only affects texture corners, never the neighbor direction.
+		decoded.cull[side]=JavaBlockModel::ElementFaces::AlwaysDraw;
+		if(const auto* cull=face.get("cullface")) {
+			const int normal=direction(cull->text);
+			if(cull->type!=SmallJson::Value::String || normal<0)return false;
+			decoded.cull[side]=int8_t(normal);
+		}
 		decoded.mask|=uint8_t(1u<<side);
 		auto& uv=decoded.uv[side];
 		int turns=0;if(!angle(face.get("rotation"),turns))return false;

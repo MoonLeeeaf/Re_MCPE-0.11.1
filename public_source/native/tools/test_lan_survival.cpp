@@ -1108,7 +1108,7 @@ int main(int argc,char** argv) {
 		}
 		assert(different);
 		std::ofstream(assets/"models/block/partial.json")<<R"({"elements":[
-			{"from":[0,0,0],"to":[4,8,16],"faces":{"north":{"texture":"#side","uv":[2,4,10,12],"rotation":90},"up":{"texture":"#top","uv":[16,0,0,16]}}},
+			{"from":[0,0,0],"to":[4,8,16],"faces":{"north":{"texture":"#side","cullface":"up","uv":[2,4,10,12],"rotation":90},"up":{"texture":"#top","uv":[16,0,0,16]}}},
 			{"from":[4,0,0],"to":[8,8,16],"faces":{"west":{"rotation":180}}}
 		]})";
 		std::ofstream(assets/"blockstates/iron_bars.json")<<R"({"multipart":[
@@ -1120,6 +1120,8 @@ int main(int argc,char** argv) {
 		state.select(-17,63,16,chosen,&faces);
 		// X then Y: north -> down, up -> east, west -> north.
 		assert(chosen.size()==3 && faces.size()==3 && faces[0].mask==63 && faces[1].mask==33 && faces[2].mask==4);
+		assert(faces[0].cull[0]==JavaBlockModel::ElementFaces::Automatic);
+		assert(faces[1].cull[0]==5 && faces[1].cull[5]==JavaBlockModel::ElementFaces::AlwaysDraw);
 		float u=0,v=0;
 		faces[1].uv[0].map(0,u,v);assert(u==.625f && v==.25f);
 		faces[1].uv[0].map(3,u,v);assert(u==.125f && v==.75f);
@@ -1132,6 +1134,7 @@ int main(int argc,char** argv) {
 		std::ofstream(assets/"blockstates/locked.json")<<R"({"variants":{"normal":{"model":"block/partial","x":90,"y":90,"uvlock":true}}})";
 		assert(JavaBlockModel::loadState(&platform,"sound-options","locked","normal",state));
 		state.select(0,0,0,chosen,&faces);assert(faces.size()==2 && faces.front().mask==33);
+		assert(faces[0].cull[0]==5 && faces[0].cull[5]==JavaBlockModel::ElementFaces::AlwaysDraw);
 		faces[0].uv[0].map(0,u,v);assert(u==.625f && v==.75f);
 		faces[0].uv[5].map(1,u,v);assert(u==0.f && v==1.f);
 		std::ofstream(assets/"models/block/bad_uv.json")<<R"({"elements":[{"from":[0,0,0],"to":[4,8,16],"faces":{"north":{"uv":[0,0,16,17]}}}]})";
@@ -1140,6 +1143,9 @@ int main(int argc,char** argv) {
 		std::ofstream(assets/"models/block/bad_face.json")<<R"({"elements":[{"from":[0,0,0],"to":[4,8,16],"faces":{"diagonal":{}}}]})";
 		std::ofstream(assets/"blockstates/bad_face.json")<<R"({"variants":{"normal":{"model":"block/bad_face"}}})";
 		assert(!JavaBlockModel::loadState(&platform,"sound-options","bad_face","normal",state));
+		std::ofstream(assets/"models/block/bad_cull.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"cullface":"diagonal"}}}]})";
+		std::ofstream(assets/"blockstates/bad_cull.json")<<R"({"variants":{"normal":{"model":"block/bad_cull"}}})";
+		assert(!JavaBlockModel::loadState(&platform,"sound-options","bad_cull","normal",state));
 		state.select(0,0,0,chosen,&faces);assert(faces.size()==2 && faces.front().mask==33);
 		std::ofstream(assets/"blockstates/log.json")<<R"({"variants":{
 			"variant=oak,axis=x":{"model":"block/high","x":90},

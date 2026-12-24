@@ -2,7 +2,8 @@
 
 ## 当前实现
 
-- `elements[].faces` 指定可见面、0–16 范围的独立 `uv` 矩形（可反向）及 90° 倍数的面旋转。显式 UV 默认跟随 blockstate 的 X、Y 旋转，`uvlock: true` 时按世界方向取角。未声明 `faces` 的旧模型保留六面和 PE 自动 UV；空面表、非法方向、越界 UV 会拒绝该候选。纹理仍取 PE 图集映射，独立材质引用及 `cullface` 尚未接入。
+- `elements[].faces` 指定可见面、0–16 范围的独立 `uv` 矩形（可反向）及 90° 倍数的面旋转。显式 UV 默认跟随 blockstate 的 X、Y 旋转，`uvlock: true` 时按世界方向取角。未声明 `faces` 的旧模型保留六面和 PE 自动 UV；空面表、非法方向、越界 UV 会拒绝该候选。纹理仍取 PE 图集映射，独立材质引用尚未接入。
+- `cullface` 单独指定用于遮挡判断的邻块方向，随方块状态先绕 X 再绕 Y 旋转，不受 `uvlock` 影响。显式声明的面未写 `cullface` 时保留；完全没有 `faces` 表的旧模型沿用 PE 自动剔除。按实体整块及同类透明材质近似遮挡，未实现任意相邻模型的部分面覆盖。
 
 - `log` / `log2` 根据 PE 原木附加值选择六种木材和 `axis=y/x/z/none`。`variants` 支持属性换序，优先精确键，再匹配同一属性集合，最后尝试 `normal` 和空键。铁栏杆与玻璃板按 PE 实际连接状态读取 `iron_bars`、`glass_pane` 的 16 种组合；`multipart.when` 支持布尔值与 `!` 反选。缺少对应几何时保留 PE 显示和碰撞。
 

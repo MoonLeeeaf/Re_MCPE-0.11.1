@@ -987,7 +987,9 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						const int axis = dx ? 0 : dy ? 1 : 2;
 						const bool positive = dx+dy+dz > 0;
 						const float plane = positive ? high[axis] : low[axis];
-						if (pane) {
+						const int cull=faces?faces->cull[side]:JavaBlockModel::ElementFaces::Automatic;
+						const bool automatic=cull==JavaBlockModel::ElementFaces::Automatic;
+						if (pane && automatic) {
 							float sample[] = {(low[0]+high[0])*.5f, (low[1]+high[1])*.5f, (low[2]+high[2])*.5f};
 							sample[axis] = plane + (positive ? .001f : -.001f);
 							if (occupied(sample[0],sample[1],sample[2])) continue;
@@ -995,7 +997,14 @@ void WorldRenderer::buildSection(TileSource& source, int sx, int sy, int sz, Sec
 						if (stairCell && occupied((low[0]+high[0])*0.5f + dx*0.375f,
 						                          (low[1]+high[1])*0.5f + dy*0.375f,
 						                          (low[2]+high[2])*0.5f + dz*0.375f)) continue;
-						if (plane == origin[axis] + (positive ? 1.f : 0.f)) {
+						if(cull>=0) {
+							const SectionPos adjacent{bx+Facing::STEP_X[cull],by+Facing::STEP_Y[cull],bz+Facing::STEP_Z[cull]};
+							if(std::find(section.hidden.begin(),section.hidden.end(),adjacent)==section.hidden.end()) {
+								auto* neighbor=source.getTilePtr(adjacent[0],adjacent[1],adjacent[2]);
+								if(neighbor && ((neighbor->isCubeShaped() && neighbor->isSolidRender()) ||
+								   (neighbor==block && (glass || blend || pane))))continue;
+							}
+						} else if (automatic && plane == origin[axis] + (positive ? 1.f : 0.f)) {
 							const SectionPos adjacent{bx+dx,by+dy,bz+dz};
 								auto* neighbor = std::find(section.hidden.begin(),section.hidden.end(),adjacent) != section.hidden.end()
 								               ? nullptr : source.getTilePtr(bx+dx, by+dy, bz+dz);

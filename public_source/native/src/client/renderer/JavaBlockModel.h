@@ -35,6 +35,9 @@ struct FaceUV {
 };
 struct ElementFaces {
 	uint8_t mask=63;
+	// -2: legacy geometry without a faces object; -1: explicitly unculled.
+	static constexpr int8_t Automatic=-2,AlwaysDraw=-1;
+	std::array<int8_t,6> cull{Automatic,Automatic,Automatic,Automatic,Automatic,Automatic};
 	std::array<FaceUV,6> uv{};
 };
 struct Option { std::vector<AABB> boxes; std::vector<ElementFaces> faces; uint32_t weight=1; };
