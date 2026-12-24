@@ -3,6 +3,8 @@
 #include "../../platform/AppPlatform.h"
 #include "../../util/SmallJson.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <dirent.h>
 #include <fstream>
@@ -187,11 +189,7 @@ std::string JavaResourcePack::readResource(AppPlatform* p,const std::string& id,
 	const Pack pack(p,id);return pack.valid()?pack.get(path):std::string();
 }
 
-std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const std::string& asset) {
-	if(id.empty() || asset.size()<11 || asset.substr(asset.size()-4)!=".ogg" || asset.compare(0,7,"sounds/") || asset.find("..")!=std::string::npos ||
-	   asset.find('\\')!=std::string::npos || asset.find('\0')!=std::string::npos) return {};
-	const Pack pack(p,id);
-	if(!pack.valid()) return {};
+static std::string soundEvent(const std::string& asset) {
 	// Java event names refer to arbitrary Ogg filenames, or to other events.
 	// Resolve the resource pack's own sounds.json before trying legacy paths.
 	std::string event;
@@ -220,36 +218,87 @@ std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const s
 	if(unnumbered=="mob/skeletonhurt")event="entity.skeleton.hurt";
 	if(unnumbered=="mob/chickenhurt")event="entity.chicken.hurt";
 	if(unnumbered=="mob/cowhurt")event="entity.cow.hurt";
-	SmallJson::Value sounds;
-	const auto json=pack.get("assets/minecraft/sounds.json",1024*1024);
-	if(!event.empty() && !json.empty() && SmallJson::Parser(json).parse(sounds)) {
-		uint32_t variant=0;for(unsigned char c:asset)variant=variant*31+c;
-		const auto resolve=[&](auto&& self,const std::string& ev,int depth)->std::string {
-			if(depth>8)return {};
-			const auto* entry=sounds.get(ev);const auto* list=entry?entry->get("sounds"):nullptr;
-			if(!list || list->array.empty())return {};
-			std::vector<size_t> weighted;
-			for(size_t i=0;i<list->array.size() && weighted.size()<4096;++i) {
-				const auto* w=list->array[i].get("weight");
-				unsigned weight=w?std::clamp(animationNumber(w->text,1,128),1u,128u):1;
-				while(weight-- && weighted.size()<4096)weighted.push_back(i);
-			}
-			const size_t first=weighted.empty()?0:weighted[variant%weighted.size()];
-			for(size_t i=0;i<list->array.size();++i) {
-				const auto& candidate=list->array[(first+i)%list->array.size()];
-				const auto* n=candidate.type==SmallJson::Value::String?&candidate:candidate.get("name");
-				if(!n || n->type!=SmallJson::Value::String)continue;
-				auto name=n->text;
-				if(name.compare(0,10,"minecraft:")==0)name.erase(0,10);
-				if(name.empty()||name.find("..")!=std::string::npos||name.find_first_of(":\\\r\n")!=std::string::npos||name.front()=='/')continue;
-				const auto* type=candidate.get("type");
-				auto data=type&&type->text=="event"?self(self,name,depth+1):pack.get("assets/minecraft/sounds/"+name+".ogg",2*1024*1024);
-				if(data.compare(0,4,"OggS")==0)return data;
-			}
-			return {};
+	return event;
+}
+
+static bool safeSound(const std::string& asset) {
+	return asset.size()>11 && asset.size()<512 && asset.compare(0,7,"sounds/")==0 && asset.substr(asset.size()-4)==".ogg" &&
+	       asset.find("..") == std::string::npos && asset.find_first_of(":\\\r\n")==std::string::npos && asset.find('\0')==std::string::npos;
+}
+
+JavaResourcePack::SoundChoice JavaResourcePack::SoundEvents::choose(AppPlatform* p,const std::string& id,const std::string& asset,uint32_t draw) {
+	if(!p || id.empty() || !safeSound(asset))return {};
+	if(packId!=id) {
+		packId=id;events.clear();
+		SmallJson::Value sounds;
+		const Pack pack(p,id);
+		const auto json=pack.valid()?pack.get("assets/minecraft/sounds.json",1024*1024):std::string{};
+		const auto factor=[](const SmallJson::Value* value) {
+			if(!value || value->type!=SmallJson::Value::Scalar)return 1.f;
+			char* end=nullptr;const float number=std::strtof(value->text.c_str(),&end);
+			return end && end!=value->text.c_str() && !*end && std::isfinite(number) && number>0.f?std::min(number,16.f):1.f;
 		};
-		if(auto data=resolve(resolve,event,0);!data.empty())return data;
+		if(!json.empty() && SmallJson::Parser(json).parse(sounds)) {
+			for(const auto& [event,entry]:sounds.object) {
+				const auto* list=entry.get("sounds");if(!list || list->type!=SmallJson::Value::Array)continue;
+				auto& choices=events[event];
+				for(const auto& value:list->array) {
+					const auto* n=value.type==SmallJson::Value::String?&value:value.get("name");
+					if(!n || n->type!=SmallJson::Value::String)continue;
+					auto name=n->text;if(name.compare(0,10,"minecraft:")==0)name.erase(0,10);
+					if(name.empty() || name.front()=='/' || !safeSound("sounds/"+name+".ogg"))continue;
+					const auto* type=value.get("type");const bool indirect=type && type->text=="event";
+					if(type && !indirect && type->text!="file")continue;
+					const auto* weight=value.get("weight");
+					if(weight && (weight->type!=SmallJson::Value::Scalar || weight->text.find_first_not_of("0123456789")!=std::string::npos))continue;
+					const unsigned count=weight?animationNumber(weight->text,0,65535):1;
+					if(count)choices.push_back({{indirect?name:"sounds/"+name+".ogg",factor(value.get("volume")),factor(value.get("pitch"))},count,indirect});
+				}
+			}
+		}
 	}
+	const auto event=soundEvent(asset);
+	std::vector<std::string> path;
+	unsigned budget=256;
+	const auto resolve=[&](auto&& self,const std::string& key)->SoundChoice {
+		if(path.size()>=8 || std::find(path.begin(),path.end(),key)!=path.end())return {};
+		const auto it=events.find(key);if(it==events.end() || it->second.empty())return {};
+		const auto& list=it->second;
+		if(list.size()>budget)return {};
+		budget-=unsigned(list.size());
+		uint64_t total=0;for(const auto& entry:list)total+=entry.weight;
+		uint64_t roll=draw%total;size_t first=0;
+		while(roll>=list[first].weight){roll-=list[first].weight;++first;}
+		draw=draw*1664525u+1013904223u;
+		for(size_t i=0;i<list.size();++i) {
+			const auto& entry=list[(first+i)%list.size()];
+			if(!entry.indirect)return entry.sound;
+			path.push_back(key);auto child=self(self,entry.sound.asset);path.pop_back();
+			if(!child.asset.empty()) {
+				child.volume=std::min(16.f,child.volume*entry.sound.volume);
+				child.pitch=std::clamp(child.pitch*entry.sound.pitch,.01f,16.f);
+				return child;
+			}
+		}
+		return {};
+	};
+	auto choice=resolve(resolve,event);
+	return choice.asset.empty()?SoundChoice{asset}:choice;
+}
+
+std::string JavaResourcePack::sound(AppPlatform* p,const std::string& id,const std::string& asset) {
+	if(id.empty() || !safeSound(asset))return {};
+	SoundEvents events;
+	const auto choice=events.choose(p,id,asset,0);
+	if(!choice.asset.empty() && choice.asset!=asset) {
+		if(auto bytes=soundFile(p,id,choice.asset);!bytes.empty())return bytes;
+	}
+	return soundFile(p,id,asset);
+}
+
+std::string JavaResourcePack::soundFile(AppPlatform* p,const std::string& id,const std::string& asset) {
+	if(id.empty() || !safeSound(asset))return {};
+	const Pack pack(p,id);if(!pack.valid())return {};
 	auto data=pack.get("assets/minecraft/"+asset,2*1024*1024);
 	if(data.empty()) {
 		// Java 1.12 names several older PE sound-bank paths differently.

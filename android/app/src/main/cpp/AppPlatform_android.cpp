@@ -424,7 +424,7 @@ bool AppPlatform_android::playPackSound(const std::string& pack,const std::strin
 			if(key) {
 				int state=env->CallIntMethod(activity->clazz,method,key,nullptr,left,right,pitch);
 				if(state==0 && !env->ExceptionCheck()) {
-					const auto bytes=JavaResourcePack::sound(this,pack,path);
+					const auto bytes=JavaResourcePack::soundFile(this,pack,path);
 					auto data=env->NewByteArray(bytes.size());
 					if(data) {
 						if(!bytes.empty()) env->SetByteArrayRegion(data,0,bytes.size(),reinterpret_cast<const jbyte*>(bytes.data()));

@@ -21,6 +21,7 @@
 #include "Minecraft.h"
 #include "PlayerSkin.h"
 #include "renderer/ItemInHandRenderer.h"
+#include "renderer/JavaResourcePack.h"
 #include "../world/inventory/CraftingRecipes.h"
 
 class TilePos;
@@ -224,6 +225,8 @@ private:
 	void playSound(const std::string& name, float volume, float pitch, float pan = 0.f);
 	void bindWorldAudio(Level* source=nullptr);
 	unsigned soundVariant = 0;
+	JavaResourcePack::SoundEvents packSounds;
+	uint32_t packSoundDraw=0;
 	unsigned fallBigVariant = 0;
 	ItemInHandRenderer handRenderer;
 	int miningX = 0, miningY = 0, miningZ = 0;

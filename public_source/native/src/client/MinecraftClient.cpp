@@ -1712,7 +1712,7 @@ bool MinecraftClient::setResourcePack(const std::string& id)
 {
 	if(player || !JavaResourcePack::valid(platform,id)) return false;
 	if(resourcePack!=id) {
-		resourcePack=id; gameOptionsDirty=true;
+		resourcePack=id; gameOptionsDirty=true;packSounds={};
 		if(renderer) renderer->setResourcePack(id);
 		saveGameOptions();
 	}
@@ -1965,8 +1965,12 @@ void MinecraftClient::playSound(const std::string& name, float volume, float pit
 	path+=".ogg";
 	const float left=volume*(1.f-std::max(0.f,pan)), right=volume*(1.f+std::min(0.f,pan));
 	pitch=std::clamp(pitch,.5f,2.f);
-	if(resourcePack.empty() || !platform->playPackSound(resourcePack,path,left,right,pitch))
-		platform->playSoundAsset(path,left,right,pitch);
+	if(!resourcePack.empty()) {
+		packSoundDraw=packSoundDraw*1664525u+1013904223u;
+		const auto choice=packSounds.choose(platform,resourcePack,path,packSoundDraw);
+		if(!choice.asset.empty() && platform->playPackSound(resourcePack,choice.asset,left*choice.volume,right*choice.volume,std::clamp(pitch*choice.pitch,.5f,2.f)))return;
+	}
+	platform->playSoundAsset(path,left,right,pitch);
 }
 
 void MinecraftClient::playGuiClick()

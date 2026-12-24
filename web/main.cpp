@@ -70,7 +70,7 @@ public:
 		const int state=playBrowserOgg(key.c_str(),nullptr,0,left,right,pitch);
 		if(state==1)return true;
 		if(!state) {
-			const auto bytes=JavaResourcePack::sound(this,pack,name);
+			const auto bytes=JavaResourcePack::soundFile(this,pack,name);
 			if(!bytes.empty())playBrowserOgg(key.c_str(),reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),left,right,pitch);
 		}
 		return false;

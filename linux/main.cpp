@@ -98,7 +98,7 @@ public:
 		audio.play(assets/name,left,right,pitch);
 	}
 	bool playPackSound(const std::string& pack,const std::string& name,float left,float right,float pitch) override {
-		return audio.playPack("@pack/"+pack+"/"+name,[&]{return JavaResourcePack::sound(this,pack,name);},left,right,pitch);
+		return audio.playPack("@pack/"+pack+"/"+name,[&]{return JavaResourcePack::soundFile(this,pack,name);},left,right,pitch);
 	}
 #endif
 	std::string readAssetFile(const std::string& name) override {

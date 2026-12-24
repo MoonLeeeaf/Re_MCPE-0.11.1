@@ -1070,6 +1070,24 @@ int main(int argc,char** argv) {
 	char folder[]="/tmp/re_mcpe_eleven-lan-survival-XXXXXX";
 	assert(mkdtemp(folder));
 	platform.path=folder;
+	{
+		const auto pack=std::filesystem::path(folder)/"resourcepacks"/"sound-options";
+		std::filesystem::create_directories(pack/"assets/minecraft");
+		std::ofstream(pack/"pack.mcmeta")<<R"({"pack":{"pack_format":3,"description":"sound metadata"}})";
+		std::ofstream(pack/"assets/minecraft/sounds.json")<<R"({
+			"ui.button.click":{"sounds":[{"name":"first","weight":2},{"name":"nested","type":"event","volume":0.5,"pitch":1.5}]},
+			"nested":{"sounds":[{"name":"minecraft:gui/second","volume":0.5,"pitch":0.5}]},
+			"entity.player.hurt":{"sounds":[{"name":"entity.player.hurt","type":"event"},"../escape","fallback"]}
+		})";
+		JavaResourcePack::SoundEvents events;
+		const std::string click="sounds/random/click.ogg";
+		for(unsigned draw:{0u,1u,3u})assert(events.choose(&platform,"sound-options",click,draw).asset=="sounds/first.ogg");
+		const auto nested=events.choose(&platform,"sound-options",click,2);
+		assert(nested.asset=="sounds/gui/second.ogg" && nested.pitch==.75f && nested.volume==.25f);
+		assert(events.choose(&platform,"sound-options","sounds/random/hurt.ogg",0).asset=="sounds/fallback.ogg");
+		assert(events.choose(&platform,"sound-options","sounds/../outside.ogg",0).asset.empty());
+		assert(events.choose(&platform,"missing",click,1).asset==click);
+	}
 	MinecraftClient host;
 	host.setPlatform(&platform);
 	host.init();
