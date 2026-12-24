@@ -4349,10 +4349,11 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(18)==19);
 			assert(NetherGenerator::next(19)==20);
 			assert(NetherGenerator::next(20)==21);
-			assert(NetherGenerator::next(21)==22 && NetherGenerator::defaultVersion(false)==22);
+			assert(NetherGenerator::next(21)==22 && NetherGenerator::next(22)==23 && NetherGenerator::defaultVersion(false)==23);
 			assert(netherBridgeGeometry(20)==NetherBridgeGeometry::PocketStart);
 			assert(netherBridgeGeometry(21)==NetherBridgeGeometry::PocketChildren);
 			assert(netherBridgeGeometry(22)==NetherBridgeGeometry::PocketBounds);
+			assert(netherBridgeGeometry(23)==NetherBridgeGeometry::PocketDoors);
 			{
 				Random actualLight(347),referenceLight(347);
 				for(int light=0;light<=15;++light) {
@@ -4439,6 +4440,31 @@ int main(int argc,char** argv) {
 				orientations|=1u<<dir;
 			}
 			assert(orientations==15);
+			// v23: the upper doorway of a 7x7 stair room must open on the
+			// positive world axis even for reversed pieces. Check both axes and
+			// require a matching adjoining box at the higher deck, across seams.
+			unsigned stairAxes=0;
+			for(uint32_t seed=0;seed<128 && stairAxes!=3;++seed) {
+				Random region{int32_t(seed)};region.genrand_int32();if(region.nextInt(3))continue;
+				const int cx=4+region.nextInt(8),cz=4+region.nextInt(8);
+				for(int x=cx-3;x<=cx+3 && stairAxes!=3;++x)for(int z=cz-3;z<=cz+3 && stairAxes!=3;++z) {
+					LevelChunk chunk(first,ChunkPos(x,z),false);
+					placeBranchingNetherFortress(chunk,seed,netherBridgeGeometry(23));
+					for(const auto& b:chunk.fortressBounds) {
+						if(b.whole || b.x1-b.x0!=6 || b.z1-b.z0!=6 || b.y1-b.y0!=10)continue;
+						for(int axis:{0,1}) {
+							const int u=b.x1-(axis?3:0),v=b.z1-(axis?0:3),y=b.y0+8;
+							if(!chunk.isAt(u,v) || chunk.getTile(u&15,y,v&15)!=0 || chunk.getTile(u&15,y-1,v&15)!=112)continue;
+							const int nx=u+(1-axis),nz=v+axis;
+							LevelChunk adjacent(second,ChunkPos(nx>>4,nz>>4),false);
+							restoreFortressBounds(adjacent,seed,netherBridgeGeometry(23));
+							assert(inFortressSpawnArea(adjacent,nx,y,nz));
+							stairAxes|=1u<<axis;
+						}
+					}
+				}
+			}
+			assert(stairAxes==3);
 			for(int id:{417,418,419}) {
 				ItemInstance horseArmor(id,1,0);assert(horseArmor.getId()==id && horseArmor.getMaxStackSize()==1);
 				ItemInstance recovered;recovered.load(horseArmor.save());assert(recovered.getId()==id && recovered.count==1);
