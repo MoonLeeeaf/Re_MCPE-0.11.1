@@ -501,6 +501,7 @@ void Item::initCreativeItems()
 	addCreativeItem(Tile::log2, 0);
 	addCreativeItem(Tile::log2, 1);
 	addCreativeItem(Tile::netherBrick, 0);
+	addCreativeItem(Tile::netherFence, 0);
 	addCreativeItem(Tile::netherrack, 0);
 	addCreativeItem(Tile::unbreakable, 0);
 	addCreativeItem(Tile::stairs_stone, 0);

@@ -7,7 +7,7 @@
 // _ZN9FenceTileC1EiRKSsPK8Material @ 0x309b58
 FenceTile::FenceTile(int id, const std::string& name, const Material* material)
 	: Tile(id, name, material),
-	  textures(getTextureItem("planks"))
+	  textures(getTextureItem(material==Material::stone ? "nether_brick" : "planks"))
 {
 	Tile::solid[id] = false;
 	Tile::lightBlock[id] = Brightness::MIN;

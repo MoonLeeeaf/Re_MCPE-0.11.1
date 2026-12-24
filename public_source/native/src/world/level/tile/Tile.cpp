@@ -1747,6 +1747,14 @@ void Tile::initTiles()
 		->setCategory(1)
 		->setNameId("netherBrick");
 
+	Tile::netherFence = (new FenceTile(113, "netherBrick", Material::stone))
+		->init()
+		->setDestroyTime(2.f)
+		->setExplodeable(10.f)
+		->setSoundType(SOUND_STONE)
+		->setCategory(1)
+		->setNameId("netherFence");
+
 	Tile::stairs_netherBricks = (new StairTile(114, Tile::netherBrick, 0))
 		->init()
 		->setCategory(1)

@@ -58,6 +58,7 @@
 #include "world/level/material/Material.h"
 #include "world/level/tile/Tile.h"
 #include "world/level/tile/DoorTile.h"
+#include "world/level/tile/FenceTile.h"
 #include "world/level/tile/LiquidTile.h"
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/BrewingStandTileEntity.h"
@@ -3857,6 +3858,8 @@ int main(int argc,char** argv) {
 			assert(std::count(std::begin(a->tileData),std::end(a->tileData),0)>0);
 			int bricks=0,spawners=0,chests=0;
 			bool crossingChangesDeck=false;
+			assert(Tile::netherFence && Tile::tiles[113]==Tile::netherFence && Item::items[113]);
+			assert(dynamic_cast<FenceTile*>(Tile::netherFence) && !Tile::solid[113]);
 			std::vector<TilePos> cages,loot;
 			for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk one(first,ChunkPos(cx,cz),false),two(second,ChunkPos(cx,cz),false),throne(first,ChunkPos(cx,cz),false);
