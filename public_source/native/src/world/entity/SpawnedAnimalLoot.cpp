@@ -33,10 +33,21 @@ void SpawnedAnimal::dropDeathLoot()
 	case 17: roll(Item::dye_powder,1,0); break;
 	case 32: roll(Item::rotten_flesh); break;
 	case PigZombieType: roll(Item::rotten_flesh);roll(Item::items[371]);break;
-	case GhastType: roll(Item::sulphur);roll(Item::items[370]);break;
-	case BlazeType: roll(Item::items[369]);break;
-	case MagmaCubeType: if(cubeSize>1 && rng.nextInt(2)==0)drop(ItemInstance(Item::items[378]));break;
-	case WitherSkeletonType: roll(Item::bone);roll(Item::coal);break;
+	case GhastType:
+		// Ghast::dropDeathLoot @ 0xbfd998: tear first (bound 2), then powder (3).
+		if(rng.nextInt(2))drop(ItemInstance(Item::items[370]));
+		roll(Item::sulphur);break;
+	case BlazeType:
+		// Blaze::dropDeathLoot @ 0xbf9354 requires a recent player hit.
+		if(playerHitTicks && rng.nextInt(2))drop(ItemInstance(Item::items[369]));
+		break;
+	case MagmaCubeType:
+		// LavaSlime::dropDeathLoot @ 0xbfe628: size >= 2, lootCount(4)-2.
+		if(cubeSize>1 && rng.nextInt(4)==3)drop(ItemInstance(Item::items[378]));
+		break;
+	case WitherSkeletonType:
+		if(rng.nextInt(3)==2)drop(ItemInstance(Item::coal));
+		roll(Item::bone);break;
 	case SkeletonType: roll(Item::arrow); roll(Item::bone); break;
 	case CaveSpiderType: roll(Item::string); break;
 	case CreeperType: roll(Item::sulphur); break;

@@ -67,6 +67,7 @@ private:
 	bool tickTemptation(TileSource&);
 	static bool spawnBaby(TileSource&,int,const Vec3&,int color=0);
 	void dropDeathLoot();
+	Player* netherTarget(Level& level);
 	void checkNaturalDespawn(Level&);
 	void tickLandBreathing(TileSource&);
 	void sprayInk();
@@ -85,6 +86,8 @@ private:
 	bool strolling=false;
 	int type;
 	int angerTicks=0;
+	EntityUniqueID angerTarget=0;
+	int angerSoundDelay=-1,playerHitTicks=0;
 	int potionRegen=0,potionPoison=0,potionFire=0,potionRegenAmplifier=0,potionPoisonAmplifier=0;
 	int potionSpeed=0,potionSlow=0,potionStrength=0,potionWeakness=0,potionJump=0,potionBreathing=0,potionInvisible=0,potionNightVision=0;
 	int potionSpeedAmplifier=0,potionStrengthAmplifier=0,potionJumpAmplifier=0;

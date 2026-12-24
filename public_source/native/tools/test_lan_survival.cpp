@@ -3779,6 +3779,26 @@ int main(int argc,char** argv) {
 			Player withered(world,false);withered.health=1;withered.addFoodEffect(20,40,0);
 			CompoundTag witherTag;withered.savePotionEffects(witherTag);withered.clearFoodEffects();withered.loadPotionEffects(witherTag);
 			assert(withered.hasFoodEffect(20));withered.tickUsingItem();assert(!withered.isAlive());
+			// PE alerts pig zombies in an expanded box, not a 32-block sphere.
+			const auto netherMob=[&](int type,float x,float z) {
+				assert(SpawnedAnimal::spawn(source,type,x,5.f,z));
+				auto* mob=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());assert(mob);return mob;
+			};
+			auto* victim=netherMob(SpawnedAnimal::PigZombieType,4.5f,4.5f);
+			auto* ally=netherMob(SpawnedAnimal::PigZombieType,14.5f,12.5f);
+			auto* distant=netherMob(SpawnedAnimal::PigZombieType,18.5f,4.5f);
+			Player attacker(world,false);attacker.setPos(5.5f,5.f,4.5f);
+			EntityDamageSource provoked(&attacker);assert(victim->hurt(provoked,1));
+			CompoundTag angry,neutral;ally->saveLocal(angry);distant->saveLocal(neutral);
+			assert(angry.getInt("Anger")>=400 && angry.getInt("Anger")<800 && !neutral.getInt("Anger"));
+			assert(angry.getInt("AngerSoundDelay")>=0 && angry.getInt("AngerSoundDelay")<40);
+			auto* blaze=netherMob(SpawnedAnimal::BlazeType,6.5f,11.5f);
+			assert(blaze->hurt(provoked,1));CompoundTag blazeTag;blaze->saveLocal(blazeTag);
+			assert(blazeTag.getInt("RecentPlayerHit")==100);
+			auto* wildBlaze=netherMob(SpawnedAnimal::BlazeType,10.5f,11.5f);
+			const auto beforeDeath=world.getEntities().size();EntityDamageSource environment;
+			assert(wildBlaze->hurt(environment,100));
+			for(size_t i=beforeDeath;i<world.getEntities().size();++i)if(auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[i]))assert(drop->item.getId()!=369);
 			// Explicit large cube fixture independent of the random spawn size.
 			assert(SpawnedAnimal::spawn(source,SpawnedAnimal::MagmaCubeType,14.5f,4.f,14.5f));
 			auto* cube=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());

@@ -127,9 +127,26 @@ float SpawnedAnimal::potionMovementScale() const {return (potionSpeed?1.f+.2f*(p
 int SpawnedAnimal::potionAttackDamage(int base) const {return std::max(0,base+(potionStrength?3*(potionStrengthAmplifier+1):0)-(potionWeakness?4:0));}
 float SpawnedAnimal::potionJumpBonus() const {return potionJump?.1f*(potionJumpAmplifier+1):0.f;}
 
+Player* SpawnedAnimal::netherTarget(Level& level)
+{
+	if(type==PigZombieType && !angerTicks)return nullptr;
+	const float radius=type==GhastType?64.f:type==BlazeType?48.f:16.f;
+	float best=radius*radius;
+	Player* nearest=nullptr;
+	for(auto* player:level.players) {
+		if(!player || player->removed || player->isRemoved || !player->isAlive() || player->abilities.invulnerable || player->hasFoodEffect(14))continue;
+		const float distance=distanceToSqr(player);
+		if(distance>radius*radius)continue;
+		if(type==PigZombieType && player->uniqueID==angerTarget)return player;
+		if(distance<best || (!nearest && distance==best)){nearest=player;best=distance;}
+	}
+	return nearest;
+}
+
 void SpawnedAnimal::tick(TileSource& source)
 {
 	if(!source.getLevel()->isClientSide && isAlive()) {
+		if(playerHitTicks>0)--playerHitTicks;
 		if(potionFire>0) {--potionFire;fire=0;}
 		if(potionRegen>0 && potionRegen--%(50>>potionRegenAmplifier)==0) health=std::min(getMaxHealth(),health+1);
 		if(potionPoison>0 && potionPoison--%(25>>potionPoisonAmplifier)==0 && health>1) {auto cause=EntityDamageSource::ofCause(13);hurt(cause,1);}
@@ -206,7 +223,10 @@ void SpawnedAnimal::tick(TileSource& source)
 			const char* sound=type==GhastType?"mob.ghast.moan":type==BlazeType?"mob.blaze.breathe":type==PigZombieType?(angerTicks?"mob.zombiepig.zpigangry":"mob.zombiepig.zpig"):nullptr;
 			if(sound)level.playSound(this,sound,1.f,1.f);
 		}
-		if(angerTicks>0)--angerTicks;
+		if(angerTicks>0) {
+			if(angerSoundDelay>=0 && angerSoundDelay--==0)playSound("mob.zombiepig.zpigangry",1.f,1.f);
+			if(!--angerTicks){angerTarget=0;angerSoundDelay=-1;navigation.stop();}
+		}
 		if (attackCooldown>0) --attackCooldown;
 		const int x=int(std::floor(posX)), y=int(std::floor(bb.y0+1.f)), z=int(std::floor(posZ));
 		if (!potionFire && type!=CreeperType && type!=CaveSpiderType && !isNetherMob(type) && fire<=0 && level.isDay() && source.canSeeSky(x,y,z) && source.getBrightness(LightLayer::Sky,x,y,z).value==15) fire=160;
@@ -216,7 +236,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			hurt(cause,1);
 			if (removed) return;
 		}
-		if (auto* target=level.getNearestPlayer(this,type==GhastType?64.f:type==BlazeType?48.f:16.f); target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14) && (type!=PigZombieType || angerTicks>0)) {
+		if (auto* target=isNetherMob(type)?netherTarget(level):level.getNearestPlayer(this,16.f); target && target->isAlive() && !target->abilities.invulnerable && !target->hasFoodEffect(14)) {
 			pursuing=true;
 			if (strolling) { strolling=false; navigation.stop(); }
 			const float dx=target->posX-posX,dz=target->posZ-posZ,d=std::hypot(dx,dz);
@@ -370,9 +390,23 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 	if (damage <= 0 || removed || !isAlive() || hurtTime > 0) return false;
 	if (type==17 && cause.source && cause.source!=this) sprayInk();
 	health -= damage;
-	if(type==PigZombieType && dynamic_cast<Player*>(cause.source) && region) {
-		for(auto* e:region->getLevel()->getEntities()) if(auto* other=dynamic_cast<SpawnedAnimal*>(e);other && other->type==PigZombieType && other->distanceToSqr(this)<32.f*32.f) other->angerTicks=400+region->getLevel()->getRandom().nextInt(400);
-		angerTicks=400+region->getLevel()->getRandom().nextInt(400);
+	if(auto* attacker=dynamic_cast<Player*>(cause.source)) {
+		playerHitTicks=100;
+		if(type==PigZombieType && region) {
+			// PigZombie::hurt (PE 0.15.10) uses a box grown by 12 and copies
+			// the attacker's ID. Never keep a player pointer across disconnects.
+			auto& world=*region->getLevel();const auto alert=bb.grow(12.f,12.f,12.f);
+			const auto anger=[&](SpawnedAnimal& other) {
+				other.angerTarget=attacker->uniqueID;
+				other.angerTicks=400+world.getRandom().nextInt(400);
+				other.angerSoundDelay=world.getRandom().nextInt(40);
+			};
+			anger(*this);
+			for(auto* e:world.getEntities()) {
+				auto* other=dynamic_cast<SpawnedAnimal*>(e);
+				if(other && other!=this && other->type==PigZombieType && other->isAlive() && !other->removed && alert.intersects(other->bb))anger(*other);
+			}
+		}
 	}
 	animateHurt();
 	knockbackFrom(cause.source);
@@ -483,7 +517,8 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putFloat("Pitch", xRot);
 	tag.putFloat("MotionY", motionY);
 	tag.putInt("Health", health);
-	if(type==PigZombieType)tag.putInt("Anger",angerTicks);
+	if(type==PigZombieType){tag.putInt("Anger",angerTicks);tag.putInt("AngerSoundDelay",angerSoundDelay);}
+	if(playerHitTicks)tag.putInt("RecentPlayerHit",playerHitTicks);
 	if(type==MagmaCubeType){tag.putInt("CubeSize",cubeSize);tag.putInt("CubeJumpDelay",cubeJumpDelay);}
 	tag.putInt("PotionRegen",potionRegen);tag.putInt("PotionPoison",potionPoison);tag.putInt("PotionFire",potionFire);
 	tag.putInt("PotionRegenAmplifier",potionRegenAmplifier);tag.putInt("PotionPoisonAmplifier",potionPoisonAmplifier);
@@ -524,6 +559,8 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->motionY = std::clamp(tag.getFloat("MotionY"), -1.2f, 1.2f);
 	animal->health = health;
 	animal->angerTicks=std::clamp(tag.getInt("Anger"),0,800);
+	if(type==PigZombieType && animal->angerTicks && tag.contains("AngerSoundDelay",Tag::TAG_Int))animal->angerSoundDelay=std::clamp(tag.getInt("AngerSoundDelay"),-1,39);
+	animal->playerHitTicks=std::clamp(tag.getInt("RecentPlayerHit"),0,100);
 	animal->potionRegen=std::clamp(tag.getInt("PotionRegen"),0,2400);
 	animal->potionPoison=std::clamp(tag.getInt("PotionPoison"),0,2400);
 	animal->potionFire=std::clamp(tag.getInt("PotionFire"),0,9600);
