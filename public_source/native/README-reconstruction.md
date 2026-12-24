@@ -532,6 +532,8 @@
 
 - 下界生物（PE 0.15.10）：恶魂按 `Ghast::newServerAiStep @ 0xbfd158、0xbfd684` 独立选取飞行目标、沿途检查身体碰撞，蓄力计数为 10 时预警、递增到 20 时发射。烈焰人按 `Blaze::checkHurtTarget @ 0xbf8ec4` 在 2 格内且身体高度重叠时近战，30 格内蓄力 60 刻，连射三发（相隔 6 刻），结束后恢复 100 刻。小火球按 `0xbf902e` 增加水平高斯散布；`Blaze::aiStep @ 0xbf8a34` 每 100 刻更新升空阈值，下降时衰减速度。飞行阻力、寻路、眼高和共享世界随机源仍为近似；不保证随机序列与 PE 一致。
 
+- 下界自然生成：按 PE 0.15.10 `HellBiome @ 0xcabd5c` 和 `NetherBridgeFeature @ 0xd3e7e2` 分别抽取种类与群体大小。`HellRandomLevelSource::getMobsAt @ 0xd748b0` 在构件内或要塞总包围盒内的下界砖上使用要塞表；v6 起按世界种子和已锁版本重建区块范围，不回写玩家改动。要塞骷髅逐只按 `Skeleton::finalizeMobSpawn @ 0xc0148c` 做 4/5 凋灵变体判定。普通下界的末影人权重 6 暂为空抽，群体选点、亮度、密度上限及掉落仍待校准。v1–v5 缺少构件范围，使用普通下界表。
+
 ## 下一步（按依赖顺序）
 
 已注册物品和方块的行为缺口见 [功能盘点](ITEM-TILE-AUDIT.md)。

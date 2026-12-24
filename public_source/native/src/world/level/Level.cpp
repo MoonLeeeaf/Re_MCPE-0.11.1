@@ -1,5 +1,6 @@
 #include "Level.h"
 #include "BiomeSpawns.h"
+#include "NetherFortress.h"
 
 #include "ChunkSource.h"
 #include "FlatLevelSource.h"
@@ -415,14 +416,36 @@ void Level::tickNaturalSpawning()
 	const auto& center=*active[nextSpawnPlayer++%active.size()];
 	if(isNether()) {
 		if(levelData.getDifficulty()==0) return;
-		int count=0;for(auto* e:entities) if(auto* mob=dynamic_cast<SpawnedAnimal*>(e);mob && mob->isAlive() && SpawnedAnimal::isNetherMob(mob->getEntityTypeId()))++count;
+		int count=0;
+		for(auto* e:entities)if(auto* mob=dynamic_cast<SpawnedAnimal*>(e);mob && mob->isAlive() && !mob->removed && !mob->isRemoved &&
+		    (SpawnedAnimal::isNetherMob(mob->getEntityTypeId()) || mob->getEntityTypeId()==SpawnedAnimal::SkeletonType))++count;
+		const auto loaded=[&](int x,int z) {
+			const auto* chunk=chunkSource->getExistingChunk(ChunkPos(x>>4,z>>4));
+			return chunk && !chunk->terrainReadFailed?chunk:nullptr;
+		};
 		for(int attempt=0;attempt<12 && count<20;++attempt) {
 			const float angle=random.nextFloat()*Mth::TWO_PI,radius=24.f+random.nextFloat()*30.f;
 			const int x=int(std::floor(center.posX+radius*std::cos(angle))),z=int(std::floor(center.posZ+radius*std::sin(angle))),y=5+random.nextInt(118);
-			if(!chunkSource->getExistingChunk(ChunkPos(x>>4,z>>4))) continue;
-			const int roll=random.nextInt(20),type=roll<15?SpawnedAnimal::PigZombieType:roll<18?SpawnedAnimal::MagmaCubeType:SpawnedAnimal::GhastType;
-			if(tileSource->isSolidBlockingTile(x,y-1,z)&&tileSource->isEmptyTile(x,y,z)&&tileSource->isEmptyTile(x,y+1,z) &&
-			   SpawnedAnimal::spawn(*tileSource,type,x+.5f,y,z+.5f,true))++count;
+			const auto* origin=loaded(x,z);if(!origin)continue;
+			const bool fortress=inFortressSpawnArea(*origin,x,y,z);
+			const auto group=BiomeSpawns::netherGroup(fortress,random);
+			if(!group.type)continue;
+			int spawned=0;
+			for(int member=0;member<group.size && count<20;++member) {
+				const int px=x+(member?random.nextInt(5)-2:0),pz=z+(member?random.nextInt(5)-2:0);
+				const auto* chunk=loaded(px,pz);
+				if(!chunk || inFortressSpawnArea(*chunk,px,y,pz)!=fortress)continue;
+				if(std::any_of(active.begin(),active.end(),[&](const Player* player){
+					const float dx=px+.5f-player->posX,dy=y-player->bb.y0,dz=pz+.5f-player->posZ;
+					return dx*dx+dy*dy+dz*dz<24.f*24.f;
+				}))continue;
+				if(!tileSource->isSolidBlockingTile(px,y-1,pz) || !tileSource->isEmptyTile(px,y,pz) || !tileSource->isEmptyTile(px,y+1,pz))continue;
+				const int type=BiomeSpawns::netherMember(group.type,random);
+				const int reach=type==SpawnedAnimal::GhastType?2:type==SpawnedAnimal::MagmaCubeType?1:0;
+				if(reach && (!loaded(px-reach,pz-reach) || !loaded(px+reach,pz-reach) || !loaded(px-reach,pz+reach) || !loaded(px+reach,pz+reach)))continue;
+				if(SpawnedAnimal::spawn(*tileSource,type,px+.5f,y,pz+.5f,true)){++count;++spawned;}
+			}
+			if(spawned)break;
 		}
 		return;
 	}

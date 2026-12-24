@@ -221,13 +221,51 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 }
 }
 
-void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGeometry geometry) {
+NetherBridgeGeometry netherBridgeGeometry(int version) {
+	using G=NetherBridgeGeometry;
+	if(version>=21)return G::PocketChildren;
+	if(version>=20)return G::PocketStart;
+	if(version>=18)return G::PocketSelection;
+	if(version>=14)return G::Castle;
+	if(version==13)return G::StairsAndEnds;
+	if(version==12)return G::Corridors;
+	if(version==11)return G::Throne;
+	if(version==10)return G::Crossing;
+	if(version==9)return G::Straight;
+	return G::Legacy;
+}
+
+// HellRandomLevelSource::getMobsAt @ 0xd748b0: a piece or a Nether brick
+// floor inside the overall bounds. A player-built brick floor alone is not a fortress.
+bool inFortressSpawnArea(const LevelChunk& chunk,int x,int y,int z) {
+	if(!chunk.isAt(x,z) || y<=0 || y>=LevelChunk::HEIGHT)return false;
+	for(const auto& b:chunk.fortressBounds) {
+		if(x<b.x0 || x>b.x1 || y<b.y0 || y>b.y1 || z<b.z0 || z>b.z1)continue;
+		if(!b.whole || chunk.getTile(x&15,y-1,z&15)==112)return true;
+	}
+	return false;
+}
+
+static void visitFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGeometry geometry,bool blocks) {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
+	chunk.fortressBounds.clear();
 	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
 		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
 		if(std::abs(cx-chunk.chunkX)>9 || std::abs(cz-chunk.chunkZ)>9)continue;
-		for(const auto& p:layout(seed,cx,cz,geometry)) {
+		const auto pieces=layout(seed,cx,cz,geometry);
+		const auto& start=pieces.front();
+		LevelChunk::FortressBounds bounds{start.minX,start.y+start.bottomOffset,start.minZ,start.maxX,start.y+start.height,start.maxZ,true};
+		for(const auto& p:pieces) {
+			bounds.x0=std::min(bounds.x0,p.minX);bounds.x1=std::max(bounds.x1,p.maxX);
+			bounds.y0=std::min(bounds.y0,p.y+p.bottomOffset);bounds.y1=std::max(bounds.y1,p.y+p.height);
+			bounds.z0=std::min(bounds.z0,p.minZ);bounds.z1=std::max(bounds.z1,p.maxZ);
+		}
+		if(bounds.x0>ox+15 || bounds.x1<ox || bounds.z0>oz+15 || bounds.z1<oz)continue;
+		chunk.fortressBounds.push_back(bounds);
+		for(const auto& p:pieces) {
 			if(p.minX>ox+15 || p.maxX<ox || p.minZ>oz+15 || p.maxZ<oz)continue;
+			chunk.fortressBounds.push_back({p.minX,p.y+p.bottomOffset,p.minZ,p.maxX,p.y+p.height,p.maxZ,false});
+			if(!blocks)continue;
 			const auto set=[&](int u,int v,int w,int id,int data=0){const auto pos=p.at(u,v,w);if(unsigned(pos.x-ox)>=16 || unsigned(pos.z-oz)>=16 || pos.y<1 || pos.y>=127)return;const int i=LevelChunk::index(pos.x-ox,pos.y,pos.z-oz);if(chunk.tileData[i]==7)return;chunk.tileData[i]=id;const int shift=(i&1)*4;chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(data<<shift);};
 			const auto support=[&](int u,int w,int start=-6) {
 				const auto pos=p.at(u,0,w);
@@ -492,4 +530,12 @@ void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGe
 			if(p.chest) {const auto pos=p.at(1,0,p.length-2);set(1,0,p.length-2,54,2);if(chunk.isAt(pos.x,pos.z))chunk.generatedNetherChests.push_back(pos);}
 		}
 	}
+}
+
+void placeBranchingNetherFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGeometry geometry) {
+	visitFortress(chunk,seed,geometry,true);
+}
+
+void restoreFortressBounds(LevelChunk& chunk,uint32_t seed,NetherBridgeGeometry geometry) {
+	visitFortress(chunk,seed,geometry,false);
 }

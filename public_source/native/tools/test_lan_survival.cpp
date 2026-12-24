@@ -41,6 +41,7 @@
 #include "world/level/Level.h"
 #include "world/level/NetherPortal.h"
 #include "world/level/NetherFortress.h"
+#include "world/level/BiomeSpawns.h"
 #include "world/level/NetherGenerator.h"
 #include "world/level/NetherDecoration.h"
 #include "world/entity/item/Fireball.h"
@@ -4105,6 +4106,33 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(18)==19);
 			assert(NetherGenerator::next(19)==20);
 			assert(NetherGenerator::next(20)==21);
+			assert(netherBridgeGeometry(20)==NetherBridgeGeometry::PocketStart);
+			assert(netherBridgeGeometry(21)==NetherBridgeGeometry::PocketChildren);
+			{
+				Random actual(812),expected(812);
+				for(int i=0;i<256;++i) {
+					const auto wild=BiomeSpawns::netherGroup(false,actual);
+					const int r=expected.nextInt(83);
+					assert(wild.type==(r<15?SpawnedAnimal::GhastType:r<65?SpawnedAnimal::PigZombieType:r<77?SpawnedAnimal::MagmaCubeType:0));
+					assert(wild.size==(r>=15 && r<65?4+expected.nextInt(3):1));
+					const auto fort=BiomeSpawns::netherGroup(true,actual);
+					const int f=expected.nextInt(28);
+					assert(fort.type==(f<10?SpawnedAnimal::BlazeType:f<15?SpawnedAnimal::PigZombieType:f<25?SpawnedAnimal::SkeletonType:SpawnedAnimal::MagmaCubeType));
+					assert(fort.size==(f<10?2+expected.nextInt(2):4));
+					if(fort.type==SpawnedAnimal::SkeletonType)for(int j=0;j<fort.size;++j)
+						assert(BiomeSpawns::netherMember(fort.type,actual)==(expected.nextInt(5)?SpawnedAnimal::WitherSkeletonType:SpawnedAnimal::SkeletonType));
+				}
+				LevelChunk sample(first,ChunkPos(-1,-1),false);
+				sample.fortressBounds.push_back({-14,48,-14,-2,65,-2,true});
+				sample.fortressBounds.push_back({-10,51,-10,-8,55,-8,false});
+				assert(inFortressSpawnArea(sample,-10,51,-10) && inFortressSpawnArea(sample,-8,55,-8));
+				assert(!inFortressSpawnArea(sample,-7,55,-8));
+				sample.tileData[LevelChunk::index(9,54,8)]=112;
+				assert(inFortressSpawnArea(sample,-7,55,-8));
+				assert(!inFortressSpawnArea(sample,-7,56,-8) && !inFortressSpawnArea(sample,9,55,8));
+				sample.tileData[LevelChunk::index(15,54,8)]=112;
+				assert(!inFortressSpawnArea(sample,-1,55,-8));
+			}
 			// Sample starts in the negative quadrant. The center lies at +11,
 			// and the fourth arm has an open deck but no directly attached piece.
 			unsigned orientations=0;
@@ -4125,6 +4153,12 @@ int main(int argc,char** argv) {
 				int floor=0;
 				for(int y=1;y<127;++y)if(start.getTile(11,y,11)==112)floor=y;
 				assert(floor>=52 && floor<70 && start.getTile(11,floor-1,11)==112);
+				const int centerX=cx*16+11,centerZ=cz*16+11;
+				assert(inFortressSpawnArea(start,centerX,floor+1,centerZ));
+				start.tileData[LevelChunk::index(11,floor,11)]=0;
+				start.fortressBounds.clear();
+				restoreFortressBounds(start,seed,netherBridgeGeometry(21));
+				assert(inFortressSpawnArea(start,centerX,floor+1,centerZ) && start.getTile(11,floor,11)==0);
 				constexpr int dx[]={0,-1,0,1},dz[]={1,0,-1,0};
 				for(int side=0;side<4;++side) {
 					const int x=11+9*dx[side],z=11+9*dz[side];

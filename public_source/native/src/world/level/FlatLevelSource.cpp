@@ -361,6 +361,8 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 	auto result=storage.load(*chunk);
 	if (result==LocalChunkStorage::LoadResult::Missing) result=original.load(*chunk);
 	if (result==LocalChunkStorage::LoadResult::Loaded) {
+		if(level->isNether() && generatorSupported && netherVersion>=6 && !level->isClientSide)
+			restoreFortressBounds(*chunk,uint32_t(level->getLevelData()->getSeed()),netherBridgeGeometry(netherVersion));
 		chunk->initializeLighting();
 		return TerrainResult::Loaded;
 	}
@@ -375,15 +377,7 @@ FlatLevelSource::TerrainResult FlatLevelSource::prepareTerrain(LevelChunk& value
 			const auto seed=uint32_t(level->getLevelData()->getSeed());
 			generateNether015(*chunk,seed,netherVersion>=3,netherVersion<5,netherVersion>=7);
 			if(netherVersion>=5)decorateNetherRegion(*chunk,seed,[seed,this](LevelChunk& neighbor){generateNether015(neighbor,seed,true,false,netherVersion>=7);},netherVersion>=8,netherVersion>=15,netherVersion>=16,netherVersion>=17);
-			if(netherVersion>=6) {
-				const auto geometry=netherVersion>=21?NetherBridgeGeometry::PocketChildren:
-				                    netherVersion>=20?NetherBridgeGeometry::PocketStart:netherVersion>=18?NetherBridgeGeometry::PocketSelection:
-				                    netherVersion>=14?NetherBridgeGeometry::Castle:
-				                    netherVersion==13?NetherBridgeGeometry::StairsAndEnds:netherVersion==12?NetherBridgeGeometry::Corridors:
-				                    netherVersion==11?NetherBridgeGeometry::Throne:netherVersion==10?NetherBridgeGeometry::Crossing:
-				                    netherVersion==9?NetherBridgeGeometry::Straight:NetherBridgeGeometry::Legacy;
-				placeBranchingNetherFortress(*chunk,seed,geometry);
-			}
+			if(netherVersion>=6)placeBranchingNetherFortress(*chunk,seed,netherBridgeGeometry(netherVersion));
 			else if(netherVersion>=4)placeNetherFortress(*chunk,seed);
 		}
 	} else if (generator && result==LocalChunkStorage::LoadResult::Missing) {
