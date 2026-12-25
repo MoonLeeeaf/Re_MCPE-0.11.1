@@ -146,7 +146,10 @@ Java_com_mojang_minecraftpe_MainActivity_nativePackImported(JNIEnv* env,jobject,
 			id=text;env->ReleaseStringUTFChars(name,text);
 		}
 	}
-	platform->finishPackImport(status==2?2:id.empty()?3:1,std::move(id));
+	// Evaluate before moving the ID: the string argument may be constructed
+	// first, leaving a successful picker result looking like an empty name.
+	const int result=status==2 ? 2 : status==1 && !id.empty() ? 1 : 3;
+	platform->finishPackImport(result,std::move(id));
 }
 
 extern "C" JNIEXPORT void JNICALL
