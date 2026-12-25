@@ -22,6 +22,16 @@ cmake --build linux/build
 
 如果需要关闭音频, 构建时加入参数 `-DMCPE_LINUX_AUDIO=OFF`
 
+### 自动回归
+
+在仓库根目录运行以下命令。`gui_flow` 使用模拟输入和绘制记录器，覆盖资源包选择、ZIP 导入、暂停菜单和背包操作。`lan_survival` 使用本机回环，`server_restart` 会启动并重启独立服务端。
+
+```sh
+cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMCPE_LINUX_LAN_TESTS=ON -DMCPE_LINUX_SERVER=ON
+cmake --build linux/build -j 2
+ctest --test-dir linux/build --output-on-failure
+```
+
 ### 局域网发现（实验）
 
 在「设置 → 游戏」开启「本地服务器多人模式」后，加载本地世界会开始监听 UDP 19132；关闭开关或退出世界即停止监听。设置默认关闭，并保存在 `options.txt`。命令行参数可为本次启动强制开启局域网，不修改已保存的设置。

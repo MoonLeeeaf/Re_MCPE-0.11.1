@@ -2642,7 +2642,9 @@ int main(int argc,char** argv) {
 		Player player(world,false);
 		player.setPos(.5f,5.62f,.5f);
 		int x=0;
+		std::set<int> eggs;
 		for (const auto* stack:Item::creativeList) if (stack->item==Item::mobPlacer) {
+			assert(eggs.insert(stack->getAuxValue()).second);
 			world.getChunkAt(x,0);
 			player.setPos(x+.5f,5.62f,0.5f);
 			ItemInstance egg=*stack;
@@ -2650,7 +2652,8 @@ int main(int argc,char** argv) {
 			assert(SpawnedAnimal::toVanillaType(world.getEntities().back()->getEntityTypeId())==stack->getAuxValue());
 			x+=6;
 		}
-		assert(x==96);
+		// Check identities rather than multiplying a stale egg count by the spacing.
+		assert(eggs==std::set<int>({10,11,12,13,15,16,17,32,33,34,36,38,40,42,43,44,48}));
 		player.setPos(.5f,5.62f,.5f);
 		ItemInstance unsupported(Item::mobPlacer,1,19);
 		assert(!unsupported.useOn(&player,0,3,4,1,.5f,1.f,.5f) && unsupported.count==1);
@@ -3911,7 +3914,7 @@ int main(int argc,char** argv) {
 		{
 			TileTickingQueue duplicates;
 			const TilePos edge(-17,20,18);
-			const TileID lava(Tile::lava->id),fire(Tile::fire->id);
+			const auto lava=TileID(Tile::lava->id),fire=TileID(Tile::fire->id);
 			duplicates.add(tiles,edge,lava,1);
 			duplicates.add(tiles,edge,lava,8);
 			duplicates.add(tiles,edge,fire,3);
@@ -4226,12 +4229,18 @@ int main(int argc,char** argv) {
 				assert(placeSeed>=0);
 				source.setTile(8,4,8,TileID(Tile::rock->id),2);
 				assert(source.setTile(8,5,8,TileID(Tile::rock->id),2));
-				for(int attempt=0;attempt<2;++attempt) {
+				// The cow from the potion fixture also overlaps this cell. Check
+				// the occupied block, then the live entity, then the empty cell.
+				cow->setPos(8.5f,4.f,8.5f);
+				for(int attempt=0;attempt<3;++attempt) {
 					auto worker=SpawnedAnimal::loadLocal(source,afterTake);assert(worker);
 					worker->setPos(7.5f,5.f,8.5f);random.setSeed(placeSeed);worker->tick(source);
 					if(!attempt) {
 						assert(worker->getCarriedBlockCode()==redSand && source.getTile(8,5,8)==Tile::rock->id);
 						assert(source.removeTile(8,5,8));
+					} else if(attempt==1) {
+						assert(worker->getCarriedBlockCode()==redSand && source.isEmptyTile(8,5,8));
+						cow->setPos(12.5f,4.f,8.5f);
 					} else {
 						assert(!worker->getCarriedBlockCode() && source.getTile(8,5,8)==12 && source.getData(8,5,8)==1);
 						assert(source.removeTile(8,5,8));
@@ -4376,13 +4385,15 @@ int main(int argc,char** argv) {
 			const auto before=arena.getEntities().size();
 			float firstLateral=0.f;
 			for(int t=0;t<78;++t) {
+				// The volley is launched before vertical flight updates this tick.
+				const float muzzleY=blaze->bb.y0+blaze->bbHeight*.5f+.5f;
 				blaze->tick(blocks);
 				assert(blaze->isChargingFireball());
 				assert(arena.getEntities().size()==before+(t>=60)+(t>=66)+(t>=72));
 				if(t==60 || t==66 || t==72) {
 					auto* shot=dynamic_cast<Fireball*>(arena.getEntities().back());
 					assert(shot && !shot->isExplosive());
-					assert(std::abs(shot->posY-(blaze->bb.y0+blaze->bbHeight*.5f+.5f))<.001f);
+					assert(std::abs(shot->posY-muzzleY)<.001f);
 					shot->tick(blocks);
 					assert(shot->motionX>0.f);
 					if(t==60)firstLateral=shot->motionZ;
@@ -4463,6 +4474,8 @@ int main(int argc,char** argv) {
 			assert(b && !view->advanceViewLighting(std::chrono::steady_clock::now()));
 			assert(view->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
 			assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
+			// Compare the same seed before ticking one side or building the portal.
+			assert(std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
 			second.getChunkAt(64,-32);
 			{
 				// A retained dimension must not run edge simulation after the
@@ -4516,7 +4529,6 @@ int main(int argc,char** argv) {
 				assert(pending.tickPendingTicks(source,Tick(100),8,true)==1);
 				assert(!view->getExistingChunk(missing));
 			}
-			assert(a && b && std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
 			for(int x=0;x<16;++x)for(int z=0;z<16;++z)assert(a->getTile(x,0,z)==7 && a->getTile(x,127,z)==7);
 			const auto oldPath=std::filesystem::path(folder)/"nether-v6-lock";
 			std::filesystem::create_directory(oldPath);
@@ -4643,7 +4655,7 @@ int main(int argc,char** argv) {
 					if(&box!=&root)assert(box.x1<root.x0 || box.x0>root.x1 || box.y1<root.y0 || box.y0>root.y1 || box.z1<root.z0 || box.z0>root.z1);
 					const int w=box.x1-box.x0+1,l=box.z1-box.z0+1,h=box.y1-box.y0+1;
 					if((w==5 && l==19) || (w==19 && l==5) || (w==19 && l==19))assert(h==10);
-					if(w==7 && l==7)assert(h==9 || h==11);
+					if(w==7 && l==7)assert(h==7 || h==11); // v22 room -2..4, stairs -2..8.
 					if(w==13 && l==13)assert(h==14);
 					if(w==5 && l==5)assert(h==7);
 					if((w==5 && l==10) || (w==10 && l==5))assert(h==14);
@@ -4789,13 +4801,14 @@ int main(int argc,char** argv) {
 			// Locate the current version's block entities independently of v12.
 			cages.clear();loot.clear();
 			uint32_t fortressSeed=0;
+			const auto currentGeometry=netherBridgeGeometry(NetherGenerator::Latest);
 			int wartCount=0,springs=0;
 			for(uint32_t seed=0;seed<64 && (cages.empty() || loot.empty() || !wartCount || !springs);++seed) {
 				std::vector<TilePos> seedCages,seedLoot;
 				for(int cx=0;cx<16;++cx)for(int cz=0;cz<16;++cz) {
 				LevelChunk current(first,ChunkPos(cx,cz),false),replay(second,ChunkPos(cx,cz),false);
-				placeBranchingNetherFortress(current,seed,NetherBridgeGeometry::PocketBounds);
-				placeBranchingNetherFortress(replay,seed,NetherBridgeGeometry::PocketBounds);
+				placeBranchingNetherFortress(current,seed,currentGeometry);
+				placeBranchingNetherFortress(replay,seed,currentGeometry);
 				for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=1;y<127;++y) {
 					if(current.getTile(x,y,z)==115) {
 						++wartCount;

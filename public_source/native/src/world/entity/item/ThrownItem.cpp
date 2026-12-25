@@ -102,7 +102,9 @@ void ThrownItem::tick(TileSource& source)
 		}
 		if (item==Item::egg && rng.nextInt(8)==0) {
 			const int count=rng.nextInt(32)==0 ? 4 : 1;
-			SpawnedAnimal::hatchChickens(source,impact-step.normalized()*.02f,count);
+			// PE ThrownEgg::onHit @ 0x1ae978 spawns at the projectile's
+			// current position. The hit point can embed the chick in a wall.
+			SpawnedAnimal::hatchChickens(source,start,count);
 		}
 		for (int i=0;i<6;++i)
 			level.addItemFragment(impact,Vec3((i%3-1)*.045f,.055f,(i/3-.5f)*.07f),*item);
