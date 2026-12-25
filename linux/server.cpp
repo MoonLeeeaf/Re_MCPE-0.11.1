@@ -44,6 +44,10 @@ int main(int argc,char** argv) {
 		MinecraftClient registries;registries.setPlatform(&platform);registries.init();
 		LevelStorageSource storage(platform.getDataPath());LevelData data;
 		if(!storage.getLevelData(id,data)) {
+			if(!storage.isNewLevelIdAcceptable(id)) {
+				std::cerr<<"Cannot read existing world "<<id<<". Check level.dat and level.dat_old before restarting.\n";
+				return 1;
+			}
 			data.setGameType(GameType::Survival);
 			if(!storage.createLevel(id,data) || !storage.getLevelData(id,data))return 1;
 		}

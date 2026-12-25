@@ -311,6 +311,19 @@ void verifyWorldSize(const std::filesystem::path& root)
 	assert(list.front().generatorVersion==LevelData::LegacyGeneratorVersion && !list.front().followsLatestGenerator && !list.front().importedTerrain);
 	const auto initial=list.front().size;
 	const auto world=std::filesystem::path(storage.getFullPath("size-test"));
+	assert(!std::filesystem::exists(world/"DIM-1"));
+	assert(storage.getNetherVersion("size-test")==NetherGenerator::Latest);
+	assert(!std::filesystem::exists(world/"DIM-1"));
+	assert(!storage.createLevel("size-test",LevelData{},3));
+	assert(!std::filesystem::exists(world/"DIM-1"));
+	assert(!storage.createLevel("../escape",LevelData{}));
+	assert(!storage.createLevel("broken/child",LevelData{},3));
+	assert(!storage.createLevel("bad-generator",LevelData{},NetherGenerator::Latest+1));
+	assert(storage.isNewLevelIdAcceptable("bad-generator"));
+	const auto orphan=std::filesystem::path(storage.getFullPath("orphan"));
+	std::filesystem::create_directories(orphan/"DIM-1"/"reconstructed-chunks");
+	assert(!storage.createLevel("orphan",LevelData{}) && !storage.createLevel("orphan",LevelData{},3));
+	assert(storage.getNetherVersion("orphan")==1 && !std::filesystem::exists(orphan/"DIM-1"/"nether-generator"));
 	std::filesystem::create_directories(world/"reconstructed-chunks");
 	{ std::ofstream out(world/"reconstructed-chunks"/"0.0.bin",std::ios::binary); out << std::string(8192,'x'); }
 	{ std::ofstream out(world/"reconstructed-inventory.dat",std::ios::binary); out << std::string(500,'x'); }

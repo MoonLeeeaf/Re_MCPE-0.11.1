@@ -95,6 +95,23 @@ int main(int argc,char** argv) {
 				require(StorageNbt::replaceFile(file.string(),StorageNbt::write(*tag)),"could not prepare restart fixture");
 			} else require(tag->getInt("Experience")==137,"restart lost saved player XP");
 		}
+		// Both copies damaged: never treat an unreadable world as a new one.
+		for(const auto* file:{"level.dat","level.dat_old"})
+			require(StorageNbt::replaceFile((world/file).string(),"broken"),"cannot create damaged fixture");
+		{
+			Server rejected;
+			bool announced=false;
+			try {rejected.launch(argv[1],root,argv[2]);announced=true;}
+			catch(const std::runtime_error&) {}
+			require(!announced && rejected.pid>0,"server started on a damaged world");
+			int status=0;
+			require(::waitpid(rejected.pid,&status,0)==rejected.pid && WIFEXITED(status) && WEXITSTATUS(status)==1,"unexpected startup failure");
+			rejected.pid=-1;
+		}
+		for(const auto* file:{"level.dat","level.dat_old"}) {
+			std::string bytes;
+			require(StorageNbt::readFile((world/file).string(),bytes) && bytes=="broken","damaged metadata was overwritten");
+		}
 		std::filesystem::remove_all(root);return 0;
 	} catch(const std::exception& error) {
 		std::cerr<<error.what()<<"; retained fixture: "<<root<<'\n';return 1;

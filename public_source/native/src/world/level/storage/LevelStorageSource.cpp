@@ -208,8 +208,9 @@ std::string LevelStorageSource::makeUniqueLevelId(const std::string& base) const
 
 bool LevelStorageSource::isNewLevelIdAcceptable(const std::string& id) const
 {
-	if (root.empty() || id.empty()) return false;
-	return !fileExists(getFullPath(id));
+	if (root.empty() || id.empty() || id=="." || id==".." || id.find_first_of("/\\")!=std::string::npos || id.find('\0')!=std::string::npos) return false;
+	struct stat info{};
+	return ::lstat(getFullPath(id).c_str(),&info)!=0 && errno==ENOENT;
 }
 
 namespace {
@@ -450,13 +451,23 @@ bool LevelStorageSource::saveNetherVersion(const std::string& id,int version) co
 
 bool LevelStorageSource::createLevel(const std::string& id,const LevelData& data,int netherVersion) const
 {
-	if (root.empty() || id.empty() || (netherVersion && !NetherGenerator::supported(netherVersion))) return false;
-	std::string dir = getFullPath(id);
-	if (!makeDirs(dir)) return false;
-	// Commit the selected lock before publishing level.dat. A failed create
-	// must not replace the lock of a world that already owns this ID.
-	if(netherVersion && (fileExists(dir+"/level.dat") || fileExists(dir+"/level.dat_old") || !saveNetherVersion(id,netherVersion)))return false;
-	if (!writeLevelFile(dir + "/level.dat", data)) return false;
+	if ((netherVersion && !NetherGenerator::supported(netherVersion)) || !isNewLevelIdAcceptable(id))return false;
+	const auto dir=getFullPath(id);
+	// A failed load on the dedicated server is not proof of an unused ID.
+	// Claim a new directory exclusively, even for lazy dimension creation.
+	if (::mkdir(dir.c_str(),0777)!=0)return false;
+	const auto staging=dir+"/level.dat.new";
+	if (!writeLevelFile(staging,data) || (netherVersion && !saveNetherVersion(id,netherVersion)) ||
+	    !AtomicFile::replace(staging.c_str(),(dir+"/level.dat").c_str())) {
+		// Never recursively delete content that another writer may have added.
+		::unlink(staging.c_str());
+		if(netherVersion) {
+			::unlink((dir+"/DIM-1/nether-generator").c_str());
+			::rmdir((dir+"/DIM-1").c_str());
+		}
+		::rmdir(dir.c_str());
+		return false;
+	}
 
 	// ExternalFileLevelStorage::makeReadableLevelnameFile @ 0x17a560
 	writeWholeFile(dir + "/levelname.txt", data.getLevelName() + "\n");
