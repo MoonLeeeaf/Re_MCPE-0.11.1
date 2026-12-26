@@ -170,7 +170,7 @@ int ChestScreen::containerSlotAt(int x,int y) const {
 }
 
 bool ChestScreen::acceptsStack(int slot,const ItemInstance& item) const {
-	return !brewing || (slot==3 ? BrewingStandTileEntity::isIngredient(item.getId()) : item.getId()==PotionItem::PotionId && item.count==1);
+	return !brewing || (slot==3 ? BrewingStandTileEntity::isIngredient(item) : item.getId()==PotionItem::PotionId && item.count==1);
 }
 
 void ChestScreen::activateSlot(int slot) {
@@ -188,7 +188,7 @@ void ChestScreen::moveItem(int slot, int count)
 			if(brewing) {
 				dest=brewSelected;
 				if(slot<0) {
-					if(BrewingStandTileEntity::isIngredient(item->getId())) dest=3;
+					if(BrewingStandTileEntity::isIngredient(*item)) dest=3;
 					else if(item->getId()==PotionItem::PotionId) {
 						dest=brewSelected<3 && !container->getItem(brewSelected)?brewSelected:-1;
 						for(int i=0;dest<0 && i<3;++i) if(!container->getItem(i)) dest=i;
@@ -209,7 +209,7 @@ void ChestScreen::moveItem(int slot, int count)
 			if(brewSelected<3 && transfer(*player->inventory,from,*container,1,brewSelected)) return;
 			for (int dest=0;dest<BrewingStandTileEntity::IngredientSlot;++dest)
 				if (transfer(*player->inventory,from,*container,1,dest)) break;
-		} else if (BrewingStandTileEntity::isIngredient(item->getId()))
+		} else if (BrewingStandTileEntity::isIngredient(*item))
 			transfer(*player->inventory,from,*container,count,BrewingStandTileEntity::IngredientSlot);
 	} else if (slot < 0) transfer(*player->inventory, -slot - 1, *container, count);
 	else transfer(*container, slot, *player->inventory, count, -1, Inventory::MAX_SELECTION_SIZE);

@@ -583,3 +583,4 @@ items 80 224 16 16 assets/minecraft/textures/items/diamond_sword.png assets/mine
 items 96 224 16 16 assets/minecraft/textures/items/wheat.png assets/minecraft/textures/items/wheat.png
 items 112 224 16 16 assets/minecraft/textures/items/clock_00.png assets/minecraft/textures/items/clock_00.png
 items 128 224 16 16 assets/minecraft/textures/items/compass_00.png assets/minecraft/textures/items/compass_00.png
+items 144 224 16 16 assets/minecraft/textures/items/rabbit_foot.png assets/minecraft/textures/items/rabbit_foot.png

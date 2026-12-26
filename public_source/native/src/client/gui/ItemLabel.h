@@ -64,7 +64,7 @@ inline std::string name(const ItemInstance& item) {
 	if(id==PotionItem::PotionId) {
 		if(n&PotionItem::Splash) title=Language::instance().get("reconstruction.potion.splash")+" "+title;
 		if(n&PotionItem::Strong) title+=" II";
-		else if(n&PotionItem::Extended) title+=" ("+Language::instance().get("reconstruction.potion.extended")+")";
+		else if((n&PotionItem::Extended) || (n&63)==PotionItem::LongMundane) title+=" ("+Language::instance().get("reconstruction.potion.extended")+")";
 	}
 	return title;
 }

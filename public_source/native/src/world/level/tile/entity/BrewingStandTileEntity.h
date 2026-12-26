@@ -7,7 +7,7 @@ class BrewingStandTileEntity final : public TileEntity, public FillingContainer 
 public:
 	explicit BrewingStandTileEntity(const TilePos&);
 	static constexpr int IngredientSlot=3, BrewDuration=400;
-	static bool isIngredient(int id);
+	static bool isIngredient(const ItemInstance& ingredient);
 	void setItem(int,ItemInstance*) override;
 	void setContainerChanged() override { setChanged(); }
 	bool save(CompoundTag&) override;

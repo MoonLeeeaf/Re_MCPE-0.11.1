@@ -11,14 +11,16 @@
 BrewingStandTileEntity::BrewingStandTileEntity(const TilePos& pos)
 	: TileEntity(TILE_ENTITY_BREWING_STAND,pos,"BrewingStand"), FillingContainer(4,0,false) {}
 
-bool BrewingStandTileEntity::isIngredient(int id)
+bool BrewingStandTileEntity::isIngredient(const ItemInstance& ingredient)
 {
-	return PotionItem::brew(PotionItem::Water,id)>=0 || PotionItem::brew(PotionItem::Awkward,id)>=0;
+	if(ingredient.isNull())return false;
+	const int id=ingredient.getId(),aux=ingredient.getAuxValue();
+	return PotionItem::brew(PotionItem::Water,id,aux)>=0 || PotionItem::brew(PotionItem::Awkward,id,aux)>=0;
 }
 
 void BrewingStandTileEntity::setItem(int slot,ItemInstance* item)
 {
-	if (item && !item->isNull() && (slot==IngredientSlot ? !isIngredient(item->getId()) : item->getId()!=PotionItem::PotionId || item->count!=1)) return;
+	if (item && !item->isNull() && (slot==IngredientSlot ? !isIngredient(*item) : item->getId()!=PotionItem::PotionId || item->count!=1)) return;
 	FillingContainer::setItem(slot,item);
 	setChanged();
 }
@@ -56,7 +58,7 @@ void BrewingStandTileEntity::tick(TileSource& source)
 	bool canBrew=false;
 	for (int slot=0;slot<IngredientSlot;++slot) {
 		const auto* bottle=getItem(slot);
-		result[slot]=bottle && !bottle->isNull() && bottle->getId()==PotionItem::PotionId ? PotionItem::brew(bottle->getAuxValue(),id) : -1;
+		result[slot]=id && bottle && !bottle->isNull() && bottle->getId()==PotionItem::PotionId ? PotionItem::brew(bottle->getAuxValue(),id,ingredient->getAuxValue()) : -1;
 		canBrew |= result[slot]>=0;
 	}
 	if (brewTicks && (!canBrew || id!=activeIngredient)) {

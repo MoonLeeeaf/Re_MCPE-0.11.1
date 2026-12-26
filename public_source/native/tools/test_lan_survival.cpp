@@ -3884,6 +3884,33 @@ int main(int argc,char** argv) {
 		assert(PotionItem::brew(PotionItem::Healing|PotionItem::Strong,Item::redStone->id)==-1);
 		assert(PotionItem::brew(PotionItem::Healing,289)==(PotionItem::Healing|PotionItem::Splash));
 		assert(PotionItem::brew(PotionItem::Healing|PotionItem::Splash,289)==-1);
+		{
+			using P=PotionItem;
+			assert(Item::items[P::RabbitFootId] && P::brew(P::Awkward,P::RabbitFootId)==P::Leaping);
+			assert(P::brew(P::Water,P::RabbitFootId)==P::Mundane);
+			assert(P::brew(P::Water,Item::redStone->id)==P::LongMundane);
+			for(int base:{P::Water,P::Awkward,P::Thick,P::Mundane,P::Strength})
+				assert(P::brew(base,P::FermentedEyeId)==P::Weakness);
+			assert(P::brew(P::Strength|P::Strong,P::FermentedEyeId)==P::Weakness);
+			for(int base:{int(P::LongMundane),P::Strength|P::Extended})
+				assert(P::brew(base|P::Splash,P::FermentedEyeId)==(P::Weakness|P::Extended|P::Splash));
+			assert(P::brew(P::Leaping|P::Strong,P::FermentedEyeId)==-1);
+			assert(P::brew(P::Swiftness|P::Strong,P::FermentedEyeId)==-1);
+			ItemInstance awkward(Item::items[P::PotionId],1,P::Awkward);
+			stand->setItem(0,&awkward);
+			for(int aux=0;aux<4;++aux) {
+				ItemInstance fish(Item::fish_raw,1,aux);
+				assert(BrewingStandTileEntity::isIngredient(fish)==(aux==3));
+				stand->setItem(3,&fish);
+				stand->tick(restored);
+				if(aux!=3)assert(!stand->getItem(3) && !stand->remainingTicks());
+			}
+			assert(stand->remainingTicks()==BrewingStandTileEntity::BrewDuration);
+			while(stand->remainingTicks())stand->tick(restored);
+			assert(!stand->getItem(3) && stand->getItem(0)->getAuxValue()==P::WaterBreathing);
+			assert(P::brew(P::Awkward|P::Splash,Item::fish_raw->id,0)==-1);
+			assert(P::brew(P::Awkward|P::Splash,Item::fish_raw->id,3)==(P::WaterBreathing|P::Splash));
+		}
 		ItemInstance durabilityBook(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(ItemInstance::Enchantment::Unbreaking,3));
 		assert(EnchantedBookItem::apply(durabilityBook,repaired) && repaired.enchantmentLevel==3 && repaired.unbreakingLevel==3);
 		using E=ItemInstance::Enchantment;

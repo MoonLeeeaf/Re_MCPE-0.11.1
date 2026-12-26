@@ -81,6 +81,8 @@ const std::vector<Recipe>& recipes(Station station)
 		result.push_back({ItemInstance(Item::items[PotionItem::PowderId],2),{{PotionItem::RodId,1}}, "A  " "   " "   "});
 		result.push_back({ItemInstance(Item::items[PotionItem::GoldNuggetId],9),{{Item::goldIngot->id,1}}, "A  " "   " "   "});
 		result.push_back({ItemInstance(Item::items[PotionItem::MelonId]),{{Item::melon->id,1},{PotionItem::GoldNuggetId,8}}, "BBB" "BAB" "BBB"});
+		result.push_back({ItemInstance(Item::items[PotionItem::GoldenCarrotId]),{{Item::carrot->id,1},{PotionItem::GoldNuggetId,8}}, "BBB" "BAB" "BBB"});
+		result.push_back({ItemInstance(Item::items[PotionItem::FermentedEyeId]),{{PotionItem::SpiderEyeId,1},{Tile::brownMushroom->id,1},{Item::sugar->id,1}}, "ABC" "   " "   "});
 		result.push_back({ItemInstance(Tile::redstoneLamp), {{Item::redStone->id, 4}, {Tile::lightGem->id, 1}}, " A " "ABA" " A "});
 		result.push_back({ItemInstance(Tile::detectorRail,6), {{Item::ironIngot->id,6},{Tile::stonePressurePlate->id,1},{Item::redStone->id,1}}, "A A" "ABA" "ACA"});
 		result.push_back({ItemInstance(Tile::activatorRail,6), {{Item::ironIngot->id,6},{Item::stick->id,2},{Tile::redstoneTorch->id,1}}, "ABA" "ACA" "ABA"});

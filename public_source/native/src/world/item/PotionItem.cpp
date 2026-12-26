@@ -63,7 +63,7 @@ const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
 	                         regeneration="potion.regeneration.postfix",speed="potion.moveSpeed.postfix",fire="potion.fireResistance.postfix";
 	static const std::string mundane="reconstruction.potion.mundane",thick="reconstruction.potion.thick",night="potion.nightVision.postfix",invisible="potion.invisibility.postfix",jump="potion.jump.postfix",slow="potion.moveSlowdown.postfix",breathing="potion.waterBreathing.postfix",harm="potion.harm.postfix",poison="potion.poison.postfix",strength="potion.damageBoost.postfix",weak="potion.weakness.postfix";
 	switch (stack ? stack->getAuxValue()&63 : Water) {
-	case Mundane:return mundane; case Thick:return thick; case NightVision:return night; case Invisibility:return invisible;
+	case Mundane:case LongMundane:return mundane; case Thick:return thick; case NightVision:return night; case Invisibility:return invisible;
 	case Leaping:return jump; case Slowness:return slow; case WaterBreathing:return breathing; case Harming:return harm;
 	case Poison:return poison; case Strength:return strength; case Weakness:return weak;
 	case Awkward: return awkward;
@@ -75,23 +75,27 @@ const std::string& PotionItem::getDescriptionId(const ItemInstance* stack) const
 	}
 }
 
-int PotionItem::brew(int potion,int ingredient)
+int PotionItem::brew(int potion,int ingredient,int aux)
 {
-	if(potion&Splash) {if(ingredient==289)return -1;const int next=brew(potion&~Splash,ingredient);return next<0?-1:next|Splash;}
+	// PE 0.15.10 PotionBrewing::initPotionBrewing @ 0xc3003c. This
+	// reconstruction represents the dedicated pufferfish as raw fish aux 3.
+	if(potion&Splash) {if(ingredient==289)return -1;const int next=brew(potion&~Splash,ingredient,aux);return next<0?-1:next|Splash;}
 	if(ingredient==289) return potion|Splash;
 	if (potion==Water && ingredient==WartId) return Awkward;
 	const int type=potion&63;
 	if(potion==Water) {
-		if(ingredient==376) return Weakness;
+		if(ingredient==Item::redStone->id)return LongMundane;
 		if(ingredient==Item::yellowDust->id) return Thick;
-		if(ingredient==Item::redStone->id || ingredient==Item::sugar->id || ingredient==TearId || ingredient==MelonId || ingredient==PowderId || ingredient==CreamId || ingredient==375) return Mundane;
+		if(ingredient==Item::sugar->id || ingredient==TearId || ingredient==MelonId || ingredient==PowderId || ingredient==CreamId || ingredient==SpiderEyeId || ingredient==RabbitFootId) return Mundane;
 	}
 	if(ingredient==Item::redStone->id && potion==type && (type==Regeneration || type==Swiftness || type==FireResistance || type==Strength || type==Weakness || type==Slowness || type==WaterBreathing || type==Leaping || type==Poison || type==NightVision || type==Invisibility)) return type|Extended;
 	if(ingredient==Item::yellowDust->id && potion==type && (type==Healing || type==Harming || type==Regeneration || type==Swiftness || type==Strength || type==Leaping || type==Poison)) return type|Strong;
-	if(ingredient==376) {
+	if(ingredient==FermentedEyeId) {
+		if(potion==Water || potion==Awkward || potion==Mundane || potion==Thick || potion==Strength || potion==(Strength|Strong))return Weakness;
+		if(potion==LongMundane || potion==(Strength|Extended))return Weakness|Extended;
 		if(type==NightVision) return Invisibility|(potion&Extended);
 		if(type==Healing || type==Poison) return Harming|(potion&Strong);
-		if(type==Swiftness || type==Leaping) return Slowness|(potion&Extended);
+		if((type==Swiftness || type==Leaping) && !(potion&Strong)) return Slowness|(potion&Extended);
 	}
 	if (potion!=Awkward) return -1;
 	if (ingredient==MelonId) return Healing;
@@ -99,10 +103,10 @@ int PotionItem::brew(int potion,int ingredient)
 	if (ingredient==Item::sugar->id) return Swiftness;
 	if (ingredient==CreamId) return FireResistance;
 	if (ingredient==PowderId) return Strength;
-	if (ingredient==375) return Poison;
-	if (ingredient==396) return NightVision;
-	if (ingredient==414) return Leaping;
-	if (ingredient==349) return WaterBreathing;
+	if (ingredient==SpiderEyeId) return Poison;
+	if (ingredient==GoldenCarrotId) return NightVision;
+	if (ingredient==RabbitFootId) return Leaping;
+	if (ingredient==Item::fish_raw->id && aux==3) return WaterBreathing;
 	return -1;
 }
 

@@ -1767,7 +1767,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if(stand && deposit) {
 				target=payload[14];
 				if(!stack || stack->isNull() || target<0 || target>3 ||
-				   !(target==3 ? BrewingStandTileEntity::isIngredient(stack->getId()) : stack->getId()==PotionItem::PotionId && count==1)) return;
+				   !(target==3 ? BrewingStandTileEntity::isIngredient(*stack) : stack->getId()==PotionItem::PotionId && count==1)) return;
 			}
 			if (stack && !stack->isNull() && stack->count==payload[9] && stack->getId()==getBE(payload+10,2) &&
 			    uint16_t(stack->getAuxValue())==getBE(payload+12,2) && count<=stack->count)

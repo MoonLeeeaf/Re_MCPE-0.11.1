@@ -677,6 +677,7 @@ void Item::initCreativeItems()
 	for (int color : colors) addCreativeItem(Item::dye_powder, color);
 	for(int data=1;data<=33;++data) addCreativeItem(items[EnchantedBookItem::Id],data);
 	for(int data:{PotionItem::Water,PotionItem::Mundane,PotionItem::Thick,PotionItem::Awkward,PotionItem::Healing,PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::FireResistance,PotionItem::NightVision,PotionItem::Invisibility,PotionItem::Leaping,PotionItem::Slowness,PotionItem::WaterBreathing,PotionItem::Harming,PotionItem::Poison,PotionItem::Strength,PotionItem::Weakness}) addCreativeItem(items[PotionItem::PotionId],data);
+	addCreativeItem(items[PotionItem::PotionId],PotionItem::LongMundane);
 	for(int data:{PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::FireResistance,PotionItem::NightVision,PotionItem::Invisibility,PotionItem::Leaping,PotionItem::Slowness,PotionItem::WaterBreathing,PotionItem::Poison,PotionItem::Strength,PotionItem::Weakness}) addCreativeItem(items[PotionItem::PotionId],data|PotionItem::Extended);
 	for(int data:{PotionItem::Healing,PotionItem::Harming,PotionItem::Regeneration,PotionItem::Swiftness,PotionItem::Leaping,PotionItem::Poison,PotionItem::Strength}) addCreativeItem(items[PotionItem::PotionId],data|PotionItem::Strong);
 	addCreativeItem(Item::coal,1);
@@ -933,9 +934,10 @@ void Item::initItems()
 		->setIcon("magma_cream", 0)->setCategory(4)->setDescriptionId("magma_cream");
 	new PotionItem();
 	new GlassBottleItem();
-	(new Item(375-256))->setIcon("spider_eye",0)->setCategory(4)->setDescriptionId("spiderEye");
-	(new Item(376-256))->setIcon("spider_eye_fermented",0)->setCategory(4)->setDescriptionId("fermentedSpiderEye");
-	(new Item(396-256))->setIcon("carrot_golden",0)->setCategory(4)->setDescriptionId("carrotGolden");
+	(new Item(PotionItem::SpiderEyeId-256))->setIcon("spider_eye",0)->setCategory(4)->setDescriptionId("spiderEye");
+	(new Item(PotionItem::FermentedEyeId-256))->setIcon("spider_eye_fermented",0)->setCategory(4)->setDescriptionId("fermentedSpiderEye");
+	(new Item(PotionItem::GoldenCarrotId-256))->setIcon("carrot_golden",0)->setCategory(4)->setDescriptionId("carrotGolden");
+	(new Item(PotionItem::RabbitFootId-256))->setIcon("rabbit_foot",0)->setCategory(4)->setDescriptionId("rabbitFoot");
 	new EnchantedBookItem();
 	(new SnowballItem(384-256))->setIcon("experience_bottle",0)->setCategory(4)->setMaxStackSize(64)->setDescriptionId("expBottle");
 	(new Item(PotionItem::RodId-256))->setIcon("blaze_rod",0)->setCategory(4)->setDescriptionId("blazeRod");
