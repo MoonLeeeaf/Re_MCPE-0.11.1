@@ -89,6 +89,26 @@ void Level::initializeSources(const std::string& worldPath,bool remoteTerrain)
 	tileSource->setTickingQueue(tickingQueue);
 }
 
+bool Level::resolveOverworldSpawn()
+{
+	if(isNether() || isClientSide)return false;
+	auto spawn=levelData.getSpawn();
+	if(spawn.x < -30000000 || spawn.x > 30000000 || spawn.z < -30000000 || spawn.z > 30000000)return false;
+	const auto* chunk=getChunkAt(spawn);
+	if(!chunk || chunk->terrainReadFailed)return false;
+	auto& source=getTileSource();
+	// Preserve a valid original spawn; reconstructed worlds can have a
+	// placeholder Y in level.dat. Resolve that column before accepting joins.
+	if(!chunkSource->hasOriginalTerrain() || spawn.y<1 || spawn.y>=127 ||
+	   source.isSolidBlockingTile(spawn.x,spawn.y,spawn.z) || source.isSolidBlockingTile(spawn.x,spawn.y+1,spawn.z) ||
+	   !source.isSolidBlockingTile(spawn.x,spawn.y-1,spawn.z)) {
+		spawn.y=4;
+		for(int y=127;y>=0;--y)if(source.isSolidBlockingTile(spawn.x,y,spawn.z)) {spawn.y=y+1;break;}
+	}
+	setDefaultSpawn(spawn);
+	return true;
+}
+
 bool Level::saveDirtyChunks()
 {
 	if (tileSource) tileSource->tickRedstone();

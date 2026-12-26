@@ -4536,6 +4536,7 @@ int main(int argc,char** argv) {
 		player->setPos(8.5f,4.02f+player->yOffset-player->stepHeight,8.5f);
 		host.update();
 		assert(host.getLevel()->isNether());
+		assert(host.getLevel()->getSharedSpawnPos()==TilePos(4,4,8));
 		assert(host.getPlayer()->isAlive());
 		for(int i=0;i<6000 && !visitorLostHost && !visitor.failed;++i){pumpVisitor();std::this_thread::sleep_for(std::chrono::milliseconds(2));}
 		assert(visitorLostHost && !visitor.failed && host.getLanGuestNames().size()==1);
@@ -4979,6 +4980,8 @@ int main(int argc,char** argv) {
 		assert(host.getLevel()->getTileSource().getTile(x,127,z)==Tile::unbreakable->id);
 		assert(host.stopLocalGame() && host.startLocalGame("dimension-test"));
 		assert(host.getLevel()->isNether() && host.getPlayer()->inventory->getItem(0)->count==3);
+		const auto sharedSpawn=host.getLevel()->getSharedSpawnPos();
+		assert(sharedSpawn.y==4);
 		player=host.getPlayer();
 		const auto returnX=int(std::floor(player->posX)),returnZ=int(std::floor(player->posZ)),returnY=int(std::floor(player->bb.y0+.01f));
 		player->setPos(returnX+.5f,returnY+.02f+player->yOffset-player->stepHeight,returnZ+1.5f);
@@ -4986,6 +4989,7 @@ int main(int argc,char** argv) {
 		player->setPos(returnX+.5f,returnY+.02f+player->yOffset-player->stepHeight,returnZ+.5f);
 		host.update();
 		assert(!host.getLevel()->isNether() && player->inventory->getItem(0)->count==3);
+		assert(host.getLevel()->getSharedSpawnPos()==sharedSpawn);
 		host.configureLanHosting(false,false);host.setLocalServerMultiplayer(false);
 		assert(host.stopLocalGame());
 	}

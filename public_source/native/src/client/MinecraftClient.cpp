@@ -298,6 +298,7 @@ void MinecraftClient::tick(int, int)
 			if(!nether || ::mkdir(path.c_str(),0755)==0 || errno==EEXIST) {
 				auto other=std::make_unique<Level>(false,path,level->getLevelData(),false,nether?Level::Dimension::Nether:Level::Dimension::Overworld);
 				if(other->getChunkSource()->canOpenTerrain() && other->loadLocalAnimals(path)) {
+					other->setDefaultSpawn(level->getSharedSpawnPos());
 					other->setTime(level->getTime());inactiveDimension=std::move(other);bindWorldAudio(inactiveDimension.get());
 				}
 			}
@@ -549,9 +550,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	} else if (errno != ENOENT) return false;
 	auto next = std::make_unique<Level>(false, worldPath, &data);
 	if (!next->getChunkSource()->canOpenTerrain()) return false;
-	const TilePos savedSpawn = data.getSpawn();
-	if (savedSpawn.x < -30000000 || savedSpawn.x > 30000000 || savedSpawn.z < -30000000 || savedSpawn.z > 30000000) return false;
-	if (const auto* chunk = next->getChunkAt(savedSpawn); !chunk || chunk->terrainReadFailed) return false;
+	if (!next->resolveOverworldSpawn()) return false;
 	if (!next->loadLocalAnimals(worldPath)) return false;
 	const auto* location = inventoryTag ? inventoryTag->getCompound("Location") : nullptr;
 	float savedX = 0.f, savedFeetY = 0.f, savedZ = 0.f;
@@ -578,23 +577,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 	level->setTime(data.getStopTime() >= 0 ? data.getStopTime() :
 		inventoryTag && inventoryTag->contains("WorldTime",Tag::TAG_Long) ? std::max(0LL,inventoryTag->getInt64("WorldTime")) : data.getTime());
 
-	TilePos spawn = data.getSpawn();
-	// The stored spawn Y (often 64) may be far above the actual terrain; find
-	// the first air block above the generated column so the camera starts on
-	// the ground.
-	int surfaceY = spawn.y;
-	auto& region = level->getTileSource();
-	if (!level->getChunkSource()->hasOriginalTerrain() || surfaceY < 1 || surfaceY >= 127 ||
-	    region.isSolidBlockingTile(spawn.x,surfaceY,spawn.z) ||
-	    region.isSolidBlockingTile(spawn.x,surfaceY+1,spawn.z) ||
-	    !region.isSolidBlockingTile(spawn.x,surfaceY-1,spawn.z)) {
-		surfaceY = 4;
-		for (int y = 127; y >= 0; --y) {
-			if (region.isSolidBlockingTile(spawn.x, y, spawn.z)) { surfaceY = y + 1; break; }
-		}
-	}
-	spawn.y = surfaceY;
-	level->setDefaultSpawn(spawn);
+	const auto spawn=level->getSharedSpawnPos();
 	setMinecraftLevel(level.get());
 
 	player = new LocalPlayer(*level, data.getGameType() == GameType::Creative);
@@ -627,7 +610,7 @@ bool MinecraftClient::startLocalGame(const std::string& levelId)
 		}
 	}
 	playerOwned = true;
-	player->setPos((float)spawn.x + 0.5f, (float)surfaceY + 0.02f + player->yOffset - player->stepHeight,
+	player->setPos((float)spawn.x + 0.5f, (float)spawn.y + 0.02f + player->yOffset - player->stepHeight,
 	               (float)spawn.z + 0.5f);
 	player->setRot(0.0f, 20.0f);
 	if (location && inventoryTag->getInt("Dimension")!=1) {
@@ -782,7 +765,7 @@ bool MinecraftClient::switchLocalDimension(bool nether,const TilePos* saved) {
 	if(next)inactiveDimension=std::move(next);
 	level.swap(inactiveDimension);
 	level->setTime(time);
-	level->setDefaultSpawn(data.getSpawn());
+	if(nether)level->setDefaultSpawn(inactiveDimension->getSharedSpawnPos());
 	player->region=&source;
 	player->isRemoved=false;player->removed=false;
 	player->uniqueID=0;
@@ -928,7 +911,9 @@ void MinecraftClient::pollLan()
 			if(auto* local=dynamic_cast<LocalPlayer*>(player))local->remoteCartRide=false;
 			player->stopUsingItem();
 			const auto data=*level->getLevelData();
+			const auto spawn=level->getSharedSpawnPos();
 			auto next=std::make_unique<Level>(true,"",&data,true,p[1]?Level::Dimension::Nether:Level::Dimension::Overworld);
+			next->setDefaultSpawn(spawn);
 			level->removeEntity(player);
 			if(worldRenderer && renderer)worldRenderer->clearMeshes(*renderer);
 			level=std::move(next);setMinecraftLevel(level.get());bindWorldAudio();

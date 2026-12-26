@@ -144,6 +144,7 @@ class Level
 	                 float pitch);
 	TilePos getSharedSpawnPos() const { return spawnPos; }
 	void setDefaultSpawn(const TilePos& pos) { spawnPos = pos; }
+	bool resolveOverworldSpawn();
 	Random& getRandom() { return random; }
 	TileTickingQueue* getTickingQueue() { return tickingQueue; }
 

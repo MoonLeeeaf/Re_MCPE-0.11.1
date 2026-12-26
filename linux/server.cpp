@@ -53,13 +53,14 @@ int main(int argc,char** argv) {
 		}
 		const auto path=storage.getFullPath(id);
 		Level world(false,path,&data);
-		if(!world.getChunkSource()->canOpenTerrain() || !world.loadLocalAnimals(path))return 1;
+		if(!world.getChunkSource()->canOpenTerrain() || !world.resolveOverworldSpawn() || !world.loadLocalAnimals(path))return 1;
 		world.setTime(data.getTime());
 		const auto netherPath=path+"/DIM-1";
 		std::filesystem::create_directories(netherPath);
 		Level nether(false,netherPath,&data,false,Level::Dimension::Nether);
 		if(!nether.getChunkSource()->canOpenTerrain() || !nether.loadLocalAnimals(netherPath))return 1;
 		nether.setTime(data.getTime());
+		nether.setDefaultSpawn(world.getSharedSpawnPos());
 		LanDiscovery server(false,LanProtocol::NativeProtocol,port);
 		server.setSecondaryWorld(&nether);
 		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch);});

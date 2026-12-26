@@ -10,4 +10,6 @@ The standalone server ticks the Overworld and Nether (`DIM-1`) and saves both di
 
 The server only creates a world when its directory does not exist. If neither `level.dat` nor `level.dat_old` can be read in an existing directory, startup fails before binding UDP. Back up that directory and restore its metadata before restarting. Use a different ID to start a fresh world.
 
+The server resolves the overworld spawn column from `level.dat` before accepting players, using the same height rules as the local client. Both dimensions retain this shared spawn. A saved player position still takes precedence on reconnect.
+
 With both `MCPE_LINUX_SERVER` and `MCPE_LINUX_LAN_TESTS` enabled, the `server_restart` CTest connects via the native protocol, checks that player XP survives a restart, then verifies that an attempted restart with two corrupt metadata files preserves both. It creates a private temporary world, removes it on success, and reports its path on failure.

@@ -1,6 +1,7 @@
 #include "client/LanProtocol.h"
 #include "network/LanClient.h"
 #include "world/level/storage/StorageNbt.h"
+#include "world/level/storage/LevelStorageSource.h"
 #include "nbt/CompoundTag.h"
 #include <arpa/inet.h>
 #include <sys/wait.h>
@@ -69,6 +70,11 @@ int main(int argc,char** argv) {
 	if(!::mkdtemp(root))return 1;
 	try {
 		const auto world=std::filesystem::path(root)/"games/com.mojang/minecraftWorlds/restart";
+		LevelStorageSource storage(root);
+		LevelData data;
+		data.setGameType(GameType::Survival);
+		data.setSpawn(TilePos(-32,64,80));
+		require(storage.createLevel("restart",data),"cannot prepare spawn fixture");
 		for(int pass=0;pass<2;++pass) {
 			Server server;const auto port=server.launch(argv[1],root,argv[2]);
 			LanClient guest;
@@ -77,7 +83,14 @@ int main(int argc,char** argv) {
 			while(!ready && !guest.failed && Clock::now()<deadline) {
 				guest.poll();
 				for(const auto& packet:guest.inbox) {
-					if(packet.size()==47 && packet[0]==0x95)started=packet[5]==0;
+					if(packet.size()==47 && packet[0]==0x95) {
+						const auto coord=[&](int off) {
+							uint32_t n=0;
+							for(int i=0;i<4;++i)n=(n<<8)|packet[off+i];
+							return int32_t(n);
+						};
+						started=packet[5]==0 && coord(22)==-32 && coord(26)==4 && coord(30)==80;
+					}
 					if(packet==LanClient::Packet{0x90,0,0,0,3})ready=true;
 				}
 				guest.inbox.clear();std::this_thread::sleep_for(2ms);
