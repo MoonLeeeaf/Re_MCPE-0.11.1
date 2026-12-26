@@ -1542,6 +1542,31 @@ void verifyDirectionalRedstone()
 	for (int t = 0; t < 3; ++t) world.tick();
 	assert(source.getData(6,4,10) == 0 && source.getTilePtr(5,5,10) == Tile::redstoneTorch);
 	assert(source.getTilePtr(5,5,11) == Tile::litRedstoneLamp);
+	// Manual input changes separated by quiet ticks are not feedback.
+	for(int i=0;i<9;++i) {
+		assert(Tile::lever->use(&player,4,4,10));
+		for(int t=0;t<5;++t)world.tick();
+		assert(source.getTilePtr(5,5,10)==(i%2?Tile::redstoneTorch:Tile::unlitRedstoneTorch));
+	}
+	// The wall torch strongly powers the rock above it, which feeds the
+	// adjacent dust on top of the torch's support.
+	place(10,6,10,Tile::rock);place(11,5,10,Tile::rock);
+	assert(source.setTileAndData(10,5,10,TileID(Tile::redstoneTorch->id),2,3));
+	place(11,6,10,Tile::redStoneDust);
+	const TilePos loop(10,5,10);
+	for(int i=0;i<30;++i)world.tick();
+	assert(!source.torchCoolingDown(loop) && source.getTilePtr(loop)==Tile::redstoneTorch);
+	world.tick();
+	assert(source.torchCoolingDown(loop) && source.getTilePtr(loop)==Tile::unlitRedstoneTorch);
+	assert(source.removeTile(11,6,10));
+	for(int t=0;t<609;++t)world.tick();
+	assert(source.getTilePtr(loop)==Tile::unlitRedstoneTorch);
+	world.tick();
+	assert(!source.torchCoolingDown(loop) && source.getTilePtr(loop)==Tile::redstoneTorch);
+	place(11,6,10,Tile::redStoneDust);
+	for(int t=0;t<31;++t)world.tick();
+	assert(source.torchCoolingDown(loop));
+	assert(source.removeTile(10,5,10) && !source.torchCoolingDown(loop));
 }
 
 void verifySnowyGrass()

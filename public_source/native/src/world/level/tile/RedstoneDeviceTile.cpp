@@ -263,11 +263,11 @@ void RedstoneTorchTile::tick(TileSource* source, int x, int y, int z, Random*)
 	if (source->getLevel()->isClientSide) return;
 	const TilePos p(x,y,z);
 	const int data = source->getData(p), face = torchFace(data);
-	if (!attached(*source,p,face)) return;
+	if (!attached(*source,p,face) || source->torchCoolingDown(p)) return;
 	const bool lit = this == Tile::redstoneTorch;
 	if (lit == torchHasInput(*source,p,face)) {
 		const auto* next = lit ? Tile::unlitRedstoneTorch : Tile::redstoneTorch;
-		source->setTileAndData(x,y,z,static_cast<TileID>(next->id),data,3);
+		if(source->setTileAndData(x,y,z,static_cast<TileID>(next->id),data,3) && lit)source->recordTorchFeedback(p);
 	}
 }
 
@@ -294,6 +294,8 @@ void RedstoneTorchTile::refreshAround(TileSource& source, const std::vector<Tile
 		    !visited.emplace(at.x,at.y,at.z).second) continue;
 		const int attachedFace = torchFace(source.getData(at));
 		if (!attached(source,at,attachedFace)) continue;
+		// Keep the scheduled cooldown check even when the input changes.
+		if(source.torchCoolingDown(at))continue;
 		if (auto* queue = source.getTickQueue(at)) {
 			const auto tileId = static_cast<TileID>(tile->id);
 			if ((tile == Tile::redstoneTorch) != torchHasInput(source,at,attachedFace)) queue->remove(at,tileId);

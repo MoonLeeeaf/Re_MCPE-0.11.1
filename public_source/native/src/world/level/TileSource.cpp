@@ -470,8 +470,41 @@ bool TileSource::trackRedstoneOpen(const TilePos& pos, bool power)
 	return power ? poweredOpenables.insert(key).second : poweredOpenables.erase(key) != 0;
 }
 
+// PE 0.15.10 RedstoneTorchCapacitor::cacheValues @ 0xdabfd4 counts
+// feedback, not arbitrary lever edges. The capacitor stops at 16 and
+// resets past 320 circuit evaluations. Approximate feedback by consecutive
+// inversions at the device's two-tick cadence, not the time-of-day clock.
+namespace {
+constexpr int torchDelay=2,torchLimit=16,torchRecovery=(321-torchLimit)*torchDelay;
+constexpr unsigned torchOffLimit=torchLimit/2; // Count falling edges only.
+}
+
+void TileSource::recordTorchFeedback(const TilePos& pos)
+{
+	if(!tickingQueue)return;
+	const auto now=tickingQueue->currentTick.value;
+	auto& state=torchFeedback[{pos.x,pos.y,pos.z}];
+	if(now-state.last>2*torchDelay)state.offEdges=0;
+	state.last=now;
+	if(++state.offEdges!=torchOffLimit)return;
+	tickingQueue->add(*this,pos,TileID(Tile::unlitRedstoneTorch->id),torchRecovery);
+	level->playSound(pos.x+.5f,pos.y+.5f,pos.z+.5f,"random.fizz",.5f,2.6f);
+}
+
+bool TileSource::torchCoolingDown(const TilePos& pos) const
+{
+	const auto it=torchFeedback.find({pos.x,pos.y,pos.z});
+	return it!=torchFeedback.end() && it->second.offEdges>=torchOffLimit && tickingQueue &&
+	       tickingQueue->currentTick.value-it->second.last<torchRecovery;
+}
+
 void TileSource::tickRedstone()
 {
+	if(tickingQueue)for(auto it=torchFeedback.begin();it!=torchFeedback.end();) {
+		const auto age=tickingQueue->currentTick.value-it->second.last;
+		if(age>=(it->second.offEdges>=torchOffLimit ? torchRecovery : 2*torchDelay))it=torchFeedback.erase(it);
+		else ++it;
+	}
 	const auto now = std::chrono::steady_clock::now();
 	pistonMotions.erase(std::remove_if(pistonMotions.begin(),pistonMotions.end(),[&](const auto& m) {
 		return now-m.start >= pistonMotionDuration;
@@ -557,6 +590,9 @@ bool TileSource::setTileAndData(int x, int y, int z, TileID id, int data, int up
 	ObserverTile::notifyChange(*this,TilePos(x,y,z));
 	if (oldTile != id) {
 		poweredOpenables.erase({x,y,z});
+		if(!torchFeedback.empty() && (Tile::tiles[oldTile]==Tile::unlitRedstoneTorch || Tile::tiles[oldTile]==Tile::redstoneTorch) &&
+		   Tile::tiles[id]!=Tile::redstoneTorch && Tile::tiles[id]!=Tile::unlitRedstoneTorch)
+			torchFeedback.erase({x,y,z});
 		if (Tile::tiles[oldTile] == Tile::comparatorOn || Tile::tiles[oldTile] == Tile::comparatorOff)
 			setComparatorOutput(TilePos(x,y,z),0);
 	}

@@ -198,6 +198,8 @@ public:
 	void queueRedstoneUpdate(const TilePos& pos);
 	void tickRedstone();
 	bool trackRedstoneOpen(const TilePos& pos, bool power);
+	void recordTorchFeedback(const TilePos& pos);
+	bool torchCoolingDown(const TilePos& pos) const;
 
 protected:
 	TileSource(); // Read-only render snapshots supply their own cell accessors.
@@ -215,6 +217,8 @@ protected:
 	std::vector<PistonMotion> pistonMotions;
 	std::set<std::tuple<int,int,int>> poweredOpenables;
 	std::map<std::tuple<int,int,int>,int> comparatorOutputs;
+	struct TorchFeedback { int64_t last=0; unsigned offEdges=0; };
+	std::map<std::tuple<int,int,int>,TorchFeedback> torchFeedback;
 	bool loadedChunksOnly=false;
 	LightBatch* lightBatch=nullptr;
 };
