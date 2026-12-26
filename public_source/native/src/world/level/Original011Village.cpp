@@ -157,7 +157,7 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot,const Original011VillageStart* anchor) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -167,10 +167,15 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 		const auto& b=p.box;
 		if (b.maxX<ox || b.minX>ox+15 || b.maxZ<oz || b.minZ>oz+15) continue;
 		int sum=0,count=0;
-		// The original caches the height from the first post-process chunk to
-		// intersect the piece. Use its northwest chunk for deterministic loading.
-		const int sampleMaxX=std::min(b.maxX,b.minX|15),sampleMaxZ=std::min(b.maxZ,b.minZ|15);
-		for (int x=b.minX;x<=sampleMaxX;++x) for (int z=b.minZ;z<=sampleMaxZ;++z) {
+		// Farmland::postProcess @ 0x173f50 caches the first intersecting
+		// 16x16 post-process window. Approximate its order by expanding from
+		// the well, independent of which chunk the worker generates first.
+		// Earlier locks always use the northwest window.
+		const int sx=anchor?std::clamp(anchor->wellX,b.minX,b.maxX):b.minX;
+		const int sz=anchor?std::clamp(anchor->wellZ,b.minZ,b.maxZ):b.minZ;
+		const int sampleMinX=std::max(b.minX,sx&~15),sampleMinZ=std::max(b.minZ,sz&~15);
+		const int sampleMaxX=std::min(b.maxX,sx|15),sampleMaxZ=std::min(b.maxZ,sz|15);
+		for (int x=sampleMinX;x<=sampleMaxX;++x) for (int z=sampleMinZ;z<=sampleMaxZ;++z) {
 			sum+=std::max(64,ground(x,z)+1);
 			++count;
 		}

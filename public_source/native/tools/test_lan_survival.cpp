@@ -824,7 +824,7 @@ int main(int argc,char** argv) {
 		const BiomeLayers biomes(data.getSeed(),false,true);
 		OriginalChunkStorage original(path);
 		Level world(false);
-		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageBuildings011);
+		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageGround011);
 		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
 		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
 		constexpr int radius=24;
@@ -1359,6 +1359,24 @@ int main(int argc,char** argv) {
 		}
 		// The western half of the large field crosses Z=32 in these two chunks.
 		assert(farmland==35);
+		// The 1370..1378 field straddles X=1376. The west sample averages
+		// 67.714; the well-side sample is 68. Both halves must agree.
+		for(const auto version:{RandomTerrain::Version::VillageSmithyLoot011,RandomTerrain::Version::VillageGround011}) {
+			RandomTerrain generator(seed,version),reverseGenerator(seed,version);
+			LevelChunk west(world,ChunkPos(85,3),false),east(world,ChunkPos(86,3),false);
+			LevelChunk westLast(world,ChunkPos(85,3),false),eastFirst(world,ChunkPos(86,3),false);
+			generator.generate(west);generator.generate(east);
+			reverseGenerator.generate(eastFirst);reverseGenerator.generate(westLast);
+			const int y=version==RandomTerrain::Version::VillageGround011?68:67;
+			for(int x=1370;x<=1378;++x)for(int z=51;z<=57;++z) {
+				const auto& a=x<1376?west:east;
+				const auto& b=x<1376?westLast:eastFirst;
+				assert(a.getTile(x&15,y,z&15)==b.getTile(x&15,y,z&15));
+				assert(a.getData(x&15,y,z&15)==b.getData(x&15,y,z&15));
+				const int id=x==1370 || x==1378 || z==51 || z==57?17:z==54?9:60;
+				assert(a.getTile(x&15,y,z&15)==id);
+			}
+		}
 		RandomTerrain extended(seed,RandomTerrain::Version::VillageExtended011),extendedReverse(seed,RandomTerrain::Version::VillageExtended011);
 		LevelChunk extendedA(world,ChunkPos(86,3),false),extendedB(world,ChunkPos(87,2),false);
 		LevelChunk reversedA(world,ChunkPos(86,3),false),reversedB(world,ChunkPos(87,2),false);

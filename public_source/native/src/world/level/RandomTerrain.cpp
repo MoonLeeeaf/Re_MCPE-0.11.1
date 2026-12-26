@@ -184,6 +184,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::VillageLibrary011TerrainVersion: return Version::VillageLibrary011;
 	case LevelData::VillageProfessions011TerrainVersion: return Version::VillageProfessions011;
 	case LevelData::VillageSmithyLoot011TerrainVersion: return Version::VillageSmithyLoot011;
+	case LevelData::VillageGround011TerrainVersion: return Version::VillageGround011;
 	default: return std::nullopt;
 	}
 }
@@ -232,7 +233,9 @@ void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 		}
 		if (start) start->place(chunk,layout ? &*layout : nullptr);
 		if (layout && version>=Version::VillageBuildings011)
-			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;},version>=Version::VillageExtended011,version>=Version::VillageSmithy011,version>=Version::VillageLibrary011,version>=Version::VillageProfessions011,version>=Version::VillageSmithyLoot011);
+			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;},
+			    version>=Version::VillageExtended011,version>=Version::VillageSmithy011,version>=Version::VillageLibrary011,
+			    version>=Version::VillageProfessions011,version>=Version::VillageSmithyLoot011,version>=Version::VillageGround011?&*start:nullptr);
 	}
 }
 
