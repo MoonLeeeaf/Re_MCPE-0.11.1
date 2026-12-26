@@ -1979,6 +1979,26 @@ void verifyBowAndArrows()
 	world.tickEntities();
 	assert(world.getEntities().empty() && inventory.getItem(1)->count==3);
 
+	// Shoot the thin face of a wall button; two rechecks must preserve
+	// the signal without ejecting the arrow or relying on the shooter.
+	for(auto* button:{Tile::woodButton,Tile::stoneButton}) {
+		assert(source.setTileAndData(8,5,7,TileID(button->id),2,3));
+		auto shot=std::make_unique<Arrow>(source,player,1.f,false);
+		auto* stuck=shot.get();stuck->setPos(8.5f,5.48f,9.5f);
+		stuck->motionX=stuck->motionY=0;stuck->motionZ=-3.f;
+		world.addOwnedEntity(std::move(shot));
+		world.tickEntities();
+		assert(stuck->isEmbedded());
+		const int expected=button==Tile::woodButton?10:2;
+		assert(source.getData(8,5,7)==expected);
+		for(int i=0;i<60;++i)world.tick();
+		assert(stuck->isEmbedded() && source.getData(8,5,7)==expected);
+		stuck->remove();
+		for(int i=0;i<29;++i)world.tick();
+		assert(source.getData(8,5,7)==expected);
+		world.tick();
+		assert(source.getData(8,5,7)==2 && source.removeTile(8,5,7));
+	}
 	assert(source.removeTile(8,5,6));
 	assert(SpawnedAnimal::spawn(source,12,8.5f,5.f,6.5f));
 	auto* pig=static_cast<SpawnedAnimal*>(world.getEntities().front());

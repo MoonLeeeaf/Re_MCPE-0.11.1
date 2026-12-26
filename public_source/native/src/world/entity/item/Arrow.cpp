@@ -113,12 +113,16 @@ void Arrow::tick(TileSource& source)
 	}
 	if (impact.isHit()) {
 		embeddedAt=TilePos(impact.x,impact.y,impact.z);
+		setPos(impact.pos-direction*.05f);
+		// Arrows use a swept ray, not Entity::move. Press before recording
+		// metadata so the power bit does not eject the arrow on its next tick.
+		if(source.getTilePtr(embeddedAt)==Tile::woodButton)
+			Tile::woodButton->entityInside(&source,impact.x,impact.y,impact.z,this);
 		embeddedTile=source.getTile(embeddedAt);
 		embeddedData=source.getData(embeddedAt);
 		embedded=true;
 		critical=false;
 		shake=7;
-		setPos(impact.pos-direction*.05f);
 		hitSound();
 		return;
 	}

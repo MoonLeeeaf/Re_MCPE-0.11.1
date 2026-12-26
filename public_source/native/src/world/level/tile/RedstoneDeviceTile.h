@@ -14,6 +14,7 @@ public:
 	AABB* getShape(uint8_t data, AABB&, bool) override;
 	AABB* getAABB(TileSource*, int, int, int, AABB&, int, bool, int) override;
 	bool use(Player*, int, int, int) override;
+	void entityInside(TileSource*,int,int,int,Entity*) override;
 	void neighborChanged(TileSource*, int, int, int, int, int, int) override;
 	void onRemove(TileSource*, int, int, int) override;
 	void tick(TileSource*, int, int, int, Random*) override;

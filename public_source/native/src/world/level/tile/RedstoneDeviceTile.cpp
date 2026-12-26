@@ -7,6 +7,7 @@
 #include "../material/Material.h"
 #include "../../Facing.h"
 #include "../../entity/player/Player.h"
+#include "../../entity/item/Arrow.h"
 
 #include <cmath>
 #include <set>
@@ -136,10 +137,33 @@ int RedstoneSwitchTile::getTickDelay()
 	return kind == Kind::WoodButton ? 30 : 20;
 }
 
+// ButtonBlock::entityInside @ 0xcd5c48 and _checkPressed @ 0xcd5a3c:
+// only arrows (PE entity 80) touching the button shape keep it pressed.
+void RedstoneSwitchTile::entityInside(TileSource* source,int x,int y,int z,Entity* entity)
+{
+	if(kind!=Kind::WoodButton || source->getLevel()->isClientSide || !entity || entity->removed || entity->isRemoved ||
+	   !dynamic_cast<Arrow*>(entity) || source->getTilePtr(x,y,z)!=this)return;
+	const int data=source->getData(x,y,z);
+	if(data&8)return;
+	AABB box;getShape(data,box,true);
+	if(entity->bb.intersects(box.move(x,y,z)))setPowered(*source,TilePos(x,y,z),true);
+}
+
 void RedstoneSwitchTile::tick(TileSource* source, int x, int y, int z, Random*)
 {
-	if (!isLever() && !source->getLevel()->isClientSide && (source->getData(x,y,z) & 8))
-		setPowered(*source,TilePos(x,y,z),false);
+	if(isLever() || source->getLevel()->isClientSide || source->getTilePtr(x,y,z)!=this)return;
+	const int data=source->getData(x,y,z);
+	if(!(data&8))return;
+	const TilePos pos(x,y,z);
+	if(kind==Kind::WoodButton) {
+		AABB box;getShape(data,box,true);box.move(x,y,z);
+		for(auto* entity:source->getLevel()->getEntities()) {
+			if(!entity || entity->removed || entity->isRemoved || !entity->bb.intersects(box) || !dynamic_cast<Arrow*>(entity))continue;
+			if(auto* queue=source->getTickQueue(pos))queue->add(*source,pos,TileID(id),getTickDelay());
+			return;
+		}
+	}
+	setPowered(*source,pos,false);
 }
 
 RedstoneLampTile::RedstoneLampTile(int id, bool lit)
