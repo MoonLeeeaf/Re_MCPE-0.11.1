@@ -1354,6 +1354,23 @@ int main(int argc,char** argv) {
 		assert(!extendedA.generatedVillagers.empty() || !extendedB.generatedVillagers.empty());
 		for(const auto* old:{&extendedA,&extendedB})for(const auto& resident:old->generatedVillagers)assert(resident.profession==-1);
 		const auto flat=[](int,int){return 63;};
+		for(int dir=0;dir<4;++dir) {
+			Original011VillageLayout smithy;
+			const int w=dir%2?7:10,l=dir%2?10:7;
+			smithy.pieces.push_back({7,{12,2,12+w-1,2+l-1},64,69,dir,1});
+			LevelChunk west(world,ChunkPos(0,0),false),east(world,ChunkPos(1,0),false);
+			smithy.placeBuildings(east,seed,false,flat,true,true,true,true,true);
+			smithy.placeBuildings(west,seed,false,flat,true,true,true,true,true);
+			const int x=dir==1?13:17,z=dir==2?3:7;
+			const auto& owner=x<16?west:east;
+			assert(west.generatedSmithyChests.size()+east.generatedSmithyChests.size()==1);
+			assert(owner.generatedSmithyChests.at(0)==TilePos(x,65,z));
+			assert(owner.getTile(x&15,65,z)==54 && owner.getData(x&15,65,z)==2);
+			const int sx=dir==1?13:dir==3?17:14,sz=dir==2?3:dir==0?7:4;
+			const auto& stairs=sx<16?west:east;
+			constexpr int faces[]={2,1,3,0};
+			assert(stairs.getTile(sx&15,65,sz)==53 && stairs.getData(sx&15,65,sz)==faces[dir]);
+		}
 		for(const auto& [kind,job]:std::array<std::pair<int,int>,4>{{{1,2},{2,1},{7,3},{8,4}}}) {
 			Original011VillageLayout houses;
 			houses.pieces.push_back({kind,{12,2,24,14},64,79,0,1});
@@ -1364,6 +1381,33 @@ int main(int argc,char** argv) {
 			for(const auto* chunk:{&left,&right})for(const auto& resident:chunk->generatedVillagers) {
 				assert(chunk->isAt(resident.pos.x,resident.pos.z) && resident.profession==job);
 			}
+		}
+	}
+	{
+		// A real smithy crossing X=384. Publishing the neighbor first must
+		// neither seed the chest twice nor repopulate a looted container.
+		const auto path=std::filesystem::path(folder)/"village-smithy";
+		std::filesystem::create_directories(path);
+		const LevelData data(LevelSettings(17,GameType::Survival),"smithy",GeneratorType::NORMAL,nullptr,
+		                     LevelData::VillageSmithyLoot011TerrainVersion);
+		TilePos chestPos(381,0,343);
+		for(int pass=0;pass<2;++pass) {
+			Level world(false,path.string(),&data);
+			assert(world.getChunkAt(386,343));
+			auto* chunk=world.getChunkAt(381,343);assert(chunk && !chunk->terrainReadFailed);
+			if(!pass)for(int y=65;y<128;++y)if(chunk->getTile(13,y,7)==54)chestPos.y=y;
+			assert(chestPos.y>=65 && world.getTileSource().getTilePtr(chestPos)==Tile::chest);
+			auto* chest=dynamic_cast<ChestTileEntity*>(world.getTileSource().getTileEntity(chestPos));assert(chest);
+			int occupied=0;
+			for(int slot=0;slot<chest->getContainerSize();++slot)if(const auto* item=chest->getItem(slot)) {
+				const int id=item->getId();
+				assert(id==388 || id==265 || id==266 || id==297 || id==260 || id==257 || id==267 ||
+				       (id>=306 && id<=309) || id==49 || id==6 || id==351 || id==329);
+				assert(item->count>=1 && item->count<=(id==351?14:id==49 || id==6?7:id==265?5:id==388 || id==266 || id==297 || id==260?3:1));
+				++occupied;chest->setItem(slot,nullptr);
+			}
+			if(!pass)assert(occupied>0 && occupied<=8 && world.saveDirtyChunks());
+			else assert(!occupied);
 		}
 	}
 	{

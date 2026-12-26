@@ -157,7 +157,7 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -175,9 +175,18 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			++count;
 		}
 		const int base=sum/count;
-		const auto villager=[&](int u,int w) {
+		// StructurePiece::getOrientationData @ 0x2c5950. Stairs use a
+		// different metadata transform from the lower half of a door.
+		constexpr int stairs[4][4]={{0,1,3,2},{2,3,0,1},{0,1,2,3},{2,3,1,0}};
+		const auto stair=[&](int data){return smithyLoot?stairs[p.direction][data]:data;};
+		const auto local=[&](int u,int v,int w) {
 			const int x=p.direction==1?b.maxX-w:p.direction==3?b.minX+w:b.minX+u;
 			const int z=p.direction==2?b.maxZ-w:p.direction==0?b.minZ+w:b.minZ+u;
+			return TilePos(x,base+v,z);
+		};
+		const auto villager=[&](int u,int w) {
+			const auto at=local(u,1,w);
+			const int x=at.x,z=at.z;
 			if(!extended || unsigned(x-ox)>=16 || unsigned(z-oz)>=16 || base+1>=126)return;
 			// A chunk may only publish residents inside its own bounds. Use a
 			// separate stream so population order cannot change another house.
@@ -186,12 +195,11 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 				Random jobs{int32_t(seed ^ uint32_t(x)*341872712u ^ uint32_t(z)*132899541u)};
 				profession=p.kind==1?2:p.kind==2?1:p.kind==7?3:p.kind==8?4:jobs.nextInt(5);
 			}
-			chunk.generatedVillagers.push_back({TilePos(x,base+1,z),profession});
+			chunk.generatedVillagers.push_back({at,profession});
 		};
 		const auto set=[&](int u,int v,int w,int id,int aux=0) {
-			const int x=p.direction==1 ? b.maxX-w : p.direction==3 ? b.minX+w : b.minX+u;
-			const int z=p.direction==2 ? b.maxZ-w : p.direction==0 ? b.minZ+w : b.minZ+u;
-			const int y=base+v;
+			const auto at=local(u,v,w);
+			const int x=at.x,y=at.y,z=at.z;
 			if (unsigned(x-ox)>=16 || unsigned(z-oz)>=16 || y<1 || y>=128) return;
 			const int i=LevelChunk::index(x-ox,y,z-oz),shift=(i&1)*4;
 			if (chunk.tileData[i]==7) return;
@@ -199,8 +207,8 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			chunk.dataArray[i/2]=(chunk.dataArray[i/2]&~(15<<shift))|(aux<<shift);
 		};
 		const auto support=[&](int u,int w,int id) {
-			const int x=p.direction==1 ? b.maxX-w : p.direction==3 ? b.minX+w : b.minX+u;
-			const int z=p.direction==2 ? b.maxZ-w : p.direction==0 ? b.minZ+w : b.minZ+u;
+			const auto at=local(u,0,w);
+			const int x=at.x,z=at.z;
 			if (unsigned(x-ox)>=16 || unsigned(z-oz)>=16) return;
 			for (int y=base-1;y>1;--y) {
 				const int old=chunk.getTile(x-ox,y,z-oz);
@@ -234,8 +242,9 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 					for(int y=2;y<=4;++y)set(x,y,z,edge?wood:0);
 					set(x,5,z,stone);if(z>0 && z<5)set(x,6,z,stone);if(z==2||z==3)set(x,7,z,stone);
 				}
-				for(int x=0;x<9;++x)for(int z=0;z<3;++z) {set(x,5+z,z,53,3);set(x,5+z,5-z,53,2);}
-				set(1,1,0,64,1);set(1,2,0,64,8);
+				for(int x=0;x<9;++x)for(int z=0;z<3;++z) {set(x,5+z,z,53,stair(3));set(x,5+z,5-z,53,stair(2));}
+				constexpr int doorFacing[]={1,2,1,0};
+				set(1,1,0,64,smithyLoot?doorFacing[p.direction]:1);set(1,2,0,64,8);
 				for(int x:{3,4,5,6}){set(x,2,0,102);set(x,2,5,102);}
 				for(int x=1;x<8;++x){set(x,2,4,47);set(x,3,4,47);}
 				set(7,1,1,58);set(4,1,2,85);set(4,2,2,171,3);villager(3,2);continue;
@@ -253,7 +262,16 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 				set(7,1,5,10);set(8,1,5,10);set(9,2,5,101);set(9,2,4,101);fill(7,2,4,8,2,5,0);
 				set(6,1,3,stone);set(6,2,3,61);set(6,3,3,61);set(8,1,1,43);
 				for(int z:{2,4})set(0,2,z,102);for(int x:{2,4})set(x,2,6,102);
-				set(2,1,4,85);set(2,2,4,171,3);set(1,1,5,wood);set(2,1,5,53,3);set(1,1,4,53,1);
+				set(2,1,4,85);set(2,2,4,171,3);set(1,1,5,wood);set(2,1,5,53,stair(3));set(1,1,4,53,stair(1));
+				if(smithyLoot) {
+					// Smithy::postProcess @ 0x189508 calls createChest(5,1,5,1).
+					// StructurePiece::getOrientationData maps local 1 to north.
+					const auto pos=local(5,1,5);
+					if(chunk.isAt(pos.x,pos.z) && pos.y<LevelChunk::HEIGHT && chunk.getTile(pos.x-ox,pos.y,pos.z-oz)==0) {
+						set(5,1,5,54,2);
+						chunk.generatedSmithyChests.push_back(pos);
+					}
+				}
 				for(int x=0;x<10;++x)for(int z=0;z<7;++z)support(x,z,stone);
 				villager(2,3);continue;
 			}
@@ -301,7 +319,7 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 		const int door=hut ? 1 : 2;
 		if (hut) {
 			constexpr int facing[]={1,2,3,0};
-			set(door,1,0,64,facing[p.direction]); set(door,2,0,64,8);
+			set(door,1,0,64,smithyLoot && p.direction==2?1:facing[p.direction]); set(door,2,0,64,8);
 		} else { set(door,1,0,0); set(door,2,0,0); }
 		villager(width/2,2);
 	}

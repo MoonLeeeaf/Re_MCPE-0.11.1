@@ -3502,7 +3502,7 @@ int main()
 			click(client,(nether?lower:terrain)->msg);
 			auto* page=client.getScreen();
 			assert(!dynamic_cast<CreateWorldScreen*>(page));
-			assert(page->buttons.size()==size_t(1+(nether?NetherGenerator::Latest:LevelData::VillageProfessions011TerrainVersion)));
+			assert(page->buttons.size()==size_t(1+(nether?NetherGenerator::Latest:LevelData::LatestGeneratorVersion)));
 			client.renderFrame();
 			assert(!render.clipping && render.drew(language.get(nether?"reconstruction.netherGenerator":"reconstruction.generatorVersion")));
 			return page;

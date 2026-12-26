@@ -120,6 +120,7 @@ public:
 	std::vector<VillageResident> generatedVillagers;
 	std::vector<TilePos> generatedNetherSpawners;
 	std::vector<TilePos> generatedNetherChests;
+	std::vector<TilePos> generatedSmithyChests;
 	// Derived from the locked generator on load; never serialized as terrain.
 	struct FortressBounds {int x0,y0,z0,x1,y1,z1;bool whole;};
 	std::vector<FortressBounds> fortressBounds;

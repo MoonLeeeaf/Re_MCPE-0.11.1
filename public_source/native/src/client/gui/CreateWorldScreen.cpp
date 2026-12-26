@@ -77,7 +77,7 @@ private:
 	{
 		if (!buttons.empty()) return;
 		NinePatchFactory factory(renderContext, "gui/spritesheet.png");
-		const int last=nether ? NetherGenerator::Latest : LevelData::VillageProfessions011TerrainVersion;
+		const int last=nether ? NetherGenerator::Latest : LevelData::LatestGeneratorVersion;
 		const int selected=(!nether && current==LevelData::FollowLatestGenerator) ? LevelData::SurfaceTerrainVersion : current;
 		for (int version = -1; version <= last; ++version) {
 			if (version == LevelData::FollowLatestGenerator) continue;

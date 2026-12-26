@@ -146,6 +146,7 @@ FlatLevelSource::FlatLevelSource(Level* level, const std::string& worldPath)
 	case LevelData::VillageSmithy011TerrainVersion:
 	case LevelData::VillageLibrary011TerrainVersion:
 	case LevelData::VillageProfessions011TerrainVersion:
+	case LevelData::VillageSmithyLoot011TerrainVersion:
 	case LevelData::VillageLayout011TerrainVersion:
 	case LevelData::VillageCore011TerrainVersion:
 	case LevelData::MineshaftLoot011TerrainVersion:
@@ -278,7 +279,28 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 		++pendingViewChunks;
 	}
 	if (result==TerrainResult::Generated && !level->isClientSide) {
-		if(level->isNether()) chunk->restoreTerrainTileEntities();
+		if(level->isNether() || !chunk->generatedSmithyChests.empty()) chunk->restoreTerrainTileEntities();
+		for(const auto& pos:chunk->generatedSmithyChests) {
+			auto* chest=dynamic_cast<ChestTileEntity*>(source.getTileEntity(pos));
+			if(!chest)continue;
+			// Smithy::postProcess @ 0x189508, WeighedTreasureItem::addChestItems
+			// @ 0x17c2d4. Use a position-local stream until all decoration draws
+			// are reconstructed. A later roll can replace an occupied slot.
+			struct Treasure {int id,weight,min,max;};
+			constexpr Treasure items[]={{388,3,1,3},{265,10,1,5},{266,5,1,3},{297,15,1,3},{260,15,1,3},
+				{257,5,1,1},{267,5,1,1},{307,5,1,1},{306,5,1,1},{308,5,1,1},{309,5,1,1},
+				{49,5,3,7},{6,5,3,7},{351,15,3,14},{329,3,1,1}};
+			int total=0;for(const auto& entry:items)total+=entry.weight;
+			Random rng(int32_t(uint32_t(level->getLevelData()->getSeed())^uint32_t(pos.x)*341872712u^uint32_t(pos.z)*132899541u));
+			for(int rolls=3+rng.nextInt(6);rolls>0;--rolls) {
+				int pick=rng.nextInt(total);
+				for(const auto& entry:items)if((pick-=entry.weight)<0) {
+					const int count=entry.min==entry.max?entry.min:entry.min+rng.nextInt(entry.max-entry.min+1);
+					ItemInstance stack(entry.id,count,0);
+					chest->setItem(rng.nextInt(chest->getContainerSize()),&stack);break;
+				}
+			}
+		}
 		for(const auto& pos:chunk->generatedNetherSpawners) {
 			// Raw terrain writes do not instantiate tile entities until publish.
 			if(auto* spawner=dynamic_cast<MobSpawnerTileEntity*>(source.getTileEntity(pos))) spawner->setEntityId(SpawnedAnimal::BlazeType);
@@ -326,6 +348,7 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 	chunk->generatedVillagers.clear();
 	chunk->generatedNetherSpawners.clear();
 	chunk->generatedNetherChests.clear();
+	chunk->generatedSmithyChests.clear();
 	if(storage.enabled() && !chunk->terrainReadFailed && chunk->needsLocalSave())
 		initialSaves.push_back({ChunkPos(chunk->chunkX,chunk->chunkZ),completedViewChunks+pendingViewChunks});
 	return chunk;
