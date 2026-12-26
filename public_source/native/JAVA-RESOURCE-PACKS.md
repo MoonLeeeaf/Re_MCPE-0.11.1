@@ -20,7 +20,7 @@
 - Web 新增 ZIP 文件导入和浏览器 Ogg 播放，Android 设置支持系统 ZIP 选择器；声音事件读取权重。刷怪蛋尝试由 Java 底图／叠加图按 PE 帧颜色组合生成。
 
 - 支持放在 `resourcepacks` 下的 `.zip`，直接读取中央目录及 Store/Deflate 条目，校验 CRC、尺寸和边界，不解压。`pack.mcmeta` 与 `assets/` 应在同一层；支持根目录或一个外层文件夹。
-- Java 1.12.2 样本当前覆盖 299 个地形帧、202 个物品帧。高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条支持 `.png.mcmeta` 的 `frametime`、整数帧序、带 `index/time` 的帧对象及颜色插值。水、熔岩、火焰支持 Java 动画覆盖，缺失时保留原 PE 动画；透明和不透明树叶帧分别转换。
+- 高清图集按目标纹理尺寸等比扩展，最多 8 倍并受 GL 尺寸限制。纵向动画条只读取 `.png.mcmeta` 顶层 `animation` 对象的 `frametime`、`frames` 和 `interpolate`，支持重复、倒序、单帧 `index/time` 和颜色插值。省略帧表或传空数组时顺序播放；跳过越界及非整数帧，最多取 2048 项，单帧时长上限 1200 刻。水、熔岩、火焰支持 Java 动画覆盖，缺失时保留原 PE 动画；透明和不透明树叶帧分别转换。
 - Linux、Android、Web 共用 `sounds.json` 事件解析。每次播放根据权重选择文件，嵌套事件逐层相乘音量和音高；最多解析 8 层，跳过循环引用和越界路径。按所选 Ogg 路径缓存，缺失时回退 PE 原声音量和音高。Android 和 Web 的实际播放效果仍待设备验证。
 
 `tools/export_java_textures.py` 已将 PE 两张图集的 585 个 UV 帧导出至 `public_source/assets/resourcepacks/pe-default/`。支持映射的帧直接使用 `assets/minecraft/textures/blocks` 或 `items` 下的 Java 1.12.2 名称；其余保存在 `assets/reeleven/textures/` 私有命名空间。`atlas-map.txt` 将同一份路径映射供运行时使用，不再需要在 C++ 中重复维护名称表。原图集仍保留用于未被 metadata 覆盖的像素及旧动画。

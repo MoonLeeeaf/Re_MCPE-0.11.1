@@ -59,38 +59,33 @@ unsigned animationNumber(std::string_view text,unsigned fallback,unsigned max) {
 	return n;
 }
 
-unsigned animationField(std::string_view text,std::string_view key,unsigned fallback,unsigned max) {
-	const auto field=text.find(key);
-	const auto colon=field==text.npos ? text.npos : text.find(':',field+key.size());
-	return colon==text.npos ? fallback : animationNumber(text.substr(colon+1),fallback,max);
-}
-
-void animationOrder(std::string_view text,unsigned count,std::vector<unsigned>& order,std::vector<unsigned>& durations) {
-	if(text.find("\"animation\"")==text.npos) return;
-	const auto time=std::max(1u,animationField(text,"\"frametime\"",1,1200));
-	const auto frames=text.find("\"frames\"");
-	if(frames==text.npos) {
+void animationOrder(std::string_view text,unsigned count,std::vector<unsigned>& order,std::vector<unsigned>& durations,bool& interpolate) {
+	using namespace SmallJson;
+	if(!count || text.empty())return;
+	if(text.substr(0,3)=="\xef\xbb\xbf")text.remove_prefix(3);
+	Value root;
+	if(!Parser(text).parse(root))return;
+	const auto* section=root.get("animation");
+	if(!section || section->type!=Value::Object)return;
+	const auto number=[](const Value* v,unsigned fallback,unsigned max) {
+		if(!v || v->type!=Value::Scalar || v->text.empty() || v->text.find_first_not_of("0123456789")!=std::string::npos)return fallback;
+		return animationNumber(v->text,fallback,max);
+	};
+	const auto* blend=section->get("interpolate");
+	interpolate=blend && blend->type==Value::Scalar && blend->text=="true";
+	const auto time=std::max(1u,number(section->get("frametime"),1,1200));
+	const auto* frames=section->get("frames");
+	if(frames && frames->type!=Value::Array)return;
+	if(!frames || frames->array.empty()) {
 		for(unsigned i=0;i<count;++i) { order.push_back(i); durations.push_back(time); }
 		return;
 	}
-	const auto first=text.find('[',frames), last=first==text.npos ? text.npos : text.find(']',first+1);
-	if(last==text.npos) return;
-	auto list=text.substr(first+1,last-first-1);
-	while(!list.empty() && order.size()<2048) {
-		const auto i=list.find_first_not_of(" ,\r\n\t");
-		if(i==list.npos) break;
-		list.remove_prefix(i);
-		const bool object=list.front()=='{';
-		const auto end=list.find(object?'}':',');
-		if(object && end==list.npos) break;
-		const auto part=list.substr(0,end);
-		const auto index=object ? animationField(part,"\"index\"",count,count-1) : animationNumber(part,count,count-1);
-		if(index<count) {
-			order.push_back(index);
-			durations.push_back(object?std::max(1u,animationField(part,"\"time\"",time,1200)):time);
-		}
-		if(end==list.npos) break;
-		list.remove_prefix(end+1);
+	for(const auto& frame:frames->array) {
+		if(order.size()>=2048)break;
+		const auto index=number(frame.type==Value::Object?frame.get("index"):&frame,count,count-1);
+		if(index>=count)continue;
+		order.push_back(index);
+		durations.push_back(std::max(1u,number(frame.get("time"),time,1200)));
 	}
 }
 
@@ -608,10 +603,8 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 		std::vector<unsigned> order,durations;
 		bool interpolate=false;
 		if(fromPack && !privateFrame && (animations || tile.height>sourceHeight)) {
-			const auto metadata=pack.get(java+".mcmeta",64*1024);
-			if(tile.height>sourceHeight && tile.height%sourceHeight==0) animationOrder(metadata,tile.height/sourceHeight,order,durations);
-			const auto key=metadata.find("\"interpolate\"");
-			if(key!=std::string::npos) {const auto colon=metadata.find(':',key);if(colon!=std::string::npos) {const auto first=metadata.find_first_not_of(" \r\n\t",colon+1);interpolate=first!=std::string::npos && metadata.compare(first,4,"true")==0;}}
+			if(tile.height>sourceHeight && tile.height%sourceHeight==0)
+				animationOrder(pack.get(java+".mcmeta",64*1024),tile.height/sourceHeight,order,durations,interpolate);
 			if(animations && !items && ((y==160 && x>=416 && x<=464) || (y==176 && (x==0 || x==32))) && order.empty()) {order={0};durations={1};}
 		}
 		if(portal && animations && order.empty()) for(int i=0;i<tile.height/sourceHeight;++i) {order.push_back(i);durations.push_back(1);}

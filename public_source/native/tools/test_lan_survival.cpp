@@ -1152,6 +1152,26 @@ int main(int argc,char** argv) {
 			pixel("diamond_sword.png",1,2,255);
 			assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas)==1);
 			assert(atlas.pixels[0]==1 && atlas.pixels[2]==2 && atlas.pixels[3]==255);
+			// Read animation fields only from the animation object. Repeated and
+			// out-of-order frames are legal, and an empty list means all frames.
+			std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"textures":{"layer0":"items/strip"}})";
+			pixel("strip.png",255,0,255,1,3);
+			const auto animate=[&](const std::string& metadata) {
+				std::ofstream(textures/"strip.png.mcmeta")<<metadata;
+				std::vector<JavaResourcePack::Animation> result;
+				assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas,1,&result)==1);
+				return result;
+			};
+			auto frames=animate(R"({"other":{"frames":[2],"interpolate":true},"animation":{"frametime":4,"frames":[1,{"time":2,"index":0},1,99,-1]}})");
+			assert(frames.size()==1 && !frames[0].interpolate);
+			assert(frames[0].order==std::vector<unsigned>({1,0,1}) && frames[0].durations==std::vector<unsigned>({4,2,4}));
+			frames=animate(R"({"animation":{"frames":[],"interpolate":true,"frametime":2}})");
+			assert(frames.size()==1 && frames[0].interpolate && frames[0].order==std::vector<unsigned>({0,1,2}));
+			assert(frames[0].frame(0) && frames[0].frame(6)==frames[0].frame(0));
+			assert(animate(R"({"name":"animation","frames":[2,1]})").empty());
+			assert(animate(R"({"animation":{"frames":[1.5,"2",{"index":-1},3]}})").empty());
+			assert(animate(R"({"animation":{"frames":[1,2]})").empty());
+			std::filesystem::remove(assets/"models/item/diamond_sword.json");
 		}
 		std::ofstream(assets/"blockstates/stone.json")<<R"({"variants":{"normal":[{"model":"block/low","weight":1},{"model":"block/high","weight":3},{"model":"block/ignored","weight":0}]}})";
 		std::ofstream(assets/"models/block/low.json")<<R"({"elements":[{"from":[0,0,0],"to":[16,4,16]}]})";
