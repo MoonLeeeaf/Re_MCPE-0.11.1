@@ -824,7 +824,7 @@ int main(int argc,char** argv) {
 		const BiomeLayers biomes(data.getSeed(),false,true);
 		OriginalChunkStorage original(path);
 		Level world(false);
-		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageGround011);
+		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageInteriors011);
 		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
 		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
 		constexpr int radius=24;
@@ -872,6 +872,33 @@ int main(int argc,char** argv) {
 				const auto& road=piece.box;
 				if (piece.kind!=10) {
 					std::cout<<"  lot kind="<<piece.kind<<" "<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ<<'\n';
+					if (piece.kind==1 || piece.kind==2) {
+						// Compare both directions, including air, metadata and the overhang.
+						const bool book=piece.kind==2;
+						const int dx=book && piece.direction%2,dz=book && !dx;
+						const int door=book?1:2;
+						const int x0=piece.direction==1?road.maxX:piece.direction==3?road.minX:road.minX+door;
+						const int z0=piece.direction==2?road.maxZ:piece.direction==0?road.minZ:road.minZ+door;
+						int floor=-1;
+						const auto& entry=rebuilt(x0>>4,z0>>4);
+						for(int y=1;y<127;++y)if(entry.getTile(x0&15,y,z0&15)==64){floor=y-1;break;}
+						unsigned same=0,total=0,solid=0,solidSame=0;
+						for(int wx=road.minX-dx;wx<=road.maxX+dx;++wx)for(int wz=road.minZ-dz;wz<=road.maxZ+dz;++wz) {
+							const auto it=saved.find({wx>>4,wz>>4});
+							if(it==saved.end())continue;
+							const auto& predicted=rebuilt(wx>>4,wz>>4);
+							const int lx=wx&15,lz=wz&15;
+							const bool eave=wx<road.minX || wx>road.maxX || wz<road.minZ || wz>road.maxZ;
+							for(int y=floor+(eave?5:0);floor>=0 && y<128 && y<=floor+(eave?5:book?8:11);++y) {
+								const int id=predicted.getTile(lx,y,lz);
+								const bool match=id==it->second->getTile(lx,y,lz) && predicted.getData(lx,y,lz)==it->second->getData(lx,y,lz);
+								++total;same+=match;
+								if(id){++solid;solidSame+=match;}
+								if(!match && total-same<=6)std::cout<<"    diff "<<wx<<','<<y<<','<<wz<<" generated="<<id<<':'<<int(predicted.getData(lx,y,lz))<<" saved="<<int(it->second->getTile(lx,y,lz))<<':'<<int(it->second->getData(lx,y,lz))<<'\n';
+							}
+						}
+						std::cout<<"    "<<(book?"BookHouse":"SmallTemple")<<" base="<<floor<<" match/covered="<<same<<'/'<<total<<" solid="<<solidSame<<'/'<<solid<<'\n';
+					}
 					if (piece.kind==5 || piece.kind==6) {
 						unsigned matches=0,total=0;
 						std::map<int,unsigned> heightOffsets;
@@ -1407,6 +1434,52 @@ int main(int argc,char** argv) {
 		assert(!extendedA.generatedVillagers.empty() || !extendedB.generatedVillagers.empty());
 		for(const auto* old:{&extendedA,&extendedB})for(const auto& resident:old->generatedVillagers)assert(resident.profession==-1);
 		const auto flat=[](int,int){return 63;};
+		assert(RandomTerrain::fromGeneratorVersion(25)==RandomTerrain::Version::VillageInteriors011);
+		// Original 0.11.1 save, seed 3351608. The library spans four chunks;
+		// both the table and the eaves straddle seams.
+		{
+			RandomTerrain latest(seed,RandomTerrain::Version::VillageInteriors011);
+			LevelChunk tower(world,ChunkPos(86,2),false),front(world,ChunkPos(87,2),false);
+			LevelChunk back(world,ChunkPos(86,1),false),side(world,ChunkPos(87,1),false);
+			latest.generate(side);latest.generate(back);latest.generate(front);latest.generate(tower);
+			assert(tower.getTile(13,68,2)==64 && tower.getTile(13,69,2)==64);
+			assert(tower.getTile(12,72,3)==53 && tower.getData(12,72,3)==3);
+			assert(back.getTile(12,72,12)==53 && back.getData(12,72,12)==2);
+			assert(front.getTile(0,69,2)==102 && side.getTile(0,70,14)==47);
+			assert(side.getTile(0,69,15)==171 && side.getData(0,69,15)==12);
+			assert(tower.getTile(14,68,5)==67 && tower.getData(14,68,5)==2);
+			assert(tower.getTile(15,77,9)==65 && tower.getData(15,77,9)==4);
+			assert(tower.getTile(14,79,6)==4 && tower.getTile(14,79,5)==0);
+		}
+		for(int dir=0;dir<4;++dir)for(int kind:{1,2}) {
+			const bool book=kind==2;
+			const int width=book?9:5,length=book?6:9;
+			const int maxX=12+(dir%2?length:width)-1,maxZ=2+(dir%2?width:length)-1;
+			Original011VillageLayout lot;
+			lot.pieces.push_back({kind,{12,2,maxX,maxZ},64,book?72:75,dir,1});
+			LevelChunk left(world,ChunkPos(0,0),false),right(world,ChunkPos(1,0),false);
+			for(auto* part:{&right,&left})lot.placeBuildings(*part,seed,false,flat,true,true,true,true,true,nullptr,true);
+			assert(left.generatedVillagers.size()+right.generatedVillagers.size()==1);
+			const auto check=[&](int u,int y,int w,int id,int data=0) {
+				const int x=dir==1?maxX-w:dir==3?12+w:12+u;
+				const int z=dir==2?maxZ-w:dir==0?2+w:2+u;
+				const auto& c=x<16?left:right;
+				assert(c.getTile(x&15,64+y,z)==id && c.getData(x&15,64+y,z)==data);
+			};
+			constexpr int front[]={2,1,3,0},back[]={3,0,2,1},door[]={1,2,1,0};
+			check(book?1:2,1,0,64,door[dir]);check(book?1:2,2,0,64,8);
+			if(book) {
+				for(int x=0;x<9;++x){check(x,5,-1,53,front[dir]);check(x,5,6,53,back[dir]);}
+				for(int x=1;x<=7;++x)check(x,3,4,47);
+				for(int x:{4,6}){check(x,1,3,85);check(x,2,3,171,12);}
+				check(7,1,1,58);check(6,1,4,53,front[dir]);check(4,2,4,0);
+			} else {
+				constexpr int rearTorch[]={4,1,3,2};
+				check(2,4,7,50,rearTorch[dir]);check(2,1,6,67,front[dir]);
+				for(int y=1;y<=9;++y)check(3,y,3,65,dir%2?2:4);
+				check(2,11,0,4);check(0,10,0,0);check(2,7,4,102);check(2,2,7,0);
+			}
+		}
 		for(int dir=0;dir<4;++dir) {
 			Original011VillageLayout smithy;
 			const int w=dir%2?7:10,l=dir%2?10:7;

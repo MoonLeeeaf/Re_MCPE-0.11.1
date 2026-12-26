@@ -53,6 +53,7 @@ std::string LevelData::getGeneratorVersionName(int version)
 	if(version==VillageProfessions011TerrainVersion)return "MCPE 0.11.1 (village professions)";
 	if(version==VillageSmithyLoot011TerrainVersion)return "MCPE 0.11.1 (smithy loot)";
 	if(version==VillageGround011TerrainVersion)return "MCPE 0.11.1 (village ground)";
+	if(version==VillageInteriors011TerrainVersion)return "MCPE 0.11.1 (library and temple)";
 	if (version == LegacyGeneratorVersion) return "flat-v1";
 	return "terrain-v" + std::to_string(version);
 }

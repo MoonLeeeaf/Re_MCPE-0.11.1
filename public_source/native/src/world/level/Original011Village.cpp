@@ -157,7 +157,7 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot,const Original011VillageStart* anchor) const
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot,const Original011VillageStart* anchor,bool interiors) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -165,14 +165,24 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 		const bool farm=p.kind==5 || p.kind==6, hut=p.kind==3;
 		if (!farm && !hut && p.kind!=0 && (!extended || p.kind<1 || p.kind>9)) continue;
 		const auto& b=p.box;
-		if (b.maxX<ox || b.minX>ox+15 || b.maxZ<oz || b.minZ>oz+15) continue;
+		// BookHouse extends both eaves beyond its box. SmallTemple also
+		// tests the ground one block outside its front door.
+		const bool detailed=interiors && (p.kind==1 || p.kind==2);
+		const int margin=detailed?1:0;
+		if (b.maxX+margin<ox || b.minX-margin>ox+15 || b.maxZ+margin<oz || b.minZ-margin>oz+15) continue;
 		int sum=0,count=0;
 		// Farmland::postProcess @ 0x173f50 caches the first intersecting
 		// 16x16 post-process window. Approximate its order by expanding from
 		// the well, independent of which chunk the worker generates first.
 		// Earlier locks always use the northwest window.
-		const int sx=anchor?std::clamp(anchor->wellX,b.minX,b.maxX):b.minX;
-		const int sz=anchor?std::clamp(anchor->wellZ,b.minZ,b.maxZ):b.minZ;
+		// For the two large interiors, prefer the window containing most
+		// of the footprint. Break equal overlaps toward the well.
+		const auto sample=[&](int lo,int hi,int well) {
+			if(detailed && (hi-lo)%2==0)return lo+(hi-lo)/2;
+			return std::clamp(well,lo,hi);
+		};
+		const int sx=sample(b.minX,b.maxX,anchor?anchor->wellX:b.minX);
+		const int sz=sample(b.minZ,b.maxZ,anchor?anchor->wellZ:b.minZ);
 		const int sampleMinX=std::max(b.minX,sx&~15),sampleMinZ=std::max(b.minZ,sz&~15);
 		const int sampleMaxX=std::min(b.maxX,sx|15),sampleMaxZ=std::min(b.maxZ,sz|15);
 		for (int x=sampleMinX;x<=sampleMaxX;++x) for (int z=sampleMinZ;z<=sampleMaxZ;++z) {
@@ -238,6 +248,90 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			continue;
 		}
 		if(extended && !hut && p.kind!=0) {
+			const auto fill=[&](int x0,int y0,int z0,int x1,int y1,int z1,int id) {
+				for(int x=x0;x<=x1;++x) for(int z=z0;z<=z1;++z) for(int y=y0;y<=y1;++y) set(x,y,z,id);
+			};
+			if(detailed) {
+				const bool book=p.kind==2;
+				const int masonryStairs=desert?128:67, timberStairs=desert?128:53;
+				if(book) {
+					// BookHouse::postProcess @ 0x171868. The stair loop starts
+					// at -1, leaving the three stepped stone courses underneath.
+					fill(1,1,1,7,5,4,0);
+					fill(0,0,0,8,0,5,stone);
+					for(int z=0;z<=2;++z)fill(0,5+z,z,8,5+z,5-z,stone);
+					for(int z=-1;z<=2;++z)for(int x=0;x<=8;++x) {
+						set(x,6+z,z,timberStairs,stair(3));
+						set(x,6+z,5-z,timberStairs,stair(2));
+					}
+					for(int x:{0,8}) {
+						fill(x,1,0,x,1,5,stone);
+						for(int z:{0,5})fill(x,2,z,x,4,z,stone);
+						fill(x,2,1,x,4,4,wood);
+						fill(x,2,2,x,3,3,102);
+					}
+					for(int z:{0,5}) {
+						fill(1,1,z,7,1,z,stone);
+						fill(1,2,z,7,4,z,wood);
+					}
+					fill(4,2,0,6,3,0,102);
+					for(int x:{2,3,5,6})set(x,2,5,102);
+					for(int z:{1,4})fill(1,4,z,7,4,z,wood);
+					fill(1,3,4,7,3,4,47);
+					set(7,1,4,wood);set(7,1,3,timberStairs,stair(0));
+					for(int x=3;x<=6;++x)set(x,1,4,timberStairs,stair(3));
+					// WoolCarpetTile::getTileDataForItemAuxValue(3) = ~3 & 15.
+					for(int x:{4,6}) {set(x,1,3,85);set(x,2,3,171,12);}
+					set(7,1,1,58);
+				} else {
+					// SmallTemple::postProcess @ 0x170d0c: open tower corners,
+					// lower nave and a ladder through BOTH solid decks.
+					fill(1,1,1,3,3,7,0);fill(1,5,1,3,9,3,0);
+					fill(1,0,0,3,0,8,stone);fill(1,1,0,3,10,0,stone);
+					for(int x:{0,4}) {
+						fill(x,1,1,x,10,3,stone);fill(x,0,4,x,4,7,stone);
+						set(x,11,2,stone);
+					}
+					fill(1,1,8,3,4,8,stone);fill(1,5,4,3,10,4,stone);
+					fill(1,5,5,3,5,7,stone);
+					for(int y:{4,9})fill(0,y,0,4,y,4,stone);
+					for(int z:{0,4})set(2,11,z,stone);
+					fill(1,1,7,3,1,7,stone);
+					for(int x:{1,3}) {
+						set(x,1,6,stone);set(x,1,5,masonryStairs,stair(3));
+						set(x,2,7,masonryStairs,stair(x==1?1:0));
+					}
+					set(2,1,6,masonryStairs,stair(3));
+					for(int x:{0,4}) {
+						for(int y:{2,3,6,7})set(x,y,2,102);
+						set(x,3,6,102);
+					}
+					for(int z:{0,4})for(int y:{6,7})set(2,y,z,102);
+					set(2,3,8,102);
+					// StructurePiece::getTorchData @ 0x2c58e4, local faces 0..3.
+					constexpr int faces[4][4]={{3,1,4,2},{2,3,1,4},{4,1,3,2},{1,3,2,4}};
+					const auto& torch=faces[p.direction];
+					set(2,4,7,50,torch[2]);set(1,4,6,50,torch[1]);
+					set(3,4,6,50,torch[3]);set(2,4,5,50,torch[0]);
+					for(int y=1;y<=9;++y)set(3,y,3,65,p.direction%2?2:4);
+				}
+				constexpr int facing[]={1,2,1,0};
+				const int door=book?1:2;
+				set(door,1,0,64,facing[p.direction]);set(door,2,0,64,8);
+				const auto step=local(door,0,-1);
+				if(chunk.isAt(step.x,step.z) && base<128 && !chunk.getTile(step.x-ox,base,step.z-oz)
+				   && chunk.getTile(step.x-ox,base-1,step.z-oz))set(door,0,-1,masonryStairs,stair(3));
+				for(int x=0;x<(book?9:5);++x)for(int z=0;z<(book?6:9);++z) {
+					const auto at=local(x,0,z);
+					if(!chunk.isAt(at.x,at.z))continue;
+					// Decoration runs first here; remove grass under the tower
+					// walls and in exposed corners without cutting into a hill.
+					if(!book && base<128 && chunk.getTile(at.x-ox,base,at.z-oz)==31)set(x,0,z,0);
+					for(int y=base+(book?9:12);y<128 && chunk.getTile(at.x-ox,y,at.z-oz);++y)set(x,y-base,z,0);
+					support(x,z,stone);
+				}
+				villager(2,2);continue;
+			}
 			if(library && p.kind==2) {
 				// BookHouse::postProcess @ 0x171868: masonry floor, stepped
 				// gable roof and cobblestone base with timber walls.
@@ -256,9 +350,6 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			}
 			if(smithy && p.kind==7) {
 				// Smithy::postProcess @ 0x189508, local inclusive cuboids.
-				const auto fill=[&](int x0,int y0,int z0,int x1,int y1,int z1,int id) {
-					for(int x=x0;x<=x1;++x) for(int z=z0;z<=z1;++z) for(int y=y0;y<=y1;++y) set(x,y,z,id);
-				};
 				fill(0,1,0,9,4,6,0);fill(0,0,0,9,0,6,stone);fill(0,4,0,9,4,6,stone);
 				fill(0,5,0,9,5,6,44);fill(1,5,1,8,5,5,0);
 				fill(1,1,0,2,3,0,wood);fill(0,1,0,0,4,0,log);fill(3,1,0,3,4,0,log);fill(0,1,6,0,4,6,log);
