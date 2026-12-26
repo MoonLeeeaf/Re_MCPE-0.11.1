@@ -4672,11 +4672,40 @@ int main(int argc,char** argv) {
 			assert(NetherGenerator::next(18)==19);
 			assert(NetherGenerator::next(19)==20);
 			assert(NetherGenerator::next(20)==21);
-			assert(NetherGenerator::next(21)==22 && NetherGenerator::next(22)==23 && NetherGenerator::defaultVersion(false)==23);
+			assert(NetherGenerator::next(21)==22 && NetherGenerator::next(22)==23 && NetherGenerator::next(23)==24 && NetherGenerator::defaultVersion(false)==24);
 			assert(netherBridgeGeometry(20)==NetherBridgeGeometry::PocketStart);
 			assert(netherBridgeGeometry(21)==NetherBridgeGeometry::PocketChildren);
 			assert(netherBridgeGeometry(22)==NetherBridgeGeometry::PocketBounds);
 			assert(netherBridgeGeometry(23)==NetherBridgeGeometry::PocketDoors);
+			assert(netherBridgeGeometry(24)==NetherBridgeGeometry::PocketStartStream);
+			{
+				// Seed zero, region (-1,-1): the fifth draw is the rotation,
+				// immediately after the two candidate coordinates.
+				Random region(15);
+				region.genrand_int32();
+				assert(region.nextInt(3)==0 && region.nextInt(8)==4 && region.nextInt(8)==5 && region.nextInt(4)==3);
+				LevelChunk oldStart(first,ChunkPos(-8,-7),false),start(first,ChunkPos(-8,-7),false);
+				restoreFortressBounds(oldStart,0,netherBridgeGeometry(23));
+				restoreFortressBounds(start,0,netherBridgeGeometry(24));
+				assert(oldStart.fortressBounds.size()>=2 && start.fortressBounds.size()>=2);
+				assert(oldStart.fortressBounds[1].y0==51 && start.fortressBounds[1].y0==48);
+				// The first forward child is on +X. The old layout branched toward -Z.
+				LevelChunk forward(first,ChunkPos(-7,-7),false);
+				restoreFortressBounds(forward,0,netherBridgeGeometry(24));
+				assert(std::any_of(forward.fortressBounds.begin(),forward.fortressBounds.end(),[](const auto& b){
+					return !b.whole && b.x0==-107 && b.x1==-101 && b.z0==-104 && b.z1==-98;
+				}));
+				// The final filler is piece 135. Verify the late branch survives
+				// both generation and the bounds-only path used on reload.
+				LevelChunk end(first,ChunkPos(-7,-1),false);
+				placeBranchingNetherFortress(end,0,netherBridgeGeometry(24));
+				const auto hasEnd=[&]{return std::any_of(end.fortressBounds.begin(),end.fortressBounds.end(),[](const auto& b){
+					return !b.whole && b.x0==-111 && b.x1==-104 && b.z0==-5 && b.z1==-1 && b.y0==54 && b.y1==63;
+				});};
+				assert(hasEnd());
+				end.fortressBounds.clear();restoreFortressBounds(end,0,netherBridgeGeometry(24));
+				assert(hasEnd());
+			}
 			{
 				Random actualLight(347),referenceLight(347);
 				for(int light=0;light<=15;++light) {

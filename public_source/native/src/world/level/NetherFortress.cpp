@@ -8,8 +8,8 @@
 namespace {
 // NetherBridgeFeature::isFeatureChunk @ 0xd3e97c: one candidate per
 // 16x16 chunk region, with an initial discarded MT draw.
-bool candidate(uint32_t seed,int rx,int rz,int& cx,int& cz) {
-	Random r(int32_t(seed ^ uint32_t(rx) ^ (uint32_t(rz)<<4)));
+bool candidate(Random& r,uint32_t seed,int rx,int rz,int& cx,int& cz) {
+	r.setSeed(int32_t(seed ^ uint32_t(rx) ^ (uint32_t(rz)<<4)));
 	r.genrand_int32();if(r.nextInt(3))return false;
 	cx=rx*16+4+r.nextInt(8);cz=rz*16+4+r.nextInt(8);return true;
 }
@@ -28,7 +28,8 @@ void placeNetherFortress(LevelChunk& chunk,uint32_t seed) {
 		for(int a=std::max(x,ox);a<=std::min(X,ox+15);++a)for(int b=std::max(z,oz);b<=std::min(Z,oz+15);++b)for(int c=y;c<=Y;++c)set(a,c,b,id);
 	};
 	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
-		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
+		Random rng(0);
+		int cx,cz;if(!candidate(rng,seed,rx,rz,cx,cz))continue;
 		const int x=cx*16+2,z=cz*16+2,y=64;
 		if(ox>x+64 || ox+15<x-64 || oz>z+64 || oz+15<z-64)continue;
 		// Initial bridge/crossing reconstruction: a five-wide deck and
@@ -86,7 +87,7 @@ bool overlaps(const Piece& a,const Piece& b) {
 	return a.minX<=b.maxX && a.maxX>=b.minX && a.minZ<=b.maxZ && a.maxZ>=b.minZ && a.y+a.bottomOffset<=b.y+b.height && a.y+a.height>=b.y+b.bottomOffset;
 }
 struct Weight {Kind kind;int weight,limit,width,length,height;bool repeat;};
-std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geometry) {
+std::vector<Piece> layout(Random& rng,int cx,int cz,NetherBridgeGeometry geometry) {
 	const bool pocket=geometry>=NetherBridgeGeometry::PocketSelection;
 	const bool revised=geometry>=NetherBridgeGeometry::StairsAndEnds,castle=geometry>=NetherBridgeGeometry::Castle;
 	// PE NetherBridgeStart @ 0xd3eb5a passes the minimum corner, not
@@ -95,8 +96,8 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 	const bool pocketChildren=geometry>=NetherBridgeGeometry::PocketChildren;
 	const bool pocketBounds=geometry>=NetherBridgeGeometry::PocketBounds;
 	const bool pocketDoors=geometry>=NetherBridgeGeometry::PocketDoors;
+	const bool pocketStream=geometry>=NetherBridgeGeometry::PocketStartStream;
 	const int x=cx*16+2+(pocketStart?9:0),z=cz*16+2+(pocketStart?9:0);
-	Random rng(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
 	// generateChildForward @ 0xd403aa: PE directions 0..3 are +Z,-X,-Z,+X.
 	const int rotation=pocketStart?rng.nextInt(4):0;
 	const int direction=pocketChildren?(4-rotation)&3:rotation;
@@ -180,7 +181,9 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 		else pieces[e.parent].exits|=1u<<e.dir;
 		child.exits|=1u<<((e.dir+2)&3);
 	};
-	while((!pending.empty() || !branches.empty()) && pieces.size()<96) {
+	// NetherBridgeStart @ 0xd3ebbe drains the queue. The depth and
+	// distance checks below terminate the expansion, not a piece count.
+	while((!pending.empty() || !branches.empty()) && (pocketStream || pieces.size()<96)) {
 		if(pending.empty()) {
 			const auto next=branches.begin()+rng.nextInt(int(branches.size()));
 			const auto branch=*next;branches.erase(next);
@@ -199,8 +202,9 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 			// Each PE factory compares the oriented box minimum to 11 before
 			// findCollisionPiece, e.g. NBBridgeStraight @ 0xd3f610.
 			if(pocketBounds ? p.y+p.bottomOffset<11 : p.y<=12)return false;
-			return p.y+p.height<119 && std::abs(p.minX-x)<120 && std::abs(p.maxX-x)<120 && std::abs(p.minZ-z)<120 && std::abs(p.maxZ-z)<120 &&
-			       std::none_of(pieces.begin(),pieces.end(),[&](const Piece& q){return overlaps(p,q);});
+			if(!pocketStream && (p.y+p.height>=119 || std::abs(p.minX-x)>=120 || std::abs(p.maxX-x)>=120 ||
+			                     std::abs(p.minZ-z)>=120 || std::abs(p.maxZ-z)>=120))return false;
+			return std::none_of(pieces.begin(),pieces.end(),[&](const Piece& q){return overlaps(p,q);});
 		};
 		bool added=false;
 		// updatePieceWeight @ 0xd3ee70: an unlimited corridor alone cannot
@@ -280,6 +284,7 @@ std::vector<Piece> layout(uint32_t seed,int cx,int cz,NetherBridgeGeometry geome
 
 NetherBridgeGeometry netherBridgeGeometry(int version) {
 	using G=NetherBridgeGeometry;
+	if(version>=24)return G::PocketStartStream;
 	if(version>=23)return G::PocketDoors;
 	if(version>=22)return G::PocketBounds;
 	if(version>=21)return G::PocketChildren;
@@ -309,9 +314,14 @@ static void visitFortress(LevelChunk& chunk,uint32_t seed,NetherBridgeGeometry g
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	chunk.fortressBounds.clear();
 	for(int rx=(chunk.chunkX>>4)-1;rx<=(chunk.chunkX>>4)+1;++rx)for(int rz=(chunk.chunkZ>>4)-1;rz<=(chunk.chunkZ>>4)+1;++rz) {
-		int cx,cz;if(!candidate(seed,rx,rz,cx,cz))continue;
+		Random rng(0);
+		int cx,cz;if(!candidate(rng,seed,rx,rz,cx,cz))continue;
 		if(std::abs(cx-chunk.chunkX)>9 || std::abs(cz-chunk.chunkZ)>9)continue;
-		const auto pieces=layout(seed,cx,cz,geometry);
+		// isFeatureChunk @ 0xd3e97c resets the supplied MT. On success
+		// createStructureStart @ 0xd3eab8 passes it on after the Z draw.
+		if(geometry<NetherBridgeGeometry::PocketStartStream)
+			rng.setSeed(int32_t(seed ^ uint32_t(cx)*341872712u ^ uint32_t(cz)*132899541u));
+		const auto pieces=layout(rng,cx,cz,geometry);
 		const auto& start=pieces.front();
 		LevelChunk::FortressBounds bounds{start.minX,start.y+start.bottomOffset,start.minZ,start.maxX,start.y+start.height,start.maxZ,true};
 		for(const auto& p:pieces) {
