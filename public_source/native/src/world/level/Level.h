@@ -123,6 +123,10 @@ class Level
 	void setSquidInkListener(SquidInkListener listener) { squidInkListener=std::move(listener); }
 	void notifySquidInk(const Entity& squid) const { if (squidInkListener) squidInkListener(squid); }
 	void addSquidInkParticles(const Vec3& origin,float yawDegrees);
+	void addEndermanMotes(const Vec3& feet);
+	void addEndermanTrail(const Vec3& from,const Vec3& to);
+	using EndermanTeleportListener=std::function<void(const Vec3&,const Vec3&)>;
+	void setEndermanTeleportListener(EndermanTeleportListener listener) { endermanTeleportListener=std::move(listener); }
 	void addItemFragment(const Vec3& pos,const Vec3& velocity,const Item& item);
 	void addWaterEntryBubbles(const Entity&,const Vec3& velocity);
 	void addDrowningBubbles(const Entity&);
@@ -196,6 +200,7 @@ private:
 	SoundListener soundListener;
 	BlockDebrisListener blockDebrisListener;
 	SquidInkListener squidInkListener;
+	EndermanTeleportListener endermanTeleportListener;
 	DrowningBubblesListener drowningBubblesListener;
 	std::vector<std::unique_ptr<Entity>> ownedEntities;
 };

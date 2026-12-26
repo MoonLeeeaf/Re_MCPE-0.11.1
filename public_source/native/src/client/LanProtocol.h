@@ -63,6 +63,7 @@ inline constexpr unsigned char ChangeDimension = 0xdd; // Host: dimension byte a
 inline constexpr unsigned char DrinkPotion = 0xdc, PotionEffects = 0xdb;
 inline constexpr unsigned char EnchantmentDetails = 0xda;
 inline constexpr unsigned char ExtendedEnchantments = 0xd8; // Native only: slots, level count, then slot records.
+inline constexpr unsigned char EndermanTeleport = 0xd7; // Native only: dimension and two feet positions (BE floats).
 inline constexpr unsigned char Fireballs = 0xd9; // count, XYZ floats, explosive byte, entity ID (8 bytes)
 // Furnace contents share the container header, then three (id,data,count)
 // records and two display values: flame height and cooking arrow width.

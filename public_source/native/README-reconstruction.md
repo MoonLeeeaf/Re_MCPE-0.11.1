@@ -534,7 +534,7 @@
 
 - 下界自然生成：按 PE 0.15.10 `HellBiome @ 0xcabd5c` 和 `NetherBridgeFeature @ 0xd3e7e2` 分别抽取种类与群体大小。`HellRandomLevelSource::getMobsAt @ 0xd748b0` 在构件内或要塞总包围盒内的下界砖上使用要塞表；v6 起按世界种子和已锁版本重建区块范围，不回写玩家改动。要塞骷髅逐只按 `Skeleton::finalizeMobSpawn @ 0xc0148c` 做 4/5 凋灵变体判定。普通下界的末影人权重 6/83，每组一只，按普通怪物亮度阈值检查。群体选点、亮度、密度上限及掉落仍待校准。v1–v5 缺少构件范围，使用普通下界表。
 - 末影人（38）：PE 0.11.1 `EnderMan` 的生命值为 40，碰撞体为 0.6×2.9。连续凝视 5 刻、近距离闪避及远距离追踪参照 `EndermanLookForPlayerGoal`；目标按本维度在线玩家 ID 查找，不持久化临时仇恨。传送仅使用已加载地形，检查落脚、液体及碰撞。候选重试次数、仇恨时长、近战和受伤传送为近似。PE 0.11.1 `getDeathLoot @ 0x20e080` 和 0.15.10 `getDeathLoot @ 0xbfb580` 都返回 0；后者的 `dropDeathLoot @ 0xbfb500` 另处理手持方块，不默认掉末影珍珠。声音已映射 Java 1.12 事件，未打包新音频。
-- 末影人粒子：参照 PE 0.11.1 `EnderMan::teleport @ 0x235f80`，成功时沿路径生成 128 个紫色粒子并在两端播放声音；平时每刻以 1/5 概率生成两个。`PortalParticle` 的贴图、40–49 刻寿命、轨迹与缩放分别参照 `init @ 0x1668d0`、`normalTick @ 0x15cc20` 和 `render @ 0x15f070`。使用独立视觉随机数和全局 2048 粒子上限。远端生物粒子同步与独立发光眼层仍待接入。
+- 末影人粒子：参照 PE 0.11.1 `EnderMan::teleport @ 0x235f80`，成功时沿路径生成 128 个紫色粒子并在两端播放声音；平时每刻以 1/5 概率生成两个。`PortalParticle` 的贴图、40–49 刻寿命、轨迹与缩放分别参照 `init @ 0x1668d0`、`normalTick @ 0x15cc20` 和 `render @ 0x15f070`。使用独立视觉随机数和全局 2048 粒子上限。原生客机按传送事件与实体快照生成粒子；独立发光眼层仍待接入。
 - 搬方块参考 PE 0.11.1 `EndermanTakeBlockGoal` 与 `EndermanLeaveBlockGoal`：空手按 1/20 抽取 4×3×4 内的目标，持有时按 1/2000 尝试在 2×2×2 内放回。服务端只修改已加载、可写的区块；额外检查方块实体、生物碰撞和放置条件。`carried`、`carriedData` 使用 Short 存档；原生联机复用类型 38 的状态位 2–7，不改变实体记录长度。手持显示近似为立方体，死亡只掉所持方块。
 
 - 下界 v22：对照 PE 0.15.10 `NBBridgeStraight::createPiece @ 0xd3f5cc` 至 `NBCastleStalkRoom @ 0xd3fd20` 及 `NBBridgeEndFiller @ 0xd400f4`，用包围盒最低点 ≥ 11 过滤候选，按含两端的实际高度计算房间、楼梯、走廊、平台和封口的垂直碰撞范围。`NBStartPiece @ 0xd41b78–0xd426aa` 的权重和件数与现有表相符。

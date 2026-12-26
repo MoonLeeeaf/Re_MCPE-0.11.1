@@ -65,10 +65,12 @@ int main(int argc,char** argv) {
 		world.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch);});
 		world.setBlockDebrisListener([&](const TilePos& pos,int tile,int data){server.blockDebris(pos.x,pos.y,pos.z,tile,data);});
 		world.setSquidInkListener([&](const Entity& squid){server.squidInk(squid);});
+		world.setEndermanTeleportListener([&](const Vec3& from,const Vec3& to){server.endermanTeleport(from,to,world);});
 		world.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity){server.drowningBubbles(origin,velocity);});
 		nether.setSoundListener([&](float x,float y,float z,const std::string& name,float volume,float pitch){server.worldSound(x,y,z,name,volume,pitch,&nether);});
 		nether.setBlockDebrisListener([&](const TilePos& pos,int tile,int data){server.blockDebris(pos.x,pos.y,pos.z,tile,data,&nether);});
 		nether.setSquidInkListener([&](const Entity& squid){server.squidInk(squid);});
+		nether.setEndermanTeleportListener([&](const Vec3& from,const Vec3& to){server.endermanTeleport(from,to,nether);});
 		nether.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity){server.drowningBubbles(origin,velocity,&nether);});
 		std::signal(SIGINT,stop);std::signal(SIGTERM,stop);
 		std::cout<<"ReEleven server: "<<id<<" UDP "<<server.boundPort()<<std::endl;

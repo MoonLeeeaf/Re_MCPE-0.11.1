@@ -319,6 +319,12 @@ void MinecraftClient::tick(int, int)
 	if (level && (multiplayer || !screen || !player || !screen->isPauseScreen())) {
 		if (inGame && !screen) inGame->tick();
 		level->tick();
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
+		if(level->isClientSide && worldRenderer && remoteReady) {
+			for(const auto& mob:worldRenderer->lanHostiles)
+				if(mob.type==SpawnedAnimal::EndermanType)level->addEndermanMotes(Vec3(mob.x,mob.y,mob.z));
+		}
+#endif
 		if(inactiveDimension)inactiveDimension->tickIfOccupied();
 		if(!screen && !level->isClientSide) tickLocalPortal();
 		if (player && !player->isAlive() && !dynamic_cast<DeathScreen*>(screen)) setScreen(new DeathScreen());
@@ -1073,6 +1079,13 @@ void MinecraftClient::pollLan()
 			const float x=lanFloat(p+1),y=lanFloat(p+5),z=lanFloat(p+9),volume=lanFloat(p+13),pitch=lanFloat(p+17);
 			if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && volume>0.f && volume<=16.f && pitch>0.f && pitch<=8.f)
 				level->playSound(x,y,z,std::string(reinterpret_cast<const char*>(p+21),n-21),volume,pitch);
+		} else if (p[0]==LanProtocol::EndermanTeleport && n==26 && remoteReady && level && p[1]==level->isNether()) {
+			const Vec3 from(lanFloat(p+2),lanFloat(p+6),lanFloat(p+10));
+			const Vec3 to(lanFloat(p+14),lanFloat(p+18),lanFloat(p+22));
+			const auto valid=[](const Vec3& v) {
+				return std::abs(v.x)<30000000.f && std::abs(v.z)<30000000.f && v.y>=-64.f && v.y<=256.f;
+			};
+			if(valid(from) && valid(to) && from.distanceToSqr(to)<=128.f*128.f)level->addEndermanTrail(from,to);
 		} else if (p[0]==LanProtocol::SquidInk && remoteReady && level) {
 			LanSquidInkPacket ink;
 			if (ink.read(p,n)) level->addSquidInkParticles(ink.origin,ink.yaw);
@@ -1937,6 +1950,9 @@ void MinecraftClient::bindWorldAudio(Level* source)
 	});
 	if (!source->isClientSide) source->setSquidInkListener([this](const Entity& squid) {
 		if (lanHost) lanHost->squidInk(squid);
+	});
+	if (!source->isClientSide) source->setEndermanTeleportListener([this,source](const Vec3& from,const Vec3& to) {
+		if(lanHost)lanHost->endermanTeleport(from,to,*source);
 	});
 	if (!source->isClientSide) source->setDrowningBubblesListener([this,source](const Vec3& origin,const Vec3& velocity) {
 		if (lanHost) lanHost->drowningBubbles(origin,velocity,source);

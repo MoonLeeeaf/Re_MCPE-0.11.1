@@ -2892,6 +2892,7 @@ int main(int argc,char** argv) {
 			server.blockDebris(pos.x,pos.y,pos.z,tile,data);
 		});
 		level.setSquidInkListener([&](const Entity& squid) { server.squidInk(squid); });
+		level.setEndermanTeleportListener([&](const Vec3& from,const Vec3& to){server.endermanTeleport(from,to,level);});
 		level.setDrowningBubblesListener([&](const Vec3& origin,const Vec3& velocity) { server.drowningBubbles(origin,velocity); });
 		LanClient browser;
 		browser.probeTargets.push_back({htonl(INADDR_LOOPBACK),port,"survival",LanProtocol::NativeProtocol});
@@ -2913,6 +2914,7 @@ int main(int argc,char** argv) {
 			bool sawZombie=false, sawSkeleton=false, sawArrow=false;
 			bool sawGrazingSheep=false, sawSheepStopGrazing=false;
 			int inkEvents=0;
+			int teleportEvents=0;
 			std::optional<float> cartX;
 			LanCartRidersPacket cartRiders;
 			std::optional<LanCartControlPacket> seatState;
@@ -2963,6 +2965,17 @@ int main(int argc,char** argv) {
 							assert(bubbles.read(p.data(),p.size()));
 							assert(bubbles.origin.x==6.5f && bubbles.origin.y==4.f && bubbles.origin.z==6.5f);
 							++drowningEvents;
+						}
+						if (!p.empty() && p[0]==LanProtocol::EndermanTeleport) {
+							assert(p.size()==26 && p[1]==0);
+							const float expected[]={6.5f,4.f,6.5f,10.5f,5.f,7.5f};
+							for(size_t i=0;i<6;++i) {
+								uint32_t bits=0;
+								for(size_t j=0;j<4;++j)bits=(bits<<8)|p[2+4*i+j];
+								float value;std::memcpy(&value,&bits,4);
+								assert(value==expected[i]);
+							}
+							++teleportEvents;
 						}
 						if (!p.empty() && p[0]==LanProtocol::SquidInk) {
 							LanSquidInkPacket ink;
@@ -3075,6 +3088,12 @@ int main(int argc,char** argv) {
 					assert(sheep->health==sheepHealth-2);
 					wait([&]{return drowningEvents>=1;});
 					assert(drowningEvents==1);
+					const Vec3 from(6.5f,4.f,6.5f),to(10.5f,5.f,7.5f);
+					Level other(false,"",level.getLevelData(),false,Level::Dimension::Nether);
+					server.endermanTeleport(from,to,other);
+					level.addEndermanTrail(from,to);
+					wait([&]{return teleportEvents>=1;});
+					assert(teleportEvents==1);
 					for (int y=4;y<=6;++y) assert(source.removeTile(6,y,6));
 					sheep->remove();
 					assert(SpawnedAnimal::spawn(source,17,6.5f,4.f,7.5f));

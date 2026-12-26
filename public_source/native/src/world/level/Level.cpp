@@ -688,6 +688,32 @@ void Level::destroyEffect(TileSource* source, int x, int y, int z, const Vec3& p
 	if (source) addBlockDebris(TilePos(x,y,z),source->getTile(x,y,z),source->getData(x,y,z));
 }
 
+void Level::addEndermanMotes(const Vec3& feet)
+{
+	// EnderMan::normalTick @ 0x21b0b8. Only the visual stream is advanced.
+	auto& rng=particleRandom;
+	if(rng.nextInt(5)!=0)return;
+	const auto [width,height]=SpawnedAnimal::adultSize(SpawnedAnimal::EndermanType);
+	for(int i=0;i<2;++i) {
+		const float x=(rng.nextFloat()-.5f)*width,y=rng.nextFloat()*height-.25f,z=(rng.nextFloat()-.5f)*width;
+		const float vx=rng.nextFloat()*2.f-1.f,vy=-rng.nextFloat(),vz=rng.nextFloat()*2.f-1.f;
+		addParticle(ParticleKind::Portal,feet+Vec3(x,y,z),Vec3(vx,vy,vz));
+	}
+}
+
+void Level::addEndermanTrail(const Vec3& from,const Vec3& to)
+{
+	if(!isClientSide && endermanTeleportListener)endermanTeleportListener(from,to);
+	const auto [width,height]=SpawnedAnimal::adultSize(SpawnedAnimal::EndermanType);
+	const Vec3 delta=to-from;
+	auto& rng=particleRandom;
+	for(int i=0;i<128 && particles.size()<2048;++i) {
+		const float vx=(rng.nextFloat()-.5f)*.2f,vy=(rng.nextFloat()-.5f)*.2f,vz=(rng.nextFloat()-.5f)*.2f;
+		const float ox=(rng.nextFloat()-.5f)*2.f*width,oy=rng.nextFloat()*height,oz=(rng.nextFloat()-.5f)*2.f*width;
+		addParticle(ParticleKind::Portal,from+delta*(i/127.f)+Vec3(ox,oy,oz),Vec3(vx,vy,vz));
+	}
+}
+
 void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,int tile,int data,int face)
 {
 	if (particles.size()>=2048) return;

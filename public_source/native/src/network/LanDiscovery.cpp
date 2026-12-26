@@ -538,6 +538,16 @@ void LanDiscovery::squidInk(const Entity& squid)
 		squidInkEvents.push_back({vanillaNonPlayerNamespace|uint64_t(squid.uniqueID),effect,squid.region?squid.region->getLevel():activeLevel});
 }
 
+void LanDiscovery::endermanTeleport(const Vec3& from,const Vec3& to,Level& source)
+{
+	if(worldEffects.size()>=64)return;
+	std::vector<uint8_t> packet{LanProtocol::EndermanTeleport,uint8_t(source.isNether())};
+	for(float coord:{from.x,from.y,from.z,to.x,to.y,to.z})putFloat(packet,coord);
+	// A player near either end should see the path, even for a long blink.
+	const Vec3 center=(from+to)*.5f;
+	worldEffects.push_back({center.x,center.y,center.z,64.f,std::move(packet),&source});
+}
+
 void LanDiscovery::drowningBubbles(const Vec3& origin,const Vec3& velocity,Level* source)
 {
 	const LanDrowningBubblesPacket effect{origin,velocity};
