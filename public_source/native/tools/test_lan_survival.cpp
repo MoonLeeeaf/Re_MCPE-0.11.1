@@ -1115,7 +1115,7 @@ int main(int argc,char** argv) {
 			fixture.path=platform.path;
 			const auto textures=assets/"textures/items";
 			std::filesystem::create_directories(textures);
-			const auto pixel=[&](const char* name,unsigned char red,unsigned char blue,unsigned char alpha) {
+			const auto pixel=[&](const char* name,unsigned char red,unsigned char blue,unsigned char alpha,int width=1,int height=1) {
 				std::ofstream out(textures/name,std::ios::binary);
 				const auto put=[&](uint32_t n){for(int shift:{24,16,8,0})out.put(char(n>>shift));};
 				const auto chunk=[&](const std::string& tag,const std::string& bytes) {
@@ -1123,16 +1123,31 @@ int main(int argc,char** argv) {
 					put(crc32(0,reinterpret_cast<const Bytef*>(raw.data()),raw.size()));
 				};
 				out.write("\x89PNG\r\n\x1a\n",8);
-				chunk("IHDR",std::string("\0\0\0\1\0\0\0\1\10\6\0\0\0",13));
-				const unsigned char raw[]={0,red,0,blue,alpha};unsigned char compressed[64];uLongf n=sizeof(compressed);
-				const int result=compress(compressed,&n,raw,sizeof(raw));assert(result==Z_OK);
-				chunk("IDAT",std::string(reinterpret_cast<const char*>(compressed),n));chunk("IEND",{});
+				std::string header(13,0);header[3]=char(width);header[7]=char(height);header[8]=8;header[9]=6;
+				chunk("IHDR",header);
+				std::vector<unsigned char> raw;
+				for(int y=0;y<height;++y) {
+					raw.push_back(0);
+					for(int x=0;x<width;++x)raw.insert(raw.end(),{red,0,blue,static_cast<unsigned char>(x>=16?0:alpha)});
+				}
+				uLongf n=compressBound(raw.size());std::vector<unsigned char> compressed(n);
+				const int result=compress(compressed.data(),&n,raw.data(),raw.size());assert(result==Z_OK);
+				chunk("IDAT",std::string(reinterpret_cast<const char*>(compressed.data()),n));chunk("IEND",{});
 			};
 			pixel("base.png",255,0,128);pixel("overlay.png",0,255,128);
 			std::ofstream(assets/"models/item/diamond_sword.json")<<R"({"parent":"item/generated","textures":{"layer0":"items/base","layer1":"items/overlay"}})";
 			PNGImage atlas;atlas.width=atlas.height=256;atlas.pixels.resize(256*256*4);
 			assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas)==1);
 			assert(atlas.pixels[0]==85 && atlas.pixels[1]==0 && atlas.pixels[2]==170 && atlas.pixels[3]==192);
+			pixel("overlay.png",0,255,128,32,32);
+			PNGImage hd;hd.width=hd.height=256;hd.pixels.resize(256*256*4);
+			assert(JavaResourcePack::compose(&fixture,"sound-options",true,hd,2)==1 && hd.width==512);
+			assert(hd.pixels[0]==85 && hd.pixels[2]==170 && hd.pixels[3]==192);
+			assert(hd.pixels[16*4]==255 && hd.pixels[16*4+2]==0 && hd.pixels[16*4+3]==128);
+			pixel("overlay.png",0,255,128,1,2); // Animated strips are not static layers.
+			pixel("diamond_sword.png",3,4,255);
+			assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas)==1);
+			assert(atlas.pixels[0]==3 && atlas.pixels[2]==4 && atlas.pixels[3]==255);
 			std::filesystem::remove(textures/"overlay.png");
 			pixel("diamond_sword.png",1,2,255);
 			assert(JavaResourcePack::compose(&fixture,"sound-options",true,atlas)==1);

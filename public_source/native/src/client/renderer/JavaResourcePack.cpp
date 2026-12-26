@@ -469,17 +469,33 @@ std::vector<std::string> itemLayers(const Pack& pack,std::string item) {
 	return layers;
 }
 
-// Composite straight-alpha, static square Java item layers into one PE cell.
-// Reject mismatched layers before writing any pixels to the destination atlas.
-bool blendLayers(PNGImage& base,const PNGImage& overlay) {
-	if(base.width<=0 || base.width!=overlay.width || base.height!=base.width || overlay.height!=overlay.width ||
-	   base.pixels.size()!=size_t(base.width)*base.height*4 || overlay.pixels.size()!=base.pixels.size())return false;
-	for(size_t i=0;i<base.pixels.size();i+=4) {
-		const unsigned a=overlay.pixels[i+3],b=base.pixels[i+3];
+// All generated layers span the same UV square, even in mixed-resolution
+// packs. Sample directly at the final atlas resolution, blending straight
+// alpha in declaration order. Never publish a partially decoded overlay.
+bool composeItemLayers(const Pack& pack,const std::vector<std::string>& layers,PNGImage& base,int maxWidth) {
+	if(base.width<=0 || base.height!=base.width)return false;
+	std::vector<PNGImage> images;
+	images.push_back(std::move(base));
+	size_t bytes=images.front().pixels.size();
+	int width=images.front().width;
+	for(size_t n=1;n<layers.size();++n) {
+		auto& layer=images.emplace_back();
+		if(!image(pack.get(layers[n]),layer) || layer.width!=layer.height)return false;
+		bytes+=layer.pixels.size();
+		if(bytes>16*1024*1024)return false;
+		width=std::max(width,layer.width);
+	}
+	width=std::min(width,maxWidth);
+	base.width=base.height=width;
+	base.pixels.assign(size_t(width)*width*4,0);
+	for(const auto& layer:images)for(int y=0;y<width;++y)for(int x=0;x<width;++x) {
+		const auto* src=layer.pixels.data()+4*((y*layer.height/width)*layer.width+x*layer.width/width);
+		auto* dst=base.pixels.data()+4*(y*width+x);
+		const unsigned a=src[3],b=dst[3];
 		if(!a)continue;
 		const unsigned alpha=a*255+b*(255-a);
-		for(int j=0;j<3;++j)base.pixels[i+j]=uint8_t((overlay.pixels[i+j]*a*255+base.pixels[i+j]*b*(255-a)+alpha/2)/alpha);
-		base.pixels[i+3]=uint8_t((alpha+127)/255);
+		for(int j=0;j<3;++j)dst[j]=uint8_t((src[j]*a*255+dst[j]*b*(255-a)+alpha/2)/alpha);
+		dst[3]=uint8_t((alpha+127)/255);
 	}
 	return true;
 }
@@ -514,6 +530,7 @@ const unsigned char* JavaResourcePack::Animation::frame(unsigned tick) const {
 int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PNGImage& atlas,int maxScale,
                               std::vector<Animation>* animations) {
 	if(animations) animations->clear();
+	maxScale=std::clamp(maxScale,1,8);
 	if(!p || atlas.width!=(items?256:512) || atlas.height!=256 || atlas.pixels.size()!=size_t(atlas.width)*atlas.height*4) return 0;
 	const auto mapping=p->readAssetFile(std::string(builtin)+"atlas-map.txt")+
 		"\nterrain 0 240 16 16 assets/minecraft/textures/blocks/portal.png assets/minecraft/textures/blocks/portal.png\n";
@@ -536,14 +553,7 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 				const auto layers=itemLayers(pack,java.substr(prefix.size(),java.size()-prefix.size()-4));
 				if(!layers.empty() && (layers.size()>1 || layers.front()!=java) && image(pack.get(layers.front()),tile) && tile.height>=tile.width) {
 					if(layers.size()==1){java=layers.front();fromPack=true;}
-					else if(tile.height==tile.width && tile.pixels.size()<=8*1024*1024) {
-						bool complete=true;
-						for(size_t n=1;n<layers.size();++n) {
-							PNGImage overlay;
-							if(!image(pack.get(layers[n]),overlay) || !blendLayers(tile,overlay)){complete=false;break;}
-						}
-						fromPack=privateFrame=complete;
-					}
+					else fromPack=privateFrame=composeItemLayers(pack,layers,tile,w*maxScale);
 				}
 			}
 		}
