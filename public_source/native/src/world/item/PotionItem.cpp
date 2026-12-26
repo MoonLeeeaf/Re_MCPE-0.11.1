@@ -34,26 +34,44 @@ ItemInstance* PotionItem::useTimeDepleted(ItemInstance* stack,Level* level,Playe
 	return stack;
 }
 
+int PotionItem::effectDuration(int data,float strength)
+{
+	if(!(strength>0.f && strength<=1.f))return 0;
+	int base=0;
+	switch(data&63) {
+	case Regeneration:case Poison:base=data&Strong?440:data&Extended?2400:900;break;
+	case Weakness:case Slowness:base=data&Extended?4800:1800;break;
+	case Swiftness:case Strength:case Leaping:base=data&Strong?1800:data&Extended?9600:3600;break;
+	case NightVision:case Invisibility:case FireResistance:case WaterBreathing:base=data&Extended?9600:3600;break;
+	default:return 0;
+	}
+	// ThrownPotion::onHit @ 0xc20c98..0xc20cb6 rounds the scaled duration
+	// and skips effects shorter than 21 ticks. Instant effects are separate.
+	const int ticks=int(strength*base+.5f);
+	return ticks>=21?ticks:0;
+}
+
 void PotionItem::applyEffect(Player& target,int data,float strength) {
-	if(!target.isAlive() || strength<=0) return;
+	if(!target.isAlive() || !(strength>0.f && strength<=1.f)) return;
 	auto* player=&target;
 	const int type=data&63, amp=(data&Strong)?1:0;
-	const auto duration=[&](int normal,int extended,int strong){return int(strength*(data&Strong?strong:data&Extended?extended:normal)+.5f);};
+	const int ticks=effectDuration(data,strength);
+	if(!ticks && type!=Healing && type!=Harming)return;
 	const auto merge=[&](int& ticks,int& amplifier,int time){if(amp>amplifier || !ticks || (amp==amplifier && time>ticks)){ticks=time;amplifier=amp;}};
 	switch (type) {
 	case Healing: player->heal(int(strength*(4<<amp)+.5f)); break;
 	case Harming: { auto cause=EntityDamageSource::ofCause(13); player->hurt(cause,int(strength*(6<<amp)+.5f)); break; }
-	case Regeneration: merge(player->regenerationTicks,player->regenerationAmplifier,duration(900,2400,440)); break;
-	case Swiftness: merge(player->speedPotionTicks,player->speedPotionAmplifier,duration(3600,9600,1800)); break;
-	case FireResistance: player->fireResistanceTicks=std::max(player->fireResistanceTicks,duration(3600,9600,3600)); break;
-	case Strength: merge(player->strengthTicks,player->strengthAmplifier,duration(3600,9600,1800)); break;
-	case Weakness: player->weaknessTicks=std::max(player->weaknessTicks,duration(1800,4800,1800)); break;
-	case Slowness: player->slowTicks=std::max(player->slowTicks,duration(1800,4800,1800)); break;
-	case WaterBreathing: player->waterBreathingTicks=std::max(player->waterBreathingTicks,duration(3600,9600,3600)); break;
-	case Leaping: merge(player->jumpPotionTicks,player->jumpPotionAmplifier,duration(3600,9600,1800)); break;
-	case Poison: player->addFoodEffect(19,duration(900,2400,440),amp); break;
-	case NightVision: player->addFoodEffect(16,duration(3600,9600,3600),0); break;
-	case Invisibility: player->addFoodEffect(14,duration(3600,9600,3600),0); break;
+	case Regeneration: merge(player->regenerationTicks,player->regenerationAmplifier,ticks); break;
+	case Swiftness: merge(player->speedPotionTicks,player->speedPotionAmplifier,ticks); break;
+	case FireResistance: player->fireResistanceTicks=std::max(player->fireResistanceTicks,ticks); break;
+	case Strength: merge(player->strengthTicks,player->strengthAmplifier,ticks); break;
+	case Weakness: player->weaknessTicks=std::max(player->weaknessTicks,ticks); break;
+	case Slowness: player->slowTicks=std::max(player->slowTicks,ticks); break;
+	case WaterBreathing: player->waterBreathingTicks=std::max(player->waterBreathingTicks,ticks); break;
+	case Leaping: merge(player->jumpPotionTicks,player->jumpPotionAmplifier,ticks); break;
+	case Poison: player->addFoodEffect(19,ticks,amp); break;
+	case NightVision: player->addFoodEffect(16,ticks,0); break;
+	case Invisibility: player->addFoodEffect(14,ticks,0); break;
 	}
 }
 

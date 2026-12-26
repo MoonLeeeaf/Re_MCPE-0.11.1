@@ -3910,6 +3910,17 @@ int main(int argc,char** argv) {
 			assert(!stand->getItem(3) && stand->getItem(0)->getAuxValue()==P::WaterBreathing);
 			assert(P::brew(P::Awkward|P::Splash,Item::fish_raw->id,0)==-1);
 			assert(P::brew(P::Awkward|P::Splash,Item::fish_raw->id,3)==(P::WaterBreathing|P::Splash));
+			// The edge of a splash must not replace an active effect with a
+			// stronger dose that will expire in a second or less.
+			Player drinker(*player->getLevel(),false);
+			P::applyEffect(drinker,P::Swiftness,1.f);
+			P::applyEffect(drinker,P::Swiftness|P::Strong|P::Splash,20.4f/1800.f);
+			assert(drinker.speedPotionTicks==3600 && drinker.speedPotionAmplifier==0);
+			P::applyEffect(drinker,P::Swiftness|P::Strong|P::Splash,20.6f/1800.f);
+			assert(drinker.speedPotionTicks==21 && drinker.speedPotionAmplifier==1);
+			assert(P::effectDuration(P::Poison|P::Extended,1.f)==2400);
+			assert(P::effectDuration(P::NightVision|P::Extended,.5f)==4800);
+			assert(P::effectDuration(P::Harming,1.f)==0);
 		}
 		ItemInstance durabilityBook(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(ItemInstance::Enchantment::Unbreaking,3));
 		assert(EnchantedBookItem::apply(durabilityBook,repaired) && repaired.enchantmentLevel==3 && repaired.unbreakingLevel==3);
@@ -4177,6 +4188,8 @@ int main(int argc,char** argv) {
 			auto* cow=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
 			cow->health=2;cow->applyPotion(PotionItem::Healing,1.f);assert(cow->health==6);
 			cow->applyPotion(PotionItem::Poison,1.f);cow->tick(source);assert(cow->health==5);
+			cow->applyPotion(PotionItem::Swiftness|PotionItem::Strong|PotionItem::Splash,20.4f/1800.f);
+			assert(cow->potionMovementScale()==1.f);
 			cow->applyPotion(PotionItem::Swiftness|PotionItem::Strong,1.f);
 			cow->applyPotion(PotionItem::Swiftness,1.f);
 			cow->applyPotion(PotionItem::Strength,1.f);

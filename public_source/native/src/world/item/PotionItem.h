@@ -15,6 +15,7 @@ public:
 	const std::string& getDescriptionId(const ItemInstance*) const override;
 	static constexpr int RabbitFootId=414, SpiderEyeId=375, FermentedEyeId=376, GoldenCarrotId=396;
 	static int brew(int potion,int ingredient,int aux=0);
+	static int effectDuration(int data,float strength);
 	static void applyEffect(Player&,int data,float strength=1.f);
 	const TextureUVCoordinateSet& getIconForData(int data) const override;
 private:

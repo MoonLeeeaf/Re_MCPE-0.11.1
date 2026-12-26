@@ -118,11 +118,12 @@ void SpawnedAnimal::checkNaturalDespawn(Level& level)
 }
 
 void SpawnedAnimal::applyPotion(int data,float strength) {
-	if(!isAlive() || strength<=0.f) return;
+	if(!isAlive() || !(strength>0.f && strength<=1.f)) return;
 	using P=PotionItem;
 	const bool undead=type==32 || type==SkeletonType || type==PigZombieType || type==WitherSkeletonType;
 	const int effect=data&63, amp=(data&P::Strong)?1:0;
-	const auto duration=[&](int base,int extended,int strong){return int(strength*(amp?strong:data&P::Extended?extended:base)+.5f);};
+	const int ticks=P::effectDuration(data,strength);
+	if(!ticks && effect!=P::Healing && effect!=P::Harming)return;
 	const auto merge=[&](int& ticks,int& amplifier,int time){if(!ticks || amp>amplifier || (amp==amplifier && time>ticks)){ticks=time;amplifier=amp;}};
 	if(effect==P::Healing || effect==P::Harming) {
 		const bool healEffect=(effect==P::Healing)!=undead;
@@ -130,19 +131,19 @@ void SpawnedAnimal::applyPotion(int data,float strength) {
 		if(healEffect) health=std::min(getMaxHealth(),health+amount);
 		else {auto cause=EntityDamageSource::ofCause(13);hurt(cause,amount);}
 	} else if(effect==P::Regeneration && !undead) {
-		merge(potionRegen,potionRegenAmplifier,duration(900,2400,440));
+		merge(potionRegen,potionRegenAmplifier,ticks);
 	} else if(effect==P::Poison && !undead && type!=CaveSpiderType) {
-		merge(potionPoison,potionPoisonAmplifier,duration(900,2400,440));
+		merge(potionPoison,potionPoisonAmplifier,ticks);
 	} else if(effect==P::FireResistance) {
-		potionFire=std::max(potionFire,duration(3600,9600,3600));fire=0;
-	} else if(effect==P::Swiftness)merge(potionSpeed,potionSpeedAmplifier,duration(3600,9600,1800));
-	else if(effect==P::Strength)merge(potionStrength,potionStrengthAmplifier,duration(3600,9600,1800));
-	else if(effect==P::Leaping)merge(potionJump,potionJumpAmplifier,duration(3600,9600,1800));
-	else if(effect==P::Weakness)potionWeakness=std::max(potionWeakness,duration(1800,4800,1800));
-	else if(effect==P::Slowness)potionSlow=std::max(potionSlow,duration(1800,4800,1800));
-	else if(effect==P::WaterBreathing)potionBreathing=std::max(potionBreathing,duration(3600,9600,3600));
-	else if(effect==P::Invisibility)potionInvisible=std::max(potionInvisible,duration(3600,9600,3600));
-	else if(effect==P::NightVision)potionNightVision=std::max(potionNightVision,duration(3600,9600,3600));
+		potionFire=std::max(potionFire,ticks);fire=0;
+	} else if(effect==P::Swiftness)merge(potionSpeed,potionSpeedAmplifier,ticks);
+	else if(effect==P::Strength)merge(potionStrength,potionStrengthAmplifier,ticks);
+	else if(effect==P::Leaping)merge(potionJump,potionJumpAmplifier,ticks);
+	else if(effect==P::Weakness)potionWeakness=std::max(potionWeakness,ticks);
+	else if(effect==P::Slowness)potionSlow=std::max(potionSlow,ticks);
+	else if(effect==P::WaterBreathing)potionBreathing=std::max(potionBreathing,ticks);
+	else if(effect==P::Invisibility)potionInvisible=std::max(potionInvisible,ticks);
+	else if(effect==P::NightVision)potionNightVision=std::max(potionNightVision,ticks);
 }
 
 float SpawnedAnimal::potionMovementScale() const {return (potionSpeed?1.f+.2f*(potionSpeedAmplifier+1):1.f)*(potionSlow?.85f:1.f);}
