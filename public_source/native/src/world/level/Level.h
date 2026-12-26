@@ -102,13 +102,14 @@ class Level
 	// ---- world helpers ----------------------------------------------------
 	bool mayInteract(Player* player, int x, int y, int z);
 	void destroyEffect(TileSource* source, int x, int y, int z, const Vec3& pos);
-	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust, Flame, LargeSmoke, LavaSplash, WaterDrip, LavaDrip, WaterSplash, Bubble, Ink };
+	enum class ParticleKind { Debris, ItemFragment, Smoke, Explosion, RedDust, Flame, LargeSmoke, LavaSplash, WaterDrip, LavaDrip, WaterSplash, Bubble, Ink, Portal };
 	struct Particle {
 		Vec3 pos, previous, velocity;
 		ParticleKind kind;
 		int age, life;
 		float size, shade, u0, v0, u1, v1;
 		unsigned tint=0xffffff;
+		Vec3 origin{};
 		bool biomeFoliage=false;
 		bool biomeGrass=false;
 		int tintX=0,tintZ=0;

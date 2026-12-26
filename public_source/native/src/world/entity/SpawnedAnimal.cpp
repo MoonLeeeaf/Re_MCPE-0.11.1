@@ -258,6 +258,17 @@ bool SpawnedAnimal::blink(TileSource& source,Player* toward)
 		for(auto* e:source.getLevel()->getEntities())if(e && e!=this && !e->removed && !e->isRemoved && (e->isMob() || e->isPlayer()) && box.intersects(e->bb)){safe=false;break;}
 		if(!safe)continue;
 		navigation.stop();strolling=false;motionX=motionY=motionZ=fallDistance=0.f;
+		// EnderMan::teleport @ 0x235f80 (0.11.1): scatter 128 particles
+		// including both endpoints, and play the sound at both positions.
+		auto& level=*source.getLevel();
+		auto& visual=level.getParticleRandom();
+		const Vec3 from(posX,bb.y0,posZ),delta=Vec3(x,float(y),z)-from;
+		for(int i=0;i<128;++i) {
+			const float vx=(visual.nextFloat()-.5f)*.2f,vy=(visual.nextFloat()-.5f)*.2f,vz=(visual.nextFloat()-.5f)*.2f;
+			const float ox=(visual.nextFloat()-.5f)*2.f*bbWidth,oy=visual.nextFloat()*bbHeight,oz=(visual.nextFloat()-.5f)*2.f*bbWidth;
+			level.addParticle(Level::ParticleKind::Portal,from+delta*(i/127.f)+Vec3(ox,oy,oz),Vec3(vx,vy,vz));
+		}
+		level.playSound(posX,posY,posZ,"mob.enderman.portal",1.f,1.f);
 		setPos(x,float(y),z);prevPosX=x;prevPosY=float(y);prevPosZ=z;
 		playSound("mob.enderman.portal",1.f,1.f);
 		return true;
@@ -462,7 +473,16 @@ void SpawnedAnimal::tick(TileSource& source)
 	bool pursuing=false;
 	checkWebContact(source);
 	if (type>=32 && !level.isClientSide) {
-		if(type==EndermanType && isAlive())tickEndermanBlocks(source);
+		if(type==EndermanType && isAlive()) {
+			tickEndermanBlocks(source);
+			// EnderMan::normalTick @ 0x21b0b8 draws a pair on one in five ticks.
+			auto& visual=level.getParticleRandom();
+			if(visual.nextInt(5)==0)for(int i=0;i<2;++i) {
+				const float x=posX+(visual.nextFloat()-.5f)*bbWidth,y=posY-.25f+visual.nextFloat()*bbHeight,z=posZ+(visual.nextFloat()-.5f)*bbWidth;
+				const float vx=visual.nextFloat()*2.f-1.f,vy=-visual.nextFloat(),vz=visual.nextFloat()*2.f-1.f;
+				level.addParticle(Level::ParticleKind::Portal,Vec3(x,y,z),Vec3(vx,vy,vz));
+			}
+		}
 		if((isNetherMob(type) || type==EndermanType) && --ambientDelay<=0) {
 			ambientDelay=80+level.getRandom().nextInt(120);
 			const char* sound=type==GhastType?"mob.ghast.moan":type==BlazeType?"mob.blaze.breathe":type==PigZombieType?(angerTicks?"mob.zombiepig.zpigangry":"mob.zombiepig.zpig"):nullptr;

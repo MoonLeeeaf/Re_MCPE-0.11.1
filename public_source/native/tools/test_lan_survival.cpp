@@ -4253,11 +4253,27 @@ int main(int argc,char** argv) {
 			world.removeEntity(&viewer);enderman->tick(source);assert(!enderman->isAngryEnderman());
 			// A projectile may move the mob, but never hurts it or generates a landing chunk.
 			EntityDamageSource arrowHit;arrowHit.cause=3;
+			std::vector<Vec3> portalSounds;
+			world.setSoundListener([&](float x,float y,float z,const std::string& name,float,float) {
+				if(name=="mob.enderman.portal")portalSounds.emplace_back(x,y,z);
+			});
+			const size_t priorParticles=world.getParticles().size();
 			const Vec3 before(restoredEnderman->posX,restoredEnderman->posY,restoredEnderman->posZ);
 			const bool escaped=restoredEnderman->hurt(arrowHit,5);
+			world.setSoundListener({});
+			assert(escaped && world.getParticles().size()==priorParticles+128);
+			assert(portalSounds.size()==2);
 			assert(restoredEnderman->health==37);
-			assert(escaped==(restoredEnderman->distanceToSqr(before.x,before.y,before.z)>0.f));
-			if(escaped) {
+			assert(restoredEnderman->distanceToSqr(before.x,before.y,before.z)>0.f);
+			{
+				assert(portalSounds.front().distanceToSqr(before)==0.f);
+				assert(portalSounds.back().distanceToSqr(Vec3(restoredEnderman->posX,restoredEnderman->posY,restoredEnderman->posZ))==0.f);
+				for(size_t i=0;i<128;++i) {
+					const auto& particle=world.getParticles()[priorParticles+i];
+					assert(particle.kind==Level::ParticleKind::Portal && particle.life>=40 && particle.life<50);
+					const auto center=before+(portalSounds.back()-before)*(i/127.f);
+					assert(std::abs(particle.pos.x-center.x)<=.601f && std::abs(particle.pos.z-center.z)<=.601f);
+				}
 				const int x=int(std::floor(restoredEnderman->posX)),y=int(restoredEnderman->bb.y0),z=int(std::floor(restoredEnderman->posZ));
 				assert(source.isSolidBlockingTile(x,y-1,z));
 				for(int h=y;h<y+3;++h)assert(!source.getMaterial(x,h,z)->isLiquid());
@@ -4440,6 +4456,21 @@ int main(int argc,char** argv) {
 			Level again(false,path.string(),&data);
 			assert(again.getTileSource().getTilePtr(1,101,1)==Tile::obsidian);
 			assert(again.getChunkAt(17,1) && !again.getChunkAt(17,1)->needsLocalSave());
+		}
+		{
+			Level particles(false);
+			const Vec3 start(4,71,8),velocity(.2f,-.4f,.6f);
+			particles.addParticle(Level::ParticleKind::Portal,start,velocity);
+			const int life=particles.getParticles().front().life;
+			for(int i=0;i<life-1;++i) {
+				particles.tick();
+				const auto& p=particles.getParticles().front();
+				const float t=float(i)/life;
+				const Vec3 expected=start+Vec3(0,1.f-t,0)+velocity*(1.f+t-2.f*t*t);
+				assert(p.kind==Level::ParticleKind::Portal && p.pos.distanceToSqr(expected)<1.e-8f);
+			}
+			particles.tick();
+			for(const auto& p:particles.getParticles())assert(p.kind!=Level::ParticleKind::Portal);
 		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));

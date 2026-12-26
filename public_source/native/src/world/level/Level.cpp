@@ -366,6 +366,14 @@ void Level::tick()
 		auto& particle=particles[i];
 		++particle.age;
 		particle.previous=particle.pos;
+		if (particle.kind==ParticleKind::Portal) {
+			// PortalParticle::normalTick @ 0x15cc20 uses the pre-increment
+			// age and an absolute offset, not accumulated velocity.
+			const float t=float(particle.age-1)/particle.life;
+			particle.pos=particle.origin+particle.velocity*(1.f+t-2.f*t*t);
+			particle.pos.y+=1.f-t;
+			continue;
+		}
 		if (particle.kind==ParticleKind::Bubble) {
 			tickBubble(particle);
 			continue;
@@ -737,6 +745,13 @@ void Level::addParticle(ParticleKind kind,const Vec3& pos,const Vec3& velocity,i
 		p.life=int(8.f/(.2f+.8f*rng.nextFloat()));
 		p.size=.025f+.035f*rng.nextFloat(); p.shade=1.f;
 		p.u0=0.f; p.u1=1.f/16.f; p.v0=2.f/16.f; p.v1=3.f/16.f;
+	} else if (kind==ParticleKind::Portal) {
+		// PortalParticle::init @ 0x1668d0, first eight atlas cells.
+		p.origin=pos;
+		p.u0=rng.nextInt(8)/16.f;p.v0=0;p.u1=p.u0+1.f/16.f;p.v1=1.f/16.f;
+		p.life=40+rng.nextInt(10);
+		p.size=.1f*(.5f+.2f*rng.nextFloat());
+		p.shade=.4f+.6f*rng.nextFloat();p.tint=0xff4de6;
 	} else if (kind==ParticleKind::Ink) {
 		p.life=int(60.f/(.2f+.8f*rng.nextFloat()));
 		p.size=.15f+.15f*rng.nextFloat();

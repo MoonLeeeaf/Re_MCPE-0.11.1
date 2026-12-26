@@ -2439,9 +2439,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const bool waterSplash=particle.kind==Level::ParticleKind::WaterSplash;
 			const bool bubble=particle.kind==Level::ParticleKind::Bubble;
 			const bool ink=particle.kind==Level::ParticleKind::Ink;
-			const bool fixedSprite=fragment || flame || lavaSplash || drip || waterSplash || bubble;
+			const bool portal=particle.kind==Level::ParticleKind::Portal;
+			const bool fixedSprite=fragment || flame || lavaSplash || drip || waterSplash || bubble || portal;
 			const float age=std::clamp((particle.age+skyPartialTick)/particle.life,0.f,1.f);
-			const float r=particle.size*(fragment || drip || bubble ? 1.f : lavaSplash ? 1.f-age*age :
+			// PortalParticle::render @ 0x15f070: grow towards the end of the arc.
+			const float r=particle.size*(portal ? age*(2.f-age) : fragment || drip || bubble ? 1.f : lavaSplash ? 1.f-age*age :
 			    flame ? 1.f-.5f*age*age : ink ? .5f+.5f*std::min(1.f,age*16.f) :
 			    redDust ? std::min(1.f,age*32.f) : .5f+age);
 			const float frame=(ink ? 8-std::min(8,int(age*8)) : 7-std::min(7,int(age*8)))/16.f;
