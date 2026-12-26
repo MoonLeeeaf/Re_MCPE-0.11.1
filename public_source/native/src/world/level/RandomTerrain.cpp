@@ -130,10 +130,19 @@ void carveNetherCaves(LevelChunk& chunk,uint32_t seed) {
 	// twice the Overworld tunnel width and half-height ellipsoids.
 	Random world{int32_t(seed)};
 	const auto mx=(world.genrand_int32()>>2)*2u+1u,mz=(world.genrand_int32()>>2)*2u+1u;
+	// Overlapping decoration windows repeat the same 17x17 source rolls.
+	// Only cache empty sources. A live source must replay its MT stream in
+	// full because the tunnel branches depend on the destination chunk.
+	struct Roll { uint32_t seed; bool empty; };
+	static thread_local Roll rolls[32][32]{};
 	for(int x=chunk.chunkX-8;x<=chunk.chunkX+8;++x)for(int z=chunk.chunkZ-8;z<=chunk.chunkZ+8;++z) {
-		Random rng{int32_t((uint32_t(x)*mx+uint32_t(z)*mz)^seed)};
+		const uint32_t sourceSeed=(uint32_t(x)*mx+uint32_t(z)*mz)^seed;
+		auto& roll=rolls[unsigned(x)&31][unsigned(z)&31];
+		if(roll.empty && roll.seed==sourceSeed)continue;
+		Random rng{int32_t(sourceSeed)};
 		const int a=rng.nextInt(10)+1,b=rng.nextInt(a)+1,count=rng.nextInt(b);
-		if(rng.nextInt(5)!=0) continue;
+		roll={sourceSeed,!count || rng.nextInt(5)!=0};
+		if(roll.empty)continue;
 		for(int i=0;i<count;++i) {
 			const float px=x*16+rng.nextInt(16),py=rng.nextInt(128),pz=z*16+rng.nextInt(16);
 			int tunnels=1;

@@ -71,6 +71,11 @@ private:
 	// Empty entries delimit the lighting for a prefetched chunk.
 	std::deque<std::optional<LightUpdate>> viewLighting;
 	unsigned pendingViewChunks=0;
+	// First terrain snapshots are normally drained during play. Explicit
+	// saves still flush all dirty chunks, including failed writes and edits.
+	struct InitialSave { ChunkPos pos; uint64_t afterLighting; };
+	uint64_t completedViewChunks=0;
+	std::deque<InitialSave> initialSaves;
 	uint32_t randomTickState=0;
 	LocalChunkStorage storage;
 	OriginalChunkStorage original;

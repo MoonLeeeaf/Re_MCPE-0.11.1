@@ -4409,6 +4409,38 @@ int main(int argc,char** argv) {
 			for(int i=0;i<24;++i)blaze->tick(blocks);
 			assert(blaze->onGround && blaze->bb.y0==88.f && blaze->health==health);
 		}
+		// Walking into fresh terrain should not defer every snapshot to the
+		// next portal. A later edit must still survive the full save barrier.
+		{
+			const auto path=std::filesystem::path(folder)/"incremental-chunk-save";
+			std::filesystem::create_directories(path);
+			const auto files=path/"reconstructed-chunks";
+			{
+				Level level(false,path.string(),&data);
+				auto* a=level.getChunkAt(1,1);auto* b=level.getChunkAt(17,1);
+				assert(a && b && a->needsLocalSave() && b->needsLocalSave());
+				auto* chunks=level.getChunkSource();auto& blocks=level.getTileSource();
+				chunks->tickChunks(blocks);
+				assert(!a->needsLocalSave() && b->needsLocalSave());
+				assert(std::filesystem::is_regular_file(files/"0.0.bin"));
+				assert(blocks.setTile(1,101,1,TileID(Tile::obsidian->id),2));
+				std::filesystem::create_directory(files/"1.0.bin.tmp");
+				chunks->tickChunks(blocks);
+				assert(a->needsLocalSave() && b->needsLocalSave());
+				assert(std::filesystem::remove(files/"1.0.bin.tmp"));
+				assert(level.saveDirtyChunks() && !a->needsLocalSave() && !b->needsLocalSave());
+				auto* view=chunks->requestChunk(ChunkPos(2,0),ChunkSource::LOAD_MODE_VIEW);
+				assert(view && view->needsLocalSave());
+				chunks->tickChunks(blocks);
+				assert(view->needsLocalSave());
+				assert(chunks->advanceViewLighting(std::chrono::steady_clock::time_point::max()));
+				chunks->tickChunks(blocks);
+				assert(!view->needsLocalSave());
+			}
+			Level again(false,path.string(),&data);
+			assert(again.getTileSource().getTilePtr(1,101,1)==Tile::obsidian);
+			assert(again.getChunkAt(17,1) && !again.getChunkAt(17,1)->needsLocalSave());
+		}
 		assert(LevelStorageSource(folder).createLevel("dimension-test",data));
 		assert(host.startLocalGame("dimension-test"));
 		auto* player=host.getPlayer();
@@ -4476,6 +4508,17 @@ int main(int argc,char** argv) {
 			assert(std::equal(std::begin(a->blockLight),std::end(a->blockLight),std::begin(b->blockLight)));
 			// Compare the same seed before ticking one side or building the portal.
 			assert(std::equal(std::begin(a->tileData),std::end(a->tileData),std::begin(b->tileData)));
+			// A full emitter adjacent to another emitter must still darken
+			// when replaced with opaque rock. Test both removal and relighting.
+			{
+				auto& light=first.getTileSource();
+				for(int x:{53,54})light.setTile(x,113,-25,TileID(Tile::lightGem->id),3);
+				assert(light.getBrightness(LightLayer::Block,54,113,-25).value==15);
+				assert(light.setTile(54,113,-25,TileID(Tile::rock->id),3));
+				assert(light.getBrightness(LightLayer::Block,54,113,-25).value==0);
+				assert(light.removeTile(54,113,-25));
+				assert(light.getBrightness(LightLayer::Block,54,113,-25).value==14);
+			}
 			second.getChunkAt(64,-32);
 			{
 				// A retained dimension must not run edge simulation after the

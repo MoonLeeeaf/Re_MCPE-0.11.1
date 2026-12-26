@@ -121,7 +121,23 @@ bool LightUpdate::advance(unsigned& work)
 		}
 		if (value==chunk->getBrightness(*lightLayer,x,p.y,z).value) continue;
 		chunk->setBrightness(*lightLayer,x,p.y,z,Brightness(value));
-		for (const auto& d : offsets) if (neighbor(d[0],d[2])) seed(p.x+d[0],p.y+d[1],p.z+d[2]);
+		for (const auto& d : offsets) {
+			const int ny=p.y+d[1];
+			if(unsigned(ny)>=128)continue;
+			const auto* other=neighbor(d[0],d[2]);
+			if(!other)continue;
+			const int nx=p.x+d[0],nz=p.z+d[2];
+			if(!sky) {
+				// A lava sea is mostly faces between full-strength emitters and
+				// opaque rock. Neither can change from a neighbor's light. Still
+				// revisit stale values after a block replacement or emitter removal.
+				const int id=other->getTile(nx&15,ny,nz&15);
+				const int emission=Tile::lightEmission[id];
+				if((emission==15 || Tile::lightBlock[id]>=15) &&
+				   other->getBrightness(*lightLayer,nx&15,ny,nz&15).value==emission)continue;
+			}
+			seed(nx,ny,nz);
+		}
 	}
 	return seeded && queue.empty();
 }

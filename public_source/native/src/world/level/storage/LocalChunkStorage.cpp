@@ -124,7 +124,9 @@ bool LocalChunkStorage::save(LevelChunk& chunk) const
 	std::memcpy(raw.data()+payloadSize, containers.data(), containers.size());
 	uLongf packedSize=compressBound(raw.size());
 	std::vector<uint8_t> compressed(packedSize);
-	if (compress2(compressed.data(),&packedSize,raw.data(),raw.size(),Z_DEFAULT_COMPRESSION)!=Z_OK) return false;
+	// Preserve the MCR5 stream and checksum, but bound match search during
+	// synchronous portal and autosave flushes. Level 3 trades size for latency.
+	if (compress2(compressed.data(),&packedSize,raw.data(),raw.size(),3)!=Z_OK) return false;
 	std::array<uint8_t,headerSize> header;
 	std::memcpy(header.data(),magic,4);
 	put32(header.data()+4,uint32_t(chunk.chunkX));

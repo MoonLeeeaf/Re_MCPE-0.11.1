@@ -54,13 +54,30 @@ void generateNether(LevelChunk& chunk,uint32_t seed) {
 
 void generateNether015(LevelChunk& chunk,uint32_t seed,const TerrainNoise& noise,bool features,bool decorate,bool surfaceOrder) {
 	std::array<float,17> grid[5][5];
-	for(int x=0;x<5;++x)for(int z=0;z<5;++z)grid[x][z]=noise.netherDensityColumn(chunk.chunkX*4+x,chunk.chunkZ*4+z);
+	// Neighboring raw chunks share their outer density columns. Reuse the
+	// exact samples without changing interpolation or the surface RNG stream.
+	struct Column { std::array<float,17> values; int x,z; uint32_t seed; bool valid; };
+	static thread_local Column columns[32][32]{};
+	for(int x=0;x<5;++x)for(int z=0;z<5;++z) {
+		const int gx=chunk.chunkX*4+x,gz=chunk.chunkZ*4+z;
+		auto& column=columns[unsigned(gx)&31][unsigned(gz)&31];
+		if(!column.valid || column.x!=gx || column.z!=gz || column.seed!=seed)
+			column={noise.netherDensityColumn(gx,gz),gx,gz,seed,true};
+		grid[x][z]=column.values;
+	}
 	const auto mix=[](float a,float b,float t){return a+(b-a)*t;};
-	for(int x=0;x<16;++x)for(int z=0;z<16;++z)for(int y=0;y<128;++y) {
-		const int cx=x/4,cz=z/4,cy=y/8; const float fx=(x%4)*.25f,fz=(z%4)*.25f,fy=(y%8)*.125f;
+	for(int x=0;x<16;++x)for(int z=0;z<16;++z) {
+		const int cx=x/4,cz=z/4; const float fx=(x%4)*.25f,fz=(z%4)*.25f;
 		const auto plane=[&](int yy){return mix(mix(grid[cx][cz][yy],grid[cx+1][cz][yy],fx),mix(grid[cx][cz+1][yy],grid[cx+1][cz+1][yy],fx),fz);};
-		const float density=mix(plane(cy),plane(cy+1),fy);
-		chunk.tileData[LevelChunk::index(x,y,z)]=density>0?87:y<32?11:0;
+		float low=plane(0);
+		for(int cy=0;cy<16;++cy) {
+			const float high=plane(cy+1);
+			for(int k=0;k<8;++k) {
+				const float density=mix(low,high,k*.125f);
+				chunk.tileData[LevelChunk::index(x,cy*8+k,z)]=density>0?87:cy<4?11:0;
+			}
+			low=high;
+		}
 	}
 	// buildSurfaces @ 0xd73b50: bedrock is applied separately on both
 	// ends and surface replacement is limited to the 60..65 band.
@@ -309,6 +326,8 @@ LevelChunk* FlatLevelSource::publishChunk(std::unique_ptr<LevelChunk> prepared, 
 	chunk->generatedVillagers.clear();
 	chunk->generatedNetherSpawners.clear();
 	chunk->generatedNetherChests.clear();
+	if(storage.enabled() && !chunk->terrainReadFailed && chunk->needsLocalSave())
+		initialSaves.push_back({ChunkPos(chunk->chunkX,chunk->chunkZ),completedViewChunks+pendingViewChunks});
 	return chunk;
 }
 
@@ -318,6 +337,7 @@ bool FlatLevelSource::advanceViewLighting(std::chrono::steady_clock::time_point 
 		if (!viewLighting.front()) {
 			viewLighting.pop_front();
 			--pendingViewChunks;
+			++completedViewChunks;
 			continue;
 		}
 		unsigned work=512;
@@ -469,6 +489,14 @@ void FlatLevelSource::tickChunks(TileSource& source)
 	     it != chunks.end(); ++it) {
 		if (it->second) it->second->tickTileEntities(source);
 	}
+	// Spread the compression cost of newly explored terrain over game ticks.
+	// Keep the lighting tail in memory until the initial propagation finishes.
+	// An unsuccessful write stays dirty for the next normal save barrier.
+	if(!initialSaves.empty() && initialSaves.front().afterLighting<=completedViewChunks) {
+		auto* chunk=getExistingChunk(initialSaves.front().pos);
+		initialSaves.pop_front();
+		if(chunk && !chunk->terrainReadFailed && chunk->needsLocalSave())storage.save(*chunk);
+	}
 }
 
 void FlatLevelSource::tickRandomSamples(TileSource& source)
@@ -508,6 +536,7 @@ void FlatLevelSource::tickRandomSamples(TileSource& source)
 
 bool FlatLevelSource::saveDirtyChunks()
 {
+	initialSaves.clear();
 	bool saved = true;
 	for (const auto& entry : chunks) {
 		auto& chunk = *entry.second;
