@@ -186,6 +186,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::VillageSmithyLoot011TerrainVersion: return Version::VillageSmithyLoot011;
 	case LevelData::VillageGround011TerrainVersion: return Version::VillageGround011;
 	case LevelData::VillageInteriors011TerrainVersion: return Version::VillageInteriors011;
+	case LevelData::VillageSmithyDetails011TerrainVersion: return Version::VillageSmithyDetails011;
 	default: return std::nullopt;
 	}
 }
@@ -222,6 +223,9 @@ void RandomTerrain::placeMineshafts(LevelChunk& chunk) const
 void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 {
 	if (version<Version::VillageCore011) return;
+	// RandomLevelSource::postProcess @ 0x2510d4 re-seeds from the world
+	// and target chunk, then visits VillageFeature before the mineshafts.
+	std::optional<Random> population;
 	if (villageCache.size()>4096) villageCache.clear();
 	// Branch origins may be 112 blocks from the well, with 34 more blocks of road.
 	const int radius=version>=Version::VillageLayout011 ? 10 : 3;
@@ -233,11 +237,14 @@ void RandomTerrain::placeVillageCores(LevelChunk& chunk) const
 			if (start && version>=Version::VillageLayout011) layout=original011VillageLayout(seed,x,z,*biomeLayers);
 		}
 		if (start) start->place(chunk,layout ? &*layout : nullptr);
-		if (layout && version>=Version::VillageBuildings011)
+		if (layout && version>=Version::VillageBuildings011) {
+			if(version>=Version::VillageSmithyDetails011 && !population)
+				population.emplace(int32_t(mineshafts->chunkSeed(chunk.chunkX,chunk.chunkZ)));
 			layout->placeBuildings(chunk,seed,start->desert,[&](int wx,int wz){return column(wx,wz).height;},
 			    version>=Version::VillageExtended011,version>=Version::VillageSmithy011,version>=Version::VillageLibrary011,
 			    version>=Version::VillageProfessions011,version>=Version::VillageSmithyLoot011,version>=Version::VillageGround011?&*start:nullptr,
-			    version>=Version::VillageInteriors011);
+			    version>=Version::VillageInteriors011,population?&*population:nullptr);
+		}
 	}
 }
 

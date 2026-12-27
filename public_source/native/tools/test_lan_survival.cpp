@@ -824,7 +824,7 @@ int main(int argc,char** argv) {
 		const BiomeLayers biomes(data.getSeed(),false,true);
 		OriginalChunkStorage original(path);
 		Level world(false);
-		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageInteriors011);
+		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageSmithyDetails011);
 		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
 		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
 		constexpr int radius=24;
@@ -872,24 +872,46 @@ int main(int argc,char** argv) {
 				const auto& road=piece.box;
 				if (piece.kind!=10) {
 					std::cout<<"  lot kind="<<piece.kind<<" "<<road.minX<<','<<road.minZ<<" -> "<<road.maxX<<','<<road.maxZ<<'\n';
-					if (piece.kind==1 || piece.kind==2) {
+					if (piece.kind==1 || piece.kind==2 || piece.kind==7) {
 						// Compare both directions, including air, metadata and the overhang.
-						const bool book=piece.kind==2;
+						const bool book=piece.kind==2,forge=piece.kind==7;
 						const int dx=book && piece.direction%2,dz=book && !dx;
-						const int door=book?1:2;
-						const int x0=piece.direction==1?road.maxX:piece.direction==3?road.minX:road.minX+door;
-						const int z0=piece.direction==2?road.maxZ:piece.direction==0?road.minZ:road.minZ+door;
+						const auto local=[&](int u,int w) {
+							const int x=piece.direction==1?road.maxX-w:piece.direction==3?road.minX+w:road.minX+u;
+							const int z=piece.direction==2?road.maxZ-w:piece.direction==0?road.minZ+w:road.minZ+u;
+							return std::pair<int,int>{x,z};
+						};
+						const int door=book?1:forge?6:2;
+						const auto [x0,z0]=forge?local(5,5):local(door,0);
 						int floor=-1;
 						const auto& entry=rebuilt(x0>>4,z0>>4);
-						for(int y=1;y<127;++y)if(entry.getTile(x0&15,y,z0&15)==64){floor=y-1;break;}
+						for(int y=1;y<127;++y)if(entry.getTile(x0&15,y,z0&15)==(forge?54:64)){floor=y-1;break;}
+						if(floor<0){std::cout<<"    missing generated door/chest\n";continue;}
 						unsigned same=0,total=0,solid=0,solidSame=0;
+						unsigned steps=0,stepMatches=0,footings=0,footingMatches=0;
+						const auto compare=[&](int x,int y,int z,unsigned& matches,unsigned& covered) {
+							const auto it=saved.find({x>>4,z>>4});
+							if(it==saved.end() || y<0 || y>=128)return;
+							const auto& generated=rebuilt(x>>4,z>>4);
+							const auto& original=*it->second;
+							++covered;
+							matches+=generated.getTile(x&15,y,z&15)==original.getTile(x&15,y,z&15) &&
+							         generated.getData(x&15,y,z&15)==original.getData(x&15,y,z&15);
+						};
+						for(int u=door;u<door+(forge?3:1);++u) {
+							const auto [wx,wz]=local(u,-1);
+							compare(wx,floor,wz,stepMatches,steps);
+						}
 						for(int wx=road.minX-dx;wx<=road.maxX+dx;++wx)for(int wz=road.minZ-dz;wz<=road.maxZ+dz;++wz) {
 							const auto it=saved.find({wx>>4,wz>>4});
 							if(it==saved.end())continue;
 							const auto& predicted=rebuilt(wx>>4,wz>>4);
 							const int lx=wx&15,lz=wz&15;
 							const bool eave=wx<road.minX || wx>road.maxX || wz<road.minZ || wz>road.maxZ;
-							for(int y=floor+(eave?5:0);floor>=0 && y<128 && y<=floor+(eave?5:book?8:11);++y) {
+							// A fixed two-layer band includes both filled supports and
+							// their contact with terrain. Keep it separate from the shell.
+							if(!eave)for(int y=floor-2;y<floor;++y)compare(wx,y,wz,footingMatches,footings);
+							for(int y=floor+(eave?5:0);y<128 && y<=floor+(eave?5:book?8:forge?5:11);++y) {
 								const int id=predicted.getTile(lx,y,lz);
 								const bool match=id==it->second->getTile(lx,y,lz) && predicted.getData(lx,y,lz)==it->second->getData(lx,y,lz);
 								++total;same+=match;
@@ -897,10 +919,12 @@ int main(int argc,char** argv) {
 								if(!match && total-same<=6)std::cout<<"    diff "<<wx<<','<<y<<','<<wz<<" generated="<<id<<':'<<int(predicted.getData(lx,y,lz))<<" saved="<<int(it->second->getTile(lx,y,lz))<<':'<<int(it->second->getData(lx,y,lz))<<'\n';
 							}
 						}
-						std::cout<<"    "<<(book?"BookHouse":"SmallTemple")<<" base="<<floor<<" match/covered="<<same<<'/'<<total<<" solid="<<solidSame<<'/'<<solid<<'\n';
+						std::cout<<"    "<<(book?"BookHouse":forge?"Smithy":"SmallTemple")<<" base="<<floor<<" match/covered="<<same<<'/'<<total<<" solid="<<solidSame<<'/'<<solid
+						         <<" steps="<<stepMatches<<'/'<<steps<<" below="<<footingMatches<<'/'<<footings<<'\n';
 					}
 					if (piece.kind==5 || piece.kind==6) {
 						unsigned matches=0,total=0;
+						unsigned crops=0,ages=0;
 						std::map<int,unsigned> heightOffsets;
 						for (int wx=road.minX;wx<=road.maxX;++wx) for (int wz=road.minZ;wz<=road.maxZ;++wz) {
 							const auto it=saved.find({wx>>4,wz>>4});
@@ -909,10 +933,14 @@ int main(int argc,char** argv) {
 							for (int y=0;y<128;++y) if (predicted.getTile(wx&15,y,wz&15)==60) {
 								++total;
 								matches+=it->second->getTile(wx&15,y,wz&15)==60;
+								const int crop=y<127?predicted.getTile(wx&15,y+1,wz&15):0;
+								if((crop==59 || crop==141 || crop==142) && crop==it->second->getTile(wx&15,y+1,wz&15)) {
+									++crops;ages+=predicted.getData(wx&15,y+1,wz&15)==it->second->getData(wx&15,y+1,wz&15);
+								}
 								for (int sy=0;sy<128;++sy) if (it->second->getTile(wx&15,sy,wz&15)==60) ++heightOffsets[sy-y];
 							}
 						}
-						std::cout<<"    farmland match/generated="<<matches<<'/'<<total;
+						std::cout<<"    farmland match/generated="<<matches<<'/'<<total<<" age/same_crop="<<ages<<'/'<<crops;
 						for (const auto& [offset,count]:heightOffsets) std::cout<<" dy="<<offset<<':'<<count;
 						std::cout<<'\n';
 					}
@@ -1435,6 +1463,44 @@ int main(int argc,char** argv) {
 		for(const auto* old:{&extendedA,&extendedB})for(const auto& resident:old->generatedVillagers)assert(resident.profession==-1);
 		const auto flat=[](int,int){return 63;};
 		assert(RandomTerrain::fromGeneratorVersion(25)==RandomTerrain::Version::VillageInteriors011);
+		// The whole intersecting field consumes ages, even when only one
+		// column is in this chunk. Independent MT19937 vectors for seed 123.
+		for(int farm:{5,6}) {
+			Original011VillageLayout lots;
+			lots.pieces.push_back({farm,{15,0,15+(farm==5?12:6),8},64,67,0,1});
+			lots.pieces.push_back({7,{1,2,10,8},64,69,0,1});
+			LevelChunk part(world,ChunkPos(0,0),false);
+			Random stream(123);
+			lots.placeBuildings(part,seed,false,flat,true,true,true,true,true,nullptr,true,&stream);
+			assert(part.generatedSmithyChests.size()==1);
+			const auto& rolls=part.generatedSmithyChests.front().rolls;
+			if(farm==6) {
+				assert(rolls.size()==5 && rolls[0].slot==9 && rolls[0].id==307);
+				assert(rolls[1].slot==9 && rolls[1].id==267 && rolls[4].slot==1 && rolls[4].id==306);
+				assert(stream.genrand_int32()==1837659695u);
+			} else {
+				assert(rolls.size()==8 && rolls[0].slot==21 && rolls[0].id==306);
+				assert(rolls[7].slot==15 && rolls[7].id==351 && rolls[7].count==7);
+				assert(stream.genrand_int32()==2198006964u);
+			}
+		}
+		assert(RandomTerrain::fromGeneratorVersion(26)==RandomTerrain::Version::VillageSmithyDetails011);
+		// Only the apron intersects the previous chunk. Don't sample the
+		// empty intersection, publish a worker, or draw chest loot there.
+		{
+			Original011VillageLayout lot;
+			lot.pieces.push_back({7,{16,1,22,10},64,69,3,1});
+			LevelChunk outside(world,ChunkPos(0,0),false),inside(world,ChunkPos(1,0),false);
+			for(int z=7;z<=9;++z)outside.tileData[LevelChunk::index(15,63,z)]=3;
+			Random sequence(42),reference(42);
+			lot.placeBuildings(outside,seed,true,flat,true,true,true,true,true,nullptr,true,&sequence);
+			assert(outside.generatedVillagers.empty() && outside.generatedSmithyChests.empty());
+			assert(sequence.nextInt()==reference.nextInt());
+			for(int z=7;z<=9;++z)assert(outside.getTile(15,64,z)==128 && outside.getData(15,64,z)==0);
+			lot.placeBuildings(inside,seed,true,flat,true,true,true,true,true,nullptr,true,&sequence);
+			assert(inside.getTile(0,65,2)==24 && inside.getData(0,65,2)==2);
+			assert(inside.getTile(5,65,3)==128 && inside.getData(5,65,3)==0);
+		}
 		// Original 0.11.1 save, seed 3351608. The library spans four chunks;
 		// both the table and the eaves straddle seams.
 		{
@@ -1490,12 +1556,47 @@ int main(int argc,char** argv) {
 			const int x=dir==1?13:17,z=dir==2?3:7;
 			const auto& owner=x<16?west:east;
 			assert(west.generatedSmithyChests.size()+east.generatedSmithyChests.size()==1);
-			assert(owner.generatedSmithyChests.at(0)==TilePos(x,65,z));
+			assert(owner.generatedSmithyChests.at(0).pos==TilePos(x,65,z));
 			assert(owner.getTile(x&15,65,z)==54 && owner.getData(x&15,65,z)==2);
 			const int sx=dir==1?13:dir==3?17:14,sz=dir==2?3:dir==0?7:4;
 			const auto& stairs=sx<16?west:east;
 			constexpr int faces[]={2,1,3,0};
 			assert(stairs.getTile(sx&15,65,sz)==53 && stairs.getData(sx&15,65,sz)==faces[dir]);
+			// v26: the door apron, both furnaces, forge and storage must be
+			// clipped in world space even when the chest is across the seam.
+			const auto at=[&](int u,int v,int w) {
+				return TilePos(dir==1?18-w:dir==3?12+w:12+u,64+v,
+				               dir==2?2+l-1-w:dir==0?2+w:2+u);
+			};
+			LevelChunk a(world,ChunkPos(0,0),false),b(world,ChunkPos(1,0),false);
+			const auto write=[&](int u,int v,int w,int id) {
+				const auto pos=at(u,v,w);
+				auto& part=pos.x<16?a:b;
+				part.tileData[LevelChunk::index(pos.x&15,pos.y,pos.z)]=id;
+			};
+			for(int u=6;u<=7;++u)write(u,-1,-1,3);
+			write(7,0,-1,4); // occupied; the third candidate is unsupported
+			write(4,-3,2,2);write(4,-2,2,9);
+			write(4,6,2,1);write(4,8,2,1);
+			Random westStream(123),eastStream(123);
+			smithy.placeBuildings(a,seed,false,flat,true,true,true,true,true,nullptr,true,&westStream);
+			smithy.placeBuildings(b,seed,false,flat,true,true,true,true,true,nullptr,true,&eastStream);
+			const auto check=[&](int u,int v,int w,int id,int data=0) {
+				const auto pos=at(u,v,w);
+				const auto& part=pos.x<16?a:b;
+				assert(part.getTile(pos.x&15,pos.y,pos.z)==id && part.getData(pos.x&15,pos.y,pos.z)==data);
+			};
+			check(6,0,-1,67,faces[dir]);check(7,0,-1,4);check(8,0,-1,0);
+			check(4,-3,2,3);check(4,-2,2,4);check(4,-1,2,4);check(4,6,2,0);check(4,8,2,1);
+			check(5,1,5,54,dir%2?2:4);check(2,2,4,171,12);
+			check(6,2,3,61);check(6,3,3,61);check(8,1,1,43);
+			for(int u:{7,8}){check(u,1,5,10);check(u,2,5,0);}
+			for(int w:{4,5})check(9,2,w,101);
+			const auto worker=at(7,1,1);
+			const auto& residents=(worker.x<16?a:b).generatedVillagers;
+			assert(residents.size()==1 && residents.front().pos==worker && residents.front().profession==3);
+			Random untouched(123);
+			assert((x<16?eastStream:westStream).nextInt()==untouched.nextInt());
 		}
 		for(const auto& [kind,job]:std::array<std::pair<int,int>,4>{{{1,2},{2,1},{7,3},{8,4}}}) {
 			Original011VillageLayout houses;
@@ -1509,13 +1610,13 @@ int main(int argc,char** argv) {
 			}
 		}
 	}
-	{
+	for(int version:{LevelData::VillageSmithyLoot011TerrainVersion,LevelData::VillageSmithyDetails011TerrainVersion}) {
 		// A real smithy crossing X=384. Publishing the neighbor first must
 		// neither seed the chest twice nor repopulate a looted container.
-		const auto path=std::filesystem::path(folder)/"village-smithy";
+		const auto path=std::filesystem::path(folder)/("village-smithy-"+std::to_string(version));
 		std::filesystem::create_directories(path);
 		const LevelData data(LevelSettings(17,GameType::Survival),"smithy",GeneratorType::NORMAL,nullptr,
-		                     LevelData::VillageSmithyLoot011TerrainVersion);
+		                     version);
 		TilePos chestPos(381,0,343);
 		for(int pass=0;pass<2;++pass) {
 			Level world(false,path.string(),&data);

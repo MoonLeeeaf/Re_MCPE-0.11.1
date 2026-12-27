@@ -5,6 +5,7 @@
 #include "material/Material.h"
 #include "../../util/Random.h"
 #include <algorithm>
+#include <optional>
 #include <cstdlib>
 #include <utility>
 
@@ -157,7 +158,28 @@ std::optional<Original011VillageLayout> original011VillageLayout(uint32_t seed,i
 	return layout;
 }
 
-void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot,const Original011VillageStart* anchor,bool interiors) const
+// Smithy::postProcess @ 0x189508 and WeighedTreasureItem::addChestItems
+// @ 0x17c2d4. Roll now, publish later: intervening farms use this same MT.
+static void rollSmithy(LevelChunk& chunk,const TilePos& pos,Random& rng)
+{
+	struct Treasure {int id,weight,min,max;};
+	constexpr Treasure items[]={{388,3,1,3},{265,10,1,5},{266,5,1,3},{297,15,1,3},{260,15,1,3},
+		{257,5,1,1},{267,5,1,1},{307,5,1,1},{306,5,1,1},{308,5,1,1},{309,5,1,1},
+		{49,5,3,7},{6,5,3,7},{351,15,3,14},{329,3,1,1}};
+	int total=0;for(const auto& entry:items)total+=entry.weight;
+	chunk.generatedSmithyChests.push_back({pos,{}});
+	auto& results=chunk.generatedSmithyChests.back().rolls;
+	for(int rolls=3+rng.nextInt(6);rolls>0;--rolls) {
+		int pick=rng.nextInt(total);
+		for(const auto& entry:items)if((pick-=entry.weight)<0) {
+			// Mth::nextInt does not draw for equal bounds. Slots can repeat.
+			const int count=entry.min==entry.max?entry.min:entry.min+rng.nextInt(entry.max-entry.min+1);
+			results.push_back({rng.nextInt(27),entry.id,count});break;
+		}
+	}
+}
+
+void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bool desert,const std::function<int(int,int)>& ground,bool extended,bool smithy,bool library,bool professions,bool smithyLoot,const Original011VillageStart* anchor,bool interiors,Random* population) const
 {
 	const int ox=chunk.pos.x,oz=chunk.pos.z;
 	const int stone=desert ? 24 : 4,wood=desert ? 24 : 5,log=desert ? 24 : 17;
@@ -168,7 +190,8 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 		// BookHouse extends both eaves beyond its box. SmallTemple also
 		// tests the ground one block outside its front door.
 		const bool detailed=interiors && (p.kind==1 || p.kind==2);
-		const int margin=detailed?1:0;
+		const bool forge=population && smithy && p.kind==7;
+		const int margin=(detailed || forge)?1:0;
 		if (b.maxX+margin<ox || b.minX-margin>ox+15 || b.maxZ+margin<oz || b.minZ-margin>oz+15) continue;
 		int sum=0,count=0;
 		// Farmland::postProcess @ 0x173f50 caches the first intersecting
@@ -225,15 +248,25 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			const auto at=local(u,0,w);
 			const int x=at.x,z=at.z;
 			if (unsigned(x-ox)>=16 || unsigned(z-oz)>=16) return;
-			for (int y=base-1;y>1;--y) {
+			// StructurePiece::fillColumnDown @ 0x2c6e4c converts the grass
+			// it stops on to dirt, even when no fill was necessary.
+			const bool buryGrass=population && (detailed || forge);
+			for (int y=std::min(base-1,127);y>=1;--y) {
 				const int old=chunk.getTile(x-ox,y,z-oz);
-				if (old && (old<8 || old>11)) break;
+				if (y==1 || (old && (old<8 || old>11))) {
+					if(buryGrass && old==2)set(u,y-base,w,3);
+					break;
+				}
 				set(u,y-base,w,id);
 			}
 		};
 		if (farm) {
 			const int width=p.kind==5 ? 13 : 7;
-			Random rng{int32_t(seed^uint32_t(b.minX)*341872712u^uint32_t(b.minZ)*132899541u)};
+			// Farmland / DoubleFarmland draw four / eight ages for each of
+			// seven rows BEFORE placeBlock clips to the post-process window.
+			std::optional<Random> legacy;
+			if(!population)legacy.emplace(int32_t(seed^uint32_t(b.minX)*341872712u^uint32_t(b.minZ)*132899541u));
+			auto& rng=population?*population:*legacy;
 			for (int z=0;z<9;++z) for (int x=0;x<width;++x) {
 				for (int y=1;y<=4;++y) set(x,y,z,0);
 				const bool rim=z==0 || z==8 || x%6==0;
@@ -248,8 +281,21 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			continue;
 		}
 		if(extended && !hut && p.kind!=0) {
-			const auto fill=[&](int x0,int y0,int z0,int x1,int y1,int z1,int id) {
-				for(int x=x0;x<=x1;++x) for(int z=z0;z<=z1;++z) for(int y=y0;y<=y1;++y) set(x,y,z,id);
+			const auto fill=[&](int x0,int y0,int z0,int x1,int y1,int z1,int id,int aux=0) {
+				for(int x=x0;x<=x1;++x) for(int z=z0;z<=z1;++z) for(int y=y0;y<=y1;++y) set(x,y,z,id,aux);
+			};
+			const auto entrance=[&](int x) {
+				const auto step=local(x,0,-1);
+				if(chunk.isAt(step.x,step.z) && base<128 && !chunk.getTile(step.x-ox,base,step.z-oz)
+				   && chunk.getTile(step.x-ox,base-1,step.z-oz))set(x,0,-1,desert?128:67,stair(3));
+			};
+			const auto foundation=[&](int u,int w,int height) {
+				const auto at=local(u,0,w);
+				if(!chunk.isAt(at.x,at.z))return;
+				// StructurePiece::generateAirColumnUp @ 0x2c5dd0 stops on air.
+				const int limit=population?127:128;
+				for(int y=base+height;y<limit && chunk.getTile(at.x-ox,y,at.z-oz);++y)set(u,y-base,w,0);
+				support(u,w,stone);
 			};
 			if(detailed) {
 				const bool book=p.kind==2;
@@ -318,17 +364,14 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 				constexpr int facing[]={1,2,1,0};
 				const int door=book?1:2;
 				set(door,1,0,64,facing[p.direction]);set(door,2,0,64,8);
-				const auto step=local(door,0,-1);
-				if(chunk.isAt(step.x,step.z) && base<128 && !chunk.getTile(step.x-ox,base,step.z-oz)
-				   && chunk.getTile(step.x-ox,base-1,step.z-oz))set(door,0,-1,masonryStairs,stair(3));
+				entrance(door);
 				for(int x=0;x<(book?9:5);++x)for(int z=0;z<(book?6:9);++z) {
 					const auto at=local(x,0,z);
 					if(!chunk.isAt(at.x,at.z))continue;
 					// Decoration runs first here; remove grass under the tower
 					// walls and in exposed corners without cutting into a hill.
 					if(!book && base<128 && chunk.getTile(at.x-ox,base,at.z-oz)==31)set(x,0,z,0);
-					for(int y=base+(book?9:12);y<128 && chunk.getTile(at.x-ox,y,at.z-oz);++y)set(x,y-base,z,0);
-					support(x,z,stone);
+					foundation(x,z,book?9:12);
 				}
 				villager(2,2);continue;
 			}
@@ -350,26 +393,40 @@ void Original011VillageLayout::placeBuildings(LevelChunk& chunk,uint32_t seed,bo
 			}
 			if(smithy && p.kind==7) {
 				// Smithy::postProcess @ 0x189508, local inclusive cuboids.
+				const int plank=forge && desert?2:0;
 				fill(0,1,0,9,4,6,0);fill(0,0,0,9,0,6,stone);fill(0,4,0,9,4,6,stone);
 				fill(0,5,0,9,5,6,44);fill(1,5,1,8,5,5,0);
-				fill(1,1,0,2,3,0,wood);fill(0,1,0,0,4,0,log);fill(3,1,0,3,4,0,log);fill(0,1,6,0,4,6,log);
-				set(3,3,1,wood);fill(3,1,2,3,3,2,wood);fill(4,1,3,5,3,3,wood);fill(0,1,1,0,3,5,wood);fill(1,1,6,5,3,6,wood);
+				fill(1,1,0,2,3,0,wood,plank);fill(0,1,0,0,4,0,log);fill(3,1,0,3,4,0,log);fill(0,1,6,0,4,6,log);
+				set(3,3,1,wood,plank);fill(3,1,2,3,3,2,wood,plank);fill(4,1,3,5,3,3,wood,plank);
+				fill(0,1,1,0,3,5,wood,plank);fill(1,1,6,5,3,6,wood,plank);
 				fill(5,1,0,5,3,0,85);fill(9,1,0,9,3,0,85);fill(6,1,4,9,4,6,stone);
 				set(7,1,5,10);set(8,1,5,10);set(9,2,5,101);set(9,2,4,101);fill(7,2,4,8,2,5,0);
 				set(6,1,3,stone);set(6,2,3,61);set(6,3,3,61);set(8,1,1,43);
 				for(int z:{2,4})set(0,2,z,102);for(int x:{2,4})set(x,2,6,102);
-				set(2,1,4,85);set(2,2,4,171,3);set(1,1,5,wood);set(2,1,5,53,stair(3));set(1,1,4,53,stair(1));
+				const int seat=forge && desert?128:53;
+				// WoolCarpetTile::getTileDataForItemAuxValue(3) @ 0x264a4c.
+				set(2,1,4,85);set(2,2,4,171,forge?12:3);set(1,1,5,wood,plank);
+				set(2,1,5,seat,stair(3));set(1,1,4,seat,stair(1));
 				if(smithyLoot) {
 					// Smithy::postProcess @ 0x189508 calls createChest(5,1,5,1).
-					// StructurePiece::getOrientationData maps local 1 to north.
+					// Direction::DIRECTION_FACING[1] @ 0x3da934 is west (4)
+					// for directions 0/2. The other two explicitly return 2.
 					const auto pos=local(5,1,5);
 					if(chunk.isAt(pos.x,pos.z) && pos.y<LevelChunk::HEIGHT && chunk.getTile(pos.x-ox,pos.y,pos.z-oz)==0) {
-						set(5,1,5,54,2);
-						chunk.generatedSmithyChests.push_back(pos);
+						set(5,1,5,54,forge && p.direction%2==0?4:2);
+						if(population)rollSmithy(chunk,pos,*population);
+						else {
+							Random legacy{int32_t(seed^uint32_t(pos.x)*341872712u^uint32_t(pos.z)*132899541u)};
+							rollSmithy(chunk,pos,legacy);
+						}
 					}
 				}
-				for(int x=0;x<10;++x)for(int z=0;z<7;++z)support(x,z,stone);
-				villager(2,3);continue;
+				if(forge)for(int x=6;x<=8;++x)entrance(x);
+				for(int x=0;x<10;++x)for(int z=0;z<7;++z) {
+					if(forge)foundation(x,z,6);else support(x,z,stone);
+				}
+				if(forge)villager(7,1);else villager(2,3);
+				continue;
 			}
 			const int w=p.direction%2?b.maxZ-b.minZ+1:b.maxX-b.minX+1;
 			const int l=p.direction%2?b.maxX-b.minX+1:b.maxZ-b.minZ+1;
