@@ -70,6 +70,9 @@
 #include "world/level/storage/LevelStorageSource.h"
 #include "world/level/storage/OriginalChunkStorage.h"
 #include <algorithm>
+#include <array>
+#include <charconv>
+#include <sstream>
 #include <cassert>
 #include <cstring>
 #include <filesystem>
@@ -758,6 +761,46 @@ static void checkVanilla011(LanDiscovery& server,Level& level,const char* folder
 	close(fd);
 }
 
+// The generator queues rolls before publishing tile entities. Replay writes
+// rather than sorting the loot: two rolls may overwrite the very same slot.
+enum class SmithySample { Unloaded,Missing,Empty,Match,Different };
+static SmithySample inspectSmithy(std::ostream& out,const LevelChunk::SmithyChest& plan,const LevelChunk* saved) {
+	const auto& pos=plan.pos;
+	out<<"    smithy_chest="<<pos.x<<','<<pos.y<<','<<pos.z;
+	if(!saved || !saved->contains(pos.x,pos.y,pos.z)) {
+		out<<" status=unloaded\n";return SmithySample::Unloaded;
+	}
+	if(saved->getTile(pos.x&15,pos.y,pos.z&15)!=54) {
+		out<<" status=missing_chest\n";return SmithySample::Missing;
+	}
+	auto* chest=dynamic_cast<ChestTileEntity*>(saved->getTileEntity(pos.x,pos.y,pos.z));
+	if(!chest) {out<<" status=missing_entity\n";return SmithySample::Missing;}
+	std::array<const LevelChunk::SmithyRoll*,27> slots{};
+	for(const auto& roll:plan.rolls)slots.at(roll.slot)=&roll;
+	unsigned occupied=0,expected=0,matches=0,diffs=0;
+	std::ostringstream details;
+	for(int slot=0;slot<chest->getContainerSize();++slot) {
+		const auto* roll=slots.at(slot);
+		const auto* item=chest->getItem(slot);
+		if(!item && !roll)continue;
+		occupied+=item!=nullptr;expected+=roll!=nullptr;
+		const bool same=item && roll && item->getId()==roll->id && item->count==roll->count && item->getAuxValue()==0;
+		matches+=same;diffs+=!same;
+		details<<"      slot="<<slot<<" generated=";
+		if(roll)details<<roll->id<<":0*"<<roll->count;else details<<"empty";
+		details<<" saved=";
+		if(item)details<<item->getId()<<':'<<item->getAuxValue()<<'*'<<int(item->count);else details<<"empty";
+		details<<(same?" match":" diff")<<'\n';
+	}
+	// OriginalChunkStorage creates an empty entity even without a saved
+	// Items tag. Empty or looted chests cannot validate the random stream.
+	if(!occupied){out<<" status=empty_or_no_items\n";return SmithySample::Empty;}
+	out<<" status="<<(diffs?"different":"match")<<" rolls="<<plan.rolls.size()
+	   <<" generated="<<expected<<" saved="<<occupied<<" match/union="<<matches<<'/'<<matches+diffs
+	   <<" diff="<<diffs<<'\n'<<details.str();
+	return diffs?SmithySample::Different:SmithySample::Match;
+}
+
 int main(int argc,char** argv) {
 	if (argc==4 && std::string_view(argv[1])=="--inspect-resource-pack") {
 		struct PackPlatform final : AppPlatform {
@@ -810,7 +853,8 @@ int main(int argc,char** argv) {
 		}
 		return 0;
 	}
-	if (argc==3 && std::string_view(argv[1])=="--inspect-villages") {
+	if (argc>=2 && std::string_view(argv[1])=="--inspect-villages") {
+		if(argc!=3 && argc!=5){std::cerr<<"usage: --inspect-villages WORLD [BLOCK_X BLOCK_Z]\n";return 2;}
 		MinecraftClient registries;
 		registries.init();
 		const std::string path=argv[2];
@@ -823,12 +867,25 @@ int main(int argc,char** argv) {
 		const auto spawn=data.getSpawn();
 		const BiomeLayers biomes(data.getSeed(),false,true);
 		OriginalChunkStorage original(path);
+		if(!original.usable() || !original.hasOriginalTerrain()) {
+			std::cerr<<"cannot read original PE terrain; supply a closed world with db/ or chunks.dat\n";return 1;
+		}
 		Level world(false);
 		RandomTerrain generator(data.getSeed(),RandomTerrain::Version::VillageSmithyDetails011);
 		std::map<std::pair<int,int>,std::unique_ptr<LevelChunk>> saved;
 		unsigned loaded=0,errors=0,pathColumns=0,candidates=0;
 		constexpr int radius=24;
-		const int sx=spawn.x>>4,sz=spawn.z>>4;
+		int sx=spawn.x>>4,sz=spawn.z>>4;
+		if(argc==5) {
+			const auto parse=[](std::string_view text,int& center) {
+				int block=0;
+				const auto result=std::from_chars(text.data(),text.data()+text.size(),block);
+				if(result.ec!=std::errc{} || result.ptr!=text.data()+text.size() || block<-30000000 || block>30000000)return false;
+				center=block>>4;return true;
+			};
+			if(!parse(argv[3],sx) || !parse(argv[4],sz)){std::cerr<<"invalid village block coordinates\n";return 2;}
+		}
+		unsigned smithies=0,compared=0,exact=0;
 		for (int x=sx-radius;x<=sx+radius;++x) for (int z=sz-radius;z<=sz+radius;++z) {
 			auto chunk=std::make_unique<LevelChunk>(world,ChunkPos(x,z),false);
 			const auto status=original.load(*chunk);
@@ -885,7 +942,17 @@ int main(int argc,char** argv) {
 						const auto [x0,z0]=forge?local(5,5):local(door,0);
 						int floor=-1;
 						const auto& entry=rebuilt(x0>>4,z0>>4);
-						for(int y=1;y<127;++y)if(entry.getTile(x0&15,y,z0&15)==(forge?54:64)){floor=y-1;break;}
+						if(forge) {
+							++smithies;
+							for(const auto& plan:entry.generatedSmithyChests)if(plan.pos.x==x0 && plan.pos.z==z0) {
+								floor=plan.pos.y-1;
+								const auto it=saved.find({x0>>4,z0>>4});
+								const auto result=inspectSmithy(std::cout,plan,it==saved.end()?nullptr:it->second.get());
+								compared+=(result==SmithySample::Match || result==SmithySample::Different);
+								exact+=result==SmithySample::Match;
+								break;
+							}
+						} else for(int y=1;y<127;++y)if(entry.getTile(x0&15,y,z0&15)==64){floor=y-1;break;}
 						if(floor<0){std::cout<<"    missing generated door/chest\n";continue;}
 						unsigned same=0,total=0,solid=0,solidSame=0;
 						unsigned steps=0,stepMatches=0,footings=0,footingMatches=0;
@@ -962,6 +1029,7 @@ int main(int argc,char** argv) {
 				         <<" same_y/grass_path/saved/total="<<sameY<<'/'<<paths<<'/'<<covered<<'/'<<(road.maxX-road.minX+1)*(road.maxZ-road.minZ+1)<<'\n';
 			}
 		}
+		std::cout<<"smithies="<<smithies<<" loot_compared="<<compared<<" loot_exact="<<exact<<'\n';
 		std::cout<<"seed="<<data.getSeed()<<" loaded="<<loaded<<" candidates="<<candidates<<" grass_path_columns="<<pathColumns<<" read_errors="<<errors<<'\n';
 		return !loaded || errors ? 1 : 0;
 	}
@@ -1610,6 +1678,51 @@ int main(int argc,char** argv) {
 			}
 		}
 	}
+	{
+		// Synthetic original-format chest. Do not count shared empty slots
+		// as evidence, and keep the final roll when the slot is reused.
+		Level world(false);
+		const TilePos pos(-3,65,7);
+		const LevelChunk::SmithyChest plan{pos,{{9,307,1},{9,267,1},{26,265,4}}};
+		LevelChunk saved(world,ChunkPos(-1,0),false);
+		std::ostringstream report;
+		assert(inspectSmithy(report,plan,nullptr)==SmithySample::Unloaded);
+		assert(inspectSmithy(report,plan,&saved)==SmithySample::Missing);
+		saved.tileData[LevelChunk::index(13,65,7)]=54;
+		saved.restoreTerrainTileEntities();
+		assert(inspectSmithy(report,plan,&saved)==SmithySample::Empty);
+		// Build the PE tag directly, independently of our chest writer.
+		// The list order is deliberately different from the slot order.
+		CompoundTag tag;tag.putString("id","Chest");
+		tag.putInt("x",pos.x);tag.putInt("y",pos.y);tag.putInt("z",pos.z);
+		auto items=std::make_unique<ListTag>();
+		for(const auto& [slot,id,count]:std::array<std::tuple<int,int,int>,2>{{{26,265,4},{9,267,1}}}) {
+			auto stack=std::make_unique<CompoundTag>();
+			stack->putByte("Slot",slot);stack->putShort("id",id);
+			stack->putShort("Damage",0);stack->putByte("Count",count);
+			items->add(std::move(stack));
+		}
+		tag.put("Items",std::move(items));
+		assert(saved.loadContainerData(StorageNbt::write(tag)));
+		assert(inspectSmithy(report,plan,&saved)==SmithySample::Match);
+		assert(report.str().find("match/union=2/2 diff=0")!=std::string::npos);
+		auto* chest=dynamic_cast<ChestTileEntity*>(saved.getTileEntity(pos.x,pos.y,pos.z));assert(chest);
+		ItemInstance sword(267,1,0),iron(265,4,0),damaged(267,1,1),fewer(265,3,0),gold(266,4,0);
+		for(auto* changed:{&damaged,&fewer,&gold}) {
+			const int slot=changed==&damaged?9:26;
+			chest->setItem(slot,changed);
+			std::ostringstream diff;
+			assert(inspectSmithy(diff,plan,&saved)==SmithySample::Different);
+			assert(diff.str().find("match/union=1/2 diff=1")!=std::string::npos);
+			chest->setItem(slot,slot==9?&sword:&iron);
+		}
+		chest->setItem(26,nullptr);chest->setItem(0,&iron);
+		std::ostringstream moved;
+		assert(inspectSmithy(moved,plan,&saved)==SmithySample::Different);
+		assert(moved.str().find("match/union=1/3 diff=2")!=std::string::npos);
+		assert(moved.str().find("slot=0 generated=empty saved=265:0*4 diff")!=std::string::npos);
+		assert(moved.str().find("slot=26 generated=265:0*4 saved=empty diff")!=std::string::npos);
+	}
 	for(int version:{LevelData::VillageSmithyLoot011TerrainVersion,LevelData::VillageSmithyDetails011TerrainVersion}) {
 		// A real smithy crossing X=384. Publishing the neighbor first must
 		// neither seed the chest twice nor repopulate a looted container.
@@ -1618,6 +1731,7 @@ int main(int argc,char** argv) {
 		const LevelData data(LevelSettings(17,GameType::Survival),"smithy",GeneratorType::NORMAL,nullptr,
 		                     version);
 		TilePos chestPos(381,0,343);
+		RandomTerrain terrain(17,*RandomTerrain::fromGeneratorVersion(version));
 		for(int pass=0;pass<2;++pass) {
 			Level world(false,path.string(),&data);
 			assert(world.getChunkAt(386,343));
@@ -1625,6 +1739,11 @@ int main(int argc,char** argv) {
 			if(!pass)for(int y=65;y<128;++y)if(chunk->getTile(13,y,7)==54)chestPos.y=y;
 			assert(chestPos.y>=65 && world.getTileSource().getTilePtr(chestPos)==Tile::chest);
 			auto* chest=dynamic_cast<ChestTileEntity*>(world.getTileSource().getTileEntity(chestPos));assert(chest);
+			LevelChunk predicted(world,ChunkPos(23,21),false);
+			terrain.generate(predicted);
+			assert(predicted.generatedSmithyChests.size()==1);
+			std::ostringstream report;
+			assert(inspectSmithy(report,predicted.generatedSmithyChests.front(),chunk)==(pass?SmithySample::Empty:SmithySample::Match));
 			int occupied=0;
 			for(int slot=0;slot<chest->getContainerSize();++slot)if(const auto* item=chest->getItem(slot)) {
 				const int id=item->getId();
