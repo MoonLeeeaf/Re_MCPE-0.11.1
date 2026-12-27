@@ -72,6 +72,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <sstream>
 #include <stdexcept>
@@ -4695,9 +4696,20 @@ int main(int argc,char** argv) {
 			cow->applyPotion(PotionItem::Strength,1.f);
 			cow->applyPotion(PotionItem::Leaping,1.f);
 			cow->applyPotion(PotionItem::Invisibility,1.f);
-			assert(cow->potionMovementScale()>1.39f && cow->potionAttackDamage(3)==6 && cow->potionJumpBonus()>.09f && cow->isPotionInvisible());
-			CompoundTag effects;cow->saveLocal(effects);auto loaded=SpawnedAnimal::loadLocal(source,effects);
-			assert(loaded && loaded->potionMovementScale()==cow->potionMovementScale() && loaded->potionAttackDamage(3)==6 && loaded->isPotionInvisible());
+			// i386 x87 can keep one return value in extended precision while
+			// rounding the other to float. Check both against Swiftness II.
+			const auto checkPotions=[](const SpawnedAnimal& animal) {
+				assert(std::abs(animal.potionMovementScale()-1.4f)<=std::numeric_limits<float>::epsilon());
+				assert(animal.potionAttackDamage(3)==6);
+				assert(animal.potionJumpBonus()>.09f);
+				assert(animal.isPotionInvisible());
+			};
+			checkPotions(*cow);
+			CompoundTag effects;cow->saveLocal(effects);
+			assert(effects.getInt("PotionSpeed")==1800 && effects.getInt("PotionSpeedAmplifier")==1);
+			auto loaded=SpawnedAnimal::loadLocal(source,effects);
+			assert(loaded);
+			checkPotions(*loaded);
 			assert(SpawnedAnimal::spawn(source,32,10.5f,4.f,8.5f));
 			auto* zombie=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
 			zombie->applyPotion(PotionItem::Healing,1.f);assert(zombie->health==14);
