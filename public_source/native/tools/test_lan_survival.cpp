@@ -72,7 +72,9 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdlib>
 #include <sstream>
+#include <stdexcept>
 #include <cassert>
 #include <cstring>
 #include <filesystem>
@@ -801,7 +803,93 @@ static SmithySample inspectSmithy(std::ostream& out,const LevelChunk::SmithyChes
 	return diffs?SmithySample::Different:SmithySample::Match;
 }
 
+static std::pair<int,int> villageLocal(const Original011VillageLayout::Piece& piece,int u,int w) {
+	const auto& b=piece.box;
+	const int x=piece.direction==1?b.maxX-w:piece.direction==3?b.minX+w:b.minX+u;
+	const int z=piece.direction==2?b.maxZ-w:piece.direction==0?b.minZ+w:b.minZ+u;
+	return {x,z};
+}
+
+// Classify by the chest's post-process window, not the chunk containing
+// the well or the front door. Even one intersecting border column counts.
+static int smithyFarmDraws(const Original011VillageLayout& layout,int x,int z) {
+	int draws=0;
+	for(const auto& piece:layout.pieces) {
+		if(piece.kind==7 && villageLocal(piece,5,5)==std::pair<int,int>{x,z})return draws;
+		if(piece.kind!=5 && piece.kind!=6)continue;
+		const auto& b=piece.box;
+		if((b.minX>>4)>(x>>4) || (b.maxX>>4)<(x>>4) || (b.minZ>>4)>(z>>4) || (b.maxZ>>4)<(z>>4))continue;
+		draws+=piece.kind==5?56:28;
+	}
+	throw std::logic_error("smithy chest outside its village layout");
+}
+
+struct NearbySmithy {
+	TilePos spawn;
+	int direction,farmDraws;
+	LevelChunk::SmithyChest plan;
+};
+
+static std::vector<NearbySmithy> nearbySmithies(Level& world,int seed) {
+	std::vector<NearbySmithy> results;
+	RandomTerrain terrain(seed,RandomTerrain::Version::VillageSmithyDetails011);
+	const auto spawn=terrain.findSpawn();
+	const BiomeLayers biomes(seed,false,true);
+	// The feature seed depends on the candidate's actual coordinates.
+	// A branch can put a smithy nearer to spawn than its own well.
+	constexpr int radius=6+10; // 96 blocks plus the generator's start search
+	for(int cx=(spawn.x>>4)-radius;cx<=(spawn.x>>4)+radius;++cx)
+	for(int cz=(spawn.z>>4)-radius;cz<=(spawn.z>>4)+radius;++cz) {
+		const auto layout=original011VillageLayout(seed,cx,cz,biomes);
+		if(!layout)continue;
+		for(const auto& piece:layout->pieces)if(piece.kind==7) {
+			const auto [x,z]=villageLocal(piece,5,5);
+			if(std::max(std::abs(x-spawn.x),std::abs(z-spawn.z))>96)continue;
+			LevelChunk chunk(world,ChunkPos(x>>4,z>>4),false);
+			terrain.generate(chunk);
+			for(const auto& plan:chunk.generatedSmithyChests)if(plan.pos.x==x && plan.pos.z==z) {
+				results.push_back({spawn,piece.direction,smithyFarmDraws(*layout,x,z),plan});
+			}
+		}
+	}
+	return results;
+}
+
+static int findSmithies(int first,int count) {
+	MinecraftClient registries;
+	registries.init();
+	Level world(false);
+	unsigned without=0,with=0;
+	for(int seed=first;seed<first+count;++seed)for(const auto& sample:nearbySmithies(world,seed)) {
+		const auto& spawn=sample.spawn;
+		const auto& plan=sample.plan;
+		if(sample.farmDraws>0)++with;else ++without;
+		std::cout<<"seed="<<seed<<" spawn="<<spawn.x<<','<<spawn.y<<','<<spawn.z
+		         <<" chest="<<plan.pos.x<<','<<plan.pos.y<<','<<plan.pos.z<<" direction="<<sample.direction
+		         <<" farm_draws="<<sample.farmDraws<<" rolls="<<plan.rolls.size()<<" writes=";
+		for(size_t i=0;i<plan.rolls.size();++i) {
+			const auto& roll=plan.rolls[i];
+			if(i)std::cout<<',';
+			std::cout<<roll.slot<<':'<<roll.id<<'*'<<roll.count;
+		}
+		std::cout<<'\n';
+	}
+	std::cout<<"checked="<<count<<" without_farm="<<without<<" with_farm="<<with<<'\n';
+	return 0;
+}
+
 int main(int argc,char** argv) {
+	if(argc>=2 && std::string_view(argv[1])=="--find-smithies") {
+		const auto parse=[](std::string_view text,int& value) {
+			const auto result=std::from_chars(text.data(),text.data()+text.size(),value);
+			return result.ec==std::errc{} && result.ptr==text.data()+text.size();
+		};
+		int first=0,count=0;
+		if(argc!=4 || !parse(argv[2],first) || !parse(argv[3],count) || first<1 || count<1 || count>4096 || first>std::numeric_limits<int>::max()-count) {
+			std::cerr<<"usage: --find-smithies FIRST_POSITIVE_SEED COUNT(1..4096)\n";return 2;
+		}
+		return findSmithies(first,count);
+	}
 	if (argc==4 && std::string_view(argv[1])=="--inspect-resource-pack") {
 		struct PackPlatform final : AppPlatform {
 			std::string assets,root;
@@ -933,17 +1021,14 @@ int main(int argc,char** argv) {
 						// Compare both directions, including air, metadata and the overhang.
 						const bool book=piece.kind==2,forge=piece.kind==7;
 						const int dx=book && piece.direction%2,dz=book && !dx;
-						const auto local=[&](int u,int w) {
-							const int x=piece.direction==1?road.maxX-w:piece.direction==3?road.minX+w:road.minX+u;
-							const int z=piece.direction==2?road.maxZ-w:piece.direction==0?road.minZ+w:road.minZ+u;
-							return std::pair<int,int>{x,z};
-						};
+						const auto local=[&](int u,int w){return villageLocal(piece,u,w);};
 						const int door=book?1:forge?6:2;
 						const auto [x0,z0]=forge?local(5,5):local(door,0);
 						int floor=-1;
 						const auto& entry=rebuilt(x0>>4,z0>>4);
 						if(forge) {
 							++smithies;
+							std::cout<<"    farm_draws="<<smithyFarmDraws(*layout,x0,z0)<<'\n';
 							for(const auto& plan:entry.generatedSmithyChests)if(plan.pos.x==x0 && plan.pos.z==z0) {
 								floor=plan.pos.y-1;
 								const auto it=saved.find({x0>>4,z0>>4});
@@ -1542,6 +1627,9 @@ int main(int argc,char** argv) {
 			lots.placeBuildings(part,seed,false,flat,true,true,true,true,true,nullptr,true,&stream);
 			assert(part.generatedSmithyChests.size()==1);
 			const auto& rolls=part.generatedSmithyChests.front().rolls;
+			assert(smithyFarmDraws(lots,6,7)==(farm==5?56:28));
+			std::reverse(lots.pieces.begin(),lots.pieces.end());
+			assert(smithyFarmDraws(lots,6,7)==0);
 			if(farm==6) {
 				assert(rolls.size()==5 && rolls[0].slot==9 && rolls[0].id==307);
 				assert(rolls[1].slot==9 && rolls[1].id==267 && rolls[4].slot==1 && rolls[4].id==306);
@@ -1722,6 +1810,28 @@ int main(int argc,char** argv) {
 		assert(moved.str().find("match/union=1/3 diff=2")!=std::string::npos);
 		assert(moved.str().find("slot=0 generated=empty saved=265:0*4 diff")!=std::string::npos);
 		assert(moved.str().find("slot=26 generated=265:0*4 saved=empty diff")!=std::string::npos);
+	}
+	{
+		// Same orientation, with zero or 28 prior crop-age draws. The third
+		// case exercises a wide field. These are v26 vectors, not PE saves.
+		struct Fixture { int seed,x,y,z,draws;std::vector<LevelChunk::SmithyRoll> rolls; };
+		for(const auto& sample:std::array<Fixture,3>{{
+			{281,329,65,61,0,{{11,267,1},{16,6,7},{18,257,1},{3,307,1}}},
+			{1909,45,65,78,28,{{6,309,1},{21,308,1},{24,329,1},{7,309,1},{8,308,1},{24,307,1}}},
+			{599,958,65,75,56,{{9,6,5},{12,260,2},{10,6,4},{13,388,2},{23,49,5}}}
+		}}) {
+			Level world(false);
+			const auto results=nearbySmithies(world,sample.seed);
+			assert(results.size()==1 && results.front().farmDraws==sample.draws);
+			const auto& spawn=results.front().spawn;
+			assert(std::abs(spawn.x-sample.x)<=96 && std::abs(spawn.z-sample.z)<=96);
+			const auto& plan=results.front().plan;
+			assert(plan.pos==TilePos(sample.x,sample.y,sample.z) && plan.rolls.size()==sample.rolls.size());
+			for(size_t i=0;i<plan.rolls.size();++i) {
+				const auto& a=plan.rolls[i];const auto& b=sample.rolls[i];
+				assert(a.slot==b.slot && a.id==b.id && a.count==b.count);
+			}
+		}
 	}
 	for(int version:{LevelData::VillageSmithyLoot011TerrainVersion,LevelData::VillageSmithyDetails011TerrainVersion}) {
 		// A real smithy crossing X=384. Publishing the neighbor first must
