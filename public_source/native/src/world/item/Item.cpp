@@ -938,6 +938,9 @@ void Item::initItems()
 	(new Item(PotionItem::FermentedEyeId-256))->setIcon("spider_eye_fermented",0)->setCategory(4)->setDescriptionId("fermentedSpiderEye");
 	(new Item(PotionItem::GoldenCarrotId-256))->setIcon("carrot_golden",0)->setCategory(4)->setDescriptionId("carrotGolden");
 	(new Item(PotionItem::RabbitFootId-256))->setIcon("rabbit_foot",0)->setCategory(4)->setDescriptionId("rabbitFoot");
+	(new FoodItem(411-256,3,true,.3f))->setIcon("rabbit_raw",0)->setCategory(4)->setDescriptionId("rabbitRaw");
+	(new FoodItem(412-256,5,true,.6f))->setIcon("rabbit_cooked",0)->setCategory(4)->setDescriptionId("rabbitCooked");
+	(new Item(415-256))->setIcon("rabbit_hide",0)->setCategory(4)->setDescriptionId("rabbitHide");
 	new EnchantedBookItem();
 	(new SnowballItem(384-256))->setIcon("experience_bottle",0)->setCategory(4)->setMaxStackSize(64)->setDescriptionId("expBottle");
 	(new Item(PotionItem::RodId-256))->setIcon("blaze_rod",0)->setCategory(4)->setDescriptionId("blazeRod");

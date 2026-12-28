@@ -18,6 +18,7 @@ class SpawnedAnimal final : public Mob
 {
 public:
 	static constexpr int SkeletonType=33;
+	static constexpr int RabbitType=18; // Low byte of PE 0.15.10 type 0x1712.
 	static constexpr int CaveSpiderType=40; // Low byte of the original 2856 type.
 	void makeStuckInWeb() override { if (type!=CaveSpiderType) Mob::makeStuckInWeb(); }
 	static constexpr int CreeperType=41; // Internal ID; original 0.11.1 uses 33.
@@ -28,7 +29,7 @@ public:
 	static constexpr bool isHostileType(int type) { return type==32 || type==SkeletonType || type==CreeperType || type==CaveSpiderType || type==EndermanType || isNetherMob(type); }
 	static constexpr int fromVanillaType(int type) { return type==33 ? CreeperType : type==34 ? SkeletonType : type; }
 	static constexpr int toVanillaType(int type) { return type==CreeperType ? 33 : type==SkeletonType ? 34 : type; }
-	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= 17) || isHostileType(type); }
+	static bool supportsType(int type) { return (type >= 10 && type <= 13) || (type >= 15 && type <= RabbitType) || isHostileType(type); }
 	static bool spawn(TileSource& source, int type, float x, float y, float z, bool natural=false,int profession=-1);
 	static void hatchChickens(TileSource&,const Vec3&,int count);
 	bool isBabyChicken() const { return type==10 && growthTicks>0; }
@@ -36,7 +37,7 @@ public:
 	static bool isBreedingFood(int type,const ItemInstance&);
 	static std::pair<float,float> adultSize(int type);
 	int getEntityTypeId() const override { return type; }
-	int getMaxHealth() override { return type==EndermanType?40:type==GhastType?10:type==MagmaCubeType?cubeSize*cubeSize:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
+	int getMaxHealth() override { return type==RabbitType?3:type==EndermanType?40:type==GhastType?10:type==MagmaCubeType?cubeSize*cubeSize:type == CaveSpiderType ? 16 : type == 10 ? 4 : type == 15 || type >=32 ? 20 : type == 13 ? 8 : 10; }
 	int getCubeSize() const {return cubeSize;}
 	bool isAngryEnderman() const {return type==EndermanType && angerTicks>0;}
 	// The native LAN frame has six type-specific bits. Zero means empty.
@@ -97,6 +98,7 @@ private:
 	SquidSwimAnimation squidAnimation;
 	TilePos strollGoal{};
 	int strollCooldown=0;
+	int rabbitLandingDelay=0;
 	int swellTicks=0;
 	bool strolling=false;
 	int type;

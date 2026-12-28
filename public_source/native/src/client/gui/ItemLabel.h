@@ -53,6 +53,7 @@ inline std::string name(const ItemInstance& item) {
 	else if(item.item==Item::bucket) {
 		if(n==1) key="item.milk"; else if(n==8 || n==9) key="item.bucketWater"; else if(n==10 || n==11) key="item.bucketLava";
 	} else if(item.item==Item::mobPlacer) {
+		if(n==18)return translate("item.monsterPlacer")+" "+translate("entity.Rabbit");
 		if(n==43)return translate("item.monsterPlacer")+" "+translate("entity.Ghast");
 		if(n==44)return translate("item.monsterPlacer")+" "+translate("entity.Blaze");
 		if(n==48)return translate("item.monsterPlacer")+" "+translate("entity.WitherSkeleton");

@@ -1,6 +1,7 @@
 #include "SpawnedAnimal.h"
 #include "item/ItemEntity.h"
 #include "../item/Item.h"
+#include "../item/PotionItem.h"
 #include "../level/Level.h"
 #include "../level/TileSource.h"
 #include "../level/tile/Tile.h"
@@ -31,6 +32,14 @@ void SpawnedAnimal::dropDeathLoot()
 	case 12: roll(fire>0 ? Item::porkChop_cooked : Item::porkChop_raw); break;
 	case 13: if (!sheared) drop(ItemInstance(Tile::cloth,1,woolColor)); break;
 	case 17: roll(Item::dye_powder,1,0); break;
+	case RabbitType:
+		// PE 0.15.10 Rabbit::dropDeathLoot @ 0xbc9e3c. With no Looting,
+		// getLootCount(2,0) also consumes a bound-1 draw before the meat roll.
+		if(rng.nextInt(2))drop(ItemInstance(Item::items[415]));
+		rng.nextInt(1);
+		if(rng.nextInt(2))drop(ItemInstance(Item::items[fire>0?412:411]));
+		if(!rng.nextInt(10))drop(ItemInstance(Item::items[PotionItem::RabbitFootId]));
+		break;
 	case 32: roll(Item::rotten_flesh); break;
 	case EndermanType: {
 		// getDeathLoot returns zero; the held tile is a separate stack, not

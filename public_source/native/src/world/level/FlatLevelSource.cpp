@@ -474,7 +474,7 @@ void FlatLevelSource::populateAnimals(LevelChunk& chunk)
 					spawned=SpawnedAnimal::spawn(source,type,x+.5f,float(y),z+.5f,true);
 			} else if (!water && BiomeSpawns::landGroup(column)==land) {
 				const int y=chunk.getTopSolidBlock(lx,lz,true)+1;
-				if (y>0 && y<127 && source.getTilePtr(x,y-1,z)==(land==2 ? Tile::mycelium : Tile::grass) &&
+				if (y>0 && y<127 && source.getTilePtr(x,y-1,z)==BiomeSpawns::landGround(land) &&
 				    source.isEmptyTile(x,y,z) && source.isEmptyTile(x,y+1,z))
 					spawned=SpawnedAnimal::spawn(source,type,x+.5f,float(y),z+.5f,true);
 			}

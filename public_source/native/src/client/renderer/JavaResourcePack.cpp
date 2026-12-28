@@ -561,11 +561,12 @@ int JavaResourcePack::compose(AppPlatform* p,const std::string& id,bool items,PN
 				const int index=int(animationNumber(fallback.substr(fallback.find("/spawn_egg_")+11),23,23));
 				constexpr unsigned colors[][2]={{0xa1a1a1,0xff0000},{0x443626,0xa1a1a1},{0xf0a5a2,0xdb635f},{0xe7e7e7,0xffb5b5},{0xd7d3d3,0xceaf96},{0xa00f10,0xb7a4a4},{0x0da70b,0},{0x161616,0},{0x5a6c6c,0x0e0e0e},{0xc1c1c1,0x494949},{0x51a03e,0x7c1232},{0x000000,0x993333},{0x00afaf,0x799c65},{0xea9393,0x4c7129},{0x563c33,0xbd8b72},{0x223b4d,0x708899},{0x777777,0x333333},{0,0},{0x4c3e30,0x0f0f0f},{0x0b3937,0xa62c31},{0x340000,0xfcfc00},{0xeeeeee,0x999999},{0x6e6e6e,0x303030}};
 				if(index>=0 && index<23) {
+					const unsigned primary=index==7?0x99512f:colors[index][0],secondary=index==7?0xd1aa99:colors[index][1];
 					for(size_t i=0;i<base.pixels.size();i+=4) {
 						const float a=overlay.pixels[i+3]/255.f;
 						for(int c=0;c<3;++c) {
 							const int shift=16-c*8;
-							const float p=base.pixels[i+c]*((colors[index][0]>>shift)&255)/255.f,q=overlay.pixels[i+c]*((colors[index][1]>>shift)&255)/255.f;
+							const float p=base.pixels[i+c]*((primary>>shift)&255)/255.f,q=overlay.pixels[i+c]*((secondary>>shift)&255)/255.f;
 							base.pixels[i+c]=uint8_t(p*(1-a)+q*a);
 						}
 						base.pixels[i+3]=std::max(base.pixels[i+3],overlay.pixels[i+3]);

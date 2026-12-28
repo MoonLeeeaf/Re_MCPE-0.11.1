@@ -623,6 +623,7 @@ void SpawnedAnimal::tick(TileSource& source)
 			if (!navigation.active() || !strollCooldown) { strolling=false; navigation.stop(); }
 		}
 	}
+	const bool wasGrounded=onGround;
 	const float drift=std::hypot(motionX,motionZ);
 	if (drift>.01f) {
 		MobMovement::moveToward(source,*this,motionX,motionZ,drift,0.f);
@@ -660,6 +661,16 @@ void SpawnedAnimal::tick(TileSource& source)
 		}
 	}
 	if (dy!=wantedY) motionY=0.f;
+	// Rabbit::newServerAiStep @ 0xbc9728 and mJumpInfo @ 0x67c330.
+	// The shared navigator handles uphill jumps; use hop/sprint timing
+	// for level ground, with a delay measured from the landing tick.
+	if(type==RabbitType && !level.isClientSide) {
+		if(rabbitLandingDelay>0)--rabbitLandingDelay;
+		if(onGround && !wasGrounded)rabbitLandingDelay=fleeing?14:20;
+		if(onGround && !rabbitLandingDelay && navigation.active() && !isInWater) {
+			motionY=(fleeing?.45f:.1f)+potionJumpBonus();
+		}
+	}
 	yRot=yRotO+std::clamp(std::remainder(yRot-yRotO,360.f),-30.f,30.f);
 	const float traveled=std::hypot(posX-prevPosX,posZ-prevPosZ);
 	walkAmount+=.4f*(std::min(1.f,8.f*traveled)-walkAmount);
@@ -738,7 +749,7 @@ bool SpawnedAnimal::hurt(EntityDamageSource& cause, int damage)
 				level.addOwnedEntity(std::move(child));
 			}
 		}
-	} else if ((type>=10 && type<=13) || type==16) {
+	} else if ((type>=10 && type<=13) || type==16 || type==RabbitType) {
 		const auto* attacker=cause.source;
 		panic.trigger(attacker && attacker!=this ? std::optional<Vec3>(Vec3(attacker->posX,attacker->bb.y0,attacker->posZ)) : std::nullopt);
 	}
@@ -869,7 +880,7 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->potionSpeedAmplifier=std::clamp(tag.getInt("PotionSpeedAmplifier"),0,1);animal->potionStrengthAmplifier=std::clamp(tag.getInt("PotionStrengthAmplifier"),0,1);animal->potionJumpAmplifier=std::clamp(tag.getInt("PotionJumpAmplifier"),0,1);
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
-	if (type==10 || type==11 || type==12 || type==13 || type==16) {
+	if (type==10 || type==11 || type==12 || type==13 || type==16 || type==RabbitType) {
 		animal->growthTicks=std::clamp(tag.getInt("GrowthTicks"),0,24000);
 		animal->breedingCooldown=std::clamp(tag.getInt("BreedingCooldown"),0,6000);
 		animal->loveTicks=animal->growthTicks || animal->breedingCooldown ? 0 : std::clamp(tag.getInt("LoveTicks"),0,600);

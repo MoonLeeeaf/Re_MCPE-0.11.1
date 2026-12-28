@@ -3,6 +3,8 @@
 #include "player/Inventory.h"
 #include "../item/Item.h"
 #include "../item/ItemInstance.h"
+#include "../item/PotionItem.h"
+#include "../level/tile/Tile.h"
 #include "../level/Level.h"
 #include "../level/TileSource.h"
 #include <algorithm>
@@ -15,6 +17,8 @@ bool SpawnedAnimal::isBreedingFood(int type,const ItemInstance& stack)
 	case 10: return stack.item==Item::seeds_wheat;
 	case 11: case 13: case 16: return stack.item==Item::wheat;
 	case 12: return stack.item==Item::carrot || stack.item==Item::potato || stack.item==Item::beetroot;
+	case RabbitType: // Rabbit::isFood @ 0xbca0fc
+		return stack.item==Item::carrot || stack.getId()==PotionItem::GoldenCarrotId || stack.tile==Tile::yellowFlower;
 	default: return false;
 	}
 }
@@ -27,6 +31,7 @@ bool SpawnedAnimal::canBreed()
 std::pair<float,float> SpawnedAnimal::adultSize(int type)
 {
 	if (type==CaveSpiderType) return {.7f,.5f};
+	if (type==RabbitType) return {.35f,.8f}; // AgableMob::setSize @ 0xbc8cc4
 	if(type==GhastType)return {4.f,4.f};
 	if(type==MagmaCubeType)return {1.02f,1.02f};
 	if(type==WitherSkeletonType)return {.7f,2.4f};

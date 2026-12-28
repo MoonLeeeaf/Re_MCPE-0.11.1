@@ -120,6 +120,7 @@ static ItemInstance smeltResult(int itemId, int data)
 	if (Item::chicken_raw && itemId == Item::chicken_raw->id && Item::chicken_cooked) {
 		return ItemInstance(Item::chicken_cooked->id, 1, 0);
 	}
+	if (itemId==411) return ItemInstance(Item::items[412]);
 	if (Item::fish_raw && itemId == Item::fish_raw->id && Item::fish_cooked) {
 		return data == 0 || data == 1 ? ItemInstance(Item::fish_cooked->id, 1, data) : ItemInstance();
 	}

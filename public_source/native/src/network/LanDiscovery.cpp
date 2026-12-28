@@ -841,6 +841,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			if (animal) {
 				type=animal->getEntityTypeId();
 				if (!SpawnedAnimal::supportsType(type)) continue;
+				if (type==SpawnedAnimal::RabbitType) continue; // No rabbit in the original 0.11.1 protocol.
 				// MobFactory in 0.11.1 assigns 33 to creepers and 34 to skeletons.
 				type=SpawnedAnimal::toVanillaType(type);
 			} else if (arrow) type=80;

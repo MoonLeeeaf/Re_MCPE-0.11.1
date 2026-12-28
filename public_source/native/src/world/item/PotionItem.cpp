@@ -39,7 +39,9 @@ int PotionItem::effectDuration(int data,float strength)
 	if(!(strength>0.f && strength<=1.f))return 0;
 	int base=0;
 	switch(data&63) {
-	case Regeneration:case Poison:base=data&Strong?440:data&Extended?2400:900;break;
+	// PE 0.15.10 static MobEffectInstance constructors @ 0x681aea
+	// (Poison II) and 0x681d5a (Regeneration II) both pass 0x1c2 ticks.
+	case Regeneration:case Poison:base=data&Strong?450:data&Extended?2400:900;break;
 	case Weakness:case Slowness:base=data&Extended?4800:1800;break;
 	case Swiftness:case Strength:case Leaping:base=data&Strong?1800:data&Extended?9600:3600;break;
 	case NightVision:case Invisibility:case FireResistance:case WaterBreathing:base=data&Extended?9600:3600;break;

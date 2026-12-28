@@ -3036,6 +3036,29 @@ void verifyGlassMesh()
 	assert(render.submittedGlassVertices == 12); // Only the two near faces reach the draw call.
 }
 
+void verifyRabbitModel()
+{
+	struct RabbitRecorder : Recorder {
+		bool drawn=false;
+		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
+			if(name=="mob/rabbit.png") {
+				assert(!vertices.empty() && !lines);
+				for(const auto& v:vertices)assert(v.u>=0 && v.u<=1 && v.v>=0 && v.v<=1);
+				drawn=true;
+			}
+			Recorder::drawWorld(name,vertices,lines,translucent);
+		}
+	} render;
+	Level world(false);
+	auto& source=world.getTileSource();
+	assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,8.5f,4.f,8.5f));
+	WorldRenderer renderer;
+	renderer.camX=8.5f;renderer.camY=5.f;renderer.camZ=5.f;
+	renderer.yaw=renderer.pitch=0.f;
+	renderer.render(render,source,320,180);
+	assert(render.drawn);
+}
+
 void verifyGlassPane()
 {
 	struct PaneRecorder : Recorder {
@@ -3463,6 +3486,7 @@ int main()
 		verifyDropper(dropperFixture.string());
 		verifyGlassMesh();
 		verifyGlassPane();
+		verifyRabbitModel();
 		const auto animalsFixture = std::filesystem::path(temp) / "animals";
 		std::filesystem::create_directory(animalsFixture);
 		verifyAnimalPersistence(animalsFixture.string());

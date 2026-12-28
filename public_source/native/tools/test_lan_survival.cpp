@@ -2971,6 +2971,58 @@ int main(int argc,char** argv) {
 		const auto sheep=kill(13,false,5);
 		assert(sheep.size()==1 && sheep.at({Tile::cloth->id,5})==1);
 		assert(kill(13,false,5,true).empty());
+		// PE's hide, meat and foot rolls are independent. Search for both
+		// outcomes and check the next draw to catch accidental extra rolls.
+		constexpr int rabbitType=SpawnedAnimal::RabbitType;
+		for(int food:std::array<int,3>{Item::carrot->id,PotionItem::GoldenCarrotId,Tile::yellowFlower->id})
+			assert(SpawnedAnimal::isBreedingFood(rabbitType,ItemInstance(Item::items[food])));
+		assert(!SpawnedAnimal::isBreedingFood(rabbitType,ItemInstance(Item::wheat)));
+		assert(SpawnedAnimal::spawn(source,rabbitType,8.5f,4.f,4.5f));
+		auto* parent=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		CompoundTag babyTag;parent->saveLocal(babyTag);babyTag.putInt("GrowthTicks",12000);
+		auto baby=SpawnedAnimal::loadLocal(source,babyTag);
+		assert(baby && baby->isBaby() && baby->renderScale()==.5f);
+		const auto beforeBaby=world.getEntities().size();
+		auto babyCause=EntityDamageSource::ofCause(5);
+		assert(baby->hurt(babyCause,3) && world.getEntities().size()==beforeBaby);
+		for(bool burning:{false,true}) {
+			int seed=0;
+			for(;;++seed) {
+				Random probe(seed);
+				if(!probe.nextInt(2))continue;
+				probe.nextInt(1);
+				if(probe.nextInt(2) && (probe.nextInt(10)==0)==burning)break;
+			}
+			// Reset after spawn so the yaw draw is outside the loot sequence.
+			Random expected(seed);
+			expected.nextInt(2);expected.nextInt(1);expected.nextInt(2);expected.nextInt(10);
+			assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,4.5f,4.f,4.5f));
+			auto* rabbit=static_cast<SpawnedAnimal*>(world.getEntities().back());
+			assert(rabbit->health==3 && !rabbit->isBaby());
+			if(burning)rabbit->setOnFire(20);
+			world.getRandom().setSeed(seed);
+			const auto before=world.getEntities().size();
+			auto cause=EntityDamageSource::ofCause(5);
+			assert(rabbit->hurt(cause,3));
+			assert(world.getRandom().genrand_int32()==expected.genrand_int32());
+			assert(world.getEntities().size()==before+2+int(burning));
+			const auto& hide=static_cast<ItemEntity*>(world.getEntities()[before])->item;
+			const auto& meat=static_cast<ItemEntity*>(world.getEntities()[before+1])->item;
+			assert(hide.getId()==415 && meat.getId()==(burning?412:411));
+			if(!burning) {
+				FurnaceTileEntity furnace(TilePos(0,4,0));
+				ItemInstance raw=meat;furnace.setItem(0,&raw);
+				assert(furnace.getIngredientResult().getId()==412);
+			} else {
+				ItemInstance foot=static_cast<ItemEntity*>(world.getEntities().back())->item;
+				assert(foot.getId()==PotionItem::RabbitFootId && foot.count==1);
+				BrewingStandTileEntity stand(TilePos(0,4,0));
+				ItemInstance awkward(Item::items[PotionItem::PotionId],1,PotionItem::Awkward);
+				stand.setItem(0,&awkward);stand.setItem(3,&foot);
+				for(int i=0;i<=BrewingStandTileEntity::BrewDuration;++i)stand.tick(source);
+				assert(!stand.getItem(3) && stand.getItem(0)->getAuxValue()==PotionItem::Leaping);
+			}
+		}
 	}
 	{
 		Level world(false);
@@ -3154,7 +3206,7 @@ int main(int argc,char** argv) {
 			x+=6;
 		}
 		// Check identities rather than multiplying a stale egg count by the spacing.
-		assert(eggs==std::set<int>({10,11,12,13,15,16,17,32,33,34,36,38,40,42,43,44,48}));
+		assert(eggs==std::set<int>({10,11,12,13,15,16,17,18,32,33,34,36,38,40,42,43,44,48}));
 		player.setPos(.5f,5.62f,.5f);
 		ItemInstance unsupported(Item::mobPlacer,1,19);
 		assert(!unsupported.useOn(&player,0,3,4,1,.5f,1.f,.5f) && unsupported.count==1);
@@ -3292,9 +3344,24 @@ int main(int argc,char** argv) {
 				for (int iz=0;iz<16;++iz) for (int ix=0;ix<16;++ix) chunk->setBiomeId(ix,iz,id);
 			}
 		};
-		setBiome(2); // Even an artificial grass surface in a desert is excluded.
+		setBiome(2); // Desert rabbits need sand, not an artificial grass surface.
 		for (int i=0;i<60;++i) world.tick();
 		assert(count(false)==0 && count(true)==0);
+		for(int z=-4;z<=4;++z)for(int x=-4;x<=4;++x) {
+			auto* chunk=world.getChunkAt(x*16,z*16);
+			for(int iz=0;iz<16;++iz)for(int ix=0;ix<16;++ix)chunk->tileData[LevelChunk::index(ix,3,iz)]=Tile::sand->id;
+		}
+		for(int i=0;i<60 && !count(false);++i)world.tick();
+		assert(count(false)>0);
+		for(auto* e:world.getEntities())if(auto* mob=dynamic_cast<SpawnedAnimal*>(e)) {
+			assert(mob->getEntityTypeId()==SpawnedAnimal::RabbitType);
+			mob->remove();
+		}
+		world.tickEntities();
+		for(int z=-4;z<=4;++z)for(int x=-4;x<=4;++x) {
+			auto* chunk=world.getChunkAt(x*16,z*16);
+			for(int iz=0;iz<16;++iz)for(int ix=0;ix<16;++ix)chunk->tileData[LevelChunk::index(ix,3,iz)]=Tile::grass->id;
+		}
 		setBiome(1);
 		for (int i=0;i<60;++i) world.tick();
 		assert(count(false)>0 && count(false)<=10 && count(true)==0);
@@ -4420,6 +4487,12 @@ int main(int argc,char** argv) {
 			P::applyEffect(drinker,P::Swiftness|P::Strong|P::Splash,20.6f/1800.f);
 			assert(drinker.speedPotionTicks==21 && drinker.speedPotionAmplifier==1);
 			assert(P::effectDuration(P::Poison|P::Extended,1.f)==2400);
+			for(int effect:{P::Poison,P::Regeneration}) {
+				assert(P::effectDuration(effect|P::Strong,1.f)==450);
+				assert(P::effectDuration(effect|P::Strong|P::Splash,.5f)==225);
+			}
+			P::applyEffect(drinker,P::Regeneration|P::Strong);
+			assert(drinker.regenerationTicks==450 && drinker.regenerationAmplifier==1);
 			assert(P::effectDuration(P::NightVision|P::Extended,.5f)==4800);
 			assert(P::effectDuration(P::Harming,1.f)==0);
 		}
@@ -4696,6 +4769,7 @@ int main(int argc,char** argv) {
 			cow->applyPotion(PotionItem::Strength,1.f);
 			cow->applyPotion(PotionItem::Leaping,1.f);
 			cow->applyPotion(PotionItem::Invisibility,1.f);
+			cow->applyPotion(PotionItem::Poison|PotionItem::Strong,1.f);
 			// i386 x87 can keep one return value in extended precision while
 			// rounding the other to float. Check both against Swiftness II.
 			const auto checkPotions=[](const SpawnedAnimal& animal) {
@@ -4707,9 +4781,12 @@ int main(int argc,char** argv) {
 			checkPotions(*cow);
 			CompoundTag effects;cow->saveLocal(effects);
 			assert(effects.getInt("PotionSpeed")==1800 && effects.getInt("PotionSpeedAmplifier")==1);
+			assert(effects.getInt("PotionPoison")==450 && effects.getInt("PotionPoisonAmplifier")==1);
 			auto loaded=SpawnedAnimal::loadLocal(source,effects);
 			assert(loaded);
 			checkPotions(*loaded);
+			CompoundTag restoredEffects;loaded->saveLocal(restoredEffects);
+			assert(restoredEffects.getInt("PotionPoison")==450 && restoredEffects.getInt("PotionPoisonAmplifier")==1);
 			assert(SpawnedAnimal::spawn(source,32,10.5f,4.f,8.5f));
 			auto* zombie=dynamic_cast<SpawnedAnimal*>(world.getEntities().back());
 			zombie->applyPotion(PotionItem::Healing,1.f);assert(zombie->health==14);

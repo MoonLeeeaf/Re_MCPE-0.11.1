@@ -549,7 +549,8 @@
 
 - 下界 v22：对照 PE 0.15.10 `NBBridgeStraight::createPiece @ 0xd3f5cc` 至 `NBCastleStalkRoom @ 0xd3fd20` 及 `NBBridgeEndFiller @ 0xd400f4`，用包围盒最低点 ≥ 11 过滤候选，按含两端的实际高度计算房间、楼梯、走廊、平台和封口的垂直碰撞范围。`NBStartPiece @ 0xd41b78–0xd426aa` 的权重和件数与现有表相符。
 - 下界 v23：PE 0.15.10 `generateChildLeft/Right @ 0xd4042c/0xd40498` 按横轴的世界最小、最大侧连接。对照 `StructurePiece::getWorldX/Z @ 0xd5be00/0xd5be3c`，向 +X、−Z 的构件反转局部横轴，统一楼梯上层、转角、箱子和侧门方向。疣房先接低门再接高门；平台按 `0xd4928c` 先抽左侧构件池并生成，再抽右侧。v1–v22 保留原布局和随机顺序。仍有 96 件限制、局部碰撞范围及种子随机流差异，未逐块验证。
-- 酿造配方对照 PE 0.15.10 `PotionBrewing::initPotionBrewing @ 0xc3003c`：水瓶加红石得到延长平凡药水；发酵蛛眼可把平凡、浓稠、粗制、力量药水转为虚弱，延长平凡及延长力量转为延长虚弱。强效迅捷、强效跳跃不接受腐化。0.11.1 用生鱼附加值 3 表示河豚，酿造台、背包和联机服务端均核对品种。兔子脚（414）使用本地 Java 1.12.2 `textures/items/rabbit_foot.png` 补图，可由创造栏获取；兔子自然掉落仍待还原。补金胡萝卜与发酵蛛眼合成。
+- 酿造配方对照 PE 0.15.10 `PotionBrewing::initPotionBrewing @ 0xc3003c`：水瓶加红石得到延长平凡药水；发酵蛛眼可把平凡、浓稠、粗制、力量药水转为虚弱，延长平凡及延长力量转为延长虚弱。强效迅捷、强效跳跃不接受腐化。0.11.1 用生鱼附加值 3 表示河豚，酿造台、背包和联机服务端均核对品种。补金胡萝卜与发酵蛛眼合成。按 `MobEffectInstance` 静态构造调用 `0x681aea`、`0x681d5a`，剧毒 II 和再生 II 均为 450 刻（22.5 秒）。
+- 兔子是参考 PE 0.15.10 的扩展生物，内部类型 18。沙漠沙地、针叶林和部分雪地可生成，支持刷怪蛋、胡萝卜/金胡萝卜/蒲公英繁殖、存档和原生 LAN。按 `Rabbit::dropDeathLoot @ 0xbc9e3c`，成年兔子独立抽取兔皮、兔肉（着火时为熟肉）和兔子脚（414，1/10），兔子脚与粗制药水可酿造跳跃药水。跳跃采用 `mJumpInfo @ 0x67c330` 的常规和奔逃参数，寻路仍共用陆地生物逻辑。使用本地 Java 1.12.2 `textures/entity/rabbit/brown.png`、`textures/items/rabbit_*.png` 和刷怪蛋图层补图；目前只有棕色外观，未实现全部变种和偷吃作物行为。
 - 下界 v24（新默认）：`NetherBridgeFeature::isFeatureChunk @ 0xd3e97c` 重置随机流，成功选址后 `createStructureStart @ 0xd3eab8` 将同一随机流传给 `NBStartPiece @ 0xd41ad6` 抽取朝向。按 `NetherBridgeStart @ 0xd3ebbe–0xd3ec0a` 处理至队列为空，取消 96 件截断；保留原版入口距离、深度、最低高度与碰撞检查。v1–v23 沿用旧布局。构件内部装饰和战利品随机消耗仍有近似。
 - 下界自然生成光照：PE 0.15.10 `Monster::isDarkEnoughToSpawn @ 0xbfecf8` 的原始亮度比较用于要塞普通骷髅和凋灵骷髅。下界天光为 0，使用方块光与 0–7 随机阈值比较，光照 8 以上拒绝。`Blaze @ 0xbf9448` 直接允许，僵尸猪人、恶魂、岩浆怪有独立生成判定。该规则仅用于自然生成，不限制刷怪笼和刷怪蛋；未复现原版天空光预检的随机消耗。
 

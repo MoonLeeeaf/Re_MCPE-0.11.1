@@ -525,7 +525,7 @@ void Level::tickNaturalSpawning()
 			const auto biome=chunk->getBiomeId(x,z);
 			if (group && landGroup(biome)==group && passive<passiveCap && landSpawned<passiveSize && top>0 && distant(top)) {
 				const auto* ground=source.getTilePtr(x,top-1,z);
-				if (ground==(group==2 ? Tile::mycelium : Tile::grass) && source.getRawBrightness(x,top,z,true)>=9 &&
+				if (ground==landGround(group) && source.getRawBrightness(x,top,z,true)>=9 &&
 				    source.isEmptyTile(x,top,z) && source.isEmptyTile(x,top+1,z) &&
 				    SpawnedAnimal::spawn(source,passiveType,x+.5f,float(top),z+.5f,true)) { ++passive; ++landSpawned; ++spawned; }
 			}
