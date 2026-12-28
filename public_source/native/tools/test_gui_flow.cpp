@@ -3040,6 +3040,13 @@ void verifyRabbitModel()
 {
 	struct RabbitRecorder : Recorder {
 		std::string drawn;
+		std::vector<std::string> labels;
+		void drawWorldText(const std::string& name,const WorldVertex& origin,const WorldVertex& right,
+		                   const WorldVertex& down,float width,float pixel) override {
+			assert(origin.z>0 && origin.r==1 && origin.g==1 && origin.b==1);
+			assert(right.x==1 && right.y==0 && down.x==0 && down.y==-1 && width>0 && pixel>0);
+			labels.push_back(name);
+		}
 		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
 			if(name.find("mob/rabbit")==0) {
 				assert(!vertices.empty() && !lines);
@@ -3060,11 +3067,30 @@ void verifyRabbitModel()
 	                               "mob/rabbit/white_splotched.png","mob/rabbit/gold.png","mob/rabbit/salt.png"};
 	renderer.render(render,source,320,180);
 	assert(render.drawn==skins[rabbit->getRabbitVariant()]);
+	assert(render.labels.empty());
 	LocalPlayer player(world,false);
 	ItemInstance tagItem(Item::nameTag);tagItem.customName="Toast";
 	assert(rabbit->interact(player,tagItem));
 	render.drawn.clear();renderer.render(render,source,320,180);
 	assert(render.drawn=="mob/rabbit/toast.png");
+	assert(render.labels==std::vector<std::string>{"Toast"});
+	render.labels.clear();renderer.showMobNames=false;
+	renderer.render(render,source,320,180);assert(render.labels.empty());
+	renderer.showMobNames=true;renderer.camZ=9.f;
+	renderer.render(render,source,320,180);assert(render.labels.empty());
+	renderer.camZ=-56.f;
+	renderer.render(render,source,320,180);assert(render.labels.empty());
+	renderer.camZ=5.f;
+	{
+		Level remote(true);auto& tiles=remote.getTileSource();
+		renderer.lanMobNames.emplace(43,LanMobNames::Label{"金兔",.8f});
+		renderer.lanHostiles.push_back({8.5f,4.f,8.5f,0.f,SpawnedAnimal::RabbitType,0,42});
+		renderer.render(render,tiles,320,180);assert(render.labels.empty());
+		renderer.lanHostiles.front().id=43;
+		renderer.render(render,tiles,320,180);
+		assert(render.labels==std::vector<std::string>{"金兔"});
+		renderer.lanHostiles.clear();renderer.lanMobNames.clear();
+	}
 	for(int variant=0;variant<6;++variant) {
 		Level sample(false);
 		auto& tiles=sample.getTileSource();

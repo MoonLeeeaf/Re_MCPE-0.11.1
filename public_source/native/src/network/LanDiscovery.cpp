@@ -1533,7 +1533,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 		// A late pose from a nearby portal must not move the player back out.
 		++peer.dimensionGeneration;
 		peer.sentCartRide=false;player.onGround=false;
-		peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastFireballs.clear();
+		peer.lastDrops.clear();peer.lastHostiles.clear();peer.lastMobNames.clear();peer.lastFireballs.clear();
 		peer.lastPlayerSnapshot.clear();peer.lastVisibleArmor.clear();peer.lastSkinSnapshot.clear();peer.sentSkinPixels.clear();
 		peer.lastCartControl.clear();peer.lastCartRiders.clear();peer.lastDifficulty=-1;
 		peer.portalLatched=true;peer.portalTicks=0;
@@ -2320,6 +2320,7 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 					queuePacket(peer,roster); peer.lastRoster=std::move(roster);
 				}
 				std::vector<uint8_t> hostiles{LanProtocol::Hostiles,0,0};
+				std::vector<uint8_t> names{LanProtocol::MobNames,0};
 				std::set<const Entity*> visibleCarts;
 				const auto visible=[&](float x,float y,float z) {
 					return std::abs(x-peer.x)<48.f && std::abs(z-peer.z)<48.f && y>=-64.f && y<=256.f &&
@@ -2346,6 +2347,12 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 						hostiles.push_back(cart?0:uint8_t((mob->hurtTime>0?1:0)|(action?LanProtocol::MobActionFlag:0)|appearance));
 						for (float v:{entity->posX,entity->bb.y0,entity->posZ,entity->yRot}) putFloat(hostiles,v);
 						putBE(hostiles,entity->uniqueID,8);
+						if(mob && !mob->getNameTag().empty()) {
+							const auto& text=mob->getNameTag();
+							++names[1];putBE(names,entity->uniqueID,8);
+							names.push_back(uint8_t(std::clamp(int(std::lround((mob->bb.y1-mob->bb.y0)*32)),1,255)));
+							names.push_back(uint8_t(text.size()));names.insert(names.end(),text.begin(),text.end());
+						}
 					}
 					for (auto* entity:level->getEntities()) {
 						if (hostiles[2]>=LanProtocol::MaxHostiles) break;
@@ -2359,6 +2366,10 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 				if (hostiles!=peer.lastHostiles) {
 					queuePacket(peer,hostiles);
 					peer.lastHostiles=std::move(hostiles);
+				}
+				if(names!=peer.lastMobNames) {
+					if(names[1] || !peer.lastMobNames.empty())queuePacket(peer,names);
+					peer.lastMobNames=std::move(names);
 				}
 				std::vector<uint8_t> fireballs{LanProtocol::Fireballs,0};
 				if(level)for(const auto* entity:level->getEntities()) {

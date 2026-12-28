@@ -1,4 +1,5 @@
 #include "SpawnedAnimal.h"
+#include "MobName.h"
 #include "item/Fireball.h"
 #include "../item/PotionItem.h"
 #include "EntityDamageSource.h"
@@ -792,7 +793,7 @@ bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
 	// NameTagItem::interactEnemy @ 0xc9cf58 uses the anvil name and
 	// marks the target persistent. Client requests pass through here too.
 	if (held.item==Item::nameTag) {
-		if(held.customName.empty() || held.customName.size()>128 || held.customName.find('\0')!=std::string::npos)return false;
+		if(!MobName::valid(held.customName))return false;
 		nameTag=held.customName;
 		if(!player.abilities.instabuild)held.remove(1);
 		return true;
@@ -917,7 +918,7 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->potionSpeedAmplifier=std::clamp(tag.getInt("PotionSpeedAmplifier"),0,1);animal->potionStrengthAmplifier=std::clamp(tag.getInt("PotionStrengthAmplifier"),0,1);animal->potionJumpAmplifier=std::clamp(tag.getInt("PotionJumpAmplifier"),0,1);
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
 	const auto& name=tag.getString("CustomName");
-	if(name.size()<=128 && name.find('\0')==std::string::npos)animal->nameTag=name;
+	if(MobName::valid(name))animal->nameTag=name;
 	if(type==RabbitType) {
 		const int variant=tag.getInt("RabbitType");
 		animal->rabbitVariant=variant>=0 && variant<=5?variant:0;

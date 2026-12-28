@@ -458,6 +458,7 @@ void MinecraftClient::renderFrame(float partialTick)
 #endif
 		renderer->updateWaterTextures(unsigned(tickCounter));
 		worldRenderer->heldItemRenderer=&handRenderer;
+		worldRenderer->showMobNames=!hideGui && !screen;
 		worldRenderer->render(*renderer, level->getTileSource(), width, height, selection, stage);
 		if (clipped) renderer->clearClip();
 		if (!hideGui && inGame) {
@@ -994,6 +995,8 @@ void MinecraftClient::pollLan()
 			}
 			worldRenderer->lanHostiles=std::move(mobs);
 			worldRenderer->lanArrows=std::move(arrows);
+		} else if(p[0]==LanProtocol::MobNames && worldRenderer && remoteReady) {
+			LanMobNames::read(p,n,worldRenderer->lanMobNames);
 		} else if(p[0]==LanProtocol::Fireballs && n>=2 && worldRenderer && p[1]<=LanProtocol::MaxHostiles && n==2+size_t(p[1])*21) {
 			std::vector<WorldRenderer::LanFireball> balls;
 			for(size_t i=2;i<n;i+=21) {
@@ -2126,7 +2129,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 				const bool useMob=!destroy && (cart || (item && !item->isNull() &&
 				    (item->item==Item::bucket || item->item==Item::shears || item->item==Item::bowl ||
 				     item->item==Item::wheat || item->item==Item::seeds_wheat || item->item==Item::carrot ||
-				     item->item==Item::potato || item->item==Item::beetroot)));
+				     item->item==Item::potato || item->item==Item::beetroot || item->item==Item::nameTag)));
 				if (!useMob && !destroy && usesDesktopInput()) return;
 				LanClient::Packet packet{useMob ? LanProtocol::InteractMob : LanProtocol::AttackHostile};
 				lanPut(packet,uint32_t(hostileId>>32)); lanPut(packet,uint32_t(hostileId));

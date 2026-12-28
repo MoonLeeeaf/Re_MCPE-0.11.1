@@ -8,6 +8,7 @@
 #include "renderer/JavaBlockModel.h"
 #include "gui/GuiRenderContext.h"
 #include "LanPlayerView.h"
+#include "LanMobNames.h"
 #include "../world/level/BiomeTint.h"
 #include "../world/level/ChunkPos.h"
 #include "../world/item/ItemInstance.h"
@@ -62,6 +63,8 @@ public:
 	};
 	struct LanArrow { Vec3 position,direction; };
 	std::vector<LanHostile> lanHostiles;
+	LanMobNames::Snapshot lanMobNames;
+	bool showMobNames=true;
 	std::vector<LanArrow> lanArrows;
 	struct LanFireball {Vec3 position;bool explosive;uint64_t id;};
 	std::vector<LanFireball> lanFireballs;

@@ -1,5 +1,6 @@
 // Linux loopback test. Link native sources with -Wl,--wrap=bind -pthread -lz.
 #include "client/LanProtocol.h"
+#include "client/LanMobNames.h"
 #include "client/MinecraftClient.h"
 #include "client/WorldRenderer.h"
 #include "client/gui/GuiRenderContext.h"
@@ -2992,6 +2993,28 @@ int main(int argc,char** argv) {
 		assert(kill(13,false,5,true).empty());
 	}
 	{
+		// A malformed name snapshot must not clear or partially update the
+		// last good set. Include a 64-bit ID and a multi-byte UTF-8 name.
+		const std::vector<uint8_t> label{LanProtocol::MobNames,1,1,2,3,4,5,6,7,8,26,3,0xe5,0x85,0x94};
+		LanMobNames::Snapshot names;
+		assert(LanMobNames::read(label.data(),label.size(),names));
+		const auto id=UINT64_C(0x0102030405060708);
+		assert(names.size()==1 && names.at(id).name=="兔" && names.at(id).height==26/32.f);
+		for(size_t n=0;n<label.size();++n)assert(!LanMobNames::read(label.data(),n,names));
+		auto duplicate=label;duplicate[1]=2;
+		duplicate.insert(duplicate.end(),label.begin()+2,label.end());
+		assert(!LanMobNames::read(duplicate.data(),duplicate.size(),names));
+		auto invalid=label;invalid[12]=0xf5;
+		assert(!LanMobNames::read(invalid.data(),invalid.size(),names));
+		invalid=label;invalid[10]=0;
+		assert(!LanMobNames::read(invalid.data(),invalid.size(),names));
+		invalid=label;invalid.push_back(0);
+		assert(!LanMobNames::read(invalid.data(),invalid.size(),names));
+		assert(names.size()==1 && names.at(id).name=="兔");
+		const uint8_t clear[]={LanProtocol::MobNames,0};
+		assert(LanMobNames::read(clear,sizeof(clear),names) && names.empty());
+	}
+	{
 		const auto coat=SpawnedAnimal::rabbitVariantForBiome;
 		assert(coat(12,79)==1 && coat(12,80)==3 && coat(12+128,90)==3);
 		assert(coat(30,99)==3 && coat(2,0)==4 && coat(17,99)==4);
@@ -3006,6 +3029,10 @@ int main(int argc,char** argv) {
 		assert(Item::nameTag && Item::nameTag->id==421);
 		ItemInstance tag(Item::nameTag,2,0);
 		assert(!rabbit->interact(namer,tag) && tag.count==2 && rabbit->getNameTag().empty());
+		for(const auto& invalid:std::array<std::string,5>{"line\nbreak",std::string("a\0b",3),"\xc0\x8a","\xed\xa0\x80",std::string(129,'x')}) {
+			tag.customName=invalid;
+			assert(!rabbit->interact(namer,tag) && tag.count==2 && rabbit->getNameTag().empty());
+		}
 		tag.customName="Toast";
 		assert(rabbit->interact(namer,tag) && tag.count==1 && rabbit->getRabbitSkin()==6);
 		assert(rabbit->getNameTag()=="Toast" && rabbit->getRabbitVariant()==4);
@@ -3617,6 +3644,7 @@ int main(int argc,char** argv) {
 			std::optional<LanCartControlPacket> seatState;
 		bool sawSwimmingSquid=false, sawDrySquid=false;
 		bool sawGoldRabbit=false,sawToastRabbit=false;
+		LanMobNames::Snapshot mobNames;
 			int drowningEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
@@ -3683,6 +3711,7 @@ int main(int argc,char** argv) {
 						}
 						if (p.size()==13 && p[0]==LanProtocol::PlayerRoster && p[1]==1 && p[2]==10)
 							sawRoster=std::string(p.begin()+3,p.end())=="RosterHost";
+						if(!p.empty() && p[0]==LanProtocol::MobNames)assert(LanMobNames::read(p.data(),p.size(),mobNames));
 						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
 							cartX.reset();
 							for (int i=0;i<p[1];++i) {
@@ -3789,8 +3818,14 @@ int main(int argc,char** argv) {
 					ItemInstance toast(Item::nameTag);toast.customName="Toast";
 					LocalPlayer namer(level,false);
 					assert(goldRabbit->interact(namer,toast));
-					wait([&]{return sawToastRabbit;});
+					const auto rabbitId=goldRabbit->uniqueID;
+					wait([&]{return sawToastRabbit && mobNames.count(rabbitId);});
+					assert(mobNames.at(rabbitId).name=="Toast" && std::abs(mobNames.at(rabbitId).height-.8f)<.02f);
+					ItemInstance rename(Item::nameTag);rename.customName="金兔";
+					assert(goldRabbit->interact(namer,rename));
+					wait([&]{return mobNames.count(rabbitId) && mobNames.at(rabbitId).name=="金兔";});
 					goldRabbit->remove();
+					wait([&]{return !mobNames.count(rabbitId);});
 					sheep->setPos(6.5f,4.f,6.5f);
 					for (int y=4;y<=6;++y) assert(source.setTile(6,y,6,TileID(Tile::calmWater->id),3));
 					sheep->air=-19;

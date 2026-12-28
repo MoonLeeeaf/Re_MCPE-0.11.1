@@ -1006,7 +1006,7 @@ void GLGuiRenderContext::drawWorldText(const std::string& text,const WorldVertex
 		for (size_t i=0;i<glyphs.size();i+=4) {
 			const float x=(glyphs[i]-measured*.5f)*sx, y=glyphs[i+1]*pixel;
 			mesh.push_back({origin.x+x*right.x+y*down.x,origin.y+x*right.y+y*down.y,origin.z+x*right.z+y*down.z,
-			                glyphs[i+2],glyphs[i+3],.09f,.06f,.035f,origin.blockLight,origin.skyLight});
+			                glyphs[i+2],glyphs[i+3],origin.r,origin.g,origin.b,origin.blockLight,origin.skyLight});
 		}
 		drawWorld(texture,mesh,false,false);
 	}

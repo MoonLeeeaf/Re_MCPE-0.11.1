@@ -2135,7 +2135,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 					for (int i=0;i<4;++i) {
 						const Vec3 pos=center+front*.032f+Vec3(0,.156f-i*.077f,0);
 						const auto textView=viewAt(pos.x,pos.y,pos.z);
-						context.drawWorldText(sign->getLines()[i],{textView[3],textView[7],textView[11],0,0,0,0,0,light,sky},xAxis,yAxis,.69f,.008f);
+						context.drawWorldText(sign->getLines()[i],{textView[3],textView[7],textView[11],0,0,.09f,.06f,.035f,light,sky},xAxis,yAxis,.69f,.008f);
 					}
 				}
 				continue;
@@ -2147,12 +2147,26 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			             float(level->getTime() % 72) * 5.f, .35f, 0, 0, false);
 		}
 	}
+	// EntityRenderer::renderText @ 0x9c5f86..0x9c5fb0: normal range 64.
+	// Camera-space axes keep the label upright at any pitch. Draw it in
+	// the depth-tested world pass, so opaque terrain still hides the text.
+	const auto drawName=[&](const std::string& name,float x,float y,float z,float height) {
+		if(!showMobNames || name.empty())return;
+		const float dx=x-camX,dy=y-camY,dz=z-camZ;
+		if(dx*dx+dy*dy+dz*dz>=64.f*64.f)return;
+		const auto view=viewAt(x,y+height+.55f,z);
+		if(view[11]<=.1f)return;
+		const WorldVertex origin{view[3],view[7],view[11],0,0,1,1,1};
+		context.drawWorldText(name,origin,{1,0,0},{0,-1,0},3.5f,.025f);
+	};
 	std::vector<WorldVertex> drops[2], arrows, bobbers, fishingLines;
 	for (const auto& mob:lanHostiles) {
 		if (Minecart::isCartType(mob.type)) {
 			drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw+90.f,1.f,0,0,false);
 			continue;
 		}
+		if(const auto it=lanMobNames.find(mob.id);it!=lanMobNames.end())
+			drawName(it->second.name,mob.x,mob.y,mob.z,it->second.height);
 		const bool action=(mob.flags&LanProtocol::MobActionFlag)!=0;
 		int grazingTicks=0;
 		if (mob.type==13 && action && mob.grazingStart!=std::chrono::steady_clock::time_point{}) {
@@ -2271,8 +2285,10 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			if(animal->isPotionInvisible())continue;
 			const float t=entityPartialTick;
 			const auto lerp=[&](float a,float b) { return a+(b-a)*t; };
-			drawMobModel(animal->getEntityTypeId(),lerp(animal->prevPosX,animal->posX),
-			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
+			const float x=lerp(animal->prevPosX,animal->posX),z=lerp(animal->prevPosZ,animal->posZ);
+			const float y=animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY;
+			drawName(animal->getNameTag(),x,y,z,animal->bb.y1-animal->bb.y0);
+			drawMobModel(animal->getEntityTypeId(),x,y,z,
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
 			             animal->renderScale(),animal->getEntityTypeId()==SpawnedAnimal::RabbitType?animal->getRabbitSkin():animal->getWoolColor(),animal->getProfession(),
 			             animal->hurtTime>0,animal->isAimingBow() || animal->isChargingFireball() || animal->isAngryEnderman(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
