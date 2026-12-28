@@ -1642,6 +1642,7 @@ int main(int argc,char** argv) {
 			}
 		}
 		assert(RandomTerrain::fromGeneratorVersion(26)==RandomTerrain::Version::VillageSmithyDetails011);
+		assert(RandomTerrain::fromGeneratorVersion(27)==RandomTerrain::Version::MineshaftNameTags);
 		// Only the apron intersects the previous chunk. Don't sample the
 		// empty intersection, publish a worker, or draw chest loot there.
 		{
@@ -1865,6 +1866,24 @@ int main(int argc,char** argv) {
 			}
 			if(!pass)assert(occupied>0 && occupied<=8 && world.saveDirtyChunks());
 			else assert(!occupied);
+		}
+	}
+	{
+		// MT seed 34 starts with 165621153: 85/92 (tag) vs 9/78 (bread).
+		// Reuse the same rail and roll count to check the pre-v27 lock.
+		for(bool tags:{false,true}) {
+			Level sample(false);auto& source=sample.getTileSource();
+			const TilePos rail(8,4,8);
+			assert(source.setTileAndDataNoUpdate(8,4,8,TileID(Tile::rail->id),1));
+			assert(Minecart::placeMineshaftLoot(source,rail,34,1,tags));
+			auto* cart=dynamic_cast<Minecart*>(sample.getEntities().back());assert(cart && cart->storage());
+			int occupied=0;
+			for(int i=0;i<27;++i)if(const auto* stack=cart->storage()->getItem(i);stack && !stack->isNull()) {
+				assert(stack->item==(tags?Item::nameTag:Item::bread));
+				assert(i==11 && stack->count==(tags?1:2) && stack->customName.empty());
+				++occupied;
+			}
+			assert(occupied==1);
 		}
 	}
 	{
@@ -2983,16 +3002,41 @@ int main(int argc,char** argv) {
 		assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,8.5f,4.f,8.5f));
 		auto* rabbit=static_cast<SpawnedAnimal*>(world.getEntities().back());
 		assert(rabbit->getRabbitVariant()==4);
+		LocalPlayer namer(world,false);namer.abilities.instabuild=false;
+		assert(Item::nameTag && Item::nameTag->id==421);
+		ItemInstance tag(Item::nameTag,2,0);
+		assert(!rabbit->interact(namer,tag) && tag.count==2 && rabbit->getNameTag().empty());
+		tag.customName="Toast";
+		assert(rabbit->interact(namer,tag) && tag.count==1 && rabbit->getRabbitSkin()==6);
+		assert(rabbit->getNameTag()=="Toast" && rabbit->getRabbitVariant()==4);
+		namer.abilities.instabuild=true;
+		tag.customName="toast";
+		assert(rabbit->interact(namer,tag) && tag.count==1 && rabbit->getRabbitSkin()==4);
+		namer.abilities.instabuild=false;
+		tag.customName="Toast";
+		assert(rabbit->interact(namer,tag) && tag.isNull());
 		const auto plant=[&](int x,Tile* plant,int age) {
 			source.setTileAndData(x,3,8,TileID(Tile::farmland->id),7,2);
 			source.setTileAndData(x,4,8,TileID(plant->id),age,2);
 		};
-		plant(8,Tile::carrots,7);rabbit->tick(source);
+		plant(8,Tile::carrots,7);
+		// Headless registries don't load the graphical item atlas. Supply
+		// one valid carrot cell so Level::addItemFragment can sample it.
+		const auto previousIcon=Item::carrot->getIconForData(0);
+		Item::carrot->setIcon(TextureUVCoordinateSet(0.f,0.f,.0625f,.0625f,256,256,0,TextureUVCoordinateSet::ITEM));
+		const auto fragments=world.getParticles().size();
+		rabbit->tick(source);
+		Item::carrot->setIcon(previousIcon);
+		assert(world.getParticles().size()==fragments+40);
+		for(size_t i=fragments;i<world.getParticles().size();++i)
+			assert(world.getParticles()[i].kind==Level::ParticleKind::ItemFragment);
 		assert(source.getTilePtr(8,4,8)==Tile::carrots && source.getData(8,4,8)==6);
 		CompoundTag progress;rabbit->saveLocal(progress);
 		assert(progress.getInt("CarrotsEaten")==1 && progress.getInt("MoreCarrotTicks")==40);
 		auto restored=SpawnedAnimal::loadLocal(source,progress);
 		assert(restored && restored->getRabbitVariant()==4);
+		assert(restored->getNameTag()=="Toast" && restored->getRabbitSkin()==6);
+		progress.putString("CustomName","");
 		restored->tick(source);assert(source.getData(8,4,8)==6);
 		for(auto* crop:{Tile::potatoes,Tile::beetroot,Tile::crops,Tile::carrots}) {
 			const int age=crop==Tile::carrots?0:1;
@@ -3060,10 +3104,13 @@ int main(int argc,char** argv) {
 		assert(SpawnedAnimal::spawn(source,rabbitType,8.5f,4.f,4.5f));
 		auto* parent=static_cast<SpawnedAnimal*>(world.getEntities().back());
 		assert(parent->getRabbitVariant()==4);
+		LocalPlayer owner(world,false);ItemInstance toast(Item::nameTag);toast.customName="Toast";
+		assert(parent->interact(owner,toast) && parent->getRabbitSkin()==6);
 		CompoundTag babyTag;parent->saveLocal(babyTag);babyTag.putInt("GrowthTicks",12000);
 		auto baby=SpawnedAnimal::loadLocal(source,babyTag);
 		assert(baby && baby->isBaby() && baby->renderScale()==.5f);
 		assert(baby->getRabbitVariant()==4);
+		assert(baby->getRabbitSkin()==6);
 		const auto beforeBaby=world.getEntities().size();
 		auto babyCause=EntityDamageSource::ofCause(5);
 		assert(baby->hurt(babyCause,3) && world.getEntities().size()==beforeBaby);
@@ -3569,7 +3616,7 @@ int main(int argc,char** argv) {
 			LanCartRidersPacket cartRiders;
 			std::optional<LanCartControlPacket> seatState;
 		bool sawSwimmingSquid=false, sawDrySquid=false;
-		bool sawGoldRabbit=false;
+		bool sawGoldRabbit=false,sawToastRabbit=false;
 			int drowningEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
@@ -3653,7 +3700,10 @@ int main(int argc,char** argv) {
 									if (p[offset+1]&LanProtocol::MobActionFlag) sawGrazingSheep=true;
 									else if (sawGrazingSheep) sawSheepStopGrazing=true;
 								}
-								if(p[offset]==SpawnedAnimal::RabbitType && ((p[offset+1]>>2)&7)==4)sawGoldRabbit=true;
+								if(p[offset]==SpawnedAnimal::RabbitType) {
+									const int skin=(p[offset+1]>>2)&7;
+									sawGoldRabbit|=skin==4;sawToastRabbit|=skin==6;
+								}
 								if (p[offset]==17) {
 									if (p[offset+1]&LanProtocol::MobActionFlag) sawSwimmingSquid=true;
 									else if (sawSwimmingSquid) sawDrySquid=true;
@@ -3736,6 +3786,10 @@ int main(int argc,char** argv) {
 					assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,9.5f,4.f,6.5f));
 					auto* goldRabbit=static_cast<SpawnedAnimal*>(level.getEntities().back());
 					wait([&]{return sawGoldRabbit;});
+					ItemInstance toast(Item::nameTag);toast.customName="Toast";
+					LocalPlayer namer(level,false);
+					assert(goldRabbit->interact(namer,toast));
+					wait([&]{return sawToastRabbit;});
 					goldRabbit->remove();
 					sheep->setPos(6.5f,4.f,6.5f);
 					for (int y=4;y<=6;++y) assert(source.setTile(6,y,6,TileID(Tile::calmWater->id),3));

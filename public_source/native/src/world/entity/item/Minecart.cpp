@@ -47,7 +47,7 @@ Minecart* Minecart::placeOnRail(TileSource& source,const TilePos& pos,bool chest
 	return placed;
 }
 
-bool Minecart::placeMineshaftLoot(TileSource& source,const TilePos& pos,uint32_t seed,int rolls)
+bool Minecart::placeMineshaftLoot(TileSource& source,const TilePos& pos,uint32_t seed,int rolls,bool nameTags)
 {
 	auto* cart=placeOnRail(source,pos,true);
 	if (!cart) return false;
@@ -59,6 +59,9 @@ bool Minecart::placeMineshaftLoot(TileSource& source,const TilePos& pos,uint32_t
 		{Item::ironIngot->id,0,10,1,5},{Item::dye_powder->id,4,5,4,9},
 		{Item::redStone->id,0,5,4,9},{Item::goldIngot->id,0,5,1,3},
 		{Item::diamond->id,0,3,1,2},{Item::saddle->id,0,3,1,1},
+		// MineshaftCorridor @ 0xd3bfec: one name tag, weight 14. A zero
+		// weight preserves the complete pre-v27 sequence, including slots.
+		{Item::nameTag->id,0,nameTags?14:0,1,1},
 		{Tile::rail->id,0,1,4,8},{Item::pickAxe_iron->id,0,1,1,1}
 	};
 	int weight=0;

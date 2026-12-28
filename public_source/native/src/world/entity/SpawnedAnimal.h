@@ -11,6 +11,7 @@
 #include "SquidSwimAnimation.h"
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 class CompoundTag;
@@ -62,6 +63,10 @@ public:
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
 	int getRabbitVariant() const { return rabbitVariant; }
+	const std::string& getNameTag() const override { return nameTag; }
+	// RabbitRenderer::render @ 0x9dfe50 compares exactly "Toast". This
+	// seventh texture is not a natural coat or an inheritable trait.
+	int getRabbitSkin() const { return nameTag=="Toast"?6:rabbitVariant; }
 	static int rabbitVariantForBiome(int biome,int roll);
 	bool isSheared() const { return sheared; }
 	int getGrazingTicks() const { return eatTile.ticksRemaining(); }
@@ -136,6 +141,7 @@ private:
 	EntityUniqueID mateId=0;
 	int swimTimer = 0;
 	bool naturallySpawned = false;
+	std::string nameTag;
 	int farFromPlayerTicks = 0;
 	Vec3 swimDirection;
 };

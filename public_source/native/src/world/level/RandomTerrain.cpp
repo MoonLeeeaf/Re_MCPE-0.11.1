@@ -187,6 +187,7 @@ std::optional<RandomTerrain::Version> RandomTerrain::fromGeneratorVersion(int ve
 	case LevelData::VillageGround011TerrainVersion: return Version::VillageGround011;
 	case LevelData::VillageInteriors011TerrainVersion: return Version::VillageInteriors011;
 	case LevelData::VillageSmithyDetails011TerrainVersion: return Version::VillageSmithyDetails011;
+	case LevelData::MineshaftNameTagsTerrainVersion: return Version::MineshaftNameTags;
 	default: return std::nullopt;
 	}
 }

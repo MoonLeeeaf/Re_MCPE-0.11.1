@@ -118,7 +118,7 @@ void SpawnedAnimal::checkNaturalDespawn(Level& level)
 {
 	// Mob::checkDespawn uses 96 blocks for immediate removal and a
 	// 1/800 chance after 600 ticks beyond 32 blocks. Land animals persist.
-	if (!level.isClientSide && naturallySpawned && (type>=32 || type==17)) {
+	if (!level.isClientSide && naturallySpawned && nameTag.empty() && (type>=32 || type==17)) {
 		if (auto* player=level.getNearestPlayer(this,-1.f)) {
 			const float distance=Vec3(posX,posY,posZ).distanceToSqr(Vec3(player->posX,player->posY,player->posZ));
 			if (distance<=32.f*32.f) farFromPlayerTicks=0;
@@ -789,6 +789,14 @@ bool SpawnedAnimal::dyeWool(int color)
 bool SpawnedAnimal::interact(Player& player, ItemInstance& held)
 {
 	if (removed || !isAlive() || held.isNull() || !region || region->getLevel()->isClientSide) return false;
+	// NameTagItem::interactEnemy @ 0xc9cf58 uses the anvil name and
+	// marks the target persistent. Client requests pass through here too.
+	if (held.item==Item::nameTag) {
+		if(held.customName.empty() || held.customName.size()>128 || held.customName.find('\0')!=std::string::npos)return false;
+		nameTag=held.customName;
+		if(!player.abilities.instabuild)held.remove(1);
+		return true;
+	}
 	if (feed(player,held)) return true;
 	auto& level=*region->getLevel();
 	if ((type==11 || type==16) && !isBaby() && held.item==Item::bucket && held.getAuxValue()==0) {
@@ -854,6 +862,7 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	tag.putInt("PotionJump",potionJump);tag.putInt("PotionBreathing",potionBreathing);tag.putInt("PotionInvisible",potionInvisible);tag.putInt("PotionNightVision",potionNightVision);
 	tag.putInt("PotionSpeedAmplifier",potionSpeedAmplifier);tag.putInt("PotionStrengthAmplifier",potionStrengthAmplifier);tag.putInt("PotionJumpAmplifier",potionJumpAmplifier);
 	if (naturallySpawned) tag.putBoolean("NaturalSpawn",true);
+	if(!nameTag.empty())tag.putString("CustomName",nameTag);
 	if (type==10) tag.putInt("EggTimer",eggTimer);
 	if (growthTicks) tag.putInt("GrowthTicks",growthTicks);
 	if (breedingCooldown) tag.putInt("BreedingCooldown",breedingCooldown);
@@ -907,6 +916,8 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->potionInvisible=std::clamp(tag.getInt("PotionInvisible"),0,9600);animal->potionNightVision=std::clamp(tag.getInt("PotionNightVision"),0,9600);
 	animal->potionSpeedAmplifier=std::clamp(tag.getInt("PotionSpeedAmplifier"),0,1);animal->potionStrengthAmplifier=std::clamp(tag.getInt("PotionStrengthAmplifier"),0,1);animal->potionJumpAmplifier=std::clamp(tag.getInt("PotionJumpAmplifier"),0,1);
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
+	const auto& name=tag.getString("CustomName");
+	if(name.size()<=128 && name.find('\0')==std::string::npos)animal->nameTag=name;
 	if(type==RabbitType) {
 		const int variant=tag.getInt("RabbitType");
 		animal->rabbitVariant=variant>=0 && variant<=5?variant:0;

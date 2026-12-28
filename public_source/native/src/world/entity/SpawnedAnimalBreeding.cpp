@@ -59,6 +59,14 @@ bool SpawnedAnimal::tickRabbitGarden(TileSource& source)
 		// Consume one growth stage, not the whole plant or an item drop.
 		const auto id=source.getTile(pos);
 		if(source.setTileAndData(pos.x,pos.y,pos.z,TileID(id),source.getData(pos)-1,2)) {
+			// RaidGardenGoal::tick @ 0xbca314..0xbca3e0. Cosmetic draws
+			// belong to the particle stream, not the population stream.
+			auto& level=*source.getLevel();
+			auto& rng=level.getParticleRandom();
+			for(int i=0;i<40;++i) {
+				const float vx=rng.nextFloat()*.2f-.1f,vy=rng.nextFloat()*.1f,vz=rng.nextFloat()*.2f-.1f;
+				level.addItemFragment(Vec3(pos.x+.5f,pos.y+.35f,pos.z+.5f),Vec3(vx,vy,vz),*Item::carrot);
+			}
 			// PE re-arms 2000 every tick at six bites. Arm it only once so
 			// the rabbit can eventually return to the garden after resting.
 			++carrotsEaten;

@@ -3055,15 +3055,20 @@ void verifyRabbitModel()
 	WorldRenderer renderer;
 	renderer.camX=8.5f;renderer.camY=5.f;renderer.camZ=5.f;
 	renderer.yaw=renderer.pitch=0.f;
-	const auto* rabbit=static_cast<SpawnedAnimal*>(world.getEntities().back());
+	auto* rabbit=static_cast<SpawnedAnimal*>(world.getEntities().back());
 	constexpr const char* skins[]={"mob/rabbit.png","mob/rabbit/white.png","mob/rabbit/black.png",
 	                               "mob/rabbit/white_splotched.png","mob/rabbit/gold.png","mob/rabbit/salt.png"};
 	renderer.render(render,source,320,180);
 	assert(render.drawn==skins[rabbit->getRabbitVariant()]);
+	LocalPlayer player(world,false);
+	ItemInstance tagItem(Item::nameTag);tagItem.customName="Toast";
+	assert(rabbit->interact(player,tagItem));
+	render.drawn.clear();renderer.render(render,source,320,180);
+	assert(render.drawn=="mob/rabbit/toast.png");
 	for(int variant=0;variant<6;++variant) {
 		Level sample(false);
 		auto& tiles=sample.getTileSource();
-		CompoundTag tag;rabbit->saveLocal(tag);tag.putInt("RabbitType",variant);
+		CompoundTag tag;rabbit->saveLocal(tag);tag.putInt("RabbitType",variant);tag.putString("CustomName","toast");
 		auto local=SpawnedAnimal::loadLocal(tiles,tag);assert(local);
 		sample.addOwnedEntity(std::move(local));
 		render.drawn.clear();renderer.render(render,tiles,320,180);

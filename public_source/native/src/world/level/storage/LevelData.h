@@ -161,7 +161,8 @@ public:
 	static constexpr int VillageGround011TerrainVersion = 24;
 	static constexpr int VillageInteriors011TerrainVersion = 25;
 	static constexpr int VillageSmithyDetails011TerrainVersion = 26;
-	static constexpr int LatestGeneratorVersion = VillageSmithyDetails011TerrainVersion;
+	static constexpr int MineshaftNameTagsTerrainVersion = 27;
+	static constexpr int LatestGeneratorVersion = MineshaftNameTagsTerrainVersion;
 	static constexpr int DefaultGeneratorVersion = Decorated011TerrainVersion;
 	static std::string getGeneratorVersionName(int version);
 	static constexpr int FollowLatestGenerator = 0;

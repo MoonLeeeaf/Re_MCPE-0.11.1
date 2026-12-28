@@ -158,6 +158,7 @@ Item* Item::comparator = nullptr;
 Item* Item::reeds = 0;
 Item* Item::rotten_flesh = 0;
 Item* Item::saddle = 0;
+Item* Item::nameTag = nullptr;
 Item* Item::seeds_beetroot = 0;
 Item* Item::seeds_melon = 0;
 Item* Item::seeds_pumpkin = 0;
@@ -628,6 +629,7 @@ void Item::initCreativeItems()
 	addCreativeItem(Item::fishingRod, 0);
 	addCreativeItem(Item::flintAndSteel, 0);
 	addCreativeItem(Item::shears, 0);
+	addCreativeItem(Item::nameTag, 0);
 	addCreativeItem(Item::sign, 0);
 	addCreativeItem(Item::clock, 0);
 	addCreativeItem(Item::compass, 0);
@@ -937,6 +939,8 @@ void Item::initItems()
 	(new Item(PotionItem::SpiderEyeId-256))->setIcon("spider_eye",0)->setCategory(4)->setDescriptionId("spiderEye");
 	(new Item(PotionItem::FermentedEyeId-256))->setIcon("spider_eye_fermented",0)->setCategory(4)->setDescriptionId("fermentedSpiderEye");
 	(new Item(PotionItem::GoldenCarrotId-256))->setIcon("carrot_golden",0)->setCategory(4)->setDescriptionId("carrotGolden");
+	// 0.15.10 Item::initItems registers NameTagItem with offset 165.
+	Item::nameTag=(new Item(165))->setIcon("name_tag",0)->setCategory(3)->setDescriptionId("nameTag");
 	(new Item(PotionItem::RabbitFootId-256))->setIcon("rabbit_foot",0)->setCategory(4)->setDescriptionId("rabbitFoot");
 	(new FoodItem(411-256,3,true,.3f))->setIcon("rabbit_raw",0)->setCategory(4)->setDescriptionId("rabbitRaw");
 	(new FoodItem(412-256,5,true,.6f))->setIcon("rabbit_cooked",0)->setCategory(4)->setDescriptionId("rabbitCooked");
