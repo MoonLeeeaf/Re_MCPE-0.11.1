@@ -2971,17 +2971,99 @@ int main(int argc,char** argv) {
 		const auto sheep=kill(13,false,5);
 		assert(sheep.size()==1 && sheep.at({Tile::cloth->id,5})==1);
 		assert(kill(13,false,5,true).empty());
+	}
+	{
+		const auto coat=SpawnedAnimal::rabbitVariantForBiome;
+		assert(coat(12,79)==1 && coat(12,80)==3 && coat(12+128,90)==3);
+		assert(coat(30,99)==3 && coat(2,0)==4 && coat(17,99)==4);
+		assert(coat(1,49)==0 && coat(1,50)==5 && coat(5,89)==5 && coat(5,90)==2);
+		Level world(false);
+		auto& source=world.getTileSource();
+		world.getChunkAt(0,0)->setBiomeId(8,8,2);
+		assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,8.5f,4.f,8.5f));
+		auto* rabbit=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(rabbit->getRabbitVariant()==4);
+		const auto plant=[&](int x,Tile* plant,int age) {
+			source.setTileAndData(x,3,8,TileID(Tile::farmland->id),7,2);
+			source.setTileAndData(x,4,8,TileID(plant->id),age,2);
+		};
+		plant(8,Tile::carrots,7);rabbit->tick(source);
+		assert(source.getTilePtr(8,4,8)==Tile::carrots && source.getData(8,4,8)==6);
+		CompoundTag progress;rabbit->saveLocal(progress);
+		assert(progress.getInt("CarrotsEaten")==1 && progress.getInt("MoreCarrotTicks")==40);
+		auto restored=SpawnedAnimal::loadLocal(source,progress);
+		assert(restored && restored->getRabbitVariant()==4);
+		restored->tick(source);assert(source.getData(8,4,8)==6);
+		for(auto* crop:{Tile::potatoes,Tile::beetroot,Tile::crops,Tile::carrots}) {
+			const int age=crop==Tile::carrots?0:1;
+			plant(8,crop,age);
+			progress.putInt("MoreCarrotTicks",0);progress.putInt("CarrotsEaten",0);
+			auto hungry=SpawnedAnimal::loadLocal(source,progress);assert(hungry);
+			hungry->tick(source);
+			assert(source.getTilePtr(8,4,8)==crop);
+			assert(source.getData(8,4,8)==(crop==Tile::crops?1:0));
+			CompoundTag tag;hungry->saveLocal(tag);
+			assert(tag.getInt("CarrotsEaten")==int(crop==Tile::potatoes || crop==Tile::beetroot));
+		}
+		// Recheck after walking: a replacement wheat crop is never eaten.
+		plant(11,Tile::carrots,6);
+		auto walker=SpawnedAnimal::loadLocal(source,progress);assert(walker);
+		walker->tick(source);
+		assert(source.getData(11,4,8)==6 && walker->posX>8.5f);
+		plant(11,Tile::crops,6);
+		walker->setPos(11.5f,4.f,8.5f);walker->tick(source);
+		assert(source.getTilePtr(11,4,8)==Tile::crops && source.getData(11,4,8)==6);
+		progress.putInt("RabbitType",99);progress.putInt("CarrotsEaten",5);
+		auto full=SpawnedAnimal::loadLocal(source,progress);assert(full && full->getRabbitVariant()==0);
+		plant(8,Tile::carrots,7);full->tick(source);
+		CompoundTag after;full->saveLocal(after);
+		assert(after.getInt("CarrotsEaten")==6 && after.getInt("MoreCarrotTicks")==2000);
+		after.putInt("MoreCarrotTicks",1);
+		auto rested=SpawnedAnimal::loadLocal(source,after);assert(rested);
+		for(int t=0;t<8 && source.getData(8,4,8)==6;++t)rested->tick(source);
+		assert(source.getData(8,4,8)==5);
+	}
+	{
+		// Isolate the parents in a third biome so the 1/20 reroll cannot
+		// accidentally pick the same coat as either adult.
+		Level world(false);auto& source=world.getTileSource();
+		world.getChunkAt(0,0)->setBiomeId(6,6,2);
+		assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,6.5f,4.f,6.5f));
+		auto* base=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		CompoundTag tag;base->saveLocal(tag);base->remove();world.tickEntities();
+		tag.putInt("LoveTicks",600);
+		for(int variant:{1,2}) {
+			tag.putInt("RabbitType",variant);tag.putFloat("X",5.5f+variant);
+			auto parent=SpawnedAnimal::loadLocal(source,tag);assert(parent);
+			world.addOwnedEntity(std::move(parent));
+		}
+		auto* parent=static_cast<SpawnedAnimal*>(world.getEntities().front());
+		for(int t=0;t<60;++t)parent->tick(source);
+		assert(world.getEntities().size()==3);
+		auto* child=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(child->isBaby() && (child->getRabbitVariant()==1 || child->getRabbitVariant()==2 || child->getRabbitVariant()==4));
+		CompoundTag saved;child->saveLocal(saved);
+		auto restored=SpawnedAnimal::loadLocal(source,saved);
+		assert(restored && restored->isBaby() && restored->getRabbitVariant()==child->getRabbitVariant());
+	}
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		world.getChunkAt(0,0);
 		// PE's hide, meat and foot rolls are independent. Search for both
 		// outcomes and check the next draw to catch accidental extra rolls.
 		constexpr int rabbitType=SpawnedAnimal::RabbitType;
 		for(int food:std::array<int,3>{Item::carrot->id,PotionItem::GoldenCarrotId,Tile::yellowFlower->id})
 			assert(SpawnedAnimal::isBreedingFood(rabbitType,ItemInstance(Item::items[food])));
 		assert(!SpawnedAnimal::isBreedingFood(rabbitType,ItemInstance(Item::wheat)));
+		world.getChunkAt(8,4)->setBiomeId(8,4,2);
 		assert(SpawnedAnimal::spawn(source,rabbitType,8.5f,4.f,4.5f));
 		auto* parent=static_cast<SpawnedAnimal*>(world.getEntities().back());
+		assert(parent->getRabbitVariant()==4);
 		CompoundTag babyTag;parent->saveLocal(babyTag);babyTag.putInt("GrowthTicks",12000);
 		auto baby=SpawnedAnimal::loadLocal(source,babyTag);
 		assert(baby && baby->isBaby() && baby->renderScale()==.5f);
+		assert(baby->getRabbitVariant()==4);
 		const auto beforeBaby=world.getEntities().size();
 		auto babyCause=EntityDamageSource::ofCause(5);
 		assert(baby->hurt(babyCause,3) && world.getEntities().size()==beforeBaby);
@@ -3486,7 +3568,8 @@ int main(int argc,char** argv) {
 			std::optional<float> cartX;
 			LanCartRidersPacket cartRiders;
 			std::optional<LanCartControlPacket> seatState;
-			bool sawSwimmingSquid=false, sawDrySquid=false;
+		bool sawSwimmingSquid=false, sawDrySquid=false;
+		bool sawGoldRabbit=false;
 			int drowningEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
@@ -3570,6 +3653,7 @@ int main(int argc,char** argv) {
 									if (p[offset+1]&LanProtocol::MobActionFlag) sawGrazingSheep=true;
 									else if (sawGrazingSheep) sawSheepStopGrazing=true;
 								}
+								if(p[offset]==SpawnedAnimal::RabbitType && ((p[offset+1]>>2)&7)==4)sawGoldRabbit=true;
 								if (p[offset]==17) {
 									if (p[offset+1]&LanProtocol::MobActionFlag) sawSwimmingSquid=true;
 									else if (sawSwimmingSquid) sawDrySquid=true;
@@ -3648,6 +3732,11 @@ int main(int argc,char** argv) {
 					wait([&]{return sawGrazingSheep;});
 					for (int i=0;i<40 && sheep->getGrazingTicks()>0;++i) sheep->tick(source);
 					wait([&]{return sawSheepStopGrazing;});
+					level.getChunkAt(9,6)->setBiomeId(9,6,2);
+					assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,9.5f,4.f,6.5f));
+					auto* goldRabbit=static_cast<SpawnedAnimal*>(level.getEntities().back());
+					wait([&]{return sawGoldRabbit;});
+					goldRabbit->remove();
 					sheep->setPos(6.5f,4.f,6.5f);
 					for (int y=4;y<=6;++y) assert(source.setTile(6,y,6,TileID(Tile::calmWater->id),3));
 					sheep->air=-19;

@@ -2036,7 +2036,11 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			}
 			constexpr const char* villagerSkins[] = {"mob/villager/farmer.png", "mob/villager/librarian.png",
 			                                       "mob/villager/priest.png", "mob/villager/smith.png", "mob/villager/butcher.png"};
-			context.drawWorld(rabbit ? "mob/rabbit.png" : humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
+			// RabbitRenderer @ 0x9df61c. Wool and coat share the type-specific
+			// appearance bits in native snapshots, never the baby flag.
+			constexpr const char* rabbitSkins[]={"mob/rabbit.png","mob/rabbit/white.png","mob/rabbit/black.png",
+			                                     "mob/rabbit/white_splotched.png","mob/rabbit/gold.png","mob/rabbit/salt.png"};
+			context.drawWorld(rabbit ? rabbitSkins[unsigned(woolColor)<6?woolColor:0] : humanoid ? (customTexture ? customTexture : localPlayer && customSkin(skin) ? "@skin/local" : skinTexture(skin)) : villager ? villagerSkins[profession] : sheep ? "mob/sheep.tga" : pig ? "mob/pig.png" :
 				ghast?(aiming?"mob/ghast_shooting.png":"mob/ghast.png"):blaze?"mob/blaze.tga":magma?"mob/magmacube.tga":chicken ? "mob/chicken.png" : zombie ? (type==SpawnedAnimal::PigZombieType?"mob/pigzombie.png":"mob/zombie.png") : squid ? "mob/squid.png" : skeleton ? (type==SpawnedAnimal::WitherSkeletonType?"mob/wither_skeleton.png":"mob/skeleton.png") :
 			                  enderman ? "mob/enderman.tga" : creeper ? "mob/creeper.png" : caveSpider ? "mob/cave_spider.tga" : mooshroom ? "mob/mooshroom.png" : minecart ? "entity/minecart.png" : "mob/cow.png", mesh);
 			for (int i=0;i<4;++i) if (!armorMeshes[i].empty()) context.drawWorld(armorTextures[i],armorMeshes[i]);
@@ -2161,7 +2165,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			const float phase=float(std::fmod((ticks+double(mob.id%43))*SquidSwimAnimation::PhaseStep,SquidSwimAnimation::Cycle));
 			tentacleAngle=SquidSwimAnimation::angleAt(phase,action);
 		}
-		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:mob.type!=SpawnedAnimal::EndermanType && (mob.flags&128) ? .5f : 1.f,mob.type==13 ? (mob.flags>>2)&15 : 0,0,
+		drawMobModel(mob.type,mob.x,mob.y,mob.z,mob.yaw,mob.type==SpawnedAnimal::MagmaCubeType?std::max(1,(mob.flags>>2)&7)*.5f:mob.type!=SpawnedAnimal::EndermanType && (mob.flags&128) ? .5f : 1.f,(mob.type==13 || mob.type==SpawnedAnimal::RabbitType) ? (mob.flags>>2)&15 : 0,0,
 		             (mob.flags&1)!=0,(mob.type==SpawnedAnimal::SkeletonType || mob.type==SpawnedAnimal::GhastType || mob.type==SpawnedAnimal::BlazeType || mob.type==SpawnedAnimal::EndermanType) && action,0.f,0.f,nullptr,PlayerSkin::Steve,
 		             nullptr,nullptr,0.f,(mob.flags&64)!=0,0.f,grazingTicks,tentacleAngle,false,mob.type==SpawnedAnimal::EndermanType ? mob.flags>>2 : 0);
 	}
@@ -2270,7 +2274,7 @@ void WorldRenderer::render(GuiRenderContext& context, TileSource& source,
 			drawMobModel(animal->getEntityTypeId(),lerp(animal->prevPosX,animal->posX),
 			             animal->bb.y0+lerp(animal->prevPosY,animal->posY)-animal->posY,lerp(animal->prevPosZ,animal->posZ),
 			             animal->yRotO+std::remainder(animal->yRot-animal->yRotO,360.f)*t,
-			             animal->renderScale(),animal->getWoolColor(),animal->getProfession(),
+			             animal->renderScale(),animal->getEntityTypeId()==SpawnedAnimal::RabbitType?animal->getRabbitVariant():animal->getWoolColor(),animal->getProfession(),
 			             animal->hurtTime>0,animal->isAimingBow() || animal->isChargingFireball() || animal->isAngryEnderman(),animal->getEntityTypeId()==13 ? animal->xRot : 0.f,0.f,nullptr,PlayerSkin::Steve,nullptr,nullptr,
 			             .7f*animal->walkAmount*std::sin(animal->walkPhase),animal->isSheared(),
 			             animal->getEntityTypeId()==10 ? animal->chickenWingAngle(t) : 0.f,animal->getGrazingTicks(),

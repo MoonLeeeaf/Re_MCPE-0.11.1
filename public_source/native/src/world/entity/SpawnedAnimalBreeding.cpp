@@ -10,6 +10,65 @@
 #include <algorithm>
 #include <cmath>
 
+int SpawnedAnimal::rabbitVariantForBiome(int biome,int roll)
+{
+	// Rabbit::getRandomRabbitType @ 0xbc9318. Snow takes precedence.
+	switch(biome&127) {
+	case 10:case 11:case 12:case 13:case 26:case 30:case 31:
+		return roll<80?1:3;
+	case 2:case 17:return 4;
+	default:return roll<50?0:roll<90?5:2;
+	}
+}
+
+bool SpawnedAnimal::tickRabbitGarden(TileSource& source)
+{
+	// RaidGardenGoal::isValidTarget @ 0xbca45c tests farmland and the
+	// three crops above it. Searches must never generate neighboring chunks.
+	if(carrotsEaten>=6 || moreCarrotTicks)return false;
+	if(gardenSearchDelay>0){--gardenSearchDelay;return false;}
+	TileSource::LoadedChunksOnly loaded(source);
+	const auto edible=[&](const TilePos& pos) {
+		if(pos.y<1 || pos.y>127 || !source.getWritableChunk(ChunkPos(pos.x>>4,pos.z>>4)))return false;
+		const auto* crop=source.getTilePtr(pos);
+		return (crop==Tile::carrots || crop==Tile::potatoes || crop==Tile::beetroot) &&
+		       source.getData(pos)>0 && source.getTilePtr(pos.x,pos.y-1,pos.z)==Tile::farmland;
+	};
+	const Vec3 feet(posX,bb.y0,posZ);
+	const auto distance=[&](const TilePos& pos){return feet.distanceToSqr(Vec3(pos.x+.5f,pos.y,pos.z+.5f));};
+	if(gardenTarget && (!edible(*gardenTarget) || distance(*gardenTarget)>100.f)) {
+		gardenTarget.reset();navigation.stop();gardenSearchDelay=10;return false;
+	}
+	if(!gardenTarget) {
+		const auto start=MobMovement::feetCell(*this);
+		float nearest=64.f;
+		for(int dy:{0,1,-1})for(int dx=-8;dx<=8;++dx)for(int dz=-8;dz<=8;++dz) {
+			const TilePos pos(start.x+dx,start.y+dy,start.z+dz);
+			const auto d=distance(pos);
+			if(d<nearest && edible(pos)) { gardenTarget=pos; nearest=d; }
+		}
+		if(!gardenTarget){gardenSearchDelay=40;return false;}
+		strolling=false;navigation.stop();
+	}
+	const auto pos=*gardenTarget;
+	if(distance(pos)>1.f) {
+		navigation.moveTo(source,*this,pos,.055f,false,false);
+		if(navigation.active())return true;
+	} else {
+		// RaidGardenGoal::tick @ 0xbca2a0 and Rabbit::eatCarrot @ 0xbca168.
+		// Consume one growth stage, not the whole plant or an item drop.
+		const auto id=source.getTile(pos);
+		if(source.setTileAndData(pos.x,pos.y,pos.z,TileID(id),source.getData(pos)-1,2)) {
+			// PE re-arms 2000 every tick at six bites. Arm it only once so
+			// the rabbit can eventually return to the garden after resting.
+			++carrotsEaten;
+			moreCarrotTicks=carrotsEaten>=6?2000:40;
+		}
+	}
+	gardenTarget.reset();navigation.stop();gardenSearchDelay=10;
+	return true;
+}
+
 bool SpawnedAnimal::isBreedingFood(int type,const ItemInstance& stack)
 {
 	if (stack.isNull()) return false;
@@ -69,7 +128,8 @@ bool SpawnedAnimal::spawnBaby(TileSource& source,int type,const Vec3& pos,int co
 	if (!level || level->isClientSide) return false;
 	auto baby=std::unique_ptr<SpawnedAnimal>(new SpawnedAnimal(source,type));
 	baby->growthTicks=24000;
-	baby->woolColor=color;
+	if(type==RabbitType)baby->rabbitVariant=color;
+	else baby->woolColor=color;
 	baby->updateAgeSize();
 	baby->setPos(pos);
 	if (!MobMovement::solidBoxes(source,baby->bb).empty()) return false;
@@ -99,7 +159,15 @@ bool SpawnedAnimal::tickBreeding(TileSource& source)
 	++courtshipTicks;
 	if (nearest>=9.f) navigation.moveTo(source,*this,MobMovement::feetCell(*mate),.065f,false,false);
 	else if (courtshipTicks>=60) {
-		const int color=type==13 && level.getRandom().nextInt(2) ? mate->woolColor : woolColor;
+		int color=type==13 && level.getRandom().nextInt(2) ? mate->woolColor : woolColor;
+		if(type==RabbitType) {
+			// Rabbit::postProcessOffspring @ 0xbca058: 1/20 reroll,
+			// otherwise use the original parent selection bit.
+			auto& random=level.getRandom();
+			const auto cell=MobMovement::feetCell(*this);
+			color=random.nextInt(20) ? (random.nextBoolean()?rabbitVariant:mate->rabbitVariant)
+			                        : rabbitVariantForBiome(source.getBiomeId(cell.x,cell.z),random.nextInt(100));
+		}
 		if (spawnBaby(source,type,pos,color)) {
 			breedingCooldown=mate->breedingCooldown=6000;
 			loveTicks=mate->loveTicks=0;

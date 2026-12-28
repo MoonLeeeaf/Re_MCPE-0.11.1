@@ -10,6 +10,7 @@
 #include "ChickenFlight.h"
 #include "SquidSwimAnimation.h"
 #include <memory>
+#include <optional>
 #include <utility>
 
 class CompoundTag;
@@ -60,6 +61,8 @@ public:
 	bool isPotionInvisible() const {return potionInvisible>0;}
 	bool hurt(EntityDamageSource& source, int damage) override;
 	int getWoolColor() const { return woolColor; }
+	int getRabbitVariant() const { return rabbitVariant; }
+	static int rabbitVariantForBiome(int biome,int roll);
 	bool isSheared() const { return sheared; }
 	int getGrazingTicks() const { return eatTile.ticksRemaining(); }
 	int getProfession() const { return profession; }
@@ -99,6 +102,10 @@ private:
 	TilePos strollGoal{};
 	int strollCooldown=0;
 	int rabbitLandingDelay=0;
+	int rabbitVariant=0,moreCarrotTicks=0,carrotsEaten=0;
+	int gardenSearchDelay=0;
+	std::optional<TilePos> gardenTarget;
+	bool tickRabbitGarden(TileSource&);
 	int swellTicks=0;
 	bool strolling=false;
 	int type;

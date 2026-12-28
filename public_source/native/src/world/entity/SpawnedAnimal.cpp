@@ -88,6 +88,17 @@ bool SpawnedAnimal::spawn(TileSource& source, int type, float x, float y, float 
 			return false;
 	}
 	animal->setRot(level->getRandom().nextFloat() * 360.f, 0.f);
+	if(type==RabbitType) {
+		// Rabbit::finalizeMobSpawn @ 0xbc92ac: one in four wild rabbits
+		// starts as a baby. Explicit egg placement stays adult.
+		auto& random=level->getRandom();
+		animal->rabbitVariant=rabbitVariantForBiome(source.getBiomeId(int(std::floor(x)),int(std::floor(z))),random.nextInt(100));
+		if(natural && !random.nextInt(4)) {
+			animal->growthTicks=24000;
+			animal->updateAgeSize();
+			animal->setPos(x,y,z);
+		}
+	}
 	animal->prevPosX=x; animal->prevPosY=y; animal->prevPosZ=z; animal->yRotO=animal->yRot;
 	// Villager::finalizeMobSpawn @ 0x29e4e0 chooses one of five professions.
 	if (type == 15) animal->profession = profession>=0 && profession<5?profession:level->getRandom().nextInt(5);
@@ -449,7 +460,17 @@ void SpawnedAnimal::tick(TileSource& source)
 		if(potionBreathing)air=airCapacity;else tickLandBreathing(source);
 		if (removed) return;
 	}
-	if (!level.isClientSide) tickAge();
+	if (!level.isClientSide) {
+		tickAge();
+		if(type==RabbitType) {
+			// Rabbit::newServerAiStep @ 0xbc97a2. Six bites trigger a
+			// longer pause, counted down in random steps of 0..2 ticks.
+			if(moreCarrotTicks>0) {
+				moreCarrotTicks-=level.getRandom().nextInt(3);
+				if(moreCarrotTicks<=0)moreCarrotTicks=carrotsEaten=0;
+			}
+		}
+	}
 	if (type==10 && !isBabyChicken() && !level.isClientSide && --eggTimer<=0) {
 		level.addOwnedEntity(std::make_unique<ItemEntity>(&source,posX,posY+.2f,posZ,ItemInstance(Item::egg)));
 		eggTimer=6000+level.getRandom().nextInt(6000);
@@ -608,7 +629,9 @@ void SpawnedAnimal::tick(TileSource& source)
 	const bool following=!fleeing && !pursuing && !grazing && !seeking && !level.isClientSide && followParent.tick(source,*this,navigation);
 	if (following) strolling=false;
 	else followParent.stop();
-	if (!fleeing && !pursuing && !grazing && !seeking && !following && !level.isClientSide && type!=17) {
+	const bool idle=!fleeing && !pursuing && !grazing && !seeking && !following && !level.isClientSide;
+	const bool raiding=idle && type==RabbitType && tickRabbitGarden(source);
+	if (idle && !raiding && type!=17) {
 		if (!strolling && navigation.active()) navigation.stop();
 		if (strollCooldown>0) --strollCooldown;
 		if (!strolling && onGround && !strollCooldown) {
@@ -838,6 +861,11 @@ void SpawnedAnimal::saveLocal(CompoundTag& tag) const
 	if (type==32 || type==SkeletonType) tag.putInt("Fire",fire);
 	if (type == 13) { tag.putInt("Color", woolColor); tag.putBoolean("Sheared",sheared); }
 	if (type == 15) tag.putInt("Profession", profession);
+	if(type==RabbitType) {
+		tag.putInt("RabbitType",rabbitVariant);
+		tag.putInt("MoreCarrotTicks",moreCarrotTicks);
+		tag.putInt("CarrotsEaten",carrotsEaten);
+	}
 }
 
 std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, const CompoundTag& tag)
@@ -879,6 +907,13 @@ std::unique_ptr<SpawnedAnimal> SpawnedAnimal::loadLocal(TileSource& source, cons
 	animal->potionInvisible=std::clamp(tag.getInt("PotionInvisible"),0,9600);animal->potionNightVision=std::clamp(tag.getInt("PotionNightVision"),0,9600);
 	animal->potionSpeedAmplifier=std::clamp(tag.getInt("PotionSpeedAmplifier"),0,1);animal->potionStrengthAmplifier=std::clamp(tag.getInt("PotionStrengthAmplifier"),0,1);animal->potionJumpAmplifier=std::clamp(tag.getInt("PotionJumpAmplifier"),0,1);
 	animal->naturallySpawned=tag.getBoolean("NaturalSpawn");
+	if(type==RabbitType) {
+		const int variant=tag.getInt("RabbitType");
+		animal->rabbitVariant=variant>=0 && variant<=5?variant:0;
+		animal->moreCarrotTicks=std::clamp(tag.getInt("MoreCarrotTicks"),0,2000);
+		animal->carrotsEaten=std::clamp(tag.getInt("CarrotsEaten"),0,6);
+		if(!animal->moreCarrotTicks && animal->carrotsEaten==6)animal->moreCarrotTicks=2000;
+	}
 	if (type==10 && tag.contains("EggTimer",Tag::TAG_Int)) animal->eggTimer=std::clamp(tag.getInt("EggTimer"),1,12000);
 	if (type==10 || type==11 || type==12 || type==13 || type==16 || type==RabbitType) {
 		animal->growthTicks=std::clamp(tag.getInt("GrowthTicks"),0,24000);

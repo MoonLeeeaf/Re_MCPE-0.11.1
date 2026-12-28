@@ -3039,12 +3039,12 @@ void verifyGlassMesh()
 void verifyRabbitModel()
 {
 	struct RabbitRecorder : Recorder {
-		bool drawn=false;
+		std::string drawn;
 		void drawWorld(const std::string& name,const std::vector<WorldVertex>& vertices,bool lines,bool translucent) override {
-			if(name=="mob/rabbit.png") {
+			if(name.find("mob/rabbit")==0) {
 				assert(!vertices.empty() && !lines);
 				for(const auto& v:vertices)assert(v.u>=0 && v.u<=1 && v.v>=0 && v.v<=1);
-				drawn=true;
+				drawn=name;
 			}
 			Recorder::drawWorld(name,vertices,lines,translucent);
 		}
@@ -3055,8 +3055,20 @@ void verifyRabbitModel()
 	WorldRenderer renderer;
 	renderer.camX=8.5f;renderer.camY=5.f;renderer.camZ=5.f;
 	renderer.yaw=renderer.pitch=0.f;
+	const auto* rabbit=static_cast<SpawnedAnimal*>(world.getEntities().back());
+	constexpr const char* skins[]={"mob/rabbit.png","mob/rabbit/white.png","mob/rabbit/black.png",
+	                               "mob/rabbit/white_splotched.png","mob/rabbit/gold.png","mob/rabbit/salt.png"};
 	renderer.render(render,source,320,180);
-	assert(render.drawn);
+	assert(render.drawn==skins[rabbit->getRabbitVariant()]);
+	for(int variant=0;variant<6;++variant) {
+		Level sample(false);
+		auto& tiles=sample.getTileSource();
+		CompoundTag tag;rabbit->saveLocal(tag);tag.putInt("RabbitType",variant);
+		auto local=SpawnedAnimal::loadLocal(tiles,tag);assert(local);
+		sample.addOwnedEntity(std::move(local));
+		render.drawn.clear();renderer.render(render,tiles,320,180);
+		assert(render.drawn==skins[variant]);
+	}
 }
 
 void verifyGlassPane()
