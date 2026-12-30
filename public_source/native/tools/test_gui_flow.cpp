@@ -1548,12 +1548,34 @@ void verifyDirectionalRedstone()
 		for(int t=0;t<5;++t)world.tick();
 		assert(source.getTilePtr(5,5,10)==(i%2?Tile::redstoneTorch:Tile::unlitRedstoneTorch));
 	}
+	// A lever at the same cadence as a feedback loop must never burn out the torch.
+	for(int i=0;i<20;++i) {
+		assert(Tile::lever->use(&player,4,4,10));
+		source.tickRedstone(); // Start the two-tick delay at the pulse edge.
+		for(int t=0;t<2;++t)world.tick();
+		assert(!source.torchCoolingDown(TilePos(5,5,10)));
+		assert(source.getTilePtr(5,5,10)==(i%2?Tile::unlitRedstoneTorch:Tile::redstoneTorch));
+	}
 	// The wall torch strongly powers the rock above it, which feeds the
 	// adjacent dust on top of the torch's support.
 	place(10,6,10,Tile::rock);place(11,5,10,Tile::rock);
 	assert(source.setTileAndData(10,5,10,TileID(Tile::redstoneTorch->id),2,3));
 	place(11,6,10,Tile::redStoneDust);
 	const TilePos loop(10,5,10);
+	// The lever also powers the rock above the torch. Equal-strength external
+	// power wins even when it arrives through the same dust as the feedback.
+	assert(source.setTileAndData(9,6,10,TileID(Tile::lever->id),2,3));
+	for(int i=0;i<20;++i) {
+		assert(Tile::lever->use(&player,9,6,10));
+		source.tickRedstone();
+		for(int t=0;t<2;++t)world.tick();
+		assert(!source.torchCoolingDown(loop));
+		assert(source.getTilePtr(loop)==(i%2?Tile::redstoneTorch:Tile::unlitRedstoneTorch));
+	}
+	assert(source.removeTile(9,6,10));
+	assert(source.removeTile(11,6,10));
+	world.tick(); // Cancel the pending inversion before timing a fresh loop.
+	place(11,6,10,Tile::redStoneDust);
 	for(int i=0;i<30;++i)world.tick();
 	assert(!source.torchCoolingDown(loop) && source.getTilePtr(loop)==Tile::redstoneTorch);
 	world.tick();
@@ -1563,8 +1585,31 @@ void verifyDirectionalRedstone()
 	assert(source.getTilePtr(loop)==Tile::unlitRedstoneTorch);
 	world.tick();
 	assert(!source.torchCoolingDown(loop) && source.getTilePtr(loop)==Tile::redstoneTorch);
+	// Route the return through attenuated dust instead of the overhead block.
+	assert(source.removeTile(10,6,10));
+	for (const auto& at : {TilePos(10,5,11),TilePos(10,5,12),TilePos(11,5,12),
+	                       TilePos(12,5,12),TilePos(12,5,11),TilePos(12,5,10)}) {
+		place(at.x,at.y-1,at.z,Tile::rock);
+		place(at.x,at.y,at.z,Tile::redStoneDust);
+	}
 	place(11,6,10,Tile::redStoneDust);
-	for(int t=0;t<31;++t)world.tick();
+	place(11,6,8,Tile::rock);
+	assert(source.setTileAndData(11,6,9,TileID(Tile::lever->id),3,3));
+	for(int i=0;i<20;++i) {
+		assert(Tile::lever->use(&player,11,6,9));
+		source.tickRedstone();
+		assert(source.getData(11,6,10)==(i%2?0:15));
+		for(int t=0;t<2;++t)world.tick();
+		assert(!source.torchCoolingDown(loop));
+		assert(source.getTilePtr(loop)==(i%2?Tile::redstoneTorch:Tile::unlitRedstoneTorch));
+	}
+	assert(source.removeTile(11,6,9));
+	assert(source.removeTile(11,6,10));
+	world.tick();
+	place(11,6,10,Tile::redStoneDust);
+	world.tick();
+	assert(source.getData(11,6,10)==9);
+	for(int t=0;t<30;++t)world.tick();
 	assert(source.torchCoolingDown(loop));
 	assert(source.removeTile(10,5,10) && !source.torchCoolingDown(loop));
 }

@@ -179,7 +179,8 @@ public:
 	// _ZN10TileSource17hasNeighborSignalEiii @ 0x1e8ae0
 	virtual bool hasNeighborSignal(int x, int y, int z) const;
 	bool hasNeighborSignal(const TilePos& pos, bool includeWire, int ignoreFace = -1) const;
-	int getRedstoneInput(const TilePos&,int face,bool includeWire,bool readDust = false,bool relay = true) const;
+	int getRedstoneInput(const TilePos&,int face,bool includeWire,bool readDust = false,bool relay = true,
+	                     const TilePos* excludedSource = nullptr) const;
 	virtual int getComparatorOutput(const TilePos&) const;
 	void setComparatorOutput(const TilePos&,int);
 	bool canWritePistonCell(const TilePos& pos);
@@ -198,7 +199,7 @@ public:
 	void queueRedstoneUpdate(const TilePos& pos);
 	void tickRedstone();
 	bool trackRedstoneOpen(const TilePos& pos, bool power);
-	void recordTorchFeedback(const TilePos& pos);
+	void recordTorchFeedback(const TilePos& pos, bool feedback);
 	bool torchCoolingDown(const TilePos& pos) const;
 
 protected:

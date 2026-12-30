@@ -1,5 +1,7 @@
 #include "RedstoneDeviceTile.h"
 #include "DoorTile.h"
+#include "RedStoneWireTile.h"
+#include "DiodeTile.h"
 
 #include "../Level.h"
 #include "../TileSource.h"
@@ -218,12 +220,64 @@ int torchFace(int data)
 	return data >= 0 && data < 5 ? faces[data] : data == 5 ? Facing::UP : -1;
 }
 
+TilePos torchSupport(const TilePos& p, int face)
+{
+	return TilePos(p.x-Facing::STEP_X[face],p.y-Facing::STEP_Y[face],p.z-Facing::STEP_Z[face]);
+}
+
 bool torchHasInput(TileSource& source, const TilePos& p, int face)
 {
-	const TilePos support(p.x-Facing::STEP_X[face],p.y-Facing::STEP_Y[face],p.z-Facing::STEP_Z[face]);
+	const auto support = torchSupport(p,face);
 	auto* tile = source.getTilePtr(support);
 	return (tile && tile->isSignalSource() && tile->getSignal(&source,support.x,support.y,support.z,Facing::OPPOSITE_FACING[face])) ||
 	       source.hasStrongNeighborSignal(support);
+}
+
+// PE 0.15.10 FindStrongestStrength @ 0xdac174 compares the source position
+// after attenuation. Walk only uphill along the live dust gradient, so the
+// search is bounded by the 15 signal levels and cannot follow a cycle.
+bool wireFeedsBack(TileSource& source, const TilePos& wire, const TilePos& torch)
+{
+	std::vector<TilePos> pending{wire};
+	std::set<std::tuple<int,int,int>> visited;
+	bool self = false;
+	while (!pending.empty()) {
+		const auto at = pending.back();
+		pending.pop_back();
+		if (!visited.emplace(at.x,at.y,at.z).second) continue;
+		const int power = source.getData(at);
+		for (int face=0; face<6; ++face) {
+			if (source.getRedstoneInput(at,face,false,false,true,&torch)>=power) return false;
+			if (source.getRedstoneInput(at,face,false)>=power) self = true;
+		}
+		if (power==15) continue;
+		for (int face=Facing::NORTH; face<=Facing::EAST; ++face) {
+			const auto next = RedStoneWireTile::connection(source,at,face);
+			if (next!=at && source.getData(next)==power+1) pending.push_back(next);
+		}
+	}
+	return self;
+}
+
+bool torchFeedsBack(TileSource& source, const TilePos& torch, int face)
+{
+	const auto support = torchSupport(torch,face);
+	int strongest = 0;
+	bool feedback = false;
+	for (int dir=0; dir<6; ++dir) {
+		const TilePos at(support.x+Facing::STEP_X[dir],support.y+Facing::STEP_Y[dir],support.z+Facing::STEP_Z[dir]);
+		auto* tile = source.getTilePtr(at);
+		if (!tile || !tile->getDirectSignal(&source,at.x,at.y,at.z,dir)) continue;
+		int power = 15;
+		if (tile==Tile::redStoneDust) power = source.getData(at);
+		else if (auto* diode=dynamic_cast<DiodeTile*>(tile)) power = diode->output(source,at,dir);
+		if (power<strongest) continue;
+		const bool self = at==torch || (tile==Tile::redStoneDust && wireFeedsBack(source,at,torch));
+		// An independent source of equal strength can sustain the input alone.
+		feedback = power>strongest ? self : feedback && self;
+		strongest = power;
+	}
+	return feedback;
 }
 }
 
@@ -267,7 +321,8 @@ void RedstoneTorchTile::tick(TileSource* source, int x, int y, int z, Random*)
 	const bool lit = this == Tile::redstoneTorch;
 	if (lit == torchHasInput(*source,p,face)) {
 		const auto* next = lit ? Tile::unlitRedstoneTorch : Tile::redstoneTorch;
-		if(source->setTileAndData(x,y,z,static_cast<TileID>(next->id),data,3) && lit)source->recordTorchFeedback(p);
+		const bool feedback = lit && torchFeedsBack(*source,p,face);
+		if(source->setTileAndData(x,y,z,static_cast<TileID>(next->id),data,3) && lit)source->recordTorchFeedback(p,feedback);
 	}
 }
 

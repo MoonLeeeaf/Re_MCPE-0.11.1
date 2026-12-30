@@ -432,7 +432,8 @@ void TileSource::setComparatorOutput(const TilePos& p,int value)
 	else comparatorOutputs.erase(key);
 }
 
-int TileSource::getRedstoneInput(const TilePos& pos,int face,bool includeWire,bool readDust,bool relay) const
+int TileSource::getRedstoneInput(const TilePos& pos,int face,bool includeWire,bool readDust,bool relay,
+                                 const TilePos* excludedSource) const
 {
 	auto* region = const_cast<TileSource*>(this);
 	const auto offset = [](const TilePos& p, int face) {
@@ -440,6 +441,7 @@ int TileSource::getRedstoneInput(const TilePos& pos,int face,bool includeWire,bo
 	};
 	const auto next=offset(pos,face);
 	const auto strength=[&](const TilePos& p,int dir,bool strong) {
+		if (excludedSource && p==*excludedSource) return 0;
 		auto* tile=getTilePtr(p);
 		if (!tile || (!includeWire && tile==Tile::redStoneDust)) return 0;
 		if (auto* diode=dynamic_cast<DiodeTile*>(tile)) return diode->output(*this,p,dir);
@@ -472,16 +474,20 @@ bool TileSource::trackRedstoneOpen(const TilePos& pos, bool power)
 
 // PE 0.15.10 RedstoneTorchCapacitor::cacheValues @ 0xdabfd4 counts
 // feedback, not arbitrary lever edges. The capacitor stops at 16 and
-// resets past 320 circuit evaluations. Approximate feedback by consecutive
-// inversions at the device's two-tick cadence, not the time-of-day clock.
+// resets past 320 circuit evaluations. Count self-powered inversions at
+// the device's two-tick cadence, not the time-of-day clock.
 namespace {
 constexpr int torchDelay=2,torchLimit=16,torchRecovery=(321-torchLimit)*torchDelay;
 constexpr unsigned torchOffLimit=torchLimit/2; // Count falling edges only.
 }
 
-void TileSource::recordTorchFeedback(const TilePos& pos)
+void TileSource::recordTorchFeedback(const TilePos& pos, bool feedback)
 {
 	if(!tickingQueue)return;
+	if(!feedback) {
+		torchFeedback.erase({pos.x,pos.y,pos.z});
+		return;
+	}
 	const auto now=tickingQueue->currentTick.value;
 	auto& state=torchFeedback[{pos.x,pos.y,pos.z}];
 	if(now-state.last>2*torchDelay)state.offEdges=0;
