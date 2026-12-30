@@ -40,6 +40,7 @@
 #include "world/item/PotionItem.h"
 #include "world/entity/item/ThrownItem.h"
 #include "world/item/EnchantingRules.h"
+#include "world/item/AnvilRules.h"
 #include "world/Facing.h"
 #include "world/level/storage/StorageNbt.h"
 #include "nbt/CompoundTag.h"
@@ -1688,11 +1689,17 @@ void LanDiscovery::poll(std::string_view worldName,Level* level,std::string_view
 			    peer.player->changeArmor(slot)) peer.mining={};
 			return;
 		}
-		if(payload[0]==LanProtocol::EnchantRequest) {
-			if(size!=16 || !peer.nativeClient || peer.mayFly || !peer.player || !peer.player->isAlive() || !acceptInventoryAction(peer,sequence)) return;
+		if(payload[0]==LanProtocol::EnchantRequest || payload[0]==LanProtocol::AnvilRequest) {
+			const bool anvil=payload[0]==LanProtocol::AnvilRequest;
+			if(size<16 || size!=(anvil?16u+payload[15]:16u) || !peer.nativeClient || peer.mayFly || !peer.player || !peer.player->isAlive() || !acceptInventoryAction(peer,sequence)) return;
 			const TilePos pos(int32_t(getBE(payload+1,4)),int32_t(getBE(payload+5,4)),int32_t(getBE(payload+9,4)));
 			if(pos.y<0 || pos.y>=128 || !peer.chunks.count({pos.x>>4,pos.z>>4}) || !withinChestReach(peer,pos) ||
-			   level->getTileSource().getTilePtr(pos)!=Tile::enchantmentTable || !level->mayInteract(peer.player.get(),pos.x,pos.y,pos.z)) return;
+			   level->getTileSource().getTilePtr(pos)!=(anvil?Tile::anvil:Tile::enchantmentTable) || !level->mayInteract(peer.player.get(),pos.x,pos.y,pos.z)) return;
+			if(anvil) {
+				const std::string name(reinterpret_cast<const char*>(payload+16),payload[15]);
+				if(AnvilRules::apply(*peer.player,pos,payload[13],payload[14]==255?-1:payload[14],name))syncInventory(peer);
+				return;
+			}
 			auto& player=*peer.player;auto& inv=*player.inventory;
 			const int gear=payload[13],lapis=payload[14],choice=payload[15];
 			if(gear==lapis || choice<1 || choice>3) return;

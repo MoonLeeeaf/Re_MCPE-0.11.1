@@ -82,6 +82,7 @@ public:
 	void closeRemoteChest(uint32_t token);
 	void moveRemoteChestItem(uint32_t token,int slot,int count,const ItemInstance& item,int target=-1);
 	void requestRemoteEnchant(const TilePos&,int gear,int lapis,int choice);
+	void requestRemoteAnvil(const TilePos&,int target,int material,const std::string& name);
 	void swapSurvivalSlots(int slot,int hotbarSlot);
 	void craftSurvivalItem(CraftingRecipes::Station station,const TilePos& pos,const CraftingRecipes::Recipe& recipe);
 	void buildAt(int x, int y, bool destroy, bool repeatThrow = false);

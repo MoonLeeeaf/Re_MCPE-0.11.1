@@ -1545,6 +1545,18 @@ void MinecraftClient::requestRemoteEnchant(const TilePos& pos,int gear,int lapis
 #endif
 }
 
+void MinecraftClient::requestRemoteAnvil(const TilePos& pos,int target,int material,const std::string& name) {
+#if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
+	if(!isRemoteSurvival() || target<0 || target>=Inventory::INVENTORY_SIZE || material < -1 ||
+	   material>=Inventory::INVENTORY_SIZE || target==material || name.size()>128)return;
+	LanClient::Packet packet{LanProtocol::AnvilRequest};
+	for(int coord:{pos.x,pos.y,pos.z})lanPut(packet,coord);
+	packet.insert(packet.end(),{uint8_t(target),uint8_t(material),uint8_t(name.size())});
+	packet.insert(packet.end(),name.begin(),name.end());
+	lanClient->sendGame(packet);
+#endif
+}
+
 void MinecraftClient::swapSurvivalSlots(int slot,int hotbarSlot)
 {
 	if (!player || !player->inventory || slot<0 || slot>=Inventory::INVENTORY_SIZE || hotbarSlot<0 || hotbarSlot>=9) return;
@@ -2190,6 +2202,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		if (!creative && !destroy && !player->isSneaking()) {
 			const auto* station=source.getTilePtr(hit.x,hit.y,hit.z);
 			if(station==Tile::enchantmentTable) { setScreen(new EnchantScreen(*player,TilePos(hit.x,hit.y,hit.z)));return; }
+			if(station==Tile::anvil) { setScreen(new AnvilScreen(*player,TilePos(hit.x,hit.y,hit.z)));return; }
 			if (station==Tile::chest || station==Tile::furnace || station==Tile::furnace_lit || station==Tile::brewingStand) {
 				if (!pendingChest) {
 					if (!++chestRequest) ++chestRequest;

@@ -6,12 +6,9 @@
 #include "../../world/entity/player/Player.h"
 #include "../../world/entity/player/Inventory.h"
 #include "../../world/FillingContainer.h"
-#include "../../world/item/EnchantedBookItem.h"
-#include "../../world/item/ArmorItem.h"
-#include "../../world/item/DiggerItem.h"
-#include "../../world/item/WeaponItem.h"
+#include "../../world/item/AnvilRules.h"
 #include "../../world/level/TileSource.h"
-#include "../../world/level/Level.h"
+#include "../../world/level/tile/Tile.h"
 #include <algorithm>
 
 namespace {
@@ -33,46 +30,6 @@ void AnvilScreen::init() {
 	if(!renameBox) {renameBox=new TextBox(0,0,0,100,18,"");renameBox->maxLength=32;textBoxes.push_back(renameBox);}
 }
 
-bool AnvilScreen::result(const ItemInstance& target,const ItemInstance& material,ItemInstance& out,int& cost) {
-	out.setNull(); cost=0;
-	if(target.isNull() || material.isNull() || target.count!=1 || !target.isDamageableItem()) return false;
-	ItemInstance proposed=target;
-	if(EnchantedBookItem::apply(material,proposed)) cost=proposed.getEnchantment(EnchantedBookItem::kind(material.getAuxValue()));
-	else if(target.getId()==material.getId() && material.count==1) {
-		const int max=target.getMaxDamage();
-		proposed.setAuxValue(std::max(0,target.getAuxValue()+material.getAuxValue()-max-max*12/100));
-		int added=0;
-		for(int i=1;i<int(ItemInstance::Enchantment::Count);++i) {
-			const auto kind=ItemInstance::Enchantment(i);
-			if(proposed.combineEnchantment(kind,material.getEnchantment(kind)))added+=proposed.getEnchantment(kind);
-		}
-		if(proposed.getAuxValue()==target.getAuxValue() && !added) return false;
-		cost=2+added;
-	} else {
-		const auto* armor=dynamic_cast<ArmorItem*>(target.item);
-		const auto* tool=dynamic_cast<DiggerItem*>(target.item);
-		const auto* sword=dynamic_cast<WeaponItem*>(target.item);
-		bool matches=false;
-		if(armor) {
-			const auto* type=armor->armorType;
-			matches=(type==&ArmorItem::CLOTH && material.item==Item::leather) ||
-			 ((type==&ArmorItem::IRON || type==&ArmorItem::CHAIN) && material.item==Item::ironIngot) ||
-			 (type==&ArmorItem::GOLD && material.item==Item::goldIngot) || (type==&ArmorItem::DIAMOND && material.item==Item::diamond);
-		} else if(tool || sword) {
-			const int max=target.getMaxDamage();
-			matches=(max==Item::Tier::WOOD.getUses() && material.tile==Tile::wood) ||
-			 (max==Item::Tier::STONE.getUses() && material.tile==Tile::stoneBrick) ||
-			 (max==Item::Tier::IRON.getUses() && material.item==Item::ironIngot) ||
-			 (max==Item::Tier::GOLD.getUses() && material.item==Item::goldIngot) ||
-			 (max==Item::Tier::DIAMOND.getUses() && material.item==Item::diamond);
-		}
-		if(!matches || target.getAuxValue()<=0) return false;
-		proposed.setAuxValue(std::max(0,target.getAuxValue()-std::max(1,target.getMaxDamage()/4)));
-		cost=1;
-	}
-	out=proposed; return true;
-}
-
 void AnvilScreen::setupPositions() {
 	TouchContainerScreen::setupPositions(); containerPane.height=0;
 	const int left=width/2+4,space=width-left-4;
@@ -87,18 +44,9 @@ void AnvilScreen::refresh() {
 		if(!item || item->isNull()) input[i]=-1;
 		container->setItem(i,input[i]<0?nullptr:inv.getItem(input[i]));
 	}
-	ItemInstance output; cost=0;
-	if(input[0]>=0 && input[1]>=0 && input[0]!=input[1]) result(*inv.getItem(input[0]),*inv.getItem(input[1]),output,cost);
-	if(input[0]>=0 && renameBox) {
-		const auto* original=inv.getItem(input[0]);
-		const auto name=renameBox->getText();
-		if(name!=original->customName) {
-			if(original->count!=1) {container->setItem(2,nullptr);return;}
-			if(output.isNull()) output=*original;
-			output.customName=name; ++cost;
-		}
-	}
-	container->setItem(2,output.isNull()?nullptr:&output);
+	auto offer=AnvilRules::preview(container->getItem(0),container->getItem(1),renameBox?renameBox->getText():"");
+	cost=offer.cost;
+	container->setItem(2,offer.output.isNull()?nullptr:&offer.output);
 }
 void AnvilScreen::render(GuiRenderContext& c,int,int,float) {
 	refresh(); drawPanel(c); drawHeader(c,Language::instance().get("container.repair"),0,width); drawPane(c,inventoryPane,true);
@@ -116,20 +64,12 @@ int AnvilScreen::containerSlotAt(int x,int y) const {
 void AnvilScreen::activateSlot(int slot) {
 	if(slot<2) { selected=slot; input[slot]=-1;if(slot==0 && renameBox)renameBox->setText(""); refresh(); return; }
 	refresh();
-	if(!container->stillValid(player) || !container->getItem(2) || !player->spendExperienceLevels(cost)) return;
-	auto& inv=*player->inventory;
-	ItemInstance output=*container->getItem(2);
-	inv.setItem(input[0],&output);
-	if(!player->abilities.instabuild) {
-		auto* item=inv.getItem(input[1]);
-		// Only consume a material if the preview actually included a repair.
-		if(item && cost>(renameBox && output.customName!=container->getItem(0)->customName ? 1 : 0)) {item->remove(1);if(item->isNull()) inv.setItem(input[1],nullptr);}
-		if(player->getLevel()->getRandom().nextInt(100)<12) {
-			const int data=player->region->getData(position), damage=(data>>2)+1;
-			if(damage>=3) player->region->removeTile(position.x,position.y,position.z);
-			else player->region->setTileAndData(position.x,position.y,position.z,TileID(Tile::anvil->id),(data&3)|(damage<<2),3);
-		}
-	}
+	if(!container->stillValid(player) || !container->getItem(2)) return;
+	const auto name=container->getItem(2)->customName;
+	if(minecraft->isRemoteSurvival()) {
+		minecraft->requestRemoteAnvil(position,input[0],input[1],name);
+		input[0]=-1;selected=0;
+	} else if(!AnvilRules::apply(*player,position,input[0],input[1],name)) return;
 	input[1]=-1; refresh(); minecraft->playGuiClick();
 }
 void AnvilScreen::moveItem(int slot,int) {

@@ -6,7 +6,6 @@
 class AnvilScreen final : public TouchContainerScreen {
 public:
 	AnvilScreen(Player&,const TilePos&);
-	static bool result(const ItemInstance&,const ItemInstance&,ItemInstance&,int& cost);
 	void setupPositions() override;
 	void init() override;
 	void render(GuiRenderContext&,int,int,float) override;

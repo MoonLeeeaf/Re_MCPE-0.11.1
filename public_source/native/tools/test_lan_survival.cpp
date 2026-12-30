@@ -8,6 +8,7 @@
 #include "client/gui/ChestScreen.h"
 #include "client/gui/EnchantScreen.h"
 #include "client/gui/AnvilScreen.h"
+#include "world/item/AnvilRules.h"
 #include "client/gui/FurnaceScreen.h"
 #include "client/gui/MenuSettingsScreen.h"
 #include "client/gui/Button.h"
@@ -3626,6 +3627,7 @@ int main(int argc,char** argv) {
 		}
 		assert(!browser.hosts.empty() && browser.hosts.front().port==port &&
 		       browser.hosts.front().protocol==27 && browser.hosts.front().version=="0.11.1");
+		SpawnedAnimal* taggedRabbit=nullptr;
 		for (int pass=0;pass<2;++pass) {
 			bool ready=false, visible=false, selected=false, sawRoster=false;
 			bool sawWideChunk=false, sawWideUpdate=false;
@@ -3642,9 +3644,10 @@ int main(int argc,char** argv) {
 			std::optional<float> cartX;
 			LanCartRidersPacket cartRiders;
 			std::optional<LanCartControlPacket> seatState;
-		bool sawSwimmingSquid=false, sawDrySquid=false;
-		bool sawGoldRabbit=false,sawToastRabbit=false;
-		LanMobNames::Snapshot mobNames;
+			bool sawSwimmingSquid=false, sawDrySquid=false;
+			bool sawGoldRabbit=false,sawToastRabbit=false;
+			LanMobNames::Snapshot mobNames;
+			std::array<std::string,36> stackNames;
 			int drowningEvents=0;
 			int crack=-1;
 			unsigned guestTaps=0;
@@ -3712,6 +3715,19 @@ int main(int argc,char** argv) {
 						if (p.size()==13 && p[0]==LanProtocol::PlayerRoster && p[1]==1 && p[2]==10)
 							sawRoster=std::string(p.begin()+3,p.end())=="RosterHost";
 						if(!p.empty() && p[0]==LanProtocol::MobNames)assert(LanMobNames::read(p.data(),p.size(),mobNames));
+						if(p.size()>=2 && (p[0]==LanProtocol::EnchantmentDetails || p[0]==LanProtocol::ExtendedEnchantments)) {
+							const bool extended=p[0]==LanProtocol::ExtendedEnchantments;
+							size_t offset=extended?3:2;
+							assert(p[1]==stackNames.size() && offset<=p.size());
+							const int kinds=extended?p[2]:11;
+							for(int i=0;i<p[1]+4;++i) {
+								offset+=kinds;assert(offset<p.size());
+								const int bytes=p[offset++];assert(offset+bytes<=p.size());
+								if(i<p[1])stackNames[i].assign(p.begin()+offset,p.begin()+offset+bytes);
+								offset+=bytes;
+							}
+							assert(offset==p.size());
+						}
 						if (p.size()>=3 && p[0]==LanProtocol::Hostiles && p.size()==3+size_t(p[1])*LanProtocol::HostileStride+size_t(p[2])*24) {
 							cartX.reset();
 							for (int i=0;i<p[1];++i) {
@@ -3946,6 +3962,14 @@ int main(int argc,char** argv) {
 					                        uint8_t(damage>>8),uint8_t(damage)}));
 				};
 				if (pass) {
+					// A new connection has no previous name snapshot. The same live
+					// entity must be announced even though its name hasn't changed.
+					assert(taggedRabbit && countItem(Item::nameTag->id)==0);
+					const auto rabbitId=uint64_t(taggedRabbit->uniqueID);
+					wait([&]{return sawToastRabbit && mobNames.count(rabbitId);});
+					assert(mobNames.at(rabbitId).name=="Toast");
+					taggedRabbit->remove();
+					wait([&]{return !mobNames.count(rabbitId);});
 					assert(selected && counts[2]==2 && ids[0]==pickaxe && data[0]==1 && countItem(Tile::stoneBrick->id)==0);
 					assert(countItem(pickaxe)==2 && countItem(Tile::wood->id)==2 && countItem(Item::stick->id)==2);
 					assert(wornChestplate==chestplate && wornDamage==7 && countItem(chestplate)==0);
@@ -4312,6 +4336,43 @@ int main(int argc,char** argv) {
 					armorAction(armorSlot,7);
 					wait([&]{return wornChestplate==chestplate && wornDamage==7 && countItem(chestplate)==0;});
 					assert(server.playerViews().front().armor[1]==chestplate);
+					// The guest requests a rename, then uses the host's resulting
+					// stack. InteractMob itself never supplies a name.
+					ItemInstance tag(Item::nameTag);
+					level.addOwnedEntity(std::make_unique<ItemEntity>(&source,.5f,4.3f,.5f,tag));
+					wait([&]{return countItem(Item::nameTag->id)==1;});
+					const auto tagSlot=std::find(ids.begin(),ids.end(),Item::nameTag->id)-ids.begin();
+					assert(tagSlot<9 && client.sendGame({0xf3,uint8_t(tagSlot)}));
+					const auto renameTag=[&](int x,int material,const std::string& name) {
+						LanClient::Packet packet{LanProtocol::AnvilRequest};
+						for(int coord:{x,4,0})for(int shift:{24,16,8,0})packet.push_back(uint8_t(uint32_t(coord)>>shift));
+						packet.insert(packet.end(),{uint8_t(tagSlot),uint8_t(material),uint8_t(name.size())});
+						packet.insert(packet.end(),name.begin(),name.end());
+						assert(client.sendGame(packet));
+					};
+					const int tagXp=remotePlayer->experienceLevel();
+					assert(source.setTile(3,4,0,TileID(Tile::anvil->id),3));
+					renameTag(1000,255,"far");renameTag(3,tagSlot,"same");renameTag(3,255,"bad\nname");
+					renameTag(3,255,"Toast");
+					wait([&]{return stackNames[tagSlot]=="Toast";});
+					assert(remotePlayer->inventory->getItem(tagSlot)->customName=="Toast");
+					assert(remotePlayer->experienceLevel()==tagXp-1);
+					assert(source.removeTile(3,4,0));
+					assert(SpawnedAnimal::spawn(source,SpawnedAnimal::RabbitType,.5f,4.f,3.5f));
+					taggedRabbit=dynamic_cast<SpawnedAnimal*>(level.getEntities().back());
+					assert(taggedRabbit);
+					const auto rabbitId=uint64_t(taggedRabbit->uniqueID);
+					LanClient::Packet nameRabbit{LanProtocol::InteractMob};
+					for(int shift=56;shift>=0;shift-=8)nameRabbit.push_back(uint8_t(rabbitId>>shift));
+					nameRabbit.push_back(uint8_t(tagSlot));
+					const auto ray=Vec3(0.f,-1.4f,3.f).normalized();
+					for(float component:{ray.x,ray.y,ray.z}) {
+						uint32_t bits;std::memcpy(&bits,&component,4);
+						for(int shift:{24,16,8,0})nameRabbit.push_back(uint8_t(bits>>shift));
+					}
+					assert(client.sendGame(nameRabbit));
+					wait([&]{return !counts[tagSlot] && stackNames[tagSlot].empty() && mobNames.count(rabbitId);});
+					assert(taggedRabbit->getNameTag()=="Toast" && mobNames.at(rabbitId).name=="Toast");
 					assert(client.sendGame({0xf3,2}));
 					pump();
 				}
@@ -4578,6 +4639,16 @@ int main(int argc,char** argv) {
 		assert(!ItemInstance::matches(&sword,player->inventory->getItem(10)));
 		player->inventory->setItem(0,player->inventory->getItem(10));
 		host.setScreen(nullptr);
+		assert(source.setTile(8,4,8,TileID(Tile::anvil->id),3));
+		host.buildAt(host.width/2,host.height/2,false);
+		screen=host.getScreen();
+		assert(dynamic_cast<AnvilScreen*>(screen));
+		screen->setSize(320,180);
+		ItemInstance tag(Item::nameTag);
+		player->inventory->setItem(10,&tag);
+		click(43,43);click(177,35);screen->typeText("Toast");click(290,74);
+		assert(player->inventory->getItem(10)->customName=="Toast" && player->experienceLevel()==levelBefore-3);
+		host.setScreen(nullptr);
 		assert(source.setTile(8,4,8,TileID(Tile::brewingStand->id),3));
 		auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(8,4,8));
 		assert(stand);
@@ -4595,7 +4666,8 @@ int main(int argc,char** argv) {
 		assert(host.stopLocalGame() && host.startLocalGame("survival-progression"));
 		player=host.getPlayer();
 		auto& restored=host.getLevel()->getTileSource();
-		assert(player->experienceLevel()==levelBefore-2 && player->inventory->getItem(0)->enchantment==ItemInstance::Enchantment::Sharpness);
+		assert(player->experienceLevel()==levelBefore-3 && player->inventory->getItem(0)->enchantment==ItemInstance::Enchantment::Sharpness);
+		assert(player->inventory->getItem(10)->customName=="Toast");
 		assert(player->inventory->getItem(0)->enchantmentLevel==savedEnchant);
 		stand=dynamic_cast<BrewingStandTileEntity*>(restored.getTileEntity(8,4,8));
 		assert(stand && stand->remainingTicks()==BrewingStandTileEntity::BrewDuration);
@@ -4621,8 +4693,12 @@ int main(int argc,char** argv) {
 		ItemInstance book(Item::items[EnchantedBookItem::Id],1,EnchantedBookItem::data(ItemInstance::Enchantment::Sharpness,3));
 		ItemInstance target(Item::sword_iron);
 		assert(EnchantedBookItem::apply(book,target) && target.enchantmentLevel==3 && !ItemLabel::enchantment(book).empty());
-		ItemInstance repaired;int repairCost=0; target.setAuxValue(100);
-		assert(AnvilScreen::result(target,ItemInstance(Item::ironIngot),repaired,repairCost) && repaired.getAuxValue()<100 && repaired.enchantmentLevel==3 && repairCost==1);
+		ItemInstance iron(Item::ironIngot); target.setAuxValue(100);
+		auto repair=AnvilRules::preview(&target,&iron,"");
+		auto& repaired=repair.output;
+		assert(repair.repaired && repair.output.getAuxValue()<100 && repair.output.enchantmentLevel==3 && repair.cost==1);
+		const auto namedRepair=AnvilRules::preview(&target,&iron,"金剑");
+		assert(namedRepair.repaired && namedRepair.cost==2 && namedRepair.output.customName=="金剑");
 		assert(PotionItem::brew(PotionItem::Awkward,PotionItem::PowderId)==PotionItem::Strength);
 		assert(PotionItem::brew(PotionItem::Strength,Item::redStone->id)==(PotionItem::Strength|PotionItem::Extended));
 		assert(PotionItem::brew(PotionItem::Healing,Item::yellowDust->id)==(PotionItem::Healing|PotionItem::Strong));

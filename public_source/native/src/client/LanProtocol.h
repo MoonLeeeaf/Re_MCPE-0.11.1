@@ -56,6 +56,7 @@ inline constexpr std::size_t HostileStride = 26;
 inline constexpr unsigned char MobActionFlag = 2;
 inline constexpr unsigned char MaxHostiles = 24;
 inline constexpr unsigned char MobNames = 0xd6; // Native: count, then (BE64 ID, height in 1/32 blocks, byte length, UTF-8).
+inline constexpr unsigned char AnvilRequest = 0xd5; // BE32 XYZ, target, material (255 if absent), name byte length, UTF-8.
 inline constexpr unsigned char ChestOpen = 0, ChestContents = 1, ChestMove = 2, ChestClose = 3;
 inline constexpr unsigned char ChestSlots = 27;
 inline constexpr unsigned char Experience = 0xe0, EnchantRequest = 0xdf;
