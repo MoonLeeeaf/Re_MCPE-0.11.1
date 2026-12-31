@@ -37,6 +37,7 @@ constexpr int chatAction = 100;
 constexpr int pauseAction = 101;
 constexpr int dismountAction = 102;
 constexpr int fishingAction = 103;
+constexpr int sneakAction = 104;
 bool canFish(const Player* player)
 {
 	const auto* stack=player && player->inventory ? player->inventory->getSelectedItem() : nullptr;
@@ -256,9 +257,12 @@ InGameScreen::Layout InGameScreen::layout() const
 	const int barX = width / 2 - 10 * slots;
 	const int bottom = margin + 3 * cell > barX ? std::max(margin, 22) : margin;
 	const int padX = minecraft && minecraft->getLeftHanded() ? width - margin - 3 * cell : margin;
-	return {{padX, std::max(0, height - bottom - 3 * cell), 3 * cell, 3 * cell},
+	const int padY=std::max(0, height - bottom - 3 * cell);
+	return {{padX, padY, 3 * cell, 3 * cell},
 	        {width - 2*inset - 2*size, inset, size, size},
-	        {width - inset - size, inset, size, size}, cell, slots, barX, height - 22};
+	        {width - inset - size, inset, size, size},
+	        {padX+(minecraft && minecraft->getLeftHanded() ? 2*cell : 0),padY+2*cell,cell,cell},
+	        cell, slots, barX, height - 22};
 }
 
 // Gui::getSlotIdAt @ 0x17e01c has a 2 px inset and a 19 px hit region.
@@ -347,6 +351,18 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 	button(2, 1, 78, 107, keyRight);
 	button(1, 2, vertical ? 78 : 52, vertical ? 133 : 107, keyDown);
 	button(1, 1, 104, flying ? 133 : 107, centerHeld);
+	if (player && !flying && !player->riding && !minecraft->isRemoteCartRiding()) {
+		const auto& r=l.sneak;
+		context.fill(r.x+1,r.y+1,r.w-2,r.h-2,sneaking ? 0xc0ffffffu : 0x70404040u);
+		const auto label=Language::instance().get("key.sneak");
+		const unsigned color=sneaking ? 0xff202020u : 0xffffffffu;
+		const int textWidth=context.getTextWidth(label,1);
+		if (textWidth<=r.w-2) context.drawTextScaled(label,r.x+(r.w-textWidth)/2,r.y+(r.h-8)/2,color,1,!sneaking);
+		else {
+			const int x=r.x+r.w/2,y=r.y+r.h/2,d=r.w/4;
+			for(int i=0;i<d;++i)context.fill(x-d+i,y-d/2+i,2*(d-i),1,color);
+		}
+	}
 	if (keyUp && !flying) {
 		button(0, 0, 0, 133, keyLeft);
 		button(2, 0, 26, 133, keyRight);
@@ -373,6 +389,9 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 	// Gui::_buildFeedbackCircle @ 0x17ea64: 24 segments around the active
 	// touch. The radius is adapted to the local logical viewport.
 	if (lookPointer >= 0 && !turned && !mined && minecraft->isCreativeGame()) {
+		const bool centered = minecraft->getCrosshairAim();
+		const float cx0 = centered ? width/2 : lookX;
+		const float cy0 = centered ? height/2 : lookY;
 		const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - lookDown).count();
 		const int segments = int(std::clamp(elapsed / 0.25f, 0.f, 1.f) * 24);
 		const float radius = std::clamp(l.cell * 0.55f, 8.f, 20.f);
@@ -381,8 +400,8 @@ void InGameScreen::renderTouchControls(GuiRenderContext& context)
 			const float b = a + 6.2831853f / 24;
 			const float cx = std::cos(a), cy = std::sin(a), dx = std::cos(b), dy = std::sin(b);
 			const float inner = radius * 0.9f;
-			const float xs[] = {lookX + cx*radius, lookX + dx*radius, lookX + dx*inner, lookX + cx*inner};
-			const float ys[] = {lookY + cy*radius, lookY + dy*radius, lookY + dy*inner, lookY + cy*inner};
+			const float xs[] = {cx0 + cx*radius, cx0 + dx*radius, cx0 + dx*inner, cx0 + cx*inner};
+			const float ys[] = {cy0 + cy*radius, cy0 + dy*radius, cy0 + dy*inner, cy0 + cy*inner};
 			context.drawColorQuad(xs, ys, 0x99FFFFFFu);
 		}
 	}
@@ -393,6 +412,7 @@ void InGameScreen::updateMovement()
 	Player* player = minecraft ? minecraft->getPlayer() : 0;
 	LocalPlayer* local = dynamic_cast<LocalPlayer*>(player);
 	if (!local) return;
+	if (local->abilities.flying || local->riding || minecraft->isRemoteCartRiding()) sneaking=false;
 
 	if (centerHeld && local->abilities.flying) flightGesture = true;
 	float strafe = (keyRight ? 1.0f : 0.0f) - (keyLeft ? 1.0f : 0.0f);
@@ -406,7 +426,7 @@ void InGameScreen::updateMovement()
 	// Releasing that pointer clears the sprint as usual.
 	const float direction = float(keyUp) - float(keyDown);
 	const float forward = vertical ? float(sprintHeld) : sprintHeld && centerHeld ? 1.f : direction;
-	local->setInput(forward, strafe, jumpHeld, local->isSneaking(), vertical ? direction : 0.f, sprintHeld, !vertical && keyUp);
+	local->setInput(forward, strafe, jumpHeld, sneaking, vertical ? direction : 0.f, sprintHeld, !vertical && keyUp);
 }
 
 void InGameScreen::cancelInput()
@@ -421,6 +441,7 @@ void InGameScreen::cancelInput()
 	hotbarDropArmed=hotbarDropped=false;
 	turned = mined = false;
 	centerHeld = flightGesture = false;
+	sneaking = false;
 	forwardTap = sprintHeld = false;
 	lastForwardTap = {};
 	keyUp = keyDown = keyLeft = keyRight = jumpHeld = false;
@@ -456,6 +477,7 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 	const auto guiAt = [&] {
 		if (minecraft->getHideGui()) return -1;
 		const auto l=layout();
+		if (!player->abilities.flying && !player->riding && !minecraft->isRemoteCartRiding() && l.sneak.contains(sx,sy)) return sneakAction;
 		const Rect exit{l.chat.x-l.chat.w-2,l.chat.y,l.chat.w,l.chat.h};
 		if ((dynamic_cast<Boat*>(player->riding) || dynamic_cast<Minecart*>(player->riding) || minecraft->isRemoteCartRiding()) && exit.contains(sx,sy)) return dismountAction;
 		// TouchInputMove's interaction hit rectangle is wider than the short label.
@@ -559,6 +581,11 @@ void InGameScreen::touch(int action, int pointer, float x, float y, std::chrono:
 			if (guiAction == chatAction) minecraft->openChat();
 			else if (guiAction == pauseAction) minecraft->openPauseMenu();
 			else if (guiAction == fishingAction) minecraft->useFishingRod();
+			else if (guiAction == sneakAction) {
+				sneaking=!sneaking;
+				if (sneaking) { sprintHeld=false; forwardTap=false; lastForwardTap={}; }
+				updateMovement();
+			}
 			else if (guiAction == dismountAction) {
 				if (auto* boat=dynamic_cast<Boat*>(player->riding)) boat->dismount();
 				else if (auto* cart=dynamic_cast<Minecart*>(player->riding)) cart->dismount();

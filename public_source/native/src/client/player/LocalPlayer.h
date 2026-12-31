@@ -22,6 +22,7 @@ public:
 	void setInput(float forward, float strafe, bool jump, bool sneak, float vertical = 0.f, bool sprint = false, bool touchForward = false);
 	void clearInput();
 	bool isSprinting() const;
+	bool isSneaking() override { return inputSneak && !abilities.flying; }
 	bool remoteCartRide=false;
 	bool wantsCartForward() const { return inputForward>0.f && !inputSneak; }
 	bool wantsCartExit() const { return inputSneak; }

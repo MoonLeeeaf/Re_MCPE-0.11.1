@@ -1198,6 +1198,26 @@ void verifyReportedInteractions()
 	assert(cooked.getId() == Item::fish_cooked->id && cooked.getAuxValue() == 1);
 }
 
+void verifySneakAtLedge()
+{
+	Level world(false);
+	auto& source=world.getTileSource();
+	assert(source.setTile(8,8,8,TileID(Tile::rock->id),3));
+	for(float strafe : {0.f,1.f,-1.f}) {
+		LocalPlayer player(world,false);
+		player.setPos(8.5f,9.f+player.yOffset-player.stepHeight,8.5f);
+		player.setRot(0.f,0.f);
+		player.onGround=true;
+		player.setInput(1.f,strafe,false,true);
+		for(int i=0;i<60;++i)player.tick(source);
+		assert(player.onGround && player.bb.y0==9.f && player.posZ>9.f && player.bb.z0<9.f);
+		assert(player.bb.x1>8.f && player.bb.x0<9.f);
+		player.setInput(1.f,strafe,false,false);
+		for(int i=0;i<10;++i)player.tick(source);
+		assert(player.bb.y0<9.f);
+	}
+}
+
 void verifyFlightSprintDescent()
 {
 	Level world(false);
@@ -1967,6 +1987,39 @@ void verifyHeldThrow()
 		assert(inventory.getSelectedItem()->count==2);
 		client.dropHotbarItem();
 		assert(inventory.getSelectedItem()->count==1);
+		const auto tapAt=[&](int x,int y) {
+			const auto now=Clock::now();
+			input.touch(0,1,x,y,now);
+			input.touch(1,1,x,y,now+std::chrono::milliseconds(50));
+		};
+		for(bool left : {false,true}) {
+			client.setLeftHanded(left);
+			const int x=left?300:20;
+			input.touch(0,0,left?260:60,70,Clock::now());
+			tapAt(x,147);
+			assert(player->isSneaking());
+			input.touch(1,0,60,70,Clock::now());
+			assert(player->isSneaking());
+			tapAt(x,147);
+			assert(!player->isSneaking());
+			tapAt(x,147);
+			input.cancelInput();
+			assert(!player->isSneaking());
+		}
+		client.setLeftHanded(false);
+		player->setRot(0.f,0.f);
+		assert(source.setTileAndData(8,5,10,TileID(Tile::lever->id),4,3));
+		client.setCrosshairAim(false);
+		tapAt(230,90);
+		assert(!(source.getData(8,5,10)&8));
+		client.setCrosshairAim(true);
+		tapAt(230,90);
+		assert(source.getData(8,5,10)&8);
+		tapAt(20,147);
+		assert(player->isSneaking());
+		tapAt(230,90);
+		assert(source.getData(8,5,10)&8);
+		input.cancelInput();
 		assert(client.stopLocalGame());
 	}
 	std::filesystem::remove_all(temp);
@@ -3603,6 +3656,7 @@ int main()
 		verifyRestoredWorldDetails();
 		verifyCropTextures();
 		verifySnowyGrass();
+		verifySneakAtLedge();
 		verifyFlightSprintDescent();
 		verifyClimbing();
 		verifyLadderApproach();

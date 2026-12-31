@@ -80,6 +80,29 @@ void LocalPlayer::moveWithCollision(TileSource& region, float dx, float dy,
                                      float dz)
 {
 	const AABB start = bb;
+	// Entity::move @ 0x2d03fc checks a box one block below the proposed
+	// position. Reduce the two axes separately, then check the diagonal.
+	if (onGround && isSneaking() && (dx || dz)) {
+		std::vector<AABB> support;
+		const auto supported = [&](float x, float z) {
+			const AABB probe = start.translated(x,-1.f,z);
+			for (int y=std::max(0,int(std::floor(probe.y0))-1); y<=int(std::floor(start.y0)); ++y)
+				for (int bz=int(std::floor(probe.z0)); bz<=int(std::floor(probe.z1)); ++bz)
+					for (int bx=int(std::floor(probe.x0)); bx<=int(std::floor(probe.x1)); ++bx) {
+						auto* block=region.getTilePtr(bx,y,bz);
+						if (!block || !block->material || !block->material->blocksMotion()) continue;
+						block->addAABBs(&region,bx,y,bz,&probe,support);
+						if (!support.empty()) return true;
+					}
+			return false;
+		};
+		const auto reduce = [](float& delta) {
+			delta = std::abs(delta)<=.05f ? 0.f : delta-std::copysign(.05f,delta);
+		};
+		while (dx && !supported(dx,0)) reduce(dx);
+		while (dz && !supported(0,dz)) reduce(dz);
+		while (dx && dz && !supported(dx,dz)) { reduce(dx); reduce(dz); }
+	}
 	const float step = !abilities.flying && dy <= 0.f ? STEP_UP : 0.f;
 	const AABB area(start.x0 + std::min(0.f, dx), start.y0 + std::min(-0.002f, dy), start.z0 + std::min(0.f, dz),
 	                start.x1 + std::max(0.f, dx), start.y1 + std::max(step, dy), start.z1 + std::max(0.f, dz));

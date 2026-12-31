@@ -34,7 +34,7 @@ private:
 		int x, y, w, h;
 		bool contains(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
 	};
-	struct Layout { Rect pad, chat, pause; int cell, slots, barX, barY; };
+	struct Layout { Rect pad, chat, pause, sneak; int cell, slots, barX, barY; };
 	Layout layout() const;
 	void renderHearts(GuiRenderContext& context);
 	void renderVignette(GuiRenderContext& context, float darkness);
@@ -64,6 +64,7 @@ private:
 	bool keyRight;
 	bool jumpHeld;
 	bool centerHeld = false;
+	bool sneaking = false;
 	bool flightGesture = false;
 	bool forwardTap = false, sprintHeld = false;
 	std::chrono::steady_clock::time_point forwardDown{}, lastForwardTap{};

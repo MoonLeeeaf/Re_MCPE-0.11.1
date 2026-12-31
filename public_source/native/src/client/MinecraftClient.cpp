@@ -1780,7 +1780,11 @@ void MinecraftClient::setSmoothLighting(bool value)
 
 void MinecraftClient::setCrosshairAim(bool value)
 {
-	if (crosshairAim != value) { crosshairAim = value; gameOptionsDirty = true; cancelMining(); }
+	if (crosshairAim != value) {
+		crosshairAim = value;
+		gameOptionsDirty = true;
+		if (inGame) inGame->cancelInput(); else cancelMining();
+	}
 }
 
 bool MinecraftClient::usesDesktopInput() const
@@ -2200,7 +2204,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 	if (hit.type != TILE || hit.f < 0 || hit.f >= 6) { cancelMining(); useHeldItem(); return; }
 #if (defined(__linux__) || defined(MCPE_WINDOWS_LAN)) && !defined(__EMSCRIPTEN__)
 	if (remoteReady && lanClient) {
-		if (!creative && !destroy && !player->isSneaking()) {
+		if (!creative && !destroy && (!player->isSneaking() || !item || item->isNull())) {
 			const auto* station=source.getTilePtr(hit.x,hit.y,hit.z);
 			if(station==Tile::enchantmentTable) { setScreen(new EnchantScreen(*player,TilePos(hit.x,hit.y,hit.z)));return; }
 			if(station==Tile::anvil) { setScreen(new AnvilScreen(*player,TilePos(hit.x,hit.y,hit.z)));return; }
@@ -2335,19 +2339,20 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	const float fx = hit.pos.x - hit.x, fy = hit.pos.y - hit.y, fz = hit.pos.z - hit.z;
-	if (block==Tile::enchantmentTable && !player->isSneaking()) {
+	const bool interact = !player->isSneaking() || !item || item->isNull();
+	if (block==Tile::enchantmentTable && interact) {
 		setScreen(new EnchantScreen(*player,TilePos(hit.x,hit.y,hit.z)));
 		return;
 	}
-	if(block==Tile::anvil && !player->isSneaking()) { setScreen(new AnvilScreen(*player,TilePos(hit.x,hit.y,hit.z))); return; }
-	if (block==Tile::brewingStand && !player->isSneaking()) {
+	if(block==Tile::anvil && interact) { setScreen(new AnvilScreen(*player,TilePos(hit.x,hit.y,hit.z))); return; }
+	if (block==Tile::brewingStand && interact) {
 		if (auto* stand=dynamic_cast<BrewingStandTileEntity*>(source.getTileEntity(hit.x,hit.y,hit.z)); stand && stand->stillValid(player))
 			setScreen(new ChestScreen(player,*stand));
 		return;
 	}
 	if (item && !item->isNull() && item->getId()==PotionItem::BottleId && !level->isClientSide &&
 	    item->useOn(player,hit.x,hit.y,hit.z,hit.f,fx,fy,fz)) return;
-	if (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit || block == Tile::dropper) {
+	if (interact && (block == Tile::chest || block == Tile::furnace || block == Tile::furnace_lit || block == Tile::dropper)) {
 		auto* entity = source.getTileEntity(hit.x, hit.y, hit.z);
 		if (auto* chest = dynamic_cast<ChestTileEntity*>(entity)) {
 			if (!source.isSolidBlockingTile(hit.x, hit.y + 1, hit.z) && chest->stillValid(player))
@@ -2360,13 +2365,13 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		return;
 	}
 	// LocalPlayer::startCrafting / startStonecutting select a SurvivalInventoryScreen mode.
-	if (block == Tile::workBench || block == Tile::stonecutterBench) {
+	if (interact && (block == Tile::workBench || block == Tile::stonecutterBench)) {
 		using CraftingType = SurvivalInventoryScreen::CraftingType;
 		setScreen(new SurvivalInventoryScreen(player, TilePos(hit.x, hit.y, hit.z),
 			block == Tile::stonecutterBench ? CraftingType::Stonecutter : CraftingType::Workbench));
 		return;
 	}
-	if (block==Tile::bed) {
+	if (interact && block==Tile::bed) {
 		const char* failure=nullptr;
 		if (player->startSleepInBed(hit.x,hit.y,hit.z,&failure)) {
 			captureCameraPosition();
@@ -2374,7 +2379,7 @@ void MinecraftClient::buildAt(int x, int y, bool destroy, bool repeatThrow)
 		} else if (failure) showSystemMessage(Language::instance().get(failure));
 		return;
 	}
-	if (block->use(player, hit.x, hit.y, hit.z)) return;
+	if (interact && block->use(player, hit.x, hit.y, hit.z)) return;
 	if (throwable || (item && item->item==Item::fishingRod)) { useHeldItem(); return; }
 	if (!item || item->isNull()) return;
 	const bool placingSign=item->item==Item::sign;

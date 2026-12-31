@@ -375,14 +375,14 @@ void MenuSettingsScreen::init()
 				textBoxes.push_back(announcement);
 			}
 			// Skins: TODO connect SkinsPaneStandard and SkinRepository.
-			// Controls: TODO split controls, invert Y, vibration and controller options.
+			// Controls: TODO invert Y, vibration and controller options.
 			buttons.push_back(new OptionSlider(Sensitivity, strings.get("options.sensitivity"),
 				[this] { return minecraft->getSensitivity(); }, [this](float v) { minecraft->setSensitivity(v); }));
 			buttons.push_back(new OptionSlider(Dpad, strings.get("options.dpadscale"),
 				[this] { return minecraft->getDpadSize(); }, [this](float v) { minecraft->setDpadSize(v); }));
 			buttons.push_back(new OptionSwitch(LeftHanded, strings.get("options.lefthanded"),
 				[this] { return minecraft->getLeftHanded(); }, [this](bool v) { minecraft->setLeftHanded(v); }));
-			buttons.push_back(new OptionSwitch(CrosshairAim, strings.get("options.crosshairAim"),
+			buttons.push_back(new OptionSwitch(CrosshairAim, strings.get("options.usetouchpad"),
 				[this] { return minecraft->getTouchCrosshairAim(); }, [this](bool v) { minecraft->setCrosshairAim(v); }));
 			if (minecraft->supportsHybridInput()) buttons.push_back(new Button(InputMode,""));
 			buttons.push_back(new OptionSwitch(ItemMoving, strings.get("options.itemMoving"),
