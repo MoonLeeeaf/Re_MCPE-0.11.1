@@ -17,6 +17,35 @@
 #include <memory>
 
 EM_JS(void, flushBrowserStorage, (int ok), { Module.flushWorldStorage(!!ok); });
+// SDL's requested relative mode can precede the browser's asynchronous lock
+// and survive Esc. Sample motion at event time, not when SDL drains its queue.
+EM_JS(void, initMouseLook, (), {
+    const canvas=Module.canvas;
+    const look=Module.mouseLook={locked:false,x:0,y:0};
+    function reset(locked) {
+        look.locked=locked;
+        look.x=look.y=0;
+    }
+    document.addEventListener('pointerlockchange',()=>reset(document.pointerLockElement===canvas));
+    document.addEventListener('pointerlockerror',()=>reset(document.pointerLockElement===canvas));
+    window.addEventListener('blur',()=>reset(false));
+    canvas.addEventListener('mousemove',event=>{
+        if(!look.locked || document.pointerLockElement!==canvas)return;
+        const x=event.movementX, y=event.movementY;
+        // Ignore individual cursor recentering spikes, not the frame's total:
+        // a slow frame can legitimately contain many fast mouse movements.
+        if(!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x)>256 || Math.abs(y)>256)return;
+        look.x+=x; look.y+=y;
+    });
+});
+EM_JS(int, mouseCaptured, (), {
+    return Module.mouseLook.locked && document.pointerLockElement===Module.canvas;
+});
+EM_JS(void, takeMouseLook, (float* dx,float* dy), {
+    const look=Module.mouseLook;
+    HEAPF32[dx>>2]=look.x; HEAPF32[dy>>2]=look.y;
+    look.x=look.y=0;
+});
 EM_JS(int, chooseBrowserPack, (), {
     const input=document.getElementById('pack');
     if(!input || input.disabled || Module.packDialog || Module.packResult)return 0;
@@ -140,9 +169,17 @@ public:
 			return;
 		}
 		textInput.finishEvents();
-		const bool locked=SDL_GetWindowRelativeMouseMode(platform.window);
-		if ((client.getScreen() && locked) || (hadLock && !locked)) releaseMouse();
-		hadLock=SDL_GetWindowRelativeMouseMode(platform.window);
+		float dx,dy;
+		takeMouseLook(&dx,&dy);
+		const bool locked=mouseCaptured();
+		const bool requested=SDL_GetWindowRelativeMouseMode(platform.window);
+		if ((!playing() && (requested || locked)) || (hadLock && !locked)) releaseMouse();
+		else if (locked && requested && (dx || dy)) {
+			auto* player=client.getPlayer();
+			const float gain=client.getLookGain();
+			player->setRot(player->yRot-dx*gain,std::clamp(player->xRot+dy*gain,-90.f,90.f));
+		}
+		hadLock=locked && requested && playing();
 		const double now=emscripten_get_now();
 		budget+=std::min(now-previous,250.);
 		previous=now;
@@ -190,11 +227,7 @@ private:
 		case SDL_EVENT_WINDOW_FOCUS_LOST: chatShortcutHeld=false; textInput.stop(); releaseMouse(); client.onAppFocusLost(); break;
 		case SDL_EVENT_WINDOW_FOCUS_GAINED: client.onAppFocusGained(); break;
 		case SDL_EVENT_MOUSE_MOTION:
-			if (playing() && SDL_GetWindowRelativeMouseMode(platform.window)) {
-				auto* player=client.getPlayer();
-				const float gain=client.getLookGain();
-				player->setRot(player->yRot-event.motion.xrel*gain,std::clamp(player->xRot+event.motion.yrel*gain,-90.f,90.f));
-			} else if (client.getScreen()) pointer(2,event.motion.x,event.motion.y);
+			if (client.getScreen()) pointer(2,event.motion.x,event.motion.y);
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
 			const bool down=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -202,7 +235,7 @@ private:
 			if (client.getScreen()) {
 				if (button==SDL_BUTTON_LEFT) pointer(down ? 0 : 1,event.button.x,event.button.y);
 			} else if (playing()) {
-				if (!SDL_GetWindowRelativeMouseMode(platform.window)) {
+				if (!SDL_GetWindowRelativeMouseMode(platform.window) || !mouseCaptured()) {
 					if (down && button==SDL_BUTTON_LEFT) SDL_SetWindowRelativeMouseMode(platform.window,true);
 					break;
 				}
@@ -267,6 +300,7 @@ int main()
 	game->attachTextInput();
 	game->client.setRenderer(&game->renderer);
 	game->client.init();
+	initMouseLook();
 	emscripten_set_main_loop([] { if (game) game->frame(); },0,0);
 	return 0;
 }
