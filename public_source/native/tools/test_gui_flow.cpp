@@ -270,7 +270,19 @@ struct Recorder : GuiRenderContext {
 	void fill(int, int, int, int, unsigned color) override {
 		if (color == 0x80000000u) draws.push_back("overlay");
 	}
-	void drawText(const std::string& text, int, int, unsigned, bool) override { draws.push_back(text); }
+	unsigned tipAlpha=0;
+	int fireQuads=0;
+	void drawText(const std::string& text, int, int, unsigned color, bool) override {
+		draws.push_back(text);
+		if (text==Language::instance().get("reconstruction.dismountTouch")) tipAlpha=color>>24;
+	}
+	void drawTexturedQuad(const std::string& name,const float* xs,const float* ys,const float* us,const float* vs,unsigned color) override {
+		if(name=="terrain-atlas.tga" && color==0xe5ffffffu) {
+			const auto* fire=Tile::fire->getTexture(0);
+			assert(us[0]==fire->u0 && vs[2]==fire->v1 && xs[0]<xs[1] && ys[0]<ys[3]);
+			++fireQuads;
+		}
+	}
 	void drawTexture(const std::string& name, int, int, int, int, int, int) override { draws.push_back(name); }
 	void drawItem(const ItemInstance* item, float, float) override {
 		if (clipping && item && !item->isNull()) clippedItems.insert(item->getId());
@@ -3903,6 +3915,33 @@ int main()
 		client.setHideGui(false);
 		client.handleBack(false);
 		assert(!client.getScreen() && client.getPlayer() == player);
+		{
+			InGameScreen hud;
+			hud.init(client,320,180);
+			Boat boat(region,Vec3(player->posX,player->bb.y0,player->posZ),0,0);
+			assert(boat.mount(*player));
+			hud.tick();
+			const auto hint=language.get("reconstruction.dismountTouch");
+			assert(hint!="reconstruction.dismountTouch");
+			render.clear(0);hud.renderHud(render,false);
+			assert(render.drew(hint) && render.tipAlpha==216);
+			for(int i=0;i<30;++i)hud.tick();
+			render.clear(0);hud.renderHud(render,false);
+			assert(render.drew(hint) && render.tipAlpha==108);
+			for(int i=0;i<10;++i)hud.tick();
+			render.clear(0);hud.renderHud(render,false);
+			assert(!render.drew(hint));
+			assert(boat.dismount());
+			player->setPos(oldX,oldY,oldZ);
+			player->fire=20;
+			render.fireQuads=0;
+			client.renderFrame();
+			assert(render.fireQuads==2);
+			client.setPerspective(1);client.renderFrame();
+			assert(render.fireQuads==2);
+			client.setPerspective(0);player->fire=0;client.renderFrame();
+			assert(render.fireQuads==2);
+		}
 		{
 			const float yaw = player->yRot, pitch = player->xRot;
 			const int front[] = {2, 4, 3, 5};

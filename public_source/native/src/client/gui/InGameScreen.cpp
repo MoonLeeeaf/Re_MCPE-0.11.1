@@ -63,9 +63,25 @@ InGameScreen::InGameScreen()
 
 InGameScreen::~InGameScreen() = default;
 
+// Gui::showTipMessage @ 0x17e40c. A new hint replaces the current one.
+void InGameScreen::showTipMessage(const std::string& message)
+{
+	tip = message;
+	tipTicks = tip.empty() ? 0 : 40;
+}
+
 void InGameScreen::tick()
 {
+	if (tipTicks > 0) --tipTicks;
 	if (const auto* player = minecraft->getPlayer()) {
+		// LocalPlayer::startRiding also shows a hint. Detect the transition
+		// here so repeated LAN seat updates don't restart its timer.
+		const bool riding = player->riding || minecraft->isRemoteCartRiding();
+		if (riding && !wasRiding)
+			showTipMessage(Language::instance().get(minecraft->usesDesktopInput()
+			    ? "reconstruction.dismountDesktop" : "reconstruction.dismountTouch"));
+		else if (!riding && wasRiding) showTipMessage("");
+		wasRiding = riding;
 		if (hurtFlash > 0) --hurtFlash;
 		if (lastHealth >= 0 && player->health < lastHealth) {
 			previousHealth = lastHealth;
@@ -147,6 +163,12 @@ void InGameScreen::renderHud(GuiRenderContext& context, bool menuOpen)
 	if (minecraft && minecraft->getCrosshairAim())
 		context.drawCrosshair(width / 2, height / 2);
 	renderHotbar(context, 166);
+	if (tipTicks > 0) {
+		// Gui::render @ 0x192178: centered, with a 20-tick fade to zero.
+		const unsigned alpha = unsigned(255.f * .85f * std::min(1.f, tipTicks / 20.f));
+		context.drawTextScaled(tip, (width - context.getTextWidth(tip, 1)) / 2,
+		                       height / 2 + 20, (alpha << 24) | 0xffffffu, 1, true);
+	}
 	if (minecraft) ChatScreen::renderRecent(context, *minecraft, width, height);
 	const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - selectionTime).count();
 	if (player && player->inventory && flashedSlot >= 0 && elapsed < 2.0f) {

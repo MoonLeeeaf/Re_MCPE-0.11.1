@@ -134,6 +134,30 @@ void ItemInHandRenderer::itemPlaced()
 	raise = previousRaise = 0.f;
 }
 
+// ItemInHandRenderer::renderFire @ 0x26345c. Project the two tilted
+// quads into GUI coordinates so the flames cover the hand, but not the HUD.
+void ItemInHandRenderer::renderFire(GuiRenderContext& context, int width, int height)
+{
+	if (width <= 0 || height <= 0 || !Tile::fire) return;
+	const auto* uv = Tile::fire->getTexture(0);
+	if (!uv || uv->u0 >= uv->u1 || uv->v0 >= uv->v1) return;
+	const float focal = height / (2.f * std::tan(35.f * pi / 180.f));
+	const float us[] = {uv->u0,uv->u1,uv->u1,uv->u0};
+	const float vs[] = {uv->v0,uv->v0,uv->v1,uv->v1};
+	for (const float side : {1.f,-1.f}) {
+		const float angle = side * 10.f * pi / 180.f;
+		float xs[4], ys[4];
+		for (int i=0; i<4; ++i) {
+			const float x = i==0 || i==3 ? -.5f : .5f;
+			const float y = i<2 ? .5f : -.5f;
+			const float depth = .5f * std::cos(angle) + x * std::sin(angle);
+			xs[i] = width*.5f + focal * (side*.24f + x*std::cos(angle) - .5f*std::sin(angle)) / depth;
+			ys[i] = height*.5f - focal * (y-.3f) / depth;
+		}
+		context.drawTexturedQuad("terrain-atlas.tga",xs,ys,us,vs,0xe5ffffffu);
+	}
+}
+
 void ItemInHandRenderer::render(GuiRenderContext& context, int width, int height, float partialTick, bool leftHanded, int bowTicks, bool lineCast, PlayerSkin skin) const
 {
 	if (width <= 0 || height <= 0) return;

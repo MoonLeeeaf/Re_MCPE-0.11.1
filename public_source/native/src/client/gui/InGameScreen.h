@@ -18,6 +18,7 @@ public:
 	void tick() override;
 	void renderHud(GuiRenderContext& context, bool menuOpen);
 	void renderTouchControls(GuiRenderContext& context);
+	void showTipMessage(const std::string& message);
 	void cancelInput();
 	void lostFocus() override { cancelInput(); }
 
@@ -54,6 +55,9 @@ private:
 	std::chrono::steady_clock::time_point selectionTime;
 	int flashedSlot = -1;
 	int lastHealth = -1, previousHealth = 0, hurtFlash = 0;
+	std::string tip;
+	int tipTicks = 0;
+	bool wasRiding = false;
 	bool keyUp;
 	bool keyDown;
 	bool keyLeft;

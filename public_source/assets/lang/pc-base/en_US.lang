@@ -1961,6 +1961,8 @@ advMode.notEnabled=Command blocks are not enabled on this server
 advMode.notAllowed=Must be an opped player in creative mode
 
 mount.onboard=Press %1$s to dismount
+reconstruction.dismountDesktop=Press Shift to dismount
+reconstruction.dismountTouch=Tap X to dismount
 
 build.tooHigh=Height limit for building is %s blocks
 

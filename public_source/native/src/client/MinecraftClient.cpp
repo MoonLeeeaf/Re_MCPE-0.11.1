@@ -466,6 +466,7 @@ void MinecraftClient::renderFrame(float partialTick)
 				const auto* usingItem=player->getItemInUse();
 				const int bowTicks=usingItem && usingItem->item==Item::bow ? player->getTicksUsingItem() : 0;
 				handRenderer.render(*renderer, width, height, partialTick, leftHanded, bowTicks, FishingHook::find(*player)!=nullptr,playerSkin);
+				if (player->fire > 0) handRenderer.renderFire(*renderer, width, height);
 			}
 			inGame->renderHud(*renderer, screen != nullptr);
 			if (!screen && !usesDesktopInput()) inGame->renderTouchControls(*renderer);
