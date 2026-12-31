@@ -20,7 +20,6 @@ public:
 	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,
 	                          float clickX, float clickY, float clickZ,
 	                          int itemValue) override;
-	void onRemove(TileSource* level, int x, int y, int z) override;
 	bool use(Player* player, int x, int y, int z) override;
 	int getSecondPart(TileSource& level, const TilePos& pos, TilePos& out) override;
 

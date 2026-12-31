@@ -7,11 +7,36 @@
 #include "tile/Tile.h"
 #include "tile/entity/TileEntity.h"
 #include "tile/entity/TileEntityFactory.h"
+#include "../Container.h"
+#include "../entity/item/ItemEntity.h"
 #include "storage/StorageNbt.h"
 #include "../../nbt/CompoundTag.h"
 
 #include <algorithm>
 #include <cstring>
+
+namespace {
+// ChestTile::onRemove @ 0x19f2d8 and FurnaceTile::onRemove @ 0x29c2f0
+// scatter one entity per occupied slot. The old entity is still available
+// here, unlike in the tile callback after replacement.
+void scatterContents(TileSource& source, const TileEntity& entity, Container& slots)
+{
+	Level& level = *source.getLevel();
+	if (level.isClientSide) return;
+	auto& random = level.getRandom();
+	const auto offset = [&] { return .1f + random.nextFloat() * .8f; };
+	for (int i=0; i<slots.getContainerSize(); ++i) {
+		const auto* stack = slots.getItem(i);
+		if (!stack || stack->isNull()) continue;
+		const float x=entity.pos.x+offset(), y=entity.pos.y+offset(), z=entity.pos.z+offset();
+		auto drop = std::make_unique<ItemEntity>(&source,x,y,z,*stack);
+		drop->motionX = random.nextGaussian() * .05f;
+		drop->motionY = random.nextGaussian() * .05f + .2f;
+		drop->motionZ = random.nextGaussian() * .05f;
+		level.addOwnedEntity(std::move(drop));
+	}
+}
+}
 
 // _ZN10LevelChunkC1ER5LevelRK8ChunkPosb @ 0x1d4f88
 LevelChunk::LevelChunk(Level& level_, const ChunkPos& pos_, bool isClientSide_)
@@ -117,6 +142,9 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 		const bool preserve = oldEntity && newTile && oldEntity->type == TILE_ENTITY_FURNACE &&
 			newTile->tileEntityType == TILE_ENTITY_FURNACE;
 		if (oldEntity && !preserve) {
+			if (fireSource && (oldEntity->type == TILE_ENTITY_CHEST || oldEntity->type == TILE_ENTITY_FURNACE)) {
+				if (auto* slots = dynamic_cast<Container*>(oldEntity)) scatterContents(*fireSource,*oldEntity,*slots);
+			}
 			oldEntity->setRemoved();
 			delete oldEntity;
 			setTileEntity(x, y, z, 0);

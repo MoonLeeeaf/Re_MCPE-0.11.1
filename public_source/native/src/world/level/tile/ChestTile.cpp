@@ -57,12 +57,6 @@ int ChestTile::getPlacementDataValue(Mob* by, int, int, int, int,
 	}
 }
 
-// _ZN9ChestTile8onRemoveEP10TileSourceiii @ 0x19f2d8
-void ChestTile::onRemove(TileSource*, int, int, int)
-{
-	// TODO(reconstruction): drop the ChestTileEntity contents.
-}
-
 // _ZN9ChestTile3useEP6Playeriii @ 0x1a3d30
 bool ChestTile::use(Player*, int, int, int)
 {

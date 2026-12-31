@@ -65,6 +65,7 @@
 #include "world/level/tile/entity/ChestTileEntity.h"
 #include "world/level/tile/entity/DropperTileEntity.h"
 #include "world/level/tile/entity/FurnaceTileEntity.h"
+#include "world/level/tile/FurnaceTile.h"
 #include "world/level/tile/entity/MobSpawnerTileEntity.h"
 #include "world/level/tile/entity/SignTileEntity.h"
 #include "world/Facing.h"
@@ -3027,6 +3028,10 @@ void verifyDropper(const std::string& path)
 		assert(chest->getItem(0)->getId() == Item::stick->id && chest->getItem(0)->count == 1);
 		assert(dropper->getItem(8)->count == 2);
 		assert(source.removeTile(6,4,5));
+		assert(world.getEntities().size()==1);
+		auto* spilled=dynamic_cast<ItemEntity*>(world.getEntities().front());
+		assert(spilled && spilled->item.item==Item::stick && spilled->item.count==1);
+		spilled->remove(); // Isolate the next dropper pulse from the chest contents.
 		assert(source.removeTile(4,4,5));
 		world.tick();
 		assert(source.setTile(4,4,5,power,3));
@@ -3386,6 +3391,52 @@ void verifySigns(const std::string& path)
 	assert(source.removeTile(8,3,8) && source.isEmptyTile(post.x,post.y,post.z) && !source.getTileEntity(post));
 }
 
+void verifyContainerDrops()
+{
+	{
+		Level world(false);
+		auto& source=world.getTileSource();
+		assert(source.setTileAndData(15,4,8,TileID(Tile::chest->id),2,3));
+		assert(source.setTileAndData(16,4,8,TileID(Tile::chest->id),2,3));
+		auto* left=dynamic_cast<ChestTileEntity*>(source.getTileEntity(15,4,8));
+		auto* right=dynamic_cast<ChestTileEntity*>(source.getTileEntity(16,4,8));
+		assert(left && right && left->findPartner(source)==right);
+		ItemInstance sword(Item::sword_iron,1,25), coal(Item::coal,7), ore(Tile::ironOre,4), ingots(Item::ironIngot,2);
+		sword.customName="铁剑";sword.unbreakingLevel=2;
+		left->setItem(26,&sword);right->setItem(0,&coal);
+		const auto before=world.getEntities().size();
+		assert(source.removeTile(15,4,8));
+		assert(!right->findPartner(source) && right->getItem(0)->count==7);
+		assert(source.setTile(15,4,8,TileID(Tile::furnace->id),3));
+		auto* furnace=dynamic_cast<FurnaceTileEntity*>(source.getTileEntity(15,4,8));
+		assert(furnace);
+		furnace->setItem(0,&ore);furnace->setItem(1,&coal);furnace->setItem(2,&ingots);
+		for(bool lit : {true,false,true}) {
+			FurnaceTile::setLit(lit,source,15,4,8);
+			assert(source.getTileEntity(15,4,8)==furnace && furnace->getItem(0)->count==4);
+			assert(world.getEntities().size()==before+1);
+		}
+		assert(source.removeTile(15,4,8) && !source.removeTile(15,4,8));
+		assert(world.getEntities().size()==before+4);
+		const ItemInstance* expected[]={&sword,&ore,&coal,&ingots};
+		for(int i=0;i<4;++i) {
+			const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[before+i]);
+			assert(drop && ItemInstance::matches(&drop->item,expected[i]));
+			assert(drop->posX>=15.1f && drop->posX<=15.9f && drop->posZ>=8.1f && drop->posZ<=8.9f);
+		}
+	}
+	Level client(true);
+	auto* chunk=client.getChunkAt(8,8);
+	int oldTile,oldData;
+	chunk->setTileAndData(8,4,8,Tile::chest->id,2,nullptr,oldTile,oldData);
+	auto* chest=dynamic_cast<ChestTileEntity*>(chunk->getTileEntity(8,4,8));
+	assert(chest);
+	ItemInstance stack(Item::coal,7);
+	chest->setItem(0,&stack);
+	chunk->setTileAndData(8,4,8,0,0,&client.getTileSource(),oldTile,oldData);
+	assert(client.getEntities().empty());
+}
+
 void verifyBed()
 {
 	Level world(false);
@@ -3542,6 +3593,7 @@ int main()
 		const auto boatFixture=std::filesystem::path(temp)/"boats";
 		std::filesystem::create_directory(boatFixture);
 		verifyBoat(boatFixture.string());
+		verifyContainerDrops();
 		verifyBed();
 		verifyEmptyHandPose();
 		verifyRemoteHeldSword();

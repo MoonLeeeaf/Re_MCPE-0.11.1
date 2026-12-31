@@ -86,12 +86,6 @@ void FurnaceTile::animateTick(TileSource* source, int x, int y, int z, Random* r
 	level.addParticle(Level::ParticleKind::Flame,pos,Vec3());
 }
 
-// _ZN11FurnaceTile8onRemoveEP10TileSourceiii @ 0x29c2f0
-void FurnaceTile::onRemove(TileSource*, int, int, int)
-{
-	// TODO(reconstruction): drop the FurnaceTileEntity contents.
-}
-
 // _ZN11FurnaceTile6setLitEbP10TileSourceiii @ 0x292224
 void FurnaceTile::setLit(bool lit_, TileSource& level, int x, int y, int z)
 {

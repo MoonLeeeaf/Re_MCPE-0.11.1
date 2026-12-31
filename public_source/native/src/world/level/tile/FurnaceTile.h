@@ -24,7 +24,6 @@ public:
 	                          int itemValue) override;
 	bool use(Player* player, int x, int y, int z) override;
 	void animateTick(TileSource* level, int x, int y, int z, Random* random) override;
-	void onRemove(TileSource* level, int x, int y, int z) override;
 	static void setLit(bool lit, TileSource& level, int x, int y, int z);
 
 	bool lit;
