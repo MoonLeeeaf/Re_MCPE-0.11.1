@@ -32,6 +32,9 @@ public:
 	void spawnResources(TileSource* level, int x, int y, int z, int data, float odds) override;
 
 	TextureAtlasTextureItem textures; // +140
+
+private:
+	void dropPod(TileSource* level, int x, int y, int z);
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_TILE__COCOATILE_H__*/

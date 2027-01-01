@@ -28,6 +28,12 @@ enum TileEntityType {
 	TILE_ENTITY_BREWING_STAND = 7
 };
 
+// These containers already spill their slots during LevelChunk replacement.
+inline bool scattersContentsOnRemoval(int type)
+{
+	return type==TILE_ENTITY_CHEST || type==TILE_ENTITY_FURNACE;
+}
+
 class TileEntity
 {
 public:

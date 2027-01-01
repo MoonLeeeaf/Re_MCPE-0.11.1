@@ -25,6 +25,7 @@ public:
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;
 	int getResource(int data, Random* random) override;
+	void playerWillDestroy(Player* player, int x, int y, int z, int data) override;
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
 	bool isCubeShaped() override { return false; }
 	bool use(Player* player, int x, int y, int z) override;

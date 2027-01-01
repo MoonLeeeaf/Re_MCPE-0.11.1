@@ -14,9 +14,14 @@ inline bool breakPlayerBlock(Player& player, TileSource& source, Tile& block, co
 	const auto [x,y,z]=pos;
 	const bool harvest=!creative && player.canDestroy(&block);
 	std::vector<ItemInstance> contents;
-	if (!creative) if (auto* container=dynamic_cast<Container*>(source.getTileEntity(x,y,z))) {
-		for (int slot=0;slot<container->getContainerSize();++slot)
-			if (const auto* item=container->getItem(slot); item && !item->isNull()) contents.push_back(*item);
+	// LevelChunk scatters chest and furnace contents on removal, including
+	// non-player replacements. Only snapshot the other survival containers.
+	if (!creative && block.tileEntityType!=TILE_ENTITY_NONE) {
+		auto* entity=source.getTileEntity(x,y,z);
+		if (auto* container=dynamic_cast<Container*>(entity); container && !scattersContentsOnRemoval(entity->type)) {
+			for (int slot=0;slot<container->getContainerSize();++slot)
+				if (const auto* item=container->getItem(slot); item && !item->isNull()) contents.push_back(*item);
+		}
 	}
 	block.playerWillDestroy(&player,x,y,z,data);
 	if (!source.removeTile(x,y,z)) return false;

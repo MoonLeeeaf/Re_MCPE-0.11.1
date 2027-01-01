@@ -1,6 +1,9 @@
 #include "VineTile.h"
 
 #include "../TileSource.h"
+#include "../../entity/player/Player.h"
+#include "../../item/Item.h"
+#include "../../item/ItemInstance.h"
 #include "../../Facing.h"
 #include "../../Direction.h"
 #include "../../phys/Vec3.h"
@@ -36,6 +39,15 @@ TextureUVCoordinateSet* VineTile::getCarriedTexture(int, int)
 int VineTile::getResource(int, Random*)
 {
 	return 0;
+}
+
+// VineTile::playerDestroy @ 0x26c2ac ignores the attachment mask.
+void VineTile::playerDestroy(Player* player, int x, int y, int z, int data)
+{
+	const auto* held=player ? player->getCarriedItem() : nullptr;
+	if (held && !held->isNull() && Item::shears && held->item==Item::shears)
+		popResource(player->region,x,y,z,ItemInstance(this,1,0));
+	else Tile::playerDestroy(player,x,y,z,data);
 }
 
 // _ZN8VineTile20isAcceptableNeighborEP4Tile @ 0x260c40

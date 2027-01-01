@@ -159,7 +159,7 @@
 | 植物基类 | `src/world/level/tile/BushTile.{h,cpp}` | 0.11.1 花/枯木等基类：十字形状、0.3..0.7 碰撞盒、`mayPlaceOn`、光照/天空存活检查、`checkAlive` 自动移除 |
 | 睡莲 | `src/world/level/tile/WaterlilyTile.{h,cpp}` | 仅水面可放置、`renderShape=23`、扁平方块、船（Entity id 90）进入时减速并破坏睡莲 |
 | 仙人掌 | `src/world/level/tile/CactusTile.{h,cpp}` | 三张贴图、侧面需空、下方沙/仙人掌、`getAABB` 缩进 1/16、生长 tick、不可存活时自动移除 |
-| 花 / 枯木 | `src/world/level/tile/{FlowerTile,DeadBush}.{h,cpp}` | 花两种 `flower1/flower2` 图集与 aux 数据；枯木沙/硬化黏土/染色黏土存活、无掉落（剪刀逻辑待补） |
+| 花 / 枯木 | `src/world/level/tile/{FlowerTile,DeadBush}.{h,cpp}` | 花两种 `flower1/flower2` 图集与 aux 数据；枯木沙/硬化黏土/染色黏土存活，只有剪刀采集才掉落自身 |
 | 门 | `src/world/level/tile/DoorTile.{h,cpp}` | 木/铁上下半贴图及朝向、开启、铰链和供电数据；木门可手动开关，两种材料均可由红石控制 |
 | 台阶 | `src/world/level/tile/{SlabTile,StoneSlabTile,WoodSlabTile}.{h,cpp}` | 0.11.1 新增 `SlabTile` 基类（+140 `isDoubleSlab`、放置半砖 data bit3、形状 0.5 盒）；石台阶 10 组变体贴图、木台阶 `planks` 图集 |
 | 楼梯 | `src/world/level/tile/StairTile.{h,cpp}` | +140 `baseTile`、+144 `baseData`；贴图/资源/刻/音效委托基方块；`addAABBs` 已包含基础盒、阶梯盒与内角盒（`setInnerPieceShape` 完整移植） |
@@ -192,6 +192,8 @@
 
 - [x] **树叶枯萎与掉落**：周围区块齐全时，移除原木或树叶会标记附近树叶。玩家附近已经加载的区块每游戏刻随机抽查 20 个位置；抽中带标记的自然树叶时，检查四步内能否经树叶连到原木。手放树叶不会枯萎。自然枯萎和普通采集可掉落树苗及对应树种的苹果，剪刀掉落树叶。
 - [x] **矿石与同类方块的采集掉落**：煤、青金石、钻石、绿宝石矿接回各自的掉落；金铁矿仍掉矿块。同步修复黏土块掉落黏土球。
+- [x] **双格植物与剪刀**：按 PE 0.11.1 `DoublePlantTile::getResource @ 0x2fddf4`、`popGrassResources @ 0x2fe08c`，双格高草丛和大型蕨徒手无掉落，剪刀给两株对应单格植物；双格花只掉一件原变种。上下半均可采集，生成的上半只存 8，旧档兼容保留低位的上半。单格草按 `TallGrass::getResource @ 0x2b8250` 取随机数低三位，1/8 掉小麦种子；剪刀保留草或蕨变种。藤蔓仅剪刀掉一件，去除附着方向。
+- [x] **作物和蘑菇掉落**：按 `CropTile @ 0x19e960`、`BeetrootTile @ 0x19eab8` 和 `StemTile @ 0x21ac08` 逐次判定并生成单件掉落物。南瓜和西瓜茎各判定三次，单次概率为（生长阶段 + 1）/ 15。`CocoaTile @ 0x1f02f8` 未成熟掉 1 颗可可豆、成熟掉 3 颗，失去支撑也会掉落。巨型蘑菇按 `0x25c0e6` 的 `max(0, random % 10 - 7)` 计算，0、1、2 个的概率约为 80%、10%、10%。
 - [ ] **挖掘粒子**：已按方块命中面生成小碎屑并接入新版联机客机；粒子大小、寿命与实际画面待原版真机对照。
 - [ ] **破坏粒子与着色**：已调整为从方块中心向外喷射，碎屑使用地形着色器的颜色与光照，树叶取树种颜色或来源群系色；实际画面待原版真机对照。
 - [ ] **掉落物运动**：已修正落地后垂直速度并插值本地掉落物的位置、调整浮动；水流及联机客机的运动观感待原版真机对照。
@@ -252,19 +254,14 @@
   `TileSource::mayPlace(FullTile,...)` 与 `ItemInstance` 掉落。
 - `WoodSlabTile::Item`（双层合并放置物品）尚未实现。
 - `BushTile` 的 `mayPlaceOn` 已覆盖草/泥土/耕地/灰化土；`FlowerTile` 的
-  `getTessellatedUVs`、`_randomWalk`、`onFertilized` 仍未实现；
-  `DeadBush::playerDestroy` 的剪刀掉落逻辑待 Player 物品 API。
+  `getTessellatedUVs`、`_randomWalk`、`onFertilized` 仍未实现。
 - `CactusTile::entityInside` 的接触伤害仍为 TODO；`WaterlilyTile` 的船
   （Entity id 90）减速/破坏逻辑已实现。
 - `CakeTile::use` 的吃蛋糕/回血、`TrapDoorTile::use/setOpen` 的开关与
   Level 事件仍待补。
 - 告示牌放置时打开四行编辑器，每行最多 15 个 Unicode 码点。文字从原版 `Sign` 的 `Text1`–`Text4` 字段导入，本地修改使用重建版区块存档；朝向仍由方块附加数据保存。
 - 床用三块羊毛和三块木板合成，放置需要两格有支撑的空位。夜间且附近没有敌对生物时可以睡觉；睡满 100 刻后推进到早晨，并将床记为重生点。床或安全落脚点失效时回退到世界出生点。
-- `FarmTile`/`CropTile` 的 `getGrowthSpeed` 为简化版（水分 + 同类作物邻居），
-  `CropTile::spawnResources` 的种子掉落尚未实现。
-- `VineTile` 的 `getColor` / `playerDestroy` 与 `getTessellatedUVs` 待补；
-  `LeafTile::runDecay` 的 9×9×9 衰减扫描、`tick` 衰减计时仍未实现；
-  `OldLeafTile` / `NewLeafTile` 的 12 组纹理填充尚未接入。
+- `VineTile` 的 `getColor` 与 `getTessellatedUVs` 待补。
 - `DoorTile::setOpen/neighborChanged/use/playerWillDestroy` 仍需
   `Level::broadcastLevelEvent`、`TileSource::updateNeighborsAt`、Player level
   字段；`getTexture(LevelSource,...)` 暂用材质基础贴图。

@@ -142,7 +142,7 @@ void LevelChunk::setTileAndData(int x, int y, int z, int tile, int data,
 		const bool preserve = oldEntity && newTile && oldEntity->type == TILE_ENTITY_FURNACE &&
 			newTile->tileEntityType == TILE_ENTITY_FURNACE;
 		if (oldEntity && !preserve) {
-			if (fireSource && (oldEntity->type == TILE_ENTITY_CHEST || oldEntity->type == TILE_ENTITY_FURNACE)) {
+			if (fireSource && scattersContentsOnRemoval(oldEntity->type)) {
 				if (auto* slots = dynamic_cast<Container*>(oldEntity)) scatterContents(*fireSource,*oldEntity,*slots);
 			}
 			oldEntity->setRemoved();

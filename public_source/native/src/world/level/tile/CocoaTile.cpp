@@ -2,6 +2,8 @@
 #include "CocoaTile.h"
 
 #include "../TileSource.h"
+#include "../../item/Item.h"
+#include "../../item/ItemInstance.h"
 #include "../../Direction.h"
 
 // _ZN9CocoaTileC2Ei @ 0x1f2348
@@ -100,6 +102,11 @@ int CocoaTile::onFertilized(TileSource* level, int x, int y, int z)
 // _ZN9CocoaTile4tickEP10TileSourceiiiP6Random @ 0x205d94
 void CocoaTile::tick(TileSource* level, int x, int y, int z, Random* random)
 {
+	if (level->getTile(x,y,z)!=id) return;
+	if (!canSurvive(level,x,y,z)) {
+		dropPod(level,x,y,z);
+		return;
+	}
 	int data = level->getData(x, y, z);
 	int age = getAge(data);
 	if (age < 2 && random->nextInt(5) == 0) {
@@ -111,13 +118,19 @@ void CocoaTile::tick(TileSource* level, int x, int y, int z, Random* random)
 void CocoaTile::neighborChanged(TileSource* level, int x, int y, int z,
                                 int, int, int)
 {
-	if (!canSurvive(level, x, y, z)) {
-		level->setTile(x, y, z, TileID::AIR, 3);
-	}
+	if (level->getTile(x,y,z)==id && !canSurvive(level,x,y,z)) dropPod(level,x,y,z);
+}
+
+void CocoaTile::dropPod(TileSource* level, int x, int y, int z)
+{
+	spawnResources(level,x,y,z,level->getData(x,y,z),1.f);
+	level->removeTile(x,y,z);
 }
 
 // _ZN9CocoaTile14spawnResourcesEP10TileSourceiiiif @ 0x1f02f8
-void CocoaTile::spawnResources(TileSource* level, int x, int y, int z, int data, float odds)
+void CocoaTile::spawnResources(TileSource* level, int x, int y, int z, int data, float)
 {
-	Tile::spawnResources(level, x, y, z, data, odds);
+	const int count=getAge(data)>1 ? 3 : 1;
+	for (int i=0; i<count; ++i)
+		popResource(level,x,y,z,ItemInstance(Item::dye_powder,1,3));
 }

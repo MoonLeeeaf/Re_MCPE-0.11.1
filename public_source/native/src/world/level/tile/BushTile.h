@@ -26,7 +26,7 @@ public:
 	bool canSurvive(TileSource* level, int x, int y, int z) override;
 	bool mayPlace(TileSource* level, int x, int y, int z, uint8_t face) override;
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
-	void checkAlive(TileSource* level, int x, int y, int z);
+	virtual void checkAlive(TileSource* level, int x, int y, int z);
 	bool growCrops(TileSource* level, int x, int y, int z);
 	void tick(TileSource* level, int x, int y, int z, Random* random) override;
 	void neighborChanged(TileSource* level, int x, int y, int z,

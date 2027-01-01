@@ -24,6 +24,8 @@ public:
 	static int getFacingData(int face);
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	int getResource(int data, Random* random) override;
+	int getResourceCount(Random*) override { return 0; }
+	void playerDestroy(Player* player, int x, int y, int z, int data) override;
 	AABB* getShape(TileSource* level, int x, int y, int z, AABB& out, bool unknown) override;
 	bool mayPlace(TileSource* level, int x, int y, int z, uint8_t face) override;
 	int getPlacementDataValue(Mob* by, int x, int y, int z, int face,

@@ -27,7 +27,7 @@ CropTile::CropTile(int id, const std::string& name)
 // _ZN8CropTile11getResourceEiP6Random @ 0x195d88
 int CropTile::getResource(int data, Random*)
 {
-	if (data >= 7) return getBasePlantId();
+	if (data == 7) return getBasePlantId();
 	return -1;
 }
 
@@ -37,29 +37,30 @@ int CropTile::getResourceCount(Random*)
 	return 1;
 }
 
-// CropTile::spawnResources @ 0x19e960; beetroot has its own harvest counts.
+// CropTile::spawnResources @ 0x19e960; BeetrootTile @ 0x19eab8. Each
+// successful roll spawns a single item before the next random draw.
 void CropTile::spawnResources(TileSource* source, int x, int y, int z, int data, float odds)
 {
 	auto* level = source ? source->getLevel() : nullptr;
 	if (!level || level->isClientSide || level->getLevelData()->getGameType() == GameType::Creative) return;
 	auto& random = level->getRandom();
 	const int seed = getBaseSeed();
-	const auto drop = [&](int item, int count) {
-		if (item > 0 && count > 0) popResource(source, x, y, z, ItemInstance(item, count, 0));
+	const auto drop = [&](int item) {
+		if (item > 0) popResource(source, x, y, z, ItemInstance(item, 1, 0));
 	};
+	int roots=0;
 	if (this == Tile::beetroot) {
 		if (data < 7) {
-			if (random.nextFloat() < odds) drop(seed, 1);
+			drop(seed);
 			return;
 		}
-		if (random.nextFloat() < odds) drop(getBasePlantId(), 1 + random.nextInt(2));
+		roots = 1 + random.nextInt(2);
 	} else {
 		Tile::spawnResources(source, x, y, z, data, odds);
 	}
-	int seeds = 0;
 	for (int i=0; i<3; ++i)
-		if (random.genrand_int32()%15 <= unsigned(data) && (odds >= 1.f || random.nextFloat() < odds)) ++seeds;
-	drop(seed, seeds);
+		if (random.nextInt(15) <= data) drop(seed);
+	for (int i=0; i<roots; ++i) drop(getBasePlantId());
 }
 
 // _ZN8CropTile10mayPlaceOnEi @ 0x195da4

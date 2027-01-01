@@ -2183,6 +2183,181 @@ int main(int argc,char** argv) {
 	}
 	{
 		Level world(false);
+		world.getLevelData()->setGameType(GameType::Survival);
+		auto& source=world.getTileSource();
+		Player player(world,false);
+		const auto place=[&](Tile* tile,int data=0) {
+			assert(source.setTileAndData(8,8,8,TileID(tile->id),data,3));
+		};
+		const auto mine=[&](int y,bool creative=false) {
+			auto* tile=source.getTilePtr(8,y,8);assert(tile);
+			const auto before=world.getEntities().size();
+			assert(breakPlayerBlock(player,source,*tile,TilePos(8,y,8),source.getData(8,y,8),player.getCarriedItem(),creative));
+			return world.getEntities().size()-before;
+		};
+		const auto last=[&]() -> const ItemInstance& {
+			const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities().back());
+			assert(drop && drop->pickupDelay==10);
+			return drop->item;
+		};
+		assert(source.setTile(8,7,8,TileID(Tile::dirt->id),3));
+		ItemInstance shears(Item::shears);
+		for (int type=0;type<6;++type) for(int y:{8,9}) for(bool cut:{false,true}) {
+			player.inventory->setItem(0,cut?&shears:nullptr);
+			place(Tile::doublePlant,type);
+			assert(source.getTilePtr(8,9,8)==Tile::doublePlant && source.getData(8,9,8)==8);
+			const bool grass=type==2 || type==3;
+			const auto count=mine(y);
+			assert(source.isEmptyTile(8,8,8) && source.isEmptyTile(8,9,8));
+			if(grass && !cut) {assert(count==0);continue;}
+			assert(count==1 && last().tile==(grass ? Tile::tallgrass : Tile::doublePlant));
+			assert(last().count==(grass?2:1) && last().getAuxValue()==(grass?type-1:type));
+		}
+		// A saved upper half can retain low bits. Never interpret them as a flower.
+		place(Tile::doublePlant,2);
+		assert(source.setTileAndDataNoUpdate(8,9,8,TileID(Tile::doublePlant->id),10));
+		assert(mine(8)==1 && last().tile==Tile::tallgrass && last().count==2);
+		place(Tile::doublePlant,5);
+		const auto before=world.getEntities().size();
+		assert(source.removeTile(8,7,8) && source.isEmptyTile(8,8,8) && source.isEmptyTile(8,9,8));
+		assert(world.getEntities().size()==before+1 && last().tile==Tile::doublePlant && last().getAuxValue()==5);
+		assert(source.setTile(8,7,8,TileID(Tile::dirt->id),3));
+		for (int y:{8,9}) {
+			player.abilities.instabuild=true;
+			place(Tile::doublePlant,4);
+			assert(mine(y,true)==0 && source.isEmptyTile(8,8,8) && source.isEmptyTile(8,9,8));
+			player.abilities.instabuild=false;
+		}
+		for(int data:{1,2}) {
+			place(Tile::tallgrass,data);
+			assert(mine(8)==1 && last().tile==Tile::tallgrass && last().getAuxValue()==data && last().count==1);
+		}
+		place(Tile::vine,5);
+		assert(mine(8)==1 && last().tile==Tile::vine && last().getAuxValue()==0);
+		place(Tile::deadBush);assert(mine(8)==1 && last().tile==Tile::deadBush);
+		player.inventory->setItem(0,nullptr);
+		place(Tile::deadBush);assert(mine(8)==0);
+		place(Tile::vine,1);assert(mine(8)==0);
+		bool seeded=false,empty=false;
+		for(int seed=0;seed<48;++seed) {
+			place(Tile::tallgrass,1);
+			world.getRandom().setSeed(seed);
+			Random rng(seed);rng.nextFloat();
+			const bool drops=(rng.genrand_int32()&7)==0;
+			assert(mine(8)==size_t(drops));
+			if(drops) {seeded=true;assert(last().item==Item::seeds_wheat);}
+			else empty=true;
+		}
+		assert(seeded && empty);
+		for(int age:{0,1,2}) {
+			place(Tile::cocoa,(age<<2)|1);
+			const auto count=mine(8);
+			assert(count==(age==2?3:1));
+			for(size_t i=0;i<count;++i) {
+				const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[world.getEntities().size()-1-i]);
+				assert(drop && drop->item.item==Item::dye_powder && drop->item.getAuxValue()==3 && drop->item.count==1);
+			}
+		}
+		assert(source.setTileAndData(7,8,8,TileID(Tile::log->id),3,3));
+		place(Tile::cocoa,9);
+		const auto pods=world.getEntities().size();
+		assert(source.removeTile(7,8,8) && source.isEmptyTile(8,8,8));
+		assert(world.getEntities().size()==pods+3 && last().item==Item::dye_powder && last().getAuxValue()==3);
+		// A chunk imported with an unsupported pod must also drop it on tick.
+		place(Tile::cocoa,1);
+		Tile::cocoa->tick(&source,8,8,8,&world.getRandom());
+		assert(source.isEmptyTile(8,8,8) && world.getEntities().size()==pods+4 && last().getAuxValue()==3);
+		assert(source.setTile(8,7,8,TileID(Tile::farmland->id),3));
+		for(auto* stem : {Tile::pumpkinStem,Tile::melonStem}) {
+			bool sawSeed=false;
+			for(int age=0;age<=7;++age) {
+				place(stem,age);
+				world.getRandom().setSeed(7);
+				Random probe(7);
+				probe.nextFloat(); // Base Tile::spawnResources, resource -1.
+				size_t expected=0;
+				for(int i=0;i<3;++i) if(int(probe.genrand_int32()%15)<=age) {
+					++expected;
+					for(int axis=0;axis<3;++axis)probe.nextFloat();
+				}
+				const auto count=mine(8);
+				assert(count==expected);
+				sawSeed |= count>0;
+				for(size_t i=0;i<count;++i) {
+					const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[world.getEntities().size()-1-i]);
+					assert(drop && drop->item.item==(stem==Tile::melonStem?Item::seeds_melon:Item::seeds_pumpkin));
+				}
+			}
+			assert(sawSeed);
+		}
+		// 0.11.1 rolls each seed after spawning the previous one, not as
+		// a single stack. Check the item order as well as the count.
+		for (auto* crop : {Tile::crops,Tile::beetroot,Tile::carrots,Tile::potatoes}) {
+			const bool beet=crop==Tile::beetroot;
+			auto* produce=beet ? Item::beetroot : crop==Tile::crops ? Item::wheat :
+			              crop==Tile::carrots ? Item::carrot : Item::potato;
+			auto* seed=beet ? Item::seeds_beetroot : crop==Tile::crops ? Item::seeds_wheat : produce;
+			for (int age : {0,4,7}) {
+				place(crop,age);
+				world.getRandom().setSeed(17);
+				Random probe(17);
+				std::vector<Item*> expected;
+				const auto append=[&](Item* item) {
+					expected.push_back(item);
+					for (int i=0;i<3;++i) probe.nextFloat();
+				};
+				if(beet && age<7) append(seed);
+				else {
+					const int roots=beet ? 1+probe.nextInt(2) : 0;
+					if (!beet) {
+						probe.nextFloat();
+						if (age==7) append(produce);
+					}
+					for (int i=0;i<3;++i) if (probe.nextInt(15)<=age) append(seed);
+					for (int i=0;i<roots;++i) append(produce);
+				}
+				const auto start=world.getEntities().size();
+				assert(mine(8)==expected.size());
+				for(size_t i=0;i<expected.size();++i) {
+					const auto* drop=dynamic_cast<ItemEntity*>(world.getEntities()[start+i]);
+					assert(drop && drop->item.item==expected[i] && drop->item.count==1);
+				}
+			}
+		}
+		for(auto* block:{Tile::chest,Tile::furnace}) {
+			place(block,2);
+			auto* slots=dynamic_cast<Container*>(source.getTileEntity(8,8,8));assert(slots);
+			ItemInstance cargo(Item::coal,13);slots->setItem(0,&cargo);
+			ItemInstance pick(Item::pickAxe_iron);
+			player.inventory->setItem(0,&pick);
+			assert(mine(8)==2);
+			const auto& entities=world.getEntities();
+			const auto* spill=dynamic_cast<ItemEntity*>(entities[entities.size()-2]);
+			assert(spill && spill->item.item==Item::coal && spill->item.count==13 && last().tile==block);
+		}
+		for (auto* cap : {Tile::brownMushroomBlock,Tile::redMushroomBlock}) {
+			auto* mushroom=cap==Tile::redMushroomBlock ? Tile::redMushroom : Tile::brownMushroom;
+			for(int seed=0;seed<40;++seed) {
+				place(cap,10);
+				world.getRandom().setSeed(seed);
+				Random probe(seed);
+				const int expected=std::max(0,int(probe.genrand_int32()%10)-7);
+				assert(mine(8)==size_t(expected));
+				if(expected)assert(last().tile==mushroom && last().getAuxValue()==0);
+			}
+		}
+		assert(source.setTile(8,7,8,TileID(Tile::rock->id),3));
+		for(bool creative : {false,true}) for(int y:{8,9}) {
+			player.abilities.instabuild=creative;
+			assert(source.setTileAndDataNoUpdate(8,8,8,TileID(Tile::door_wood->id),2));
+			assert(source.setTileAndData(8,9,8,TileID(Tile::door_wood->id),8,3));
+			assert(mine(y,creative)==size_t(!creative));
+			assert(source.isEmptyTile(8,8,8) && source.isEmptyTile(8,9,8));
+			if(!creative)assert(last().item==Item::door_wood);
+		}
+	}
+	{
+		Level world(false);
 		world.getLevelData()->setSpawnMobs(false);
 		auto& source=world.getTileSource();
 		assert(source.setTile(8,10,8,TileID(Tile::log->id),3));

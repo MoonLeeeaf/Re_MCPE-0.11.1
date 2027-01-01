@@ -19,12 +19,15 @@ public:
 	TextureUVCoordinateSet* getTexture(TileSource* level, int x, int y, int z, int face) override;
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	int getSecondPart(TileSource& level, const TilePos& pos, TilePos& out) override;
+	int getResource(int data, Random* random) override;
+	void playerWillDestroy(Player* player, int x, int y, int z, int data) override;
+	void playerDestroy(Player* player, int x, int y, int z, int data) override;
 	int getSpawnResourcesAuxValue(int data) override;
 	bool mayPlace(TileSource* level, int x, int y, int z) override;
 	bool mayPlace(TileSource* level, int x, int y, int z, uint8_t face) override;
 	void onPlace(TileSource* level, int x, int y, int z) override;
 	bool canSurvive(TileSource* level, int x, int y, int z) override;
-	void checkAlive(TileSource* level, int x, int y, int z);
+	void checkAlive(TileSource* level, int x, int y, int z) override;
 	void onGraphicsModeChanged(bool fancy, bool unknown) override;
 
 	static int getType(int data) { return data & 7; }
@@ -35,6 +38,9 @@ public:
 	TextureAtlasTextureItem bottomTex;
 	TextureAtlasTextureItem topTex;
 	TextureAtlasTextureItem extraTex;
+
+private:
+	bool popGrassResources(TileSource& level, const TilePos& pos, int data, Player& player);
 };
 
 #endif /*NET_MINECRAFT_WORLD_LEVEL_TILE__DOUBLEPLANTTILE_H__*/

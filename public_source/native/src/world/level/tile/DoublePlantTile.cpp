@@ -3,6 +3,9 @@
 #include "../TileSource.h"
 #include "../TilePos.h"
 #include "../../Direction.h"
+#include "../../entity/player/Player.h"
+#include "../../item/Item.h"
+#include "../../item/ItemInstance.h"
 
 // _ZN15DoublePlantTileC1Ei @ 0x309c30
 DoublePlantTile::DoublePlantTile(int id)
@@ -38,9 +41,9 @@ TextureUVCoordinateSet* DoublePlantTile::getTexture(int, int data)
 TextureUVCoordinateSet* DoublePlantTile::getCarriedTexture(int, int data)
 {
 	int type = getType(data);
-	if (data == 2) return &extraTex[0];
-	if (data == 3) return &extraTex[1];
-	if (data != 0) return &topTex[type];
+	if (type == 2) return &extraTex[0];
+	if (type == 3) return &extraTex[1];
+	if (type != 0 && type < topTex.uvCount()) return &topTex[type];
 	return &additionalTex[0];
 }
 
@@ -58,6 +61,43 @@ int DoublePlantTile::getSecondPart(TileSource& level, const TilePos& pos, TilePo
 int DoublePlantTile::getSpawnResourcesAuxValue(int data)
 {
 	return isTop(data) ? 0 : (data & 7);
+}
+
+// DoublePlantTile::getResource @ 0x2fddf4. Only the lower half owns
+// the variant. In particular, data 8 is not a second sunflower.
+int DoublePlantTile::getResource(int data, Random*)
+{
+	const int type=getType(data);
+	return isTop(data) || type==2 || type==3 ? -1 : id;
+}
+
+// DoublePlantTile::popGrassResources @ 0x2fe08c.
+bool DoublePlantTile::popGrassResources(TileSource& level, const TilePos& pos, int data, Player& player)
+{
+	const int type=DoublePlantTile::getType(data);
+	if (type!=2 && type!=3) return false;
+	const auto* held=player.getCarriedItem();
+	if (!held || held->isNull() || !Item::shears || held->item!=Item::shears) return false;
+	popResource(&level,pos.x,pos.y,pos.z,ItemInstance(Tile::tallgrass,2,type-1));
+	return true;
+}
+
+// playerWillDestroy @ 0x2fe170: read the lower data before neighbor
+// notifications remove it. Generated tops store only 8.
+void DoublePlantTile::playerWillDestroy(Player* player, int x, int y, int z, int data)
+{
+	if (!player || !player->region || !isTop(data)) return;
+	auto& source=*player->region;
+	if (source.getTile(x,y-1,z)!=id || isTop(source.getData(x,y-1,z))) return;
+	if (player->abilities.instabuild) source.setTileAndDataNoUpdate(x,y-1,z,TileID::AIR,0);
+	else popGrassResources(source,TilePos(x,y,z),source.getData(x,y-1,z),*player);
+}
+
+// playerDestroy @ 0x2fe0f0. The top never drops on its own.
+void DoublePlantTile::playerDestroy(Player* player, int x, int y, int z, int data)
+{
+	if (!player || !player->region || isTop(data)) return;
+	if (!popGrassResources(*player->region,TilePos(x,y,z),data,*player)) Tile::playerDestroy(player,x,y,z,data);
 }
 
 // _ZN15DoublePlantTile8mayPlaceEP10TileSourceiii @ 0x2df8c0
@@ -78,7 +118,7 @@ void DoublePlantTile::onPlace(TileSource* level, int x, int y, int z)
 	int data = level->getData(x, y, z);
 	if (!isTop(data)) {
 		if (level->getTile(x, y + 1, z) == 0) {
-			level->setTileAndData(x, y + 1, z, (TileID)id, data | 8, 2);
+			level->setTileAndData(x, y + 1, z, (TileID)id, 8, 3);
 		}
 	}
 }
@@ -97,8 +137,10 @@ bool DoublePlantTile::canSurvive(TileSource* level, int x, int y, int z)
 // _ZN15DoublePlantTile10checkAliveEP10TileSourceiii @ 0x2fde1c
 void DoublePlantTile::checkAlive(TileSource* level, int x, int y, int z)
 {
-	if (canSurvive(level, x, y, z)) return;
-	level->setTile(x, y, z, TileID::AIR, 3);
+	if (level->getTile(x,y,z)!=id || canSurvive(level,x,y,z)) return;
+	const int data=level->getData(x,y,z);
+	if (!isTop(data)) spawnResources(level,x,y,z,data);
+	level->removeTile(x,y,z);
 }
 
 // _ZN15DoublePlantTile21onGraphicsModeChangedEbb @ 0x2dba54

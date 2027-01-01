@@ -22,6 +22,7 @@ public:
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	TextureUVCoordinateSet* getCarriedTexture(int face, int data) override;
 	int getResource(int data, Random* random) override;
+	void playerDestroy(Player* player, int x, int y, int z, int data) override;
 	bool canSurvive(TileSource* level, int x, int y, int z) override;
 	void onGraphicsModeChanged(bool fancy, bool unknown) override;
 	int getColor(int data) override;

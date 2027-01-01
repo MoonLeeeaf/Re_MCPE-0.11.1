@@ -51,6 +51,16 @@ int DoorTile::getResource(int data, Random*)
 	return Item::door_wood ? Item::door_wood->id : 0;
 }
 
+// DoorTile::playerWillDestroy @ 0x2552a4: removing the top in creative
+// must not trigger the lower half's survival drop.
+void DoorTile::playerWillDestroy(Player* player,int x,int y,int z,int data)
+{
+	if (!player || !player->abilities.instabuild || !player->region || !isUpper(data)) return;
+	auto& source=*player->region;
+	if (source.getTile(x,y-1,z)==id && !isUpper(source.getData(x,y-1,z)))
+		source.setTileAndDataNoUpdate(x,y-1,z,TileID::AIR,0);
+}
+
 bool DoorTile::use(Player* player, int x, int y, int z)
 {
 	if (material == Material::metal || !player || !player->region) return true;

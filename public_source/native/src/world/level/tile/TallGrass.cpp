@@ -1,5 +1,7 @@
 #include "../TileSource.h"
 #include "TallGrass.h"
+#include "../../entity/player/Player.h"
+#include "../../item/ItemInstance.h"
 
 // _ZN9TallGrassC1EiRKSs @ 0x2ba62c
 TallGrass::TallGrass(int id, const std::string& name)
@@ -41,10 +43,19 @@ TextureUVCoordinateSet* TallGrass::getCarriedTexture(int, int data)
 // _ZN9TallGrass11getResourceEiP6Random @ 0x2b8250
 int TallGrass::getResource(int, Random* random)
 {
-	if ((random->nextInt() & 7) == 0) {
+	if (random && random->nextInt(8) == 0) {
 		return Item::seeds_wheat ? Item::seeds_wheat->id : 0;
 	}
 	return -1;
+}
+
+// TallGrass::playerDestroy @ 0x2b0f50 keeps the grass/fern variant.
+void TallGrass::playerDestroy(Player* player, int x, int y, int z, int data)
+{
+	const auto* held=player ? player->getCarriedItem() : nullptr;
+	if (held && !held->isNull() && Item::shears && held->item==Item::shears)
+		popResource(player->region,x,y,z,ItemInstance(this,1,data));
+	else Tile::playerDestroy(player,x,y,z,data);
 }
 
 // _ZN9TallGrass10canSurviveEP10TileSourceiii @ 0x2b0fd8

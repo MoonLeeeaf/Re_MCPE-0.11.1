@@ -1,6 +1,9 @@
 #include "StemTile.h"
 
 #include "../TileSource.h"
+#include "../Level.h"
+#include "../../item/Item.h"
+#include "../../item/ItemInstance.h"
 #include "../../../client/renderer/TextureAtlasTextureItem.h"
 
 #include <cmath>
@@ -50,6 +53,19 @@ int StemTile::getResource(int, Random*)
 int StemTile::getResourceCount(Random*)
 {
 	return 1;
+}
+
+// StemTile::spawnResources @ 0x21ac08. Each success creates a separate
+// drop before the next roll, consuming the position draws in between.
+void StemTile::spawnResources(TileSource* source, int x, int y, int z, int data, float odds)
+{
+	auto* level=source ? source->getLevel() : nullptr;
+	if (!level || level->isClientSide || level->getLevelData()->getGameType()==GameType::Creative) return;
+	Tile::spawnResources(source,x,y,z,data,odds);
+	auto* seed=fruitTile==Tile::melon ? Item::seeds_melon : Item::seeds_pumpkin;
+	auto& random=level->getRandom();
+	for (int i=0; i<3; ++i)
+		if (random.nextInt(15)<=data) popResource(source,x,y,z,ItemInstance(seed));
 }
 
 // _ZN8StemTile8getShapeEhR4AABBb @ 0x20f18c

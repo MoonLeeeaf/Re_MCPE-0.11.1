@@ -50,5 +50,7 @@ int HugeMushroomTile::getResource(int, Random*)
 // _ZN16HugeMushroomTile16getResourceCountEP6Random @ 0x25bff4
 int HugeMushroomTile::getResourceCount(Random* random)
 {
-	return random->nextInt(3);
+	// 0x25c0e6..0x25c0ec: max(0, raw % 10 - 7), not a uniform 0..2.
+	const int roll=random->nextInt(10);
+	return roll>7 ? roll-7 : 0;
 }

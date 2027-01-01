@@ -20,6 +20,8 @@ public:
 	TextureUVCoordinateSet* getTexture(int face, int data) override;
 	int getResource(int data, Random* random) override;
 	int getResourceCount(Random* random) override;
+	using Tile::spawnResources;
+	void spawnResources(TileSource* level, int x, int y, int z, int data, float odds) override;
 	AABB* getShape(uint8_t data, AABB& out, bool unknown) override;
 	int getConnectDir(TileSource* level, int x, int y, int z);
 	TextureUVCoordinateSet* getConnectedTexture();
