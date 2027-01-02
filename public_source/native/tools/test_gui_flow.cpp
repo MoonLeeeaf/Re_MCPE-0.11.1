@@ -1725,8 +1725,8 @@ void verifyRestoredWorldDetails()
 		int slots=0, icons=0;
 		bool pending=false;
 		void drawTexturePart(const std::string& name,int,int,int w,int h,float u,float v,float u1,float v1) override {
-			if (name!="gui/gui.png" || !clipping) return;
-			assert(w==26 && h==26 && u==200/256.f && v==46/256.f && u1==216/256.f && v1==62/256.f);
+			if (name!="gui/spritesheet.png" || !clipping || u!=0.f || v!=32/128.f) return;
+			assert(w==3 && h==3 && u1==3/128.f && v1==35/128.f);
 			assert(!pending);
 			pending=true; ++slots;
 		}
@@ -4074,17 +4074,12 @@ int main()
 			client.openInventory();
 			auto* backpack = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
 			assert(backpack);
-			const int tab = std::clamp((client.height - 25) / 5 - 2, 12, 30);
-			const int inner = std::max(0, client.width - tab - 18);
-			const int columns = std::max(1, inner / 26);
-			const int gridX = backpack->guiX + 7 + std::max(0, inner - columns * 26) / 2;
-			const auto gridTap = [&](int i) { touch(client, gridX + (i % columns) * 26 + 12, 22 + (i / columns) * 26); };
-			const auto tabTap = [&](int i) {
-				const auto* button = backpack->buttons[i];
-				touch(client, button->x + button->width / 2, button->y + button->height / 2);
+			const auto gridTap = [&](int i) {
+				const auto& l=backpack->layout();
+				touch(client,l.slotX(i)+l.cell/2,l.slotY(i)+l.cell/2);
 			};
 			client.renderFrame();
-			assert(render.clippedItems.count(Item::stick->id)); // An item in a hotbar slot also appears in the backpack.
+			assert(render.clippedItems.count(Item::helmet_iron->id));
 			gridTap(1);gridTap(2);
 			assert(!inventory.getItem(1) && inventory.getItem(2)->getId()==Item::stick->id);
 			gridTap(2);gridTap(1);
@@ -4096,15 +4091,33 @@ int main()
 			assert(inventory.getSelectedSlot() == 0 && inventory.getSelectedItem()->getId() == 3);
 			gridTap(9);
 			assert(inventory.getItem(0)->getId() == Tile::log->id && inventory.getItem(9)->count == 2);
-			tabTap(1);
-			gridTap(0);
+			const auto tapRecipe=[&](SurvivalInventoryScreen* screen,int index) {
+				const auto& grid=screen->recipeGrid();
+				const int row=index/grid.columns;
+				const int firstRow=std::max(0,row-grid.rows+1);
+				if(firstRow)screen->mouseScrolled(grid.x+2,grid.y+2,-firstRow);
+				touch(client,grid.x+index%grid.columns*grid.cell+8,grid.y+(row-firstRow)*grid.cell+8);
+			};
+			tapRecipe(backpack,0);
 			assert(inventory.getItem(0)->count == 2); // Selecting a recipe does not consume inputs.
 			click(client, language.get("reconstruction.craft"));
 			assert(inventory.getItem(0)->count == 1 && inventory.hasResource(Tile::wood->id));
-			tabTap(2);
-			gridTap(4 + 11);
+			client.setItemMoving(true);
+			gridTap(11);
+			touch(client,backpack->layout().slotX(2)+8,backpack->layout().top+8);
+			client.setItemMoving(false);
 			const int armorSlot = static_cast<ArmorItem*>(Item::helmet_iron)->slot;
 			assert(player->getArmor(armorSlot) && !inventory.getItem(11));
+			// Releasing over armor after pressing elsewhere must not unequip it.
+			backpack->setSize(240,128);
+			const auto& compact=backpack->layout();
+			assert(compact.y+compact.h<=128 && compact.upperHeight()>=2*compact.cell);
+			const int armorX=compact.slotX(2)+8,armorY=compact.top+8;
+			backpack->onMouseDown(compact.left(),compact.y,0);
+			backpack->onMouseUp(armorX,armorY,0);
+			assert(player->getArmor(armorSlot));
+			backpack->render(render,armorX,armorY,0);
+			assert(!render.clipping);
 			client.handleBack(false);
 
 			// The placed workbench opens directly on the 3x3 recipe page, even
@@ -4118,19 +4131,12 @@ int main()
 			assert(!inventory.getSelectedItem() || inventory.getSelectedItem()->isNull());
 			client.buildAt(client.width / 2, client.height / 2, false);
 			auto* station = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
-			assert(station && station->selectedTab == 1);
-			const int recipeColumns = std::max(1, columns / 2);
+			assert(station && station->recipeGrid().columns==4);
 			const auto& workbenchRecipes = CraftingRecipes::recipes(CraftingRecipes::Station::Workbench);
 			const auto pickRecipe = std::find_if(workbenchRecipes.begin(), workbenchRecipes.end(), [](const auto& recipe) {
 				return recipe.output.getId() == Item::pickAxe_wood->id;
 			});
 			assert(pickRecipe != workbenchRecipes.end());
-			const auto tapRecipe=[&](Screen* screen,int index) {
-				const int row=index/recipeColumns;
-				const int firstRow=std::max(0,row-std::max(0,(screen->height-41)/26-1));
-				if(firstRow)screen->mouseScrolled(gridX+12,22,-firstRow);
-				touch(client,gridX+index%recipeColumns*26+12,22+(row-firstRow)*26);
-			};
 			tapRecipe(station,int(pickRecipe-workbenchRecipes.begin()));
 			click(client, language.get("reconstruction.craft"));
 			assert(inventory.hasResource(Item::pickAxe_wood->id) && !inventory.hasResource(Item::stick->id));
@@ -4153,18 +4159,15 @@ int main()
 			client.openInventory();
 			auto* backpack = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
 			assert(backpack);
-			const auto* craftingTab = backpack->buttons[1];
-			touch(client, craftingTab->x + craftingTab->width / 2, craftingTab->y + craftingTab->height / 2);
-			const int tab = std::clamp((client.height - 25) / 5 - 2, 12, 30);
-			const int inner = std::max(0, client.width - tab - 18);
-			const int columns = std::max(1, inner / 26);
-			const int gridX = backpack->guiX + 7 + std::max(0, inner - columns * 26) / 2;
-			const int recipeColumns = std::max(1, columns / 2);
+			const auto& grid=backpack->recipeGrid();
 			const auto& hand=CraftingRecipes::recipes(CraftingRecipes::Station::Hand);
 			const auto cutter=std::find_if(hand.begin(),hand.end(),[](const auto& r) {return r.output.getId()==Tile::stonecutterBench->id;});
 			assert(cutter!=hand.end());
 			const int cutterRecipe = int(cutter-hand.begin());
-			touch(client, gridX + cutterRecipe % recipeColumns * 26 + 12, 22 + cutterRecipe / recipeColumns * 26);
+			const int row=cutterRecipe/grid.columns;
+			const int first=std::max(0,row-grid.rows+1);
+			if(first) backpack->mouseScrolled(grid.x+4,grid.y+4,-first);
+			touch(client,grid.x+cutterRecipe%grid.columns*grid.cell+8,grid.y+(row-first)*grid.cell+8);
 			click(client, language.get("reconstruction.craft"));
 			assert(inventory.getItem(12)->count == 6);
 			int cutterSlot = -1;
@@ -4182,11 +4185,11 @@ int main()
 			assert(region.getTile(5, 4, 33) == Tile::stonecutterBench->id);
 			client.buildAt(client.width / 2, client.height / 2, false);
 			auto* station = dynamic_cast<SurvivalInventoryScreen*>(client.getScreen());
-			assert(station && station->selectedTab == 1);
+			assert(station && station->recipeGrid().columns==4);
 			client.renderFrame();
 			assert(render.clippedItems.count(Tile::cobbleWall->id));
 			assert(!render.clippedItems.count(Item::pickAxe_wood->id));
-			touch(client, gridX + 12, 22);
+			touch(client,station->recipeGrid().x+8,station->recipeGrid().y+8);
 			click(client, language.get("reconstruction.craft"));
 			assert(!inventory.hasResource(Tile::stoneBrick->id) && !station->buttons.back()->active);
 			int wallSlot = -1;
@@ -4215,12 +4218,12 @@ int main()
 		player->inventory->swapSlots(0, 9);
 		player->setPos(1.5f, 5.5f, 34.5f);
 		client.setScreen(new ChestScreen(player, chest));
-		const int paneX = (client.width / 2 - std::max(1, (client.width / 2 - 5) / 26) * 26) / 2;
-		touch(client, client.width / 2 + paneX + 12, 36);
+		const auto chestUI=static_cast<ChestScreen*>(client.getScreen())->layout();
+		touch(client,chestUI.left()+8,chestUI.top+8);
 		assert(chest->getItem(0)->count == 8 && player->inventory->getItem(10)->getId() == 5);
-		touch(client, paneX + 12, 36);
+		touch(client,chestUI.left()+8,chestUI.storageY+8);
 		assert(chest->getItem(1)->getId() == 3 && player->inventory->getItem(9)->count == 1);
-		touch(client, paneX + 12, 36);
+		touch(client,chestUI.left()+8,chestUI.storageY+8);
 		assert(chest->getItem(1)->count == 2 && !player->inventory->getItem(9));
 		client.handleBack(false);
 		assert(!client.getScreen());
@@ -4231,14 +4234,12 @@ int main()
 		furnace->setItem(0, &sand);
 		player->inventory->setItem(9, &coal);
 		client.setScreen(new FurnaceScreen(player, furnace));
-		// Coal isn't shown in the ingredient pane. Select the fuel slot first.
-		touch(client, 22, 44);
+		// Changing the destination never reorders the player's stacks.
+		const auto furnaceUI=static_cast<FurnaceScreen*>(client.getScreen())->layout();
+		touch(client,furnaceUI.left()+8,furnaceUI.storageY+8);
 		assert(!furnace->getItem(1));
-		const int paneRight = 10 + std::max(1, (client.width / 2 - 20) / 26) * 26;
-		const int furnaceX = paneRight + std::max(0, (client.width - paneRight - 104) / 2);
-		const int furnaceY = std::clamp(int(client.height * 0.35), 20, std::max(20, client.height - 96));
-		touch(client, furnaceX + 12, furnaceY + 64);
-		touch(client, 22, 44);
+		touch(client,furnaceUI.slotX(2)+8,furnaceUI.top+2*furnaceUI.cell+8);
+		touch(client,furnaceUI.left()+8,furnaceUI.storageY+8);
 		assert(furnace->getItem(1) && furnace->getItem(1)->getId() == 263);
 		client.handleBack(false);
 		furnace->tick(region);

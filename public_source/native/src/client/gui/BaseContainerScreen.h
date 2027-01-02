@@ -4,6 +4,7 @@
 //package net.minecraft.client.gui.screens;
 
 #include "Screen.h"
+#include "InventoryLayout.h"
 #include "StackSplitGesture.h"
 #include "ElasticScroll.h"
 #include <chrono>
@@ -29,7 +30,7 @@ public:
 	BaseContainerMenu* menu;
 };
 
-// Shared touch panes for the chest and furnace. Nonnegative slot numbers address
+// Shared container screens. Nonnegative slot numbers address
 // the container; negative values encode inventory slots as -slot-1.
 class TouchContainerScreen : public BaseContainerScreen
 {
@@ -45,50 +46,50 @@ public:
 	void mouseScrolled(int x, int y, double steps) override;
 	void setupPositions() override;
 	bool isPauseScreen() override { return false; }
-	bool renderGameBehind() override { return false; }
+	bool renderGameBehind() override { return true; }
+	const InventoryLayout& layout() const { return frame; }
 
 protected:
-	struct Pane { int x, y, width, height, scroll = 0; ElasticScroll motion; };
+	using Pane=InventoryGrid;
 	void mouseClicked(int x, int y, int button) override;
 	void mouseReleased(int x, int y, int button) override;
 	void drawPanel(GuiRenderContext& context);
-	void drawHeader(GuiRenderContext& context, const std::string& title, int x, int w);
-	void drawPane(GuiRenderContext& context, Pane& pane, bool inventory);
+	void drawHeader(GuiRenderContext& context, const std::string& title);
+	void drawStorage(GuiRenderContext& context);
+	void drawGrid(GuiRenderContext& context, Pane& pane, int count, int first, bool inventory);
+	void drawHover(GuiRenderContext& context,int x,int y);
 	void drawSlot(GuiRenderContext& context, const ItemInstance* item, int x, int y, bool selected = false);
 	static bool transfer(Container& from, int slot, Container& to, int count, int onlySlot = -1, int firstSlot = 0);
 	virtual int containerSlotAt(int x, int y) const;
-	virtual int inventorySlotAt(int index) const;
-	virtual int inventoryPaneSize() const;
 	virtual void activateSlot(int slot);
 	virtual void moveItem(int slot, int count) = 0;
 	virtual bool acceptsStack(int slot,const ItemInstance&) const { return true; }
 	virtual bool itemMoving() const;
 	bool stackSelected(int slot) const;
-	static constexpr int cell = 26;
-	static constexpr int slotSize = 32;
-	static void blit(GuiRenderContext& context, int x, int y, int w, int h, int u, int v, int tw, int th);
+	int slotSize=18;
+	InventoryLayout frame;
+	InventoryArt art;
+	int workY=0;
+	void blit(GuiRenderContext& context, int x, int y, int w, int h, int u, int v, int tw, int th);
 	Player* player;
 	Container* container;
-	Pane inventoryPane{}, containerPane{};
+	Pane inventoryPane{}, containerPane{},hotbar{};
 
 private:
 	std::unique_ptr<Container> ownedContainer;
-	static int slotAt(const Pane& pane, int x, int y);
+	int scrollLimit(const Pane& pane) const;
 	const ItemInstance* itemAt(int slot) const;
 	int heldMilliseconds() const;
 	void moveHeldItem();
 	void moveSelected(int target,bool split);
 	int hit(int x, int y) const;
 	static constexpr int noSlot = -1000, closeSlot = -1001;
-	static constexpr int closeSize = 19;
-	int spriteWidth = 128, spriteHeight = 128;
 	int pressed = noSlot, downX = 0, downY = 0, lastY = 0;
 	int moveSource=noSlot;
 	StackSplitGesture splitGesture;
 	bool dragged = false;
 	Pane* scrollPane = nullptr;
 	std::chrono::steady_clock::time_point downTime;
-	std::unique_ptr<NinePatchLayer> background, paneBorder, normalSlot, highlight;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__BASECONTAINERSCREEN_H__*/

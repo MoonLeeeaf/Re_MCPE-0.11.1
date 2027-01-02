@@ -92,7 +92,7 @@
 | 容器菜单 | `src/world/inventory/{BaseContainerMenu,ContainerMenu,InventoryMenu}.{h,cpp}` | 菜单窗口 ID/监听器/槽同步、箱子菜单、物品栏菜单（9..36 槽） |
 | GUI 框架 | `src/client/gui/{GuiComponent,GuiElement,Button,Screen}.{h,cpp}` + `GuiRenderContext.h` | 控件基类/坐标/点击、按钮、屏幕尺寸/初始化/事件/背景，渲染通过 `GuiRenderContext` 抽象发出 draw 命令 |
 | 九宫格 | `src/client/gui/NinePatch.{h,cpp}` | `NinePatchDescription` 对称切分/UV 归一化、`NinePatchLayer` 9 格缓存与排除位、`NinePatchFactory` 按图片尺寸创建；`Button` 支持普通/按下两套九宫格背景，PlayScreen 使用 `spritesheet.png` |
-| 容器 GUI | `src/client/gui/{BaseContainerScreen,ChestScreen,FurnaceScreen,SurvivalInventoryScreen}.{h,cpp}` | 箱子 27 槽布局、熔炉 3 槽+燃烧/熔炼进度、生存物品栏 3x9+热键栏+护甲+2x2 合成台；已能用记录型 RenderContext 验证绘制命令 |
+| 容器 GUI | `src/client/gui/InventoryLayout.{h,cpp}`、`BaseContainerScreen`、各物品栏和工作站屏幕 | 全平台共享九列槽位、主背包和快捷栏；用 PE 图集拼装 Java 风格面板，绘制和输入使用同一套坐标。 |
 | 客户端骨架 | `src/client/{Minecraft,MinecraftClient}.{h,cpp}` | 初始化世界注册表/Level、20 TPS 后台 tick/渲染循环、start/stop、setScreen、暂停/恢复/焦点/低内存钩子 |
 | Android 平台/EGL | `src/platform/AppPlatform.h`、`android/app/src/main/cpp/AppPlatform_android.{h,cpp}`（仓库根目录相对路径） | 屏幕尺寸、ANativeWindow、EGLDisplay/Context/Surface、makeCurrent/swapBuffers、`AAssetManager` 资源读取 |
 | GL GUI | `src/client/gui/GLGuiRenderContext.{h,cpp}` | GLES2 颜色/纹理/天空盒三套着色器、像素正交投影、矩形/文本/物品绘制、PNG 纹理缓存、6 面 cubemap 全景与 `drawSkybox(yaw,pitch)`、内置 5×7 字模 |
@@ -341,8 +341,9 @@
 （`0x191ba8`）和 `TouchInputMove::onConfigChanged/rebuild`（`0x1a1164` / `0x1a176c`）：
 触屏快捷栏随可用宽度使用 6–8 格，最后一格是背包入口；方向键、聊天按钮的绘制和触摸共用布局。右上角气泡打开聊天，游戏中按系统返回键打开暂停菜单。
 窄屏方向键与快捷栏相交时会上移。游戏内菜单继续使用独立的绘制层。
-创造和生存物品栏参照各自的 `setupPositions`，使用侧边图标、九宫格面板与底部快捷栏；
-创造选物会留在物品栏，可连续更换不同快捷槽。生存物品页显示全部物品槽和当前选中槽：点按快捷栏已显示的物品可直接切换，点按其余物品则与当前快捷槽互换；护甲页支持装备、替换和卸下，已装备护甲随玩家存档保存。按 `SurvivalInventoryScreen::setupPositions`（`0x250640`）和 `renderCraftingScreen`（`0x234e9c`）实现左右分栏：左侧选配方，右侧看材料排列和产物，再点「合成」。背包手工合成用 2×2 预览，工作台短点打开 3×3 页。
+背包和容器使用统一的 Java 风格布局，面板、槽位和关闭按钮取自 PE `gui/spritesheet.png`。这是重建版的跨平台布局扩展。上方是容器或操作区，下方是玩家物品栏（9–35）和九格快捷栏（0–8）。短屏可滚动查看其余行，物品编号和联机请求沿用原有规则。
+
+生存背包同时显示护甲、当前皮肤的正面预览和 2×2 合成预览。工作台与切石机使用 3×3 预览。选中配方只预览，点击产物格才提交合成请求。创造物品栏用顶部分类标签、九列列表和底部快捷栏，保留物品选择、堆叠与拆分操作。
 
 - [x] `PauseScreen`：返回键打开暂停菜单，继续时保留游戏会话
 - [x] `ChatScreen`、本地聊天消息：参照 `ChatScreen::drawChatMessages`（`0x1a52f0`）、`Gui::addMessage`（`0x186af8`）和 `Gui::renderChatMessages`（`0x17f6dc`），保留本次世界会话的最近 30 条消息，支持换行和滚动；关闭聊天后 HUD 最多显示 10 行近期消息，在 200 tick 内淡出。点输入区唤起键盘，回车或发送按钮发送；返回先收起键盘，再关闭聊天。当前消息仅本地显示。

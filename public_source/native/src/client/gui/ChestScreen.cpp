@@ -118,28 +118,19 @@ void ChestScreen::setupPositions()
 {
 	TouchContainerScreen::setupPositions();
 	if (brewing) {
-		// BrewingStandScreen::setupPositions (0.15.10 @ 0x75ceb8).
-		containerPane.height=0;
-		const int x=width*3/4-slotSize/2, y=std::clamp(int(height*.275),28,std::max(28,height-96));
+		containerPane.rows=0;
+		const int x=frame.center()-slotSize/2,y=workY;
 		brewX[3]=x; brewY[3]=y;
-		const int spread=std::min(48,std::max(34,(width/2-slotSize)/2));
-		for(int i=0;i<3;++i) { brewX[i]=x+(i-1)*spread; brewY[i]=y+slotSize+(i==1?30:20); }
-		return;
+		for(int i=0;i<3;++i) { brewX[i]=x+(i-1)*2*slotSize; brewY[i]=y+2*slotSize; }
 	}
-	if (container->getContainerSize() != 9) return;
-	const int columns = std::clamp(containerPane.width / cell, 1, 3);
-	containerPane.width = columns * cell;
-	containerPane.x = width / 2 + (width - width / 2 - containerPane.width) / 2;
-	containerPane.height = std::min(containerPane.height, ((9 + columns - 1) / columns) * cell);
 }
 
-void ChestScreen::render(GuiRenderContext& context, int, int, float)
+void ChestScreen::render(GuiRenderContext& context, int mx, int my, float)
 {
 	drawPanel(context);
-	drawHeader(context, Language::instance().get("chestScreen.header.player"), 0, width / 2);
-	drawHeader(context, Language::instance().get(titleKey), width / 2, width - width / 2);
-	drawPane(context, inventoryPane, true);
-	if (!brewing) drawPane(context, containerPane, false);
+	drawHeader(context, Language::instance().get(titleKey));
+	drawStorage(context);
+	if (!brewing) drawGrid(context,containerPane,container->getContainerSize(),0,false);
 	if (brewing) {
 		const auto* stand=remoteToken?nullptr:static_cast<BrewingView*>(container)->lookup();
 		const int ticks=remoteToken?remoteBrewTicks:stand ? stand->remainingTicks() : 0;
@@ -149,18 +140,20 @@ void ChestScreen::render(GuiRenderContext& context, int, int, float)
 			context.fill(std::min(x,center),y+8,std::abs(x-center)+2,2,0xff505050u);
 			context.fill(x,y+8,2,brewY[i]-y-8,0xff505050u);
 		}
-		context.fill(center-4,y+3,8,24,0xff252525u);
-		if(ticks) context.fill(center-3,y+4,6,22*(BrewingStandTileEntity::BrewDuration-ticks)/BrewingStandTileEntity::BrewDuration,0xffbd86e8u);
+		context.fill(center-4,y+2,8,slotSize-4,0xff252525u);
+		if(ticks) context.fill(center-3,y+3,6,(slotSize-6)*(BrewingStandTileEntity::BrewDuration-ticks)/BrewingStandTileEntity::BrewDuration,0xffbd86e8u);
 		for(int i=0;i<4;++i) {
 			const auto* stack=container->getItem(i);
 			drawSlot(context,stack,brewX[i],brewY[i],itemMoving()?stackSelected(i):brewSelected==i);
 			if(i<3 && !stack) {
 				ItemInstance bottle(Item::items[PotionItem::BottleId]);
-				context.drawItem(&bottle,brewX[i]+8,brewY[i]+8);
-				context.fill(brewX[i]+8,brewY[i]+8,16,16,0x65000000u);
+				const int d=(slotSize-16)/2;
+				context.drawItem(&bottle,brewX[i]+d,brewY[i]+d);
+				context.fill(brewX[i]+d,brewY[i]+d,16,16,0x65000000u);
 			}
 		}
 	}
+	drawHover(context,mx,my);
 }
 
 int ChestScreen::containerSlotAt(int x,int y) const {

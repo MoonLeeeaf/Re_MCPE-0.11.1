@@ -31,11 +31,10 @@ void AnvilScreen::init() {
 }
 
 void AnvilScreen::setupPositions() {
-	TouchContainerScreen::setupPositions(); containerPane.height=0;
-	const int left=width/2+4,space=width-left-4;
-	for(int i=0;i<3;++i) sx[i]=left+(space-slotSize)*i/2;
-	sy=std::max(32,height/2-16);
-	if(renameBox) {renameBox->x=left;renameBox->y=30;renameBox->width=space;}
+	TouchContainerScreen::setupPositions(); containerPane.rows=0;
+	sx[0]=frame.slotX(1); sx[1]=frame.slotX(3); sx[2]=frame.slotX(7);
+	sy=workY+slotSize+3;
+	if(renameBox) {renameBox->x=sx[0];renameBox->y=workY;renameBox->width=7*slotSize;}
 }
 void AnvilScreen::refresh() {
 	auto& inv=*player->inventory;
@@ -48,14 +47,16 @@ void AnvilScreen::refresh() {
 	cost=offer.cost;
 	container->setItem(2,offer.output.isNull()?nullptr:&offer.output);
 }
-void AnvilScreen::render(GuiRenderContext& c,int,int,float) {
-	refresh(); drawPanel(c); drawHeader(c,Language::instance().get("container.repair"),0,width); drawPane(c,inventoryPane,true);
+void AnvilScreen::render(GuiRenderContext& c,int mx,int my,float) {
+	refresh(); drawPanel(c); drawHeader(c,Language::instance().get("container.repair")); drawStorage(c);
+	c.drawTextScaled("+",frame.slotX(2)+(slotSize-6)/2,sy+slotSize/2-4,0xffffffffu,1,true);
+	blit(c,frame.slotX(5),sy+slotSize/2-8,24,16,144,40,48,32);
 	if(renameBox) renameBox->render(c,0,0);
 	for(int i=0;i<3;++i) drawSlot(c,container->getItem(i),sx[i],sy,selected==i);
 	if(const auto* result=container->getItem(2)) {
-		c.drawTextScaled("Lv. "+std::to_string(cost),(width*3)/4-16,sy+38,player->abilities.instabuild || player->experienceLevel()>=cost?0xff80ff20u:0xffff5555u,1,true);
-		ItemLabel::draw(c,*result,width*3/4,sy-14);
+		c.drawTextScaled("Lv. "+std::to_string(cost),sx[2]-7,sy+slotSize+2,player->abilities.instabuild || player->experienceLevel()>=cost?0xff80ff20u:0xffff5555u,1,true);
 	}
+	drawHover(c,mx,my);
 }
 int AnvilScreen::containerSlotAt(int x,int y) const {
 	for(int i=0;i<3;++i) if(x>=sx[i] && x<sx[i]+slotSize && y>=sy && y<sy+slotSize) return i;

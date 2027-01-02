@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "InventoryLayout.h"
 #include "StackSplitGesture.h"
 #include "ElasticScroll.h"
 #include <array>
@@ -9,7 +10,6 @@
 class ItemInstance;
 class NinePatchLayer;
 
-// Local touch path from class_CreativeInventoryScreen_part1.c.
 class CreativeInventoryScreen : public Screen
 {
 public:
@@ -27,6 +27,8 @@ public:
 	void mouseScrolled(int x, int y, double steps) override;
 	void mouseReleased(int x, int y, int button) override;
 	void buttonClicked(Button* button) override;
+	const InventoryLayout& layout() const { return frame; }
+	const InventoryGrid& catalogGrid() const { return grid; }
 
 private:
 	int indexAt(int x, int y) const;
@@ -40,12 +42,12 @@ private:
 	void updateCraftButton();
 	void useSlot(int slot);
 	std::array<std::vector<ItemInstance*>, 5> items;
-	std::unique_ptr<NinePatchLayer> panel, gridFrame, slotPanel;
-	int previewX=0,previewWidth=0;
-	int category = 0, columns = 1, gridX = 0, gridY = 10, gridHeight = 0;
+	InventoryLayout frame;
+	InventoryGrid grid;
+	InventoryArt art;
+	int category=0;
 	int tabSize = 24, pressedHotbar = -1;
-	int scroll = 0, pressed = -1, startY = 0, lastY = 0;
-	ElasticScroll scrollMotion;
+	int pressed = -1, startY = 0, lastY = 0;
 	bool scrolling = false, gridPointer = false;
 	const ItemInstance* catalogPick = nullptr;
 	int inventoryPick = -1;

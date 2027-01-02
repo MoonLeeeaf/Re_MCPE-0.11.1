@@ -4572,27 +4572,22 @@ int main(int argc,char** argv) {
 		host.openInventory();
 		auto* creative=dynamic_cast<CreativeInventoryScreen*>(host.getScreen());
 		assert(creative && host.getItemMoving());
-		const int hotbarY=creative->height-8;
-		const auto hotbarX=[&](int slot) {
-			for (int x=0;x<host.getScreen()->width;++x) if (host.hotbarSlotAt(x,hotbarY)==slot) return x;
-			return -1;
-		};
-		const int firstHotbar=hotbarX(0), secondHotbar=hotbarX(1);
-		assert(firstHotbar>=0 && secondHotbar>=0);
 		creative->setSize(320,180);
-		const auto tabY=[&](int id) {
-			for (const auto* b:creative->buttons) if (b->id==id) return b->y;
-			return -1;
-		};
-		assert(tabY(3)<tabY(2) && tabY(2)<tabY(1) && tabY(1)<tabY(0));
-		assert(tabY(4)<tabY(3) && tabY(4)>=0);
-		assert(tabY(8)<tabY(7) && tabY(7)<tabY(6) && tabY(6)-tabY(7)==tabY(7)-tabY(8));
+		const auto& layout=creative->layout();
+		const int firstHotbar=layout.slotX(0)+8,secondHotbar=layout.slotX(1)+8;
+		const int hotbarY=layout.barY+8;
+		assert(layout.hotbarAt(firstHotbar,hotbarY)==0 && layout.hotbarAt(secondHotbar,hotbarY)==1);
+		assert(creative->catalogGrid().columns==9);
 		const auto click=[&](int x,int y){creative->onMouseDown(x,y,1); creative->onMouseUp(x,y,1);};
 		const auto button=[&](int id){ for (auto* b:creative->buttons) if (b->id==id) {
-			assert((b->x<160)==(id>=5)); click(b->x+1,b->y+1); return;
+			assert(b->y>=0 && b->y+b->height<=creative->catalogGrid().y); click(b->x+1,b->y+1); return;
 		} assert(false); };
 		// First two catalog cells: changing the selection must not overwrite the hotbar.
-		click(60,15); click(86,15);
+		const auto gridTap=[&](int col,int row=0) {
+			const auto& grid=creative->catalogGrid();
+			click(grid.x+grid.cell*col+8,grid.y+grid.cell*row+8);
+		};
+		gridTap(0); gridTap(1);
 		assert(inventory.getItem(0)->getId()==Item::coal->id);
 		click(secondHotbar,hotbarY);
 		const auto* stack=inventory.getItem(1);
@@ -4601,30 +4596,31 @@ int main(int argc,char** argv) {
 		click(firstHotbar,hotbarY); click(secondHotbar,hotbarY);
 		assert(inventory.getItem(0)->getId()==chosen && inventory.getItem(1)->getId()==Item::coal->id && inventory.getItem(1)->count==3);
 		button(6);
-		click(secondHotbar,hotbarY); click(60,15+26); // Hotbar to empty storage slot 9.
+		click(layout.slotX(1)+8,layout.barY+8); gridTap(0); // Hotbar to empty storage slot 9.
 		assert(!inventory.getItem(1) && inventory.getItem(9) && inventory.getItem(9)->getId()==Item::coal->id);
-		click(60,15+26); click(firstHotbar,hotbarY); // Storage back to an occupied hotbar slot.
+		gridTap(0); click(layout.slotX(0)+8,layout.barY+8); // Storage back to an occupied hotbar slot.
 		assert(inventory.getItem(0)->getId()==Item::coal->id && inventory.getItem(9)->getId()==chosen);
-		button(0); click(86,15); button(6); click(60+26,15+26);
+		button(0); gridTap(1); button(6); gridTap(1);
 		assert(inventory.getItem(10) && inventory.getItem(10)->getId()==chosen && inventory.getItem(10)->count==inventory.getItem(10)->getMaxStackSize());
 		ItemInstance coalA(Item::coal,10,0), coalB(Item::coal,60,0);
 		inventory.setItem(9,&coalA);
 		inventory.setItem(10,&coalB);
-		click(60,41); click(86,41);
+		gridTap(0); gridTap(1);
 		assert(inventory.getItem(9)->count==6 && inventory.getItem(10)->count==64);
-		creative->onMouseDown(60,41,1);
-		creative->onMouseMove(112,41);
+		const auto& bag=creative->catalogGrid();
+		creative->onMouseDown(bag.x+8,bag.y+8,1);
+		creative->onMouseMove(bag.x+2*bag.cell+8,bag.y+8);
 		assert(inventory.getItem(9)->count==3 && inventory.getItem(11)->count==3);
-		creative->onMouseMove(113,41); // Staying over the same slot must not split again.
-		creative->onMouseUp(112,41,1);
+		creative->onMouseMove(bag.x+2*bag.cell+9,bag.y+8); // Staying over the same slot must not split again.
+		creative->onMouseUp(bag.x+2*bag.cell+8,bag.y+8,1);
 		assert(inventory.getItem(9)->count==3 && inventory.getItem(11)->count==3);
-		click(60,41); // Deselect the remaining source. Select another stack and discard it in the catalog.
-		click(112,41);
-		button(0); click(60,15);
+		gridTap(0); // Deselect the remaining source. Select another stack and discard it in the catalog.
+		gridTap(2);
+		button(0); gridTap(0);
 		assert(!inventory.getItem(11) && inventory.getItem(9)->count==3);
 		ItemInstance log(Tile::log,1,0);
 		inventory.setItem(12,&log);
-		button(7); click(60,15);
+		button(7); gridTap(0);
 		for (auto* b:creative->buttons) if (b->id==9) {
 			assert(b->visible && b->active);
 			click(b->x+1,b->y+1);
@@ -4638,7 +4634,7 @@ int main(int argc,char** argv) {
 		};
 		assert(countItem(Tile::wood->id)>=4);
 		button(4);
-		click(60,15);
+		gridTap(0);
 		click(secondHotbar,hotbarY);
 		assert(inventory.getItem(1) && inventory.getItem(1)->getId()==Item::creativeList.front()->getId());
 		host.setScreen(new MenuSettingsScreen(false,true));
@@ -4668,7 +4664,7 @@ int main(int argc,char** argv) {
 		assert(!host.getItemMoving());
 		ItemInstance helmet(Item::helmet_iron,1,0);
 		inventory.setItem(2,&helmet);
-		click(60+2*26,41); // Equipment slots have their own row above armor from the backpack.
+		click(creative->layout().slotX(2)+8,creative->layout().barY+8);
 		assert(player->getArmor(0) && player->getArmor(0)->getId()==Item::helmet_iron->id);
 		host.setItemMoving(true);
 		const auto tap=[](Screen& screen,int x,int y) { screen.onMouseDown(x,y,1); screen.onMouseUp(x,y,1); };
@@ -4682,23 +4678,45 @@ int main(int argc,char** argv) {
 			inventory.setItem(9,&coalA);
 			ChestScreen screen(player,&chest,"chestScreen.header.small");
 			screen.Screen::init(host,320,180);
-			tap(screen,17,35); tap(screen,177,35);
+			const auto& l=screen.layout();
+			tap(screen,l.left()+8,l.storageY+8); tap(screen,l.left()+8,l.top+8);
 			assert(chest.getItem(0)->count==64 && inventory.getItem(9)->count==6);
-			screen.onMouseDown(17,35,1);
-			screen.onMouseMove(203,35);
+			screen.onMouseDown(l.left()+8,l.storageY+8,1);
+			screen.onMouseMove(l.slotX(1)+8,l.top+8);
 			assert(chest.getItem(1) && chest.getItem(1)->count==3 && inventory.getItem(9)->count==3);
-			screen.onMouseUp(203,35,1);
+			screen.onMouseUp(l.slotX(1)+8,l.top+8,1);
 			assert(chest.getItem(1) && chest.getItem(1)->count==3 && inventory.getItem(9)->count==3);
+		}
+		{
+			FillingContainer chest(54,0,false);
+			chest.setItem(53,&coalA);
+			ChestScreen screen(player,&chest,"chestScreen.header.large");
+			screen.Screen::init(host,240,128);
+			const auto& l=screen.layout();
+			assert(l.x>=0 && l.y+l.h<=128 && l.upperHeight()<6*l.cell);
+			assert(l.storageAt(l.left()+1,l.barY-1)==-1);
+			assert(l.storageAt(l.slotX(8)+1,l.barY+1)==8);
+			screen.mouseScrolled(l.left()+1,l.top+1,-10);
+			tap(screen,l.slotX(8)+8,l.top+l.upperHeight()-8);
+			inventory.setItem(8,nullptr);
+			tap(screen,l.slotX(8)+8,l.barY+8);
+			assert(!chest.getItem(53) && inventory.getItem(8)->count==10);
+			screen.setSize(480,300);
+			assert(l.upperHeight()==6*l.cell && l.rows==3);
+			tap(screen,l.slotX(8)+8,l.barY+8);
+			tap(screen,l.slotX(8)+8,l.top+5*l.cell+8);
+			assert(chest.getItem(53)->count==10 && !inventory.getItem(8));
 		}
 		{
 			FurnaceTileEntity furnace(TilePos(8,4,8));
 			inventory.setItem(9,&coalA);
 			FurnaceScreen screen(player,&furnace);
 			screen.Screen::init(host,320,180);
-			tap(screen,15,37);
-			tap(screen,255,94); // Output rejects deposits.
+			const auto& l=screen.layout();
+			tap(screen,l.left()+8,l.storageY+8);
+			tap(screen,l.slotX(6)+8,l.top+l.cell+8); // Output rejects deposits.
 			assert(!furnace.getItem(FurnaceTileEntity::SLOT_RESULT) && inventory.getItem(9)->count==10);
-			drag(screen,15,37,183,120);
+			drag(screen,l.left()+8,l.storageY+8,l.slotX(2)+8,l.top+2*l.cell+8);
 			assert(furnace.getItem(FurnaceTileEntity::SLOT_FUEL) && furnace.getItem(FurnaceTileEntity::SLOT_FUEL)->count==5);
 			assert(inventory.getItem(9)->count==5);
 		}
@@ -4801,7 +4819,8 @@ int main(int argc,char** argv) {
 		player->inventory->setItem(10,&sword);
 		player->inventory->setItem(11,&lapis);
 		const auto click=[&](int x,int y){screen->onMouseDown(x,y,1);screen->onMouseUp(x,y,1);};
-		click(43,43); click(69,43);
+		const auto enchant=static_cast<EnchantScreen*>(screen)->layout();
+		click(enchant.slotX(1)+8,enchant.storageY+8); click(enchant.slotX(2)+8,enchant.storageY+8);
 		auto* choice=screen->buttons[1];
 		click(choice->x+2,choice->y+2);
 		assert(!player->inventory->getItem(10)->enchantmentLevel);
@@ -4821,7 +4840,9 @@ int main(int argc,char** argv) {
 		screen->setSize(320,180);
 		ItemInstance tag(Item::nameTag);
 		player->inventory->setItem(10,&tag);
-		click(43,43);click(177,35);screen->typeText("Toast");click(290,74);
+		const auto anvil=static_cast<AnvilScreen*>(screen)->layout();
+		click(anvil.slotX(1)+8,anvil.storageY+8);click(anvil.center(),anvil.top+8);
+		screen->typeText("Toast");click(anvil.slotX(7)+8,anvil.top+anvil.cell+8);
 		assert(player->inventory->getItem(10)->customName=="Toast" && player->experienceLevel()==levelBefore-3);
 		host.setScreen(nullptr);
 		assert(source.setTile(8,4,8,TileID(Tile::brewingStand->id),3));

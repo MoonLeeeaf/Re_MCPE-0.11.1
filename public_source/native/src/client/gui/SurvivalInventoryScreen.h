@@ -35,11 +35,8 @@ public:
 	void mouseReleased(int x, int y, int button) override;
 	void buttonClicked(Button* button) override;
 
-	void drawSlotItemAt(GuiRenderContext& context, const ItemInstance* item, int x, int y);
-
-	Player* player;
-	int selectedTab;
-	int guiX, guiY;
+	const InventoryLayout& layout() const { return frame; }
+	const InventoryGrid& recipeGrid() const { return recipeList; }
 
 private:
 	bool itemMoving() const;
@@ -47,24 +44,22 @@ private:
 	void moveStackAt(int slot,bool split);
 	int moveSource=-1;
 	StackSplitGesture splitGesture;
-	int gridIndex(int x, int y) const;
-	int gridCount() const;
-	void activateGrid(int index);
+	void activateStorage(int slot);
+	void selectRecipe(int index);
 	void updateCraftButton();
 	bool canCraftHere() const;
-	void renderCraftPreview(GuiRenderContext& context);
-	std::unique_ptr<NinePatchLayer> panel;
-	std::unique_ptr<NinePatchLayer> slotPanel, insetPanel;
+	InventoryArt art;
+	InventoryLayout frame;
+	InventoryGrid recipeList,storage;
+	InventoryGrid* dragGrid=nullptr;
+	Player* player;
 	CraftingType craftingType = CraftingType::Hand;
 	int stationX = 0, stationY = 0, stationZ = 0;
-	int recipeColumns = 1, previewX = 0, previewWidth = 0;
-	int tabSize = 24, columns = 1, gridX = 0, gridHeight = 0;
-	int scroll = 0, lastY = 0, pressedHotbar = -1;
-	ElasticScroll scrollMotion;
-	int scrollLimit() const;
-	int pressedGrid = -1, downX = 0, downY = 0;
+	int armorAt(int x,int y) const;
+	int heldSlot=-1,pressedRecipe=-1,pressedArmor=-1,downX=0,downY=0,lastY=0;
+	int recipeCount() const;
 	int selectedRecipe = -1;
-	bool scrolling = false, dragged = false;
+	bool dragged = false;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI_SCREENS__SURVIVALINVENTORYSCREEN_H__*/

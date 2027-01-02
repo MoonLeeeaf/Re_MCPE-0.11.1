@@ -2,10 +2,10 @@
 
 class GuiRenderContext;
 class Inventory;
-class NinePatchLayer;
+class InventoryArt;
 class Button;
 namespace CraftingRecipes { struct Recipe; }
 
 void drawInventoryCraftPreview(GuiRenderContext& context,Inventory& inventory,int size,
-                               int previewX,int previewWidth,int gridY,int gridHeight,
-                               const CraftingRecipes::Recipe* recipe,const Button* button,NinePatchLayer* slotPanel);
+                               int left,int top,int cell,const CraftingRecipes::Recipe* recipe,
+                               const Button* result,InventoryArt& art);

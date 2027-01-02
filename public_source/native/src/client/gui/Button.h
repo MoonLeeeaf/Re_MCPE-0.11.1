@@ -45,12 +45,8 @@ public:
 class InventoryCloseButton : public Button
 {
 public:
-	InventoryCloseButton(int id, GuiRenderContext* context);
+	explicit InventoryCloseButton(int id);
 	void render(GuiRenderContext& context, int mouseX, int mouseY) override;
-
-private:
-	int atlasWidth = 128;
-	int atlasHeight = 128;
 };
 
 #endif /*NET_MINECRAFT_CLIENT_GUI__BUTTON_H__*/

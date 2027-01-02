@@ -61,16 +61,13 @@ void EnchantScreen::init()
 void EnchantScreen::setupPositions()
 {
 	TouchContainerScreen::setupPositions();
-	// 0.15.10 EnchantingScreen::setupPositions: inventory, two vertical
-	// input slots and three 20-unit enchantment choices to their right.
-	inventoryPane.width=std::max(cell,(width/2-24)/cell*cell);
-	inventoryPane.x=4;
-	containerPane.height=0;
-	slotX=inventoryPane.x+inventoryPane.width+6;
-	slotY[0]=30; slotY[1]=slotY[0]+slotSize+4;
+	containerPane.rows=0;
+	slotX=frame.left();
+	slotY[0]=workY; slotY[1]=workY+slotSize;
 	for (auto* button:buttons) {
-		button->x=slotX+slotSize+4; button->width=std::max(1,width-button->x-4);
-		button->height=20; button->y=30+(button->id-1)*20;
+		button->x=slotX+slotSize+6; button->width=8*slotSize-6;
+		button->height=slotSize; button->y=workY+(button->id-1)*slotSize;
+		button->setTextScale(1);
 	}
 }
 
@@ -106,17 +103,18 @@ void EnchantScreen::render(GuiRenderContext& context,int x,int y,float)
 {
 	refresh();
 	drawPanel(context);
-	drawHeader(context,Language::instance().get("container.enchant"),0,width);
-	drawPane(context,inventoryPane,true);
+	drawHeader(context,Language::instance().get("container.enchant"));
+	drawStorage(context);
 	for(int i=0;i<2;++i) drawSlot(context,container->getItem(i),slotX,slotY[i],selected==i);
 	if (!container->getItem(1)) {
 		ItemInstance icon(Item::dye_powder,1,4);
-		context.drawItem(&icon,slotX+8,slotY[1]+8);
-		context.fill(slotX+8,slotY[1]+8,16,16,0x65000000u);
+		const int d=(slotSize-16)/2;
+		context.drawItem(&icon,slotX+d,slotY[1]+d);
+		context.fill(slotX+d,slotY[1]+d,16,16,0x65000000u);
 	}
 	const auto* stack=container->getItem(0);
 	const auto kind=applicable(stack);
-	context.drawTextScaled("Lv. "+std::to_string(player->experienceLevel()),slotX,slotY[1]+slotSize+8,0xff80ff20u,1,true);
+	context.drawTextScaled("Lv. "+std::to_string(player->experienceLevel()),frame.closeX()-48,frame.y+6,0xff80ff20u,1,true);
 	const char* key=kind==Enchant::Sharpness ? "enchantment.damage.all" : kind==Enchant::Protection ? "enchantment.protect.all" : kind==Enchant::Efficiency ? "enchantment.digging" : "reconstruction.enchantSelect";
 	for (auto* button:buttons) {
 		if (button->id) {
@@ -128,7 +126,7 @@ void EnchantScreen::render(GuiRenderContext& context,int x,int y,float)
 		}
 		button->render(context,x,y);
 	}
-	if (stack && !stack->isNull()) ItemLabel::draw(context,*stack,(slotX+width)/2,std::min(height-12,slotY[1]+slotSize+32));
+	drawHover(context,x,y);
 }
 
 void EnchantScreen::buttonClicked(Button* button)
